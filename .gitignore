@@ -7,3 +7,7 @@ __pycache__/
 db.sqlite3
 .claude/settings.local.json
 .claude/worktrees/
+
+# Catch every env-file variant (.envrc, .env_local...), but keep the example committable
+.env*
+!.env.example
