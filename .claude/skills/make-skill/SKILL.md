@@ -20,7 +20,7 @@ Procedure to capture: $ARGUMENTS
    - Body under ~40 lines: when to use it, the numbered steps, the checks that
      prove it worked (tests to run, what to look at), and gotchas.
    - Point at the example files by path instead of pasting code, so it doesn't go stale.
-   - Never touch skills in `.claude/skills/`.
+   - Never edit the framework skills in .claude/skills/ (build, plan-idea, add-feature, ship, project-init, make-skill, skill-suggestions). Only create or update project-specific skills there.
    - Claude Code always asks permission before writing inside `.claude/`. If the
      write is blocked, tell me to approve the prompt; don't save it anywhere else.
 5. **Approval.** If I already said yes to this exact skill in this conversation,
