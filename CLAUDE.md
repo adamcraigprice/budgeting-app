@@ -29,6 +29,7 @@ place rather than appending notes at the bottom.
 - Ask me when something is ambiguous rather than guessing on product decisions
 
 ## Rules
+- At the start of every session, if .venv is missing or requirements changed, run `bash scripts/setup_venv.sh` (the SessionStart hook normally does this). Cloud sessions have no .env: keys come from environment variables
 - Run scripts/preflight.sh before every /build and /ship
 - /ship also requires `check --deploy` passing with production settings and a test proving /cron/daily/ rejects requests without CRON_SECRET
 - Always use .venv/bin/python and .venv/bin/pip
@@ -48,9 +49,10 @@ place rather than appending notes at the bottom.
 
 ## Commands
 Always call the venv binaries directly; the shell may not have .venv activated.
-- Create venv (once): `uv venv --python 3.13 .venv`
-- Install: `.venv/bin/pip install -r requirements.txt -r requirements-dev.txt`
-  (a uv-made venv has no pip: run `.venv/bin/python -m ensurepip --upgrade` once first)
+- Create venv and install (idempotent): `bash scripts/setup_venv.sh`
+  (by hand: `uv venv --python 3.13 .venv`, `.venv/bin/python -m ensurepip --upgrade`, then
+  `.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt`; ensurepip only
+  installs `pip3`, so call pip through python)
 - Preflight (before every /build and /ship): `bash scripts/preflight.sh`
 - Dev server: `.venv/bin/python manage.py runserver`
 - Migrations: `.venv/bin/python manage.py makemigrations` then `.venv/bin/python manage.py migrate`

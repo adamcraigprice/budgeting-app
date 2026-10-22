@@ -27,3 +27,13 @@ comes before term mode. Logged 13 assumptions in decisions.md. No application co
 Files: docs/vision.md, docs/roadmap.md, docs/decisions.md, docs/architecture.md
 Next: Milestone 1 task 1 (preflight gate). Open: approve the extended AI allowed list before
 Milestone 3. CSV parsers need sample header rows (fake data) from BMO, CIBC and Wealthsimple exports.
+
+## 2026-10-22: Preflight gate and cloud venv setup
+Changed: Added scripts/preflight.sh (PASS/FAIL/SKIP, never prints secrets, reads .env or falls back
+to environment variables) with 12 tests, .env.example, and scripts/setup_venv.sh run by a new
+SessionStart hook plus a CLAUDE.md rule. Pinned pytest 9.1.1 and ruff 0.17.1. Plaid variables are
+now PLAID_ENV/PLAID_SECRET in the cloud environment (renamed by you); preflight passes with them.
+Files: scripts/preflight.sh, scripts/setup_venv.sh, tests/test_preflight.py, .env.example,
+requirements-dev.txt, .claude/settings.json, CLAUDE.md
+Next: Project skeleton (Milestone 1 task 2). Remove PLAID_USERNAME, PLAID_USERPASSWORD and
+GROQ_CLIENT_ID from the cloud environment if the app doesn't need them.
