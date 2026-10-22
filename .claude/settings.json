@@ -6,6 +6,11 @@
           {
             "type": "command",
             "command": "if [ -f docs/progress.md ] || [ -f docs/roadmap.md ]; then echo '=== PROJECT MEMORY: latest progress (docs/progress.md) ==='; tail -n 40 docs/progress.md 2>/dev/null; echo; echo '=== ROADMAP (docs/roadmap.md) ==='; cat docs/roadmap.md 2>/dev/null; fi"
+          },
+          {
+            "type": "command",
+            "command": "if [ -f scripts/setup_venv.sh ]; then bash scripts/setup_venv.sh; fi",
+            "timeout": 300
           }
         ]
       }

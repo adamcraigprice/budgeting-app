@@ -1,7 +1,8 @@
 # Architecture
 
 <!-- How the app is built right now. Keep it current: update sections in place when things change. -->
-Status: planned design, no application code yet. Update each section as roadmap tasks land.
+Status: planned design. Built so far: preflight gate and venv setup (scripts/). Update each section
+as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -48,7 +49,7 @@ templates/         base layout + per-app templates; HTMX partials in templates/<
 static/vendor/     pinned htmx, alpine, chart.js
 tests/             cross-cutting tests: cross-user access matrix, LLM leak tests, import guards
                    (app-level tests live in apps/<app>/tests/)
-scripts/           preflight.sh
+scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, installs requirements)
 docs/              project memory
 vercel.json        routes, daily cron, function settings (Milestone 6)
 ```
@@ -116,21 +117,31 @@ out. Every amount carries a currency code (CAD or USD).
 ## Key patterns
 <!-- How things are done here: e.g. how routes are structured, how state is managed,
      how errors are handled. Point at an example file for each. -->
-Planned; each pattern gets an example file path once it's built.
-- **Preflight gate:** `scripts/preflight.sh` prints PASS/FAIL/SKIP per check and exits non-zero on
-  any FAIL. It never echoes secret values. It may load `.env` into its own process, but Claude never
-  opens `.env`. Checks:
-  - Python 3.12+, and venv active or `.venv` present.
-  - `.env` exists and is gitignored. SKIP when the variables come from the environment instead.
+Planned patterns get an example file path once they're built.
+- **Dev environment:** `scripts/setup_venv.sh` creates `.venv` with `uv venv --python 3.13` if it's
+  missing, runs ensurepip, and installs `requirements.txt` and `requirements-dev.txt` (whichever
+  exist) through `.venv/bin/python -m pip` when their SHA-256 differs from `.venv/.requirements.sha256`.
+  The SessionStart hook in `.claude/settings.json` runs it every session, so cloud sessions get a
+  venv automatically. It always exits 0; preflight is what fails on a missing venv.
+- **Preflight gate:** `scripts/preflight.sh` (tests: `tests/test_preflight.py`) prints PASS/FAIL/SKIP
+  per check and exits non-zero on any FAIL. It never echoes secret values: secrets reach Python
+  through the environment and curl through a config on stdin, never through arguments. It parses
+  `.env` as `KEY=VALUE` lines (never sources it), and variables already in the environment win; Claude
+  never opens `.env`. Checks:
+  - Python 3.12+ (`.venv/bin/python` when present), and venv active or `.venv` present.
+  - `.env` present and gitignored. When `.env` is absent (cloud sessions, Vercel): SKIP if the
+    required variables are in the environment, FAIL naming the missing ones otherwise.
   - `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY` and `DATABASE_URL` are set, and every key in
-    `FIELD_ENCRYPTION_KEY` is a valid Fernet key.
-  - Postgres is reachable if `DATABASE_URL` is postgres.
-  - Plaid Sandbox keys are valid via POST https://sandbox.plaid.com/institutions/get (SKIP if
-    `PLAID_CLIENT_ID` is unset).
-  - LLM keys are valid, each SKIP if unset: Groq via GET https://api.groq.com/openai/v1/models,
-    Cloudflare via the account's Workers AI models endpoint, Anthropic via GET
-    https://api.anthropic.com/v1/models. An unreachable host is reported as unreachable, not as an
-    invalid key.
+    `FIELD_ENCRYPTION_KEY` is a valid Fernet key (standard library check, no dependency).
+  - Postgres is reachable (TCP connect to the URL's host) if `DATABASE_URL` is postgres; SKIP for
+    SQLite.
+  - Plaid keys are valid via POST `https://{PLAID_ENV}.plaid.com/institutions/get` (sandbox by
+    default).
+  - LLM keys are valid: Groq via GET https://api.groq.com/openai/v1/models, Cloudflare via the
+    account's Workers AI models search endpoint, Anthropic via GET https://api.anthropic.com/v1/models.
+  - Each provider is SKIP when none of its variables are set and FAIL when only some are. An
+    unreachable host is SKIP "unreachable, key not tested", never reported as an invalid key; HTTP
+    400/401/403 is FAIL.
   - Once `manage.py` exists: `manage.py check`, `makemigrations --check --dry-run`,
     `migrate --check`.
 - **User scoping:** querysets always start from `Model.objects.for_user(request.user)`. HTML views

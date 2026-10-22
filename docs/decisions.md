@@ -367,3 +367,16 @@ Why: The brainstorm asks for duplicate detection "across overlapping statement p
 accounts". Comparing rows across accounts would flag real purchases of the same amount on the same
 day.
 Alternatives: row-level duplicate matching across all accounts.
+
+## 2026-10-22: Venv setup on session start, preflight details
+Decision: `scripts/setup_venv.sh` creates `.venv` with uv and installs the requirements files only
+when their hash changes. A SessionStart hook runs it every session, and a CLAUDE.md rule covers
+sessions where the hook didn't run. Pip is called as `.venv/bin/python -m pip`, because ensurepip in
+a uv-made venv only installs `pip3`. In preflight an unreachable provider is SKIP, not FAIL, and a
+provider with only some of its variables set is FAIL. Pinned `pytest` and `ruff` in
+`requirements-dev.txt` now, so the preflight tests run before the project skeleton task.
+Why: Cloud sessions start with a fresh clone and no `.env` or venv. A rule alone relies on Claude
+remembering it; the hook doesn't. A restricted network shouldn't block /build, but a half-set key
+is a real mistake.
+Alternatives: CLAUDE.md rule only; creating the venv inside preflight (a gate shouldn't change
+the machine); unreachable as FAIL.
