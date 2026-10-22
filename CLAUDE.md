@@ -1,0 +1,65 @@
+# Project rules
+
+## Memory
+This project keeps its memory in docs/. Before planning or coding, read
+docs/progress.md, docs/roadmap.md and docs/architecture.md. Read
+docs/decisions.md before changing anything architectural. Never contradict
+a logged decision without flagging it to me first.
+
+Keep each doc in the section structure it already has. Update sections in
+place rather than appending notes at the bottom.
+
+## After every task
+- Tick the task in docs/roadmap.md
+- Add a dated entry to docs/progress.md using the entry format at the top of that file
+- If you made an architectural or library choice, log it in docs/decisions.md
+- Update docs/architecture.md if structure, data model or services changed
+
+## Where knowledge goes
+- A fact about the app (stack, data model, a service we use) goes in docs/architecture.md
+- A one-line rule that always applies goes in the Rules section below
+- A multi-step procedure we repeat (add a route, write a migration, deploy)
+  becomes a project skill in .claude/skills/, only with my approval
+- Never edit the framework skills in .claude/skills/ (build, plan-idea, add-feature, ship, project-init, make-skill, skill-suggestions). Project skills in that folder can be created and updated with my approval.
+
+## How to work
+- Plan before coding on anything bigger than a small fix
+- Write or update tests alongside code; run them before saying a task is done
+- Small commits with clear messages, one task per commit
+- Ask me when something is ambiguous rather than guessing on product decisions
+
+## Rules
+- Run scripts/preflight.sh before every /build and /ship
+- /ship also requires `check --deploy` passing with production settings and a test proving /cron/daily/ rejects requests without CRON_SECRET
+- Always use .venv/bin/python and .venv/bin/pip
+- Never read, print or commit .env, and never ask for keys in chat
+- Every query is scoped to request.user
+- Never store full account, card, transit or institution numbers; strip them during import
+- Never send banking identifiers or statement files to the LLM
+- All LLM calls go through the gateway
+- The AI only proposes, the user confirms
+- Plaid is read-only, nothing moves money
+- No global Plaid or LLM keys in production code; every call uses the user's own encrypted keys
+- Never use an LLM provider or tier whose terms allow training on prompts
+- Uploaded statements are parsed in memory and never written to disk
+- No background workers: work runs in a request, the daily cron or a webhook, resumable within Vercel's 300s limit
+- Money is Decimal and all math is in Python, never floats and never the LLM
+- Never run migrations at request time
+
+## Commands
+Always call the venv binaries directly; the shell may not have .venv activated.
+- Create venv (once): `uv venv --python 3.13 .venv`
+- Install: `.venv/bin/pip install -r requirements.txt -r requirements-dev.txt`
+  (a uv-made venv has no pip: run `.venv/bin/python -m ensurepip --upgrade` once first)
+- Preflight (before every /build and /ship): `bash scripts/preflight.sh`
+- Dev server: `.venv/bin/python manage.py runserver`
+- Migrations: `.venv/bin/python manage.py makemigrations` then `.venv/bin/python manage.py migrate`
+- Tests: `.venv/bin/python -m pytest`
+- Lint and format: `.venv/bin/python -m ruff check .` and `.venv/bin/python -m ruff format --check .`
+- Deploy check: `DJANGO_SETTINGS_MODULE=config.settings.production .venv/bin/python manage.py check --deploy`
+- AI eval (from Milestone 4, dev-only keys): `.venv/bin/python manage.py ai_eval --provider groq --model <model-id>`
+- Plaid webhooks in dev: `ngrok http 8000`, then set APP_BASE_URL to the ngrok URL
+- Deploy: Vercel, set up in Milestone 6 (fill in the exact command then)
+
+## Framework settings
+- Skill suggestions: default
