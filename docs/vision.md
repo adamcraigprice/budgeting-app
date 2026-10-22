@@ -21,38 +21,52 @@ spend on purpose day to day, and has an optional AI assistant that suggests chan
 <!-- The actual users. Often just "me" or "me and a few friends". -->
 - Me: a 4th-year UW CS student graduating April 2028. The app must keep working when I'm working
   full-time, so nothing assumes I'm a student.
-- A few invited friends, each with separate encrypted data and their own Plaid and AI keys.
-  I never pay for anyone else's Plaid or AI usage.
+- A few invited friends, each with their own Plaid and AI keys and their own data, scoped to them
+  and encrypted at rest. I never pay for anyone else's Plaid or AI usage. One server key encrypts
+  everyone's data, so as the operator I could technically read it, their keys included. A privacy
+  note tells them so.
 
 ## Core features
 <!-- The handful of things it has to do. Bullets. -->
-- One place for every account: link through Plaid (read-only) or add manually and import CSV/PDF
-  statements. Both feed the same accounts and transactions.
+- One place for every account: link through Plaid (read-only, on each user's own Plaid keys, kept
+  in sync daily and on demand, with a reconnect prompt when a link breaks) or add accounts manually
+  and import statements. Both feed the same accounts and transactions.
 - Net worth (total, by account, by type) and over time, in CAD, with USD accounts (mainly
   investments) converted at the Bank of Canada rate. TFSA/FHSA/RRSP contribution room warnings.
-- Statement import parsed on the server only, with merchant cleanup, categorization, duplicate
-  detection, a review screen and undo.
-- Daily, weekly and monthly category budgets with progress bars, "safe to spend today", sinking
-  funds, rollover, recurring expense detection and a subscription audit.
+- Bulk CSV and PDF statement import (several files and banks at once), parsed on the server only by
+  per-bank parsers, with a column-mapping screen for unknown layouts, merchant cleanup,
+  categorization that learns from corrections, duplicate detection, a review screen and undo.
+  Transfers between a user's own accounts don't count as spending.
+- Daily, weekly and monthly category budgets (default and custom categories) with progress bars,
+  "safe to spend today", sinking funds, rollover, recurring expense detection and a subscription
+  audit.
 - Income and expenses modelled as dated periods, so co-op, school terms and full-time work all fit.
   Optional term mode, net pay estimates (federal + Ontario), runway, goals and scenarios.
-- Insights and graphs: trends, comparisons, top merchants, heatmap, streaks, month-end projection.
-- An optional, off-by-default AI assistant on the user's own free key (Groq by default). It answers
-  questions and proposes changes that apply only after the user previews and confirms them.
-  It never sees banking identifiers or statements.
-- Security first: per-user data scoping, field encryption, 2FA, an audit log, and one-click
-  export and delete.
+- Insights and graphs: category breakdown, trends, week and month comparisons, income vs expenses
+  and savings rate, top merchants, heatmap, streaks, month-end projection. Proactive insight cards,
+  weekly check-ins and monthly summaries, written by the AI when it's on and from templates when
+  it's off.
+- An optional, off-by-default AI assistant on the user's own key (Groq's free tier by default). It
+  answers questions, explains investing basics (education only, no picks), suggests categories the
+  rules couldn't, and turns plain-language updates into proposed changes. Nothing it suggests
+  applies until the user previews and confirms it. Every call goes through one gateway, it never
+  sees banking identifiers or statements, and what was sent is logged for the user to check.
+- Security first: invite-only signup, per-user data scoping, field encryption, 2FA, an audit log,
+  and one-click export and delete.
 
 ## Out of scope
 <!-- Things it deliberately won't do, at least for now. Keeps scope creep out. -->
-- Moving money: no payments, transfers or any Plaid product that can move funds.
+- Moving money or pulling identifiers from Plaid: no payments or transfers, and no Plaid products
+  beyond Transactions, Balance and Investments (Auth and Identity return full account numbers and
+  personal details).
 - Personalized investment advice or "buy this stock" picks (education only, with a disclaimer).
 - Sending statement files, statement headers or banking identifiers to any LLM.
 - Paid hosting, always-on background workers, or paying for anyone else's AI or Plaid usage.
 - LLM providers or tiers whose terms allow training on prompts.
 - Public signups (invite-only), and commercial use (Vercel Hobby is for personal use).
-- Native mobile apps, investment returns tracking, shared budgets and tax filing in v1
-  (see "Later ideas" in the roadmap).
+- In v1: native mobile apps, tax filing, and everything under "Later ideas" in the roadmap
+  (including a mobile PWA, shared budgets, a tax season helper and investment returns tracking)
+  until it's promoted with /add-feature.
 
 ## Done for v1 means
 <!-- How you'll know the first version is finished. A short checklist. -->
@@ -62,4 +76,5 @@ spend on purpose day to day, and has an optional AI assistant that suggests chan
 - [ ] Daily/weekly/monthly budgets and "safe to spend today" work with AI off
 - [ ] With AI on, chat answers questions and proposes changes I confirm, and the leak tests prove no
       sensitive pattern reaches any prompt
-- [ ] Friends can be invited, connect their own Plaid and AI keys, and export or delete their data
+- [ ] Friends can be invited, read a privacy note on what I can technically access, connect their
+      own Plaid and AI keys, and export or delete their data
