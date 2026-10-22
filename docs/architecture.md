@@ -80,7 +80,8 @@ out. Every amount carries a currency code (CAD or USD).
   expense|income|transfer|investment, transfer_pair self FK, is_contribution, source
   plaid|import|manual, plaid_transaction_id, import_batch FK, pending, notes (enc)).
   `MerchantRule` (user, pattern on cleaned merchant, display name, category, learned from a user
-  correction or a default). `MerchantLabel` (user's label for e-transfer counterparties, e.g. "Rent").
+  correction, a default or an accepted AI suggestion). `MerchantLabel` (user's label for an
+  e-transfer counterparty, e.g. "Rent", matched by a blind index of the name, never the name itself).
 - **imports**: `ImportBatch` (user, account, upload group (one review covers a multi-file
   upload), parser used, file SHA-256, status parsed|committed|undone|discarded, row counts).
   `ImportRow` (batch, date, raw text (enc, purged on commit or discard; stale ones purged after 7
@@ -146,9 +147,10 @@ Planned; each pattern gets an example file path once it's built.
   equality and dedupe. A management command re-encrypts after a key rotation. The Django admin
   registers only users and invites, never financial models.
 - **Money:** `Decimal` everywhere, never float. `core.fx.to_cad(amount, currency, date)` converts
-  using the Bank of Canada rate on that date, or the nearest earlier one. Budgets are CAD. USD
-  balances and holdings are shown in USD plus a CAD equivalent, and totals are CAD. Registered
-  contributions convert at the contribution-date rate.
+  using the Bank of Canada rate on that date, or the nearest earlier one. Budgets are CAD, and USD
+  transactions count toward them at the transaction-date rate (until the FX task lands, budgets and
+  charts count CAD rows only). USD balances and holdings are shown in USD plus a CAD equivalent, and
+  totals are CAD. Registered contributions convert at the contribution-date rate.
 - **Frontend:** full pages extend `templates/base.html`; interactive parts are HTMX partials
   (`request.htmx` from django-htmx) and Alpine handles small client state. Charts fetch JSON from DRF
   endpoints in `apps/insights/`.
@@ -156,40 +158,51 @@ Planned; each pattern gets an example file path once it's built.
   `core.timebudget.TimeBudget` (well under Vercel's 300s), and must be idempotent and resumable
   (Plaid cursors, batch statuses, `due` dates). Triggers: user actions, an HTMX request fired on
   page load (for example "sync if stale" after login), Plaid webhooks, and `/cron/daily/`. The cron
-  checks `Authorization: Bearer <CRON_SECRET>` with a constant-time compare, then runs the jobs
-  registered in `core.cron` for each user while time remains. Leftover users are picked up by the
-  next trigger.
+  checks `Authorization: Bearer <CRON_SECRET>` with a constant-time compare (rejecting every request
+  when CRON_SECRET is unset), then runs the jobs registered in `core.cron` for each user while time
+  remains. Leftover users are picked up by the next trigger.
 - **Statement import:** one file per request (4 MB max, under Vercel's 4.5 MB body limit) with only
   `MemoryFileUploadHandler`, so uploads never touch disk. The pipeline is: detect bank and layout,
   keep only transaction rows (date, description, amount) and drop headers and summaries before
   anything else, strip identifiers, clean the merchant, categorize, dedupe, then save `ImportRow`s.
-  The user reviews, then confirms (rows become Transactions) or discards. Undo deletes a batch's
-  transactions. Unknown layouts go to the column-mapping screen, never to an LLM.
+  E-transfers get "E-transfer (sent/received)" as the merchant, so the counterparty's name stays
+  only in the encrypted raw description. A file whose SHA-256 matches an earlier import (any
+  account) is flagged. The user reviews, then confirms (rows become Transactions) or discards. Undo
+  deletes a batch's transactions. Unknown layouts go to the column-mapping screen, never to an LLM.
 - **Plaid:** `plaid_sync.client.for_user(user)` builds a client from that user's encrypted
   credentials; there is no global key. Link asks for Transactions (Investments optional), country
   CA, `days_requested=730`, and our webhook URL. Sync uses `/transactions/sync` with the cursor
-  saved after every page. Reconnecting uses Link update mode, never remove-and-relink. Webhooks are
-  verified: ES256 JWT in `Plaid-Verification`, key fetched by `kid` with the item owner's
-  credentials and cached, recent `iat`, and the body's SHA-256 must match.
+  saved after every page, and synced rows go through the same identifier stripping, merchant
+  cleanup, rules and transfer matching as imports before they're saved. Reconnecting uses Link
+  update mode, never remove-and-relink. A new secret for the same client_id keeps the items;
+  switching to another client_id revokes the old items first. Webhooks are verified: ES256 JWT in
+  `Plaid-Verification`, key fetched by `kid` with the item owner's credentials and cached, recent
+  `iat`, and the body's SHA-256 must match.
 - **AI gateway:** `ai.gateway.call(user, task, messages, tools)` is the only path to an LLM, and a
   test fails if any other module imports a provider SDK. Steps: check AI is on, resolve
   provider/model (`apps/ai/routing.py` defaults, then per-user overrides), load the user's key,
   check monthly cap and per-request `max_tokens`, run the redaction scanner on the whole outbound
-  payload (a match blocks the call, logs it and raises an alert), call the provider with backoff
-  on 429s, validate tool calls against strict JSON Schemas, log the redacted payload, return a
-  normalized result.
+  payload (a match blocks the call and logs it with the pattern type only, never the matched text,
+  shown on the user's AI activity page), call the provider with backoff on 429s, validate tool calls
+  against strict JSON Schemas, log the redacted payload, return a normalized result.
 - **AI data:** prompts are built only from cleaned fields: date, cleaned merchant, amount,
   category, aggregate totals, budgets, and the `FinancialProfile` (goals, income periods,
   preferences). Merchant text is treated as untrusted input. The allowed and never lists from
-  decisions.md are shown word for word on the AI settings page.
+  decisions.md are shown word for word on the AI settings page. The allowed list doesn't yet name
+  chat messages, the profile or account types, so its extended wording needs approval before the
+  Milestone 3 settings page.
 - **AI proposals:** read tools return Python-computed aggregates. Propose tools (strict schemas,
   e.g. `add_income_period`, `add_recurring_expense`, `set_category_budget`) produce a pending
   `AIProposal` with a Python-computed preview. Invalid or incomplete calls are rejected with a clear
   message, never filled in by guessing. Confirm applies the proposal through services in one
   transaction, audited as actor=ai. No tool deletes data or moves money. All math is in Python.
+  AI category and merchant-name suggestions follow the same rule: they apply only when the user
+  accepts them, on the import review or one at a time or all at once for saved rows.
 - **Settings and secrets:** `config/settings/{base,local,production,test}.py`, with values only
-  from the environment. Dev-only keys in `.env` are read only by `scripts/preflight.sh`, the
-  `seed_dev_credentials` command (refuses to run unless DEBUG) and the AI eval, never by app code.
+  from the environment. Dev-only Plaid and LLM keys in `.env` are read only by
+  `scripts/preflight.sh` and the `seed_dev_credentials` command (refuses to run unless DEBUG), which
+  stores them as the dev user's own encrypted keys. The AI eval (DEBUG only) runs through the
+  gateway as that user. A test fails if any other code or settings read those variables.
 - **Testing:** pytest-django. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
   client modules that tests replace with fakes, so no test touches the network except the opt-in
   AI eval. Fixtures are realistic fake statements and Plaid payloads with no real data.
@@ -222,12 +235,13 @@ Planned; each pattern gets an example file path once it's built.
 - `DIRECT_DATABASE_URL`: production only, Neon direct URL used by migrations
 - `DJANGO_ALLOWED_HOSTS`: production host names
 - `APP_BASE_URL`: public base URL for Plaid webhook URLs, emails and CSRF origins (ngrok URL in dev)
-- `CRON_SECRET`: production only; Vercel sends it as a Bearer token to `/cron/daily/`
+- `CRON_SECRET`: production only; Vercel sends it as a Bearer token to `/cron/daily/`. When it's
+  unset (locally), the endpoint rejects every request
 - `EMAIL_URL`, `DEFAULT_FROM_EMAIL`: production SMTP
 - `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`: dev only, for the preflight check and seeding
   your own Sandbox credentials
 - `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `ANTHROPIC_API_KEY`: dev only,
-  for preflight checks, seeding your own keys and the AI eval
+  for preflight checks and seeding your own keys (which the AI eval then uses)
 - `VERCEL_ENV`: set by Vercel, so migrations run only for production builds
 
 ## Project skills

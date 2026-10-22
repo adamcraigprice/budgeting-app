@@ -253,3 +253,117 @@ Decision: Data export streams a zip (StreamingHttpResponse), which isn't limited
 response cap. Delete requires password + TOTP and revokes Plaid items and stored keys.
 Why: Vercel's body limits, and PIPEDA.
 Alternatives: emailing an export link (needs file storage).
+
+## 2026-10-22: Server key vs bring-your-own keys (clarifies "Operator trust model")
+Decision: "No global key" means no shared Plaid or LLM API credentials: every Plaid and LLM call is
+made with the owning user's own keys. The server key (`FIELD_ENCRYPTION_KEY`) is an encryption key
+for data at rest, not an API key. It can't call Plaid or an LLM and bills no one. It also encrypts
+each user's Plaid secret, access tokens and LLM keys, so I (the operator) could technically decrypt
+and use them. The privacy note says so, and the setup guides suggest keys that can be revoked at the
+provider, plus a monthly spend limit on paid Anthropic keys.
+Why: The daily cron, webhooks and summaries decrypt the owner's keys while they're logged out, which
+the server-key model allows and password-derived keys wouldn't. The plan audit found "no global key"
+and "one server key" reading like a contradiction.
+Alternatives: per-user keys derived from passwords (rejected in Q2).
+
+## 2026-10-22: Enforcing no global keys (refines "AI eval harness")
+Decision: A test fails if app code or settings read `PLAID_*`, `GROQ_API_KEY`, `CLOUDFLARE_*` or
+`ANTHROPIC_API_KEY`. Only `scripts/preflight.sh` and the DEBUG-only `seed_dev_credentials` command
+read them, and the command stores them as my dev user's own encrypted keys. `manage.py ai_eval`
+refuses to run unless DEBUG and calls the gateway as that dev user, so it never reads a key from the
+environment itself.
+Why: Nothing enforced the rule. An eval that read keys from the environment would also have to
+bypass the gateway and its provider-import guard, or give the gateway a global-key path.
+Alternatives: code review only; a DEBUG-only gateway path that takes an environment key.
+
+## 2026-10-22: Daily cron skeleton in Milestone 1
+Decision: `/cron/daily/` is built in Milestone 1 with its constant-time CRON_SECRET check, job
+registry, TimeBudget and rejection test. When CRON_SECRET is unset it rejects every request. Its
+first job purges pending import rows older than 7 days. Milestone 2 adds the Plaid sync and FX jobs,
+and Milestone 6 re-runs the test with production settings.
+Why: /ship requires the rejection test, which couldn't exist before Milestone 2 (the roadmap only
+listed it in Milestone 6). The purge job belongs with the imports it cleans up after.
+Alternatives: treating the /ship cron check as not applicable until Milestone 2.
+
+## 2026-10-22: USD transactions in CAD budgets
+Decision: Until the Milestone 2 FX task, budgets and charts count CAD rows only and say that USD
+rows are left out. From then on, USD transactions count in CAD budgets and charts at the Bank of
+Canada rate on the transaction date (or the nearest earlier one).
+Why: USD accounts exist from Milestone 1, and adding USD and CAD amounts together would be wrong.
+The plan said how USD balances convert, but not USD spending.
+Alternatives: moving FX into Milestone 1 (more MVP scope for accounts that are mostly investments);
+separate budgets per currency.
+
+## 2026-10-22: AI suggestions apply only when accepted
+Decision: AI category suggestions, and tidier merchant names from the small model, never apply on
+their own. On an import they appear on the review screen and apply when the batch is confirmed. For
+rows already saved (Plaid syncs, earlier imports) they show as suggestions to accept one at a time
+or all at once; until then the row keeps its category or stays uncategorized. The model gets only
+the cleaned merchant name, date, amount and category, never a raw description. Accepted merchant
+names become merchant rules.
+Why: "The AI only proposes, the user confirms" covers categories too, and the plan never said how
+AI categories reach synced rows. Q3 named merchant cleanup as a small-model task, but no roadmap
+task covered it.
+Alternatives: auto-applying AI categories, marked as AI and undoable (fewer clicks, but the AI would
+change data without confirmation).
+
+## 2026-10-22: Redaction scanner alerts
+Decision: A blocked call is saved as an `LLMCallLog` with status blocked and the pattern type, never
+the matched text. The user sees it on the AI activity page, and the server log gets one line with
+the user ID, task and pattern type only.
+Why: The brainstorm says a match "logs an alert" without saying where, and there's no worker or
+email to send one.
+Alternatives: emailing me on every block (needs SMTP early and puts metadata in email).
+
+## 2026-10-22: Rotating Plaid keys
+Decision: Saving a new secret for the same client_id keeps the linked items. Switching to a
+different client_id first revokes the old items with the old keys, then the user links again.
+Deleting keys revokes every item.
+Why: Access tokens belong to the Plaid team (client_id) that created them, so they stop working with
+another team's keys. A new secret for the same team doesn't affect them, so revoking on every
+rotation would force needless re-linking.
+Alternatives: revoking items on every rotation, as the brainstorm's wording could be read.
+
+## 2026-10-22: Wealthsimple on Plaid unconfirmed
+Decision: Wealthsimple is import-only (CSV in Milestone 1, PDF in Milestone 3) unless the
+Milestone 2 Link task finds it in Plaid's institution search for Canada.
+Why: Neither the planning session nor this audit could confirm that Plaid supports it. The planning
+questions said this assumption would be logged, and it wasn't.
+Alternatives: none needed; import covers it either way.
+
+## 2026-10-22: django-axes on Django 6.1
+Decision: Keep django-axes, and test it on Django 6.1 in the auth task. If it breaks, use allauth's
+built-in login rate limits (`ACCOUNT_RATE_LIMITS`, on the shared DatabaseCache in production).
+Why: PyPI on 2026-10-22: django-axes 8.3.1 (February 2026) lists Django up to 6.0, while allauth
+65.20.1 lists 6.1. The planning session noticed this but didn't log it.
+Alternatives: pinning Django 6.0.
+
+## 2026-10-22: First invite before the invite screen
+Decision: Until the Milestone 6 invite screen, a `create_invite` management command prints a
+one-time invite link. That's how my own account gets created.
+Why: Invite-only signup needs a first invite.
+Alternatives: `createsuperuser` for my everyday account (a staff account for daily use).
+
+## 2026-10-22: Delete re-auth when 2FA is off (refines "Streamed export, re-authenticated delete")
+Decision: Deleting everything asks for the password, plus a TOTP code when 2FA is on.
+Why: 2FA is optional, so "password + TOTP" can't apply to everyone.
+Alternatives: making 2FA mandatory (the brainstorm chose optional); requiring 2FA setup before a
+delete.
+
+## 2026-10-22: E-transfer names never stored in plaintext
+Decision: From Milestone 1, an e-transfer's cleaned merchant is "E-transfer (sent)" or "E-transfer
+(received)", and the counterparty's name stays only in the encrypted raw description. Milestone 3's
+user labels (e.g. "Rent") match the counterparty through a blind index.
+Why: Cleaned merchant names are plaintext under the server-key model, and e-transfer counterparties
+are people.
+Alternatives: waiting for the Milestone 3 cleanup and backfill (names would sit in plaintext until
+then).
+
+## 2026-10-22: Re-imported statement files
+Decision: A statement whose SHA-256 matches an earlier import, to any account, is flagged on the
+review screen. Row-level duplicate checks stay within one account; matching rows across accounts is
+transfer matching.
+Why: The brainstorm asks for duplicate detection "across overlapping statement periods and
+accounts". Comparing rows across accounts would flag real purchases of the same amount on the same
+day.
+Alternatives: row-level duplicate matching across all accounts.
