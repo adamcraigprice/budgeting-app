@@ -20,6 +20,9 @@
             {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} transaction{{ batch.row_count|pluralize }} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
             · <a href="{% url 'import_discard' batch.pk %}">Discard this file</a>
           </p>
+          {% if batch.mapping %}
+            <p>Read with <a href="{{ batch.mapping.get_absolute_url }}">your column mapping</a>. If the dates or amounts look wrong, discard this file, fix the mapping and upload it again.</p>
+          {% endif %}
           {% if batch.bank_differs_from_account %}
             <p role="alert">This looks like a {{ batch.bank }} file, but {{ batch.account }} is at {{ batch.account.institution_name }}. Discard it and upload it again if you picked the wrong account.</p>
           {% endif %}

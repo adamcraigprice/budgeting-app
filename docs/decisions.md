@@ -527,3 +527,26 @@ Milestone 2. Sending files one at a time keeps every request under Vercel's 4.5 
 landing in a CAD account as CAD. Person-to-person descriptions carry a name, like e-transfers.
 Alternatives: waiting for samples; importing trades as investment transactions; an "add another
 file" form only; a group ID on the batch with no model; confirming each file separately.
+
+## 2026-10-23: Column mappings for unknown CSV layouts
+Decision: A CSV no built-in layout recognises gets a mapping form instead of an error: date
+column and format (from a fixed list of 10), description column, amounts as one column (money
+out negative or positive) or separate money out and money in columns, and an optional currency
+column. A file with a header row is matched later by a blind index of its normalised header
+(`ColumnMapping.header_hash`); a file with no header row is mapped too, with column names you
+type, and is matched like CIBC's by its first line's shape (column count, and a date and amount
+where the mapping expects them). Built-in layouts are always tried first. The file is never
+kept between steps: with JS the page holds it and sends it again with the mapping; without JS
+it's picked again once. The form shows up to 3 example values per column, identifiers stripped,
+and guesses the columns. A mapping is saved only when it reads at least one row (and its rows
+pass the currency check), in the same transaction as the batch; mapping the same header again
+updates the saved one. Mappings can be listed, edited (columns, format, and for files with no
+header row the names) and deleted; imports made with one keep a nullable link to it.
+Why: Your answers to the plan (map files with no header row and name their columns; editable
+mappings). Statements are never written to disk, so the file has to come back with the
+mapping. Hashing the header keeps column names out of an index while still matching. Amount
+style is a dropdown, not radios, because several files' mapping forms share the upload page's
+form, where same-named radios act as one group (found in the browser check).
+Alternatives: refusing files with no header row; delete-only mappings; storing the file
+temporarily between steps (breaks the in-memory rule); matching by a plain SHA-256 of the
+header; letting a saved mapping win over the built-in layouts.

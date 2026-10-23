@@ -25,6 +25,13 @@
         {{ form.file.label_tag }} {{ form.file }}
         <small>{{ form.file.help_text }}</small>
       </div>
+      {% if mapping_form %}
+        <section>
+          <h2>Map this file's columns</h2>
+          <p role="alert">We don't recognise this file's layout yet. Say which column is which, then pick the same file again: it isn't kept between steps. Files in this layout are read the same way from now on.</p>
+          {% include "imports/partials/mapping_fields.html" %}
+        </section>
+      {% endif %}
       <template x-if="several">
         <table>
           <thead>
@@ -48,6 +55,17 @@
           </tbody>
         </table>
       </template>
+      <template x-if="several">
+        <div>
+          <template x-for="item in files" x-bind:key="item.key">
+            <section x-show="item.mappingHtml" x-bind:data-panel="item.panel">
+              <h2>Map the columns of <span x-text="item.name"></span></h2>
+              <p>Files in this layout are read the same way from now on.</p>
+              <div data-mapping-fields></div>
+            </section>
+          </template>
+        </div>
+      </template>
       <p role="alert" x-show="error" x-text="error"></p>
       <template x-if="reviewUrl">
         <p><a x-bind:href="reviewUrl">Review the files that uploaded</a></p>
@@ -57,5 +75,5 @@
   {% else %}
     <p><a href="{% url 'account_create' %}">Add an account</a> first, then import its statements.</p>
   {% endif %}
-  <p><a href="{% url 'import_list' %}">Cancel</a></p>
+  <p><a href="{% url 'column_mapping_list' %}">Your column mappings</a> · <a href="{% url 'import_list' %}">Cancel</a></p>
 {% endblock %}

@@ -75,6 +75,33 @@ def make_batch(owner):
     )
 
 
+def make_mapping(owner):
+    from apps.imports.models import ColumnMapping
+
+    mapping = ColumnMapping(
+        user=owner,
+        header_hash="0" * 64,
+        column_count=3,
+        date_column=0,
+        date_format="%Y-%m-%d",
+        description_column=1,
+        amount_style="negative_out",
+        amount_column=2,
+    )
+    mapping.names = ["Date", "Details", "Amount"]
+    mapping.save()
+    return mapping
+
+
+MAPPING_POST = {
+    "map-date_column": "1",
+    "map-date_format": "%Y%m%d",
+    "map-description_column": "0",
+    "map-amount_style": "positive_out",
+    "map-amount_column": "2",
+}
+
+
 def make_group_with_batch(owner):
     return make_batch(owner).group
 
@@ -113,6 +140,8 @@ CASES: dict[str, Case] = {
     "import_detail": Case(make_committed_batch),
     "import_discard": Case(make_batch),
     "import_undo": Case(make_committed_batch),
+    "column_mapping_update": Case(make_mapping, post_data=MAPPING_POST),
+    "column_mapping_delete": Case(make_mapping),
 }
 
 # Routes with no owned object in the URL, and why.
@@ -129,6 +158,7 @@ EXEMPT_ROUTES = {
     "import_list": "lists request.user's imports only (apps/imports/tests/test_views.py)",
     "import_upload": "imports into one of request.user's accounts (imports/tests/test_views.py)",
     "import_upload_file": "the same, in JSON; the group must be request.user's (test_views.py)",
+    "column_mapping_list": "lists request.user's mappings only (imports/tests/test_mappings.py)",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

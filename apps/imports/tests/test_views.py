@@ -64,11 +64,18 @@ def test_upload_into_another_users_account_is_refused(client, bob, chequing, bmo
     assert not ImportBatch.objects.exists()
 
 
-def test_unrecognised_file_shows_an_error(client_alice, chequing):
+def test_unrecognised_file_asks_for_its_columns(client_alice, chequing):
     response = upload(client_alice, chequing, b"Date,Amount\n2026-10-01,1\n")
     assert response.status_code == 200
-    assert "recognise" in str(response.context["form"].errors["file"])
+    assert response.context["mapping_form"].names == ["Date", "Amount"]
+    assert b"recognise this file" in response.content
     assert not ImportBatch.objects.exists()
+
+
+def test_unmappable_file_shows_an_error(client_alice, chequing):
+    response = upload(client_alice, chequing, b"just a title\n")
+    assert response.status_code == 200
+    assert "recognise" in str(response.context["form"].errors["file"])
 
 
 def test_files_over_4mb_are_refused(client_alice, chequing):

@@ -4,7 +4,7 @@
 
 {% block content %}
   <h1>Imports</h1>
-  <p><a href="{% url 'import_upload' %}">Import a statement</a></p>
+  <p><a href="{% url 'import_upload' %}">Import a statement</a> · <a href="{% url 'column_mapping_list' %}">Column mappings</a></p>
 
   {% if object_list %}
     <table>
