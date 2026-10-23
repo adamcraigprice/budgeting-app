@@ -38,6 +38,25 @@ def make_balance(owner):
     )
 
 
+def make_category(owner):
+    from apps.transactions.models import Category
+
+    return Category.objects.create(user=owner, name="Owner's category")
+
+
+def make_transaction(owner):
+    from apps.transactions.models import Transaction
+
+    return Transaction.objects.create(
+        user=owner,
+        account=make_account(owner),
+        date="2026-10-01",
+        amount="-12.50",
+        merchant_name="Pizza Nova",
+        kind="expense",
+    )
+
+
 ACCOUNT_POST = {"name": "taken", "type": "savings", "currency": "CAD", "last4": "9999"}
 
 # Owned-data routes, by URL name. Each new view over user data adds a case here.
@@ -48,6 +67,18 @@ CASES: dict[str, Case] = {
     # apps/banking/tests/test_views.py also checks no balance was added.
     "balance_create": Case(make_account, post_data={"date": "2026-10-02", "balance": "1"}),
     "balance_delete": Case(make_balance),
+    "category_update": Case(make_category, post_data={"name": "taken", "kind": "income"}),
+    "category_archive": Case(make_category),
+    "category_delete": Case(make_category),
+    "transaction_detail": Case(make_transaction),
+    "transaction_update": Case(
+        make_transaction, post_data={"date": "2026-10-02", "amount": "1", "direction": "in"}
+    ),
+    "transaction_delete": Case(make_transaction),
+    "transaction_recategorize": Case(make_transaction),
+    "transaction_apply_category": Case(make_transaction),
+    "transaction_transfer": Case(make_transaction),
+    "transaction_unmark_transfer": Case(make_transaction),
 }
 
 # Routes with no owned object in the URL, and why.
@@ -56,6 +87,10 @@ EXEMPT_ROUTES = {
     "accept_invite": "public; takes an invite code, not an owned object",
     "account_list": "lists request.user's accounts only (apps/banking/tests/test_views.py)",
     "account_create": "creates an account for request.user; no owned object in the URL",
+    "category_list": "lists request.user's categories only (apps/transactions/tests/test_views.py)",
+    "category_create": "creates a category for request.user; no owned object in the URL",
+    "transaction_list": "lists request.user's transactions only (transactions/tests/test_views.py)",
+    "transaction_create": "creates a transaction in one of request.user's accounts (test_views.py)",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

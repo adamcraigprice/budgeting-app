@@ -105,3 +105,20 @@ scoped views with GET confirm pages, templates, cross-user cases, tests, checks)
 `apps/banking/` with this task's gotchas. You approved it after the manual accounts task.
 Files: .claude/skills/add-owned-feature/SKILL.md, docs/architecture.md
 Next: Categories and transactions (Milestone 1 task 6).
+
+## 2026-10-23: Categories and transactions
+Changed: New `apps/transactions`: `Category` (kinds, one-level subcategories, palette colour,
+archive; 22 defaults copied to every new user by a signal, `seed_default_categories` for older
+users), `Transaction` (signed amount, merchant_key, encrypted notes and raw description, kind from
+category or sign, transfer pair) and `MerchantRule` (learned on recategorize). Audited services for
+category CRUD/archive/delete-with-move, manual transactions, recategorize + apply to others, and
+mark/unmark transfers with an optional linked half. Pages: categories list/add/edit/archive/delete;
+transactions list with filters, per-currency totals, pagination and an htmx category dropdown per
+row, add/edit (spent/received), detail, delete, transfer pages. Core and banking tests now count
+only their own audit events, since new users get audited categories. 214 tests pass, ruff clean,
+preflight OK, Chromium ran every page and action with no CSP, console or page errors.
+Files: apps/transactions/, templates/transactions/, templates/base.html,
+templates/banking/account_detail.html, config/, tests/test_cross_user_access.py,
+apps/core/tests/test_services.py, apps/banking/tests/test_services.py
+Next: Import pipeline with the BMO CSV parser (Milestone 1 task 7), which needs a BMO sample
+header row (fake data) from you.

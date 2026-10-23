@@ -1,0 +1,340 @@
+from decimal import Decimal
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.banking import services as banking
+from apps.core.audit import Actor
+from apps.transactions import services
+from apps.transactions.models import Category, MerchantRule, Transaction
+
+from .conftest import add, category
+
+
+@pytest.fixture
+def signed_in(client, alice):
+    client.force_login(alice)
+    return client
+
+
+# --- Categories ---
+
+
+def test_category_list_shows_only_mine(signed_in, alice, bob):
+    services.create_category(Actor.for_user(bob), name="Bob's hobby")
+    services.create_category(Actor.for_user(alice), name="Coffee", parent=category(alice, "Dining"))
+    page = signed_in.get(reverse("category_list")).content.decode()
+    assert "Groceries" in page and "↳ Coffee" in page
+    assert "Bob&#x27;s hobby" not in page
+    assert page.index("Expense") < page.index("Income") < page.index("Transfer")
+
+
+def test_create_category(signed_in, alice):
+    response = signed_in.post(
+        reverse("category_create"),
+        {
+            "name": "Coffee",
+            "kind": "expense",
+            "parent": category(alice, "Dining").pk,
+            "color": "amber",
+        },
+    )
+    assert response.status_code == 302
+    coffee = Category.objects.get(user=alice, name="Coffee")
+    assert (coffee.parent.name, coffee.color) == ("Dining", "amber")
+
+
+def test_create_category_shows_a_duplicate_name(signed_in, alice):
+    response = signed_in.post(
+        reverse("category_create"), {"name": "dining", "kind": "expense", "color": "slate"}
+    )
+    assert response.status_code == 200
+    assert "already have a category" in response.content.decode()
+
+
+def test_parent_choices_are_mine_and_top_level(signed_in, alice, bob):
+    response = signed_in.post(
+        reverse("category_create"),
+        {"name": "Sneaky", "kind": "expense", "parent": category(bob, "Dining").pk},
+    )
+    assert response.status_code == 200
+    assert not Category.objects.filter(name="Sneaky").exists()
+
+
+def test_edit_category_kind_locked_with_transactions(signed_in, alice, chequing):
+    dining = category(alice, "Dining")
+    add(alice, chequing, category=dining)
+    response = signed_in.post(
+        reverse("category_update", args=[dining.pk]),
+        {"name": "Eating out", "kind": "income", "color": "orange"},
+    )
+    assert "kind can&#x27;t change" in response.content.decode()
+    response = signed_in.post(
+        reverse("category_update", args=[dining.pk]),
+        {"name": "Eating out", "kind": "expense", "color": "orange"},
+    )
+    assert response.status_code == 302
+    dining.refresh_from_db()
+    assert dining.name == "Eating out"
+
+
+def test_archive_and_restore_category(signed_in, alice):
+    dining = category(alice, "Dining")
+    url = reverse("category_archive", args=[dining.pk])
+    assert "Archive Dining?" in signed_in.get(url).content.decode()
+    signed_in.post(url)
+    dining.refresh_from_db()
+    assert dining.archived
+    signed_in.post(url)
+    dining.refresh_from_db()
+    assert not dining.archived
+
+
+def test_delete_category_moves_its_transactions(signed_in, alice, chequing):
+    dining, shopping = category(alice, "Dining"), category(alice, "Shopping")
+    transaction = add(alice, chequing, category=dining)
+    url = reverse("category_delete", args=[dining.pk])
+    assert "1 transaction." in signed_in.get(url).content.decode()
+    response = signed_in.post(url, {"move_to": shopping.pk})
+    assert response.status_code == 302
+    transaction.refresh_from_db()
+    assert transaction.category == shopping
+
+
+def test_delete_category_cannot_move_to_another_users(signed_in, alice, bob, chequing):
+    dining = category(alice, "Dining")
+    add(alice, chequing, category=dining)
+    response = signed_in.post(
+        reverse("category_delete", args=[dining.pk]), {"move_to": category(bob, "Dining").pk}
+    )
+    assert response.status_code == 200
+    assert Category.objects.filter(pk=dining.pk).exists()
+
+
+# --- Transactions ---
+
+
+def test_list_shows_only_mine_with_totals(signed_in, alice, bob, chequing):
+    add(alice, chequing, "Pizza Nova", "-12.50")
+    add(alice, chequing, "Employer", "1000.00")
+    bobs = banking.create_account(Actor.for_user(bob), name="Bob's", type="chequing")
+    add(bob, bobs, "Bob's lunch")
+    page = signed_in.get(reverse("transaction_list")).content.decode()
+    assert "Pizza Nova" in page and "Employer" in page and "Bob&#x27;s lunch" not in page
+    assert "2 transactions in CAD, net 987.50 CAD" in page
+
+
+def test_list_filters(signed_in, alice, chequing, visa):
+    dining = category(alice, "Dining")
+    coffee = services.create_category(Actor.for_user(alice), name="Coffee", parent=dining)
+    add(alice, chequing, "Pizza Nova", day=1, category=dining)
+    add(alice, visa, "Balzac's", day=5, category=coffee)
+    add(alice, chequing, "Mystery", day=9)
+    add(alice, chequing, "Employer", "500.00", day=15)
+    url = reverse("transaction_list")
+
+    def merchants(**params):
+        response = signed_in.get(url, params)
+        return {t.merchant_name for t in response.context["object_list"]}
+
+    assert merchants(category=dining.pk) == {"Pizza Nova", "Balzac's"}
+    assert merchants(category="none") == {"Mystery", "Employer"}
+    assert merchants(account=visa.pk) == {"Balzac's"}
+    assert merchants(kind="income") == {"Employer"}
+    assert merchants(start="2026-10-05", end="2026-10-09") == {"Balzac's", "Mystery"}
+    assert merchants(q="nova") == {"Pizza Nova"}
+    assert merchants(account="not-a-uuid") == {"Pizza Nova", "Balzac's", "Mystery", "Employer"}
+
+
+def test_list_paginates_and_keeps_filters(signed_in, alice, chequing):
+    for day in range(1, 29):
+        add(alice, chequing, day=day)
+        add(alice, chequing, day=day)
+    page = signed_in.get(reverse("transaction_list"), {"q": "pizza"}).content.decode()
+    assert "Page 1 of 2" in page and "?q=pizza&amp;page=2" in page
+
+
+def test_create_transaction_spent_and_received(signed_in, alice, chequing):
+    url = reverse("transaction_create")
+    assert signed_in.get(url).context["form"].initial["date"] == timezone.localdate()
+    assert (
+        signed_in.get(url, {"account": chequing.pk}).context["form"].initial["account"] == chequing
+    )
+    data = {"account": chequing.pk, "date": "2026-10-03", "merchant_name": "Loblaws"}
+    response = signed_in.post(url, {**data, "direction": "out", "amount": "84.10"})
+    assert response.status_code == 302
+    signed_in.post(url, {**data, "merchant_name": "Mom", "direction": "in", "amount": "50"})
+    amounts = dict(Transaction.objects.values_list("merchant_name", "amount"))
+    assert amounts == {"Loblaws": Decimal("-84.10"), "Mom": Decimal("50.00")}
+
+
+@pytest.mark.parametrize("amount", ["0", "-5"])
+def test_create_needs_a_positive_amount(signed_in, chequing, amount):
+    response = signed_in.post(
+        reverse("transaction_create"),
+        {
+            "account": chequing.pk,
+            "date": "2026-10-03",
+            "merchant_name": "X",
+            "direction": "out",
+            "amount": amount,
+        },
+    )
+    assert response.status_code == 200 and "above zero" in response.content.decode()
+    assert not Transaction.objects.exists()
+
+
+def test_create_rejects_another_users_account_or_category(signed_in, bob):
+    bobs = banking.create_account(Actor.for_user(bob), name="Bob's", type="chequing")
+    data = {"date": "2026-10-03", "merchant_name": "X", "direction": "out", "amount": "1"}
+    response = signed_in.post(reverse("transaction_create"), {**data, "account": bobs.pk})
+    assert response.status_code == 200 and "account" in response.context["form"].errors
+    assert not Transaction.objects.exists()
+
+
+def test_create_rejects_another_users_category(signed_in, bob, chequing):
+    data = {"date": "2026-10-03", "merchant_name": "X", "direction": "out", "amount": "1"}
+    response = signed_in.post(
+        reverse("transaction_create"),
+        {**data, "account": chequing.pk, "category": category(bob, "Dining").pk},
+    )
+    assert "category" in response.context["form"].errors
+    assert not Transaction.objects.exists()
+
+
+def test_create_rejects_a_card_number_in_the_merchant(signed_in, chequing):
+    response = signed_in.post(
+        reverse("transaction_create"),
+        {
+            "account": chequing.pk,
+            "date": "2026-10-03",
+            "merchant_name": "Visa 4520123456789012",
+            "direction": "out",
+            "amount": "1",
+        },
+    )
+    assert "account or card numbers" in response.content.decode()
+    assert not Transaction.objects.exists()
+
+
+def test_edit_keeps_the_sign_choice(signed_in, alice, chequing):
+    transaction = add(alice, chequing, "Pizza Nova", "-12.50")
+    url = reverse("transaction_update", args=[transaction.pk])
+    form = signed_in.get(url).context["form"]
+    assert (form.initial["amount"], form.initial["direction"]) == (Decimal("12.50"), "out")
+    response = signed_in.post(
+        url,
+        {
+            "account": chequing.pk,
+            "date": "2026-10-01",
+            "merchant_name": "Pizza Nova",
+            "direction": "in",
+            "amount": "12.50",
+            "category": category(alice, "Refunds").pk,
+        },
+    )
+    assert response.status_code == 302
+    transaction.refresh_from_db()
+    assert (transaction.amount, transaction.kind) == (Decimal("12.50"), "income")
+
+
+def test_imported_rows_get_the_short_form(signed_in, alice, chequing):
+    transaction = add(alice, chequing)
+    Transaction.objects.filter(pk=transaction.pk).update(source="import")
+    url = reverse("transaction_update", args=[transaction.pk])
+    form = signed_in.get(url).context["form"]
+    assert set(form.fields) == {"merchant_name", "category", "notes"}
+    signed_in.post(url, {"merchant_name": "Pizza Nova Queen", "amount": "-999"})
+    transaction.refresh_from_db()
+    assert (transaction.merchant_name, transaction.amount) == (
+        "Pizza Nova Queen",
+        Decimal("-12.50"),
+    )
+    assert "Delete" not in signed_in.get(transaction.get_absolute_url()).content.decode()
+
+
+def test_detail_and_delete(signed_in, alice, chequing):
+    transaction = add(alice, chequing, notes="Team lunch")
+    page = signed_in.get(transaction.get_absolute_url()).content.decode()
+    assert "Team lunch" in page and "-12.50 CAD" in page
+    url = reverse("transaction_delete", args=[transaction.pk])
+    assert signed_in.post(url).url == reverse("transaction_list")
+    assert not Transaction.objects.exists()
+
+
+def test_htmx_recategorize_returns_the_row_and_offers_the_others(signed_in, alice, chequing):
+    first = add(alice, chequing, "Costco")
+    add(alice, chequing, "Costco")
+    groceries = category(alice, "Groceries")
+    response = signed_in.post(
+        reverse("transaction_recategorize", args=[first.pk]),
+        {"category": groceries.pk, "next": "/transactions/?q=costco"},
+        headers={"HX-Request": "true"},
+    )
+    row = response.content.decode()
+    assert row.startswith("<tr") and f'value="{groceries.pk}" selected' in row
+    assert "Also move 1 other from Costco" in row and 'value="/transactions/?q=costco"' in row
+    assert MerchantRule.objects.get(user=alice).category == groceries
+
+    response = signed_in.post(
+        reverse("transaction_apply_category", args=[first.pk]), {"next": "/transactions/?q=costco"}
+    )
+    assert response.url == "/transactions/?q=costco"
+    assert set(Transaction.objects.values_list("category", flat=True)) == {groceries.pk}
+
+
+def test_recategorize_without_htmx(signed_in, alice, chequing):
+    transaction = add(alice, chequing)
+    url = reverse("transaction_recategorize", args=[transaction.pk])
+    assert signed_in.get(url).status_code == 200
+    response = signed_in.post(url, {"category": category(alice, "Dining").pk})
+    assert response.url == transaction.get_absolute_url()
+
+
+def test_recategorize_refuses_another_users_category(signed_in, alice, bob, chequing):
+    transaction = add(alice, chequing)
+    response = signed_in.post(
+        reverse("transaction_recategorize", args=[transaction.pk]),
+        {"category": category(bob, "Dining").pk},
+    )
+    assert response.status_code == 200
+    transaction.refresh_from_db()
+    assert transaction.category is None
+
+
+def test_next_must_stay_on_this_site(signed_in, alice, chequing):
+    transaction = add(alice, chequing)
+    response = signed_in.post(
+        reverse("transaction_recategorize", args=[transaction.pk]),
+        {"category": "", "next": "https://evil.example/"},
+    )
+    assert response.url == transaction.get_absolute_url()
+
+
+def test_mark_and_unmark_transfer_pages(signed_in, alice, chequing, visa):
+    payment = add(alice, chequing, "Visa payment", "-500.00", day=10)
+    received = add(alice, visa, "Payment received", "500.00", day=11)
+    url = reverse("transaction_transfer", args=[payment.pk])
+    assert "Payment received" in signed_in.get(url).content.decode()
+    assert signed_in.post(url, {"pair": received.pk}).url == payment.get_absolute_url()
+    received.refresh_from_db()
+    assert received.transfer_pair == payment
+    page = signed_in.get(payment.get_absolute_url()).content.decode()
+    assert "Other half" in page and "Not a transfer" in page
+
+    signed_in.post(reverse("transaction_unmark_transfer", args=[payment.pk]))
+    payment.refresh_from_db()
+    assert (payment.kind, payment.transfer_pair) == ("expense", None)
+
+
+def test_transfer_pair_must_be_a_candidate(signed_in, alice, bob, chequing):
+    payment = add(alice, chequing, "Visa payment", "-500.00")
+    bobs = banking.create_account(Actor.for_user(bob), name="Bob's", type="chequing")
+    bob_half = add(bob, bobs, "Payment", "500.00")
+    response = signed_in.post(
+        reverse("transaction_transfer", args=[payment.pk]), {"pair": bob_half.pk}
+    )
+    assert response.status_code == 200
+    bob_half.refresh_from_db()
+    assert bob_half.transfer_pair is None and bob_half.kind == "income"

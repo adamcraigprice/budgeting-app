@@ -20,7 +20,7 @@ def new_account(user, **fields):
 def test_create_audits_without_the_name(alice):
     account = new_account(alice, name="J. Smith joint", last4="1234", currency="USD")
     assert (account.user, account.currency, account.source) == (alice, "USD", "manual")
-    event = AuditEvent.objects.get()
+    event = AuditEvent.objects.get(object_type="banking.account")
     assert (event.action, event.object_type) == ("create", "banking.account")
     assert event.changes["name"] == {"changed": True}
     assert "Smith" not in json.dumps(event.changes) and "1234" not in json.dumps(event.changes)

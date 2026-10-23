@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}{% if category.archived %}Restore{% else %}Archive{% endif %} {{ category.name }} · Budget{% endblock %}
+
+{% block content %}
+  {% if category.archived %}
+    <h1>Restore {{ category.name }}?</h1>
+    <p>You'll be able to pick it for transactions again.</p>
+  {% else %}
+    <h1>Archive {{ category.name }}?</h1>
+    <p>It leaves the category pickers, and merchant rules stop using it. Its transactions keep it. You can restore it later.</p>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <button type="submit">{% if category.archived %}Restore{% else %}Archive{% endif %}</button>
+  </form>
+  <p><a href="{% url 'category_list' %}">Cancel</a></p>
+{% endblock %}

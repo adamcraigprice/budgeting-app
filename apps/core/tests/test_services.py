@@ -10,12 +10,17 @@ from apps.core.models import AuditEvent
 from tests.testapp.models import Note
 
 
+def note_events():
+    """New users also get audited default categories; these tests look at Note writes only."""
+    return AuditEvent.objects.filter(object_type="testapp.note")
+
+
 def test_create_saves_and_audits_without_sensitive_values(alice):
     note = services.create(
         Actor.for_user(alice), Note, title="t", amount=Decimal("12.34"), body="J. Smith"
     )
     assert note.user == alice
-    event = AuditEvent.objects.get()
+    event = note_events().get()
     assert (event.user, event.actor_type, event.action) == (alice, "user", "create")
     assert (event.object_type, event.object_id) == ("testapp.note", str(note.pk))
     assert event.changes == {
@@ -29,15 +34,15 @@ def test_create_saves_and_audits_without_sensitive_values(alice):
 def test_system_actor_writes_for_a_named_user(alice):
     note = services.create(Actor.system(), Note, user=alice, title="t")
     assert note.user == alice
-    assert AuditEvent.objects.get().actor_type == "system"
+    assert note_events().get().actor_type == "system"
 
 
 def test_update_records_only_changes_and_skips_no_ops(alice):
     note = services.create(Actor.for_user(alice), Note, title="t", body="a")
     services.update(Actor.for_user(alice), note, title="t", body="a")
-    assert AuditEvent.objects.filter(action="update").count() == 0
+    assert note_events().filter(action="update").count() == 0
     services.update(Actor.for_user(alice), note, body="b")
-    event = AuditEvent.objects.get(action="update")
+    event = note_events().get(action="update")
     assert event.changes == {"body": {"changed": True}}
     assert Note.objects.get(pk=note.pk).body == "b"
 
@@ -46,7 +51,7 @@ def test_delete_audits_then_removes(alice):
     note = services.create(Actor.for_user(alice), Note, title="t")
     services.delete(Actor.for_user(alice), note)
     assert not Note.objects.filter(pk=note.pk).exists()
-    event = AuditEvent.objects.get(action="delete")
+    event = note_events().get(action="delete")
     assert event.object_id == str(note.pk)
 
 
@@ -61,7 +66,7 @@ def test_a_user_cannot_write_another_users_data(alice, bob):
     with pytest.raises(PermissionDenied):
         services.delete(Actor.for_user(bob), note)
     assert Note.objects.get(pk=note.pk).title == "t"
-    assert AuditEvent.objects.count() == 1
+    assert note_events().count() == 1
 
 
 def test_owner_never_changes_and_invalid_data_is_rejected(alice, bob):
@@ -72,10 +77,10 @@ def test_owner_never_changes_and_invalid_data_is_rejected(alice, bob):
         services.update(Actor.for_user(alice), note, title="x" * 51)
     with pytest.raises(ValidationError):
         services.create(Actor.for_user(alice), Note, title="")
-    assert AuditEvent.objects.count() == 1
+    assert note_events().count() == 1
 
 
 def test_audit_events_are_scoped_like_other_owned_data(alice, bob):
     services.create(Actor.for_user(alice), Note, title="t")
-    assert AuditEvent.objects.for_user(bob).count() == 0
-    assert AuditEvent.objects.for_user(alice).count() == 1
+    assert note_events().for_user(bob).count() == 0
+    assert note_events().for_user(alice).count() == 1

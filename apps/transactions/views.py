@@ -1,0 +1,344 @@
+import uuid
+
+from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db.models import Count, Sum
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.generic import DeleteView, DetailView, FormView, ListView, UpdateView
+from django.views.generic.detail import SingleObjectMixin
+
+from apps.banking.models import Account
+from apps.core.audit import Actor
+from apps.core.views import OwnedObjectMixin
+
+from . import services
+from .forms import (
+    CategoryDeleteForm,
+    CategoryForm,
+    RecategorizeForm,
+    SyncedTransactionForm,
+    TransactionFilterForm,
+    TransactionForm,
+    TransferForm,
+    category_choices,
+)
+from .models import Category, CategoryKind, Transaction, transfer_candidates
+
+
+def safe_next(request, default):
+    """The `next` field from a POST, if it points back into this site."""
+    target = request.POST.get("next") or request.GET.get("next")
+    if target and url_has_allowed_host_and_scheme(
+        target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return target
+    return default
+
+
+# --- Categories ---
+
+
+class CategoryList(ListView):
+    template_name = "transactions/category_list.html"
+
+    def get_queryset(self):
+        return (
+            Category.objects.for_user(self.request.user)
+            .in_tree_order()
+            .annotate(transaction_count=Count("transactions"))
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        categories = context["object_list"]
+        context["groups"] = [
+            (label, [c for c in categories if c.kind == kind])
+            for kind, label in CategoryKind.choices
+            if any(c.kind == kind for c in categories)
+        ]
+        return context
+
+
+class CategoryFormMixin:
+    """Saves through the service and shows its errors (a duplicate name, a locked kind)."""
+
+    model = Category
+    form_class = CategoryForm
+    template_name = "transactions/category_form.html"
+
+    def save(self, form):
+        raise NotImplementedError
+
+    def form_valid(self, form):
+        try:
+            category = self.save(form)
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(self.request, f"Saved {category.name}.")
+        return redirect("category_list")
+
+
+class CategoryCreate(CategoryFormMixin, FormView):
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        return {**kwargs, "user": self.request.user, "instance": Category(user=self.request.user)}
+
+    def save(self, form):
+        return services.create_category(Actor.for_user(self.request.user), **form.model_data())
+
+
+class CategoryUpdate(OwnedObjectMixin, CategoryFormMixin, UpdateView):
+    def save(self, form):
+        return services.update_category(
+            Actor.for_user(self.request.user), self.object, **form.model_data()
+        )
+
+
+class CategoryArchive(OwnedObjectMixin, DetailView):
+    """GET confirms, POST toggles: archived categories leave the pickers, not the history."""
+
+    model = Category
+    template_name = "transactions/category_confirm_archive.html"
+
+    def post(self, request, *args, **kwargs):
+        category = self.get_object()
+        services.set_category_archived(
+            Actor.for_user(request.user), category, not category.archived
+        )
+        verb = "Archived" if category.archived else "Restored"
+        messages.success(request, f"{verb} {category.name}.")
+        return redirect("category_list")
+
+
+class CategoryDelete(OwnedObjectMixin, SingleObjectMixin, FormView):
+    model = Category
+    form_class = CategoryDeleteForm
+    template_name = "transactions/category_confirm_delete.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "category": self.object}
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["transaction_count"] = self.object.transactions.count()
+        context["children"] = self.object.children.all()
+        return context
+
+    def form_valid(self, form):
+        services.delete_category(
+            Actor.for_user(self.request.user), self.object, form.cleaned_data["move_to"]
+        )
+        messages.success(self.request, f"Deleted {self.object.name}.")
+        return redirect("category_list")
+
+
+# --- Transactions ---
+
+
+class TransactionList(ListView):
+    template_name = "transactions/transaction_list.html"
+    paginate_by = 50
+
+    def get_queryset(self):
+        self.filter_form = TransactionFilterForm(self.request.GET or None, user=self.request.user)
+        transactions = Transaction.objects.for_user(self.request.user).select_related(
+            "account", "category", "category__parent"
+        )
+        self.filtered = self.filter_form.filter(transactions)
+        return self.filtered
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["filter_form"] = self.filter_form
+        context["totals"] = (
+            self.filtered.order_by("currency")
+            .values("currency")
+            .annotate(total=Sum("amount"), count=Count("id"))
+        )
+        context["categories"] = list(category_choices(self.request.user))
+        context["next"] = self.request.get_full_path()
+        context["has_accounts"] = Account.objects.for_user(self.request.user).exists()
+        return context
+
+
+class TransactionCreate(FormView):
+    form_class = TransactionForm
+    template_name = "transactions/transaction_form.html"
+
+    def get_initial(self):
+        """`?account=<id>` preselects one of the user's accounts (from an account's page)."""
+        initial = super().get_initial()
+        try:
+            account_id = uuid.UUID(self.request.GET.get("account", ""))
+        except ValueError:
+            return initial
+        account = Account.objects.for_user(self.request.user).filter(pk=account_id).first()
+        if account:
+            initial["account"] = account
+        return initial
+
+    def get_form_kwargs(self):
+        user = self.request.user
+        return {**super().get_form_kwargs(), "user": user, "instance": Transaction(user=user)}
+
+    def form_valid(self, form):
+        try:
+            transaction = services.create_transaction(
+                Actor.for_user(self.request.user), **form.model_data()
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(self.request, f"Added {transaction.merchant_name}.")
+        return redirect("transaction_list")
+
+
+class TransactionDetail(OwnedObjectMixin, DetailView):
+    model = Transaction
+
+    def get_queryset(self):
+        return super().get_queryset().select_related("account", "category", "transfer_pair")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["similar_count"] = services.similar_transactions(self.object).count()
+        return context
+
+
+class TransactionUpdate(OwnedObjectMixin, UpdateView):
+    model = Transaction
+    template_name = "transactions/transaction_form.html"
+
+    def get_form_class(self):
+        if self.object.is_editable_in_full:
+            return TransactionForm
+        return SyncedTransactionForm
+
+    def form_valid(self, form):
+        try:
+            services.update_transaction(
+                Actor.for_user(self.request.user), self.object, **form.model_data()
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(self.request, "Transaction saved.")
+        return redirect(self.object)
+
+
+class TransactionDelete(OwnedObjectMixin, DeleteView):
+    model = Transaction
+    template_name = "transactions/transaction_confirm_delete.html"
+
+    def form_valid(self, form):
+        try:
+            services.delete_transaction(Actor.for_user(self.request.user), self.object)
+        except ValidationError as error:
+            messages.error(self.request, error.messages[0])
+            return redirect(self.object)
+        messages.success(self.request, "Transaction deleted.")
+        return redirect("transaction_list")
+
+
+class TransactionRecategorize(OwnedObjectMixin, SingleObjectMixin, FormView):
+    """The category picker on each list row posts here with htmx and gets the row back;
+    without JavaScript, GET shows a small form and POST redirects."""
+
+    model = Transaction
+    form_class = RecategorizeForm
+    template_name = "transactions/transaction_recategorize.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "transaction": self.object}
+
+    def form_valid(self, form):
+        transaction = services.recategorize(
+            Actor.for_user(self.request.user), self.object, form.cleaned_data["category"]
+        )
+        others = services.similar_transactions(transaction).count()
+        if self.request.htmx:
+            return render(
+                self.request,
+                "transactions/partials/transaction_row.html",
+                {
+                    "transaction": transaction,
+                    "categories": list(category_choices(self.request.user)),
+                    "next": safe_next(self.request, reverse("transaction_list")),
+                    "others": others,
+                },
+            )
+        messages.success(self.request, "Category saved.")
+        if others:
+            return redirect("transaction_apply_category", pk=transaction.pk)
+        return redirect(safe_next(self.request, transaction.get_absolute_url()))
+
+
+class TransactionApplyCategory(OwnedObjectMixin, DetailView):
+    """GET confirms, POST gives this transaction's category to the other transactions from the
+    same merchant that the user hasn't categorized themselves."""
+
+    model = Transaction
+    template_name = "transactions/transaction_apply_category.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["others"] = services.similar_transactions(self.object).count()
+        context["next"] = safe_next(self.request, "")
+        return context
+
+    def post(self, request, *args, **kwargs):
+        transaction = self.get_object()
+        count = services.apply_category_to_similar(Actor.for_user(request.user), transaction)
+        messages.success(
+            request,
+            f"Moved {count} transaction{'s' if count != 1 else ''} to {transaction.category}.",
+        )
+        return redirect(safe_next(request, transaction.get_absolute_url()))
+
+
+class TransactionTransfer(OwnedObjectMixin, SingleObjectMixin, FormView):
+    """Marks a transfer between the user's own accounts, optionally linking its other half."""
+
+    model = Transaction
+    form_class = TransferForm
+    template_name = "transactions/transaction_transfer.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "candidates": transfer_candidates(self.object)}
+
+    def form_valid(self, form):
+        try:
+            services.mark_transfer(
+                Actor.for_user(self.request.user), self.object, form.cleaned_data["pair"]
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(self.request, "Marked as a transfer.")
+        return redirect(self.object)
+
+
+class TransactionUnmarkTransfer(OwnedObjectMixin, DetailView):
+    model = Transaction
+    template_name = "transactions/transaction_confirm_unmark_transfer.html"
+
+    def post(self, request, *args, **kwargs):
+        transaction = self.get_object()
+        services.unmark_transfer(Actor.for_user(request.user), transaction)
+        messages.success(request, "No longer a transfer. Pick a category for it.")
+        return redirect(transaction)

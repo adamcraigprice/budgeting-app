@@ -5,8 +5,9 @@ Status: planned design. Built so far: preflight gate and venv setup (scripts/), 
 (settings split, custom User, base template, vendored frontend, pytest + ruff), auth (allauth,
 invites, TOTP, axes, idle timeout, CSP, production hardening), security foundation (encrypted
 field, blind index, key rotation, OwnedModel, scoped mixin and form, AuditEvent + core services,
-cross-user URL test), manual accounts (Account, BalanceSnapshot, pages under /banking/). Update
-each section as roadmap tasks land.
+cross-user URL test), manual accounts (Account, BalanceSnapshot, pages under /banking/),
+categories and transactions (Category with defaults, Transaction, MerchantRule, pages under
+/categories/ and /transactions/). Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -47,8 +48,11 @@ apps/users/        custom User, Invite + services, allauth adapters (invite-only
                    export and delete
 apps/banking/      built: Account, BalanceSnapshot, services, account pages at /banking/.
                    Planned: Security/HoldingSnapshot, net worth, contribution room
-apps/transactions/ Transaction, Category, MerchantRule, merchant cleanup, transfers, dedupe,
-                   recurring detection
+apps/transactions/ built: Category (+ defaults copied to every new user by a post_save signal,
+                   `seed_default_categories` for older users), Transaction, MerchantRule (learned
+                   from recategorizing), manual transfers, pages at /categories/ and
+                   /transactions/ (htmx row recategorize). Planned: merchant cleanup, default
+                   rules, transfer matching, dedupe, recurring detection
 apps/imports/      statement upload, per-bank CSV/PDF parsers, column mapping, ImportBatch/ImportRow
 apps/plaid_sync/   BYO Plaid credentials, Link, cursor sync, webhooks (named so it can't shadow
                    the `plaid` package)
@@ -101,14 +105,19 @@ out. Every amount carries a currency code (CAD or USD).
   positive amount owed. `Account.objects.with_latest_balance()` annotates the newest snapshot. `Security` (ticker, name, type, currency).
   `HoldingSnapshot` (account, date, security, quantity, value, currency). `ContributionRoom`
   (user, tfsa|fhsa|rrsp, year, starting room from CRA, entered by the user).
-- **transactions**: `Category` (user, name, kind expense|income|transfer, parent, color; defaults
-  copied per user at signup). `Transaction` (account, date, amount, currency, raw_description (enc,
-  identifiers stripped before storing), description_hash (blind index), merchant_name (cleaned,
-  plaintext), category, category_source rule|plaid|learned|ai|user, confidence, kind
-  expense|income|transfer|investment, transfer_pair self FK, is_contribution, source
-  plaid|import|manual, plaid_transaction_id, import_batch FK, pending, notes (enc)).
-  `MerchantRule` (user, pattern on cleaned merchant, display name, category, learned from a user
-  correction, a default or an accepted AI suggestion). `MerchantLabel` (user's label for an
+- **transactions**: `Category` (built: name unique per user ignoring case, kind
+  expense|income|transfer, optional parent one level deep with the same kind, color from a fixed
+  10-name palette, archived; 22 defaults copied to every new user, audited as system).
+  `Transaction` (built: account, date, amount (negative is money out), currency copied from the
+  account, merchant_name (cleaned, plaintext, no account numbers), merchant_key (casefolded,
+  spaces collapsed, set on save), raw_description (enc, identifiers stripped before storing; empty
+  for manual rows), description_hash (blind index), category (null is uncategorized),
+  category_source user|learned|rule|plaid|ai, confidence, kind expense|income|transfer|investment
+  (follows the category's kind, or the sign when uncategorized), transfer_pair (one-to-one self,
+  both halves point at each other), source manual|import|plaid, notes (enc)). `import_batch`,
+  `plaid_transaction_id`, `pending` and `is_contribution` arrive with their tasks.
+  `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
+  learned rules exist so far; display name arrives with import intelligence). `MerchantLabel` (user's label for an
   e-transfer counterparty, e.g. "Rent", matched by a blind index of the name, never the name itself).
 - **imports**: `ImportBatch` (user, account, upload group (one review covers a multi-file
   upload), parser used, file SHA-256, status parsed|committed|undone|discarded, row counts).
@@ -186,7 +195,18 @@ Planned patterns get an example file path once they're built.
   User and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
   through allauth (`secure_admin_login`), so 2FA and lockouts apply. Tests:
   `apps/users/tests/test_auth.py`, `test_invites.py`.
-- **Account numbers:** free-text fields users type into (account name, institution, notes) carry
+- **Categorization:** `apps/transactions/services.py`. A category the user picks (on a manual
+  transaction, an edit or the list's htmx dropdown) has source `user`, is never overwritten by rules
+  and teaches the `MerchantRule` for that merchant_key (uncategorizing forgets it). A new row with
+  no category takes the rule's category (source `learned`) unless that category is archived.
+  "Apply to others" moves the merchant's other rows except `user`-sourced ones. Kind always follows
+  the category, and leaving a transfer category unlinks both halves. Marking a transfer uses the
+  user's first transfer category (recreated if deleted) and optionally links an unpaired row with
+  the opposite amount, same currency, another account, within 5 days. Imported and synced rows can
+  only change merchant, category and notes, and are removed by undoing their import. Deleting a
+  category moves its transactions and rules to a chosen category (or uncategorized/forgotten) and
+  makes its subcategories top-level. A category's kind locks once it has transactions.
+- **Account numbers:** free-text fields users type into (account name, institution, notes, merchant names, category names) carry
   `core.validators.no_account_numbers` (rejects 5+ digits in a row or a card number in groups of
   four); last 4 digits get their own encrypted field.
 - **User scoping:** every user-owned model extends `core.models.OwnedModel`; querysets start from

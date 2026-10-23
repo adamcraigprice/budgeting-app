@@ -17,6 +17,8 @@
   </dl>
   <p>
     <a href="{% url 'account_update' account.pk %}">Edit</a>
+    <a href="{% url 'transaction_list' %}?account={{ account.pk }}">Transactions</a>
+    <a href="{% url 'transaction_create' %}?account={{ account.pk }}">Add a transaction</a>
     <a href="{% url 'account_archive' account.pk %}">{% if account.archived %}Restore{% else %}Archive{% endif %}</a>
   </p>
 

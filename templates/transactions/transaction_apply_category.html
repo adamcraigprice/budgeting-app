@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}Move similar transactions · Budget{% endblock %}
+
+{% block content %}
+  {% if others %}
+    <h1>Move {{ others }} other transaction{{ others|pluralize }} to {{ transaction.category }}?</h1>
+    <p>They're from {{ transaction.merchant_name }}. Transactions whose category you set yourself stay as they are.</p>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <button type="submit">Move them</button>
+    </form>
+  {% else %}
+    <h1>Nothing else to move</h1>
+    <p>Your other transactions from {{ transaction.merchant_name }} are already in {{ transaction.category|default:"a category you chose" }}, or you set their category yourself.</p>
+  {% endif %}
+  <p><a href="{{ transaction.get_absolute_url }}">Back to the transaction</a></p>
+{% endblock %}

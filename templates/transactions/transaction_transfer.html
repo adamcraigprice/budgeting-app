@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Mark as a transfer · Budget{% endblock %}
+
+{% block content %}
+  <h1>Mark {{ transaction.merchant_name }} as a transfer</h1>
+  <p>{{ transaction.date }} · {{ transaction.account }} · {{ transaction.amount|money }} {{ transaction.currency }}</p>
+  <p>Transfers between your own accounts (a credit card payment, moving money to savings) don't count as spending or income.</p>
+  <form method="post">
+    {% csrf_token %}
+    {% if form.pair.field.queryset.exists %}
+      <p>If its other half is one of these, pick it and both are marked.</p>
+    {% else %}
+      <p>No transaction in another account has the opposite amount within 5 days, so only this one is marked.</p>
+    {% endif %}
+    {{ form.as_div }}
+    <button type="submit">Mark as a transfer</button>
+  </form>
+  <p><a href="{{ transaction.get_absolute_url }}">Cancel</a></p>
+{% endblock %}

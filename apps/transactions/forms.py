@@ -1,0 +1,187 @@
+from django import forms
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.banking.models import Account
+from apps.core.forms import OwnedModelForm
+
+from .models import Category, Transaction, TransactionKind
+
+
+def category_choices(user, current=None):
+    """The user's active categories in tree order, plus `current` even if it's archived."""
+    keep = Q(archived=False) | Q(pk=getattr(current, "pk", None))
+    return Category.objects.for_user(user).filter(keep).in_tree_order()
+
+
+class CategoryForm(OwnedModelForm):
+    class Meta:
+        model = Category
+        fields = ["name", "kind", "parent", "color"]
+        widgets = {"name": forms.TextInput}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        parents = Category.objects.for_user(self.user).filter(parent=None, archived=False)
+        if not self.instance._state.adding:
+            parents = parents.exclude(pk=self.instance.pk)
+        self.fields["parent"].queryset = parents.order_by("name")
+        self.fields["parent"].empty_label = "None (top level)"
+
+
+class CategoryDeleteForm(forms.Form):
+    move_to = forms.ModelChoiceField(
+        queryset=Category.objects.none(),
+        required=False,
+        empty_label="Leave them uncategorized",
+        label="Move its transactions to",
+    )
+
+    def __init__(self, *args, category, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["move_to"].queryset = category_choices(category.user).exclude(pk=category.pk)
+
+
+class TransactionForm(OwnedModelForm):
+    """The amount is entered as a positive number plus spent/received, and stored signed."""
+
+    direction = forms.ChoiceField(
+        choices=[("out", "Spent (money out)"), ("in", "Received (money in)")],
+        widget=forms.RadioSelect,
+        initial="out",
+    )
+
+    class Meta:
+        model = Transaction
+        fields = ["account", "date", "merchant_name", "amount", "category", "notes"]
+        widgets = {
+            "date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 3}),
+        }
+        help_texts = {"merchant_name": "Who you paid or who paid you."}
+
+    field_order = ["account", "date", "merchant_name", "direction", "amount", "category", "notes"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        instance = self.instance
+        accounts = Account.objects.for_user(self.user).filter(
+            Q(archived=False) | Q(pk=instance.account_id)
+        )
+        self.fields["account"].queryset = accounts
+        self.fields["category"].queryset = category_choices(self.user, instance.category)
+        self.fields["category"].empty_label = "Uncategorized"
+        self.fields["amount"].widget.attrs["min"] = "0.01"
+        self.fields["amount"].help_text = "Without a sign; pick spent or received above."
+        if not instance._state.adding:
+            self.initial["amount"] = abs(instance.amount)
+            self.initial["direction"] = "out" if instance.amount < 0 else "in"
+        elif self.initial.get("date") is None:  # model_to_dict gives the new instance's None
+            self.initial["date"] = timezone.localdate()
+
+    def clean(self):
+        cleaned = super().clean()
+        amount, direction = cleaned.get("amount"), cleaned.get("direction")
+        if amount is not None:
+            if amount <= 0:
+                self.add_error("amount", "Enter an amount above zero.")
+            elif direction == "out":
+                cleaned["amount"] = -amount
+        if cleaned.get("account"):
+            # The model checks the currency matches the account; the service copies it.
+            self.instance.currency = cleaned["account"].currency
+        return cleaned
+
+
+class SyncedTransactionForm(OwnedModelForm):
+    """Imported and synced rows: only the merchant, category and notes change."""
+
+    class Meta:
+        model = Transaction
+        fields = ["merchant_name", "category", "notes"]
+        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["category"].queryset = category_choices(self.user, self.instance.category)
+        self.fields["category"].empty_label = "Uncategorized"
+
+
+class RecategorizeForm(forms.Form):
+    category = forms.ModelChoiceField(
+        queryset=Category.objects.none(), required=False, empty_label="Uncategorized"
+    )
+
+    def __init__(self, *args, transaction, **kwargs):
+        super().__init__(*args, **kwargs)
+        field = self.fields["category"]
+        field.queryset = category_choices(transaction.user, transaction.category)
+        field.initial = transaction.category_id
+
+
+class TransferForm(forms.Form):
+    pair = forms.ModelChoiceField(
+        queryset=Transaction.objects.none(),
+        required=False,
+        widget=forms.RadioSelect,
+        empty_label="None of these",
+        label="Its other half",
+    )
+
+    def __init__(self, *args, candidates, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["pair"].queryset = candidates
+        self.fields["pair"].label_from_instance = lambda t: (
+            f"{t.date} · {t.account} · {t.merchant_name} · {t.amount:,} {t.currency}"
+        )
+
+
+UNCATEGORIZED = "none"
+
+
+class TransactionFilterForm(forms.Form):
+    account = forms.ModelChoiceField(
+        queryset=Account.objects.none(), required=False, empty_label="All accounts"
+    )
+    category = forms.ChoiceField(required=False)
+    kind = forms.ChoiceField(choices=[("", "All kinds"), *TransactionKind.choices], required=False)
+    start = forms.DateField(
+        label="From", required=False, widget=forms.DateInput(attrs={"type": "date"})
+    )
+    end = forms.DateField(
+        label="To", required=False, widget=forms.DateInput(attrs={"type": "date"})
+    )
+    q = forms.CharField(label="Merchant", required=False, max_length=100)
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["account"].queryset = Account.objects.for_user(user)
+        self.categories = list(Category.objects.for_user(user).in_tree_order())
+        self.fields["category"].choices = [
+            ("", "All categories"),
+            (UNCATEGORIZED, "Uncategorized"),
+            *((str(c.pk), str(c)) for c in self.categories),
+        ]
+
+    def filter(self, transactions):
+        if not self.is_valid():
+            return transactions
+        data = self.cleaned_data
+        if data["account"]:
+            transactions = transactions.filter(account=data["account"])
+        if data["category"] == UNCATEGORIZED:
+            transactions = transactions.filter(category=None)
+        elif data["category"]:
+            # A parent includes its subcategories.
+            transactions = transactions.filter(
+                Q(category=data["category"]) | Q(category__parent=data["category"])
+            )
+        if data["kind"]:
+            transactions = transactions.filter(kind=data["kind"])
+        if data["start"]:
+            transactions = transactions.filter(date__gte=data["start"])
+        if data["end"]:
+            transactions = transactions.filter(date__lte=data["end"])
+        if data["q"]:
+            transactions = transactions.filter(merchant_name__icontains=data["q"].strip())
+        return transactions
