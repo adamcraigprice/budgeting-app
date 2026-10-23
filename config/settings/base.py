@@ -22,6 +22,10 @@ BLIND_INDEX_KEY = env.str("BLIND_INDEX_KEY")
 DEBUG = False
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 APP_BASE_URL = env.str("APP_BASE_URL", default="http://localhost:8000")
+# Vercel sends it as a Bearer token to /cron/daily/; unset (locally) rejects every request.
+CRON_SECRET = env.str("CRON_SECRET", default="")
+# How long one cron request keeps working, well under Vercel's 300-second function limit.
+CRON_TIME_BUDGET_SECONDS = 240
 
 INSTALLED_APPS = [
     "django.contrib.admin",

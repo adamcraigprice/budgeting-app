@@ -125,6 +125,19 @@ def undo_batch(actor, batch):
     return services.update(actor, batch, status=BatchStatus.UNDONE, undone_at=timezone.now())
 
 
+def purge_stale_batches(actor, user, older_than):
+    """Discards the user's batches still waiting for review that were uploaded before
+    `older_than`, deleting their rows and raw text (the daily cron calls this). Returns how many."""
+    stale = ImportBatch.objects.filter(
+        user=user, status=BatchStatus.PARSED, created_at__lt=older_than
+    )
+    count = 0
+    for batch in stale:
+        discard_batch(actor, batch)
+        count += 1
+    return count
+
+
 def _locked(actor, batch, status, message):
     """The stored batch, locked, after checking who's writing and that it's in `status`, so a
     double-submitted confirm can't import twice."""
