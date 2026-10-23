@@ -4,6 +4,8 @@ import os
 
 os.environ["DJANGO_SECRET_KEY"] = "test-only-secret-key-not-used-anywhere-else"
 os.environ["DATABASE_URL"] = "sqlite://:memory:"
+# Throwaway Fernet key (32 zero bytes), never used outside tests.
+os.environ["FIELD_ENCRYPTION_KEY"] = "A" * 43 + "="
 
 from .base import *  # noqa: E402, F403
 

@@ -3,6 +3,7 @@ import uuid
 import pytest
 from django.contrib.auth import authenticate, get_user_model
 from django.db import IntegrityError
+from django.test import RequestFactory
 
 User = get_user_model()
 
@@ -50,8 +51,10 @@ def test_password_is_hashed_and_login_is_by_email():
     User.objects.create_user(email="carol@example.com", password="pw-123-long-enough")
     user = User.objects.get(email="carol@example.com")
     assert user.password != "pw-123-long-enough"
-    assert authenticate(email="carol@example.com", password="pw-123-long-enough") == user
-    assert authenticate(email="carol@example.com", password="wrong") is None
+    # Axes needs the request to check lockouts, as allauth's login view passes it.
+    request = RequestFactory().post("/accounts/login/")
+    assert authenticate(request, email="carol@example.com", password="pw-123-long-enough") == user
+    assert authenticate(request, email="carol@example.com", password="wrong") is None
 
 
 def test_create_superuser_sets_flags():

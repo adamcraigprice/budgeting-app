@@ -404,3 +404,29 @@ Django 6.1. Vercel serves `application` from wsgi.py, so forgetting the variable
 to DEBUG-capable settings. Generated migrations would fail lint and format on every makemigrations.
 Alternatives: a `Lower("email")` unique constraint (allauth also lowercases, so lowercasing on save
 is enough); `EMAIL_BACKEND` (warns now, removed in Django 2028); pinning every planned package now.
+
+## 2026-10-23: Auth details (refines "Auth: allauth, TOTP, axes, invite-only")
+Decision: django-axes 8.3.1 stays: it works on Django 6.1 in tests. Axes locks out after 5 failures
+per email + IP for 15 minutes; allauth's failed-login limit is reduced to per IP only (10/min).
+Email verification is mandatory. Invites aren't tied to an email: opening the link stores the
+invite in the session, signup is open only while that invite is usable, and redeeming is a
+conditional update in the same transaction as the new user. `LoginRequiredMiddleware` makes every
+view private unless marked `@login_not_required`. The admin login is wrapped in allauth's
+`secure_admin_login`, and `apps.users` (last in INSTALLED_APPS) unregisters every admin model but
+User and Invite. Production email is SMTP from a required `EMAIL_URL`; lockouts and rate limits read
+the client IP from `X-Real-IP` in production.
+Why: Your approval of the plan. allauth's default per-email limit would let a stranger lock you out
+from everywhere. A forgotten `@login_required` is a data leak, a forgotten exemption is only a
+redirect. Django's admin login would skip 2FA. Django 6.1's `check --deploy` fails on a console
+mailer. Vercel overwrites `X-Real-IP`, so it can't be spoofed (to confirm in Milestone 6).
+Alternatives: allauth rate limits only; invites bound to an email; `@login_required` per view;
+optional email verification.
+
+## 2026-10-23: MFA secrets encrypted with core.crypto
+Decision: allauth stores TOTP secrets and recovery-code seeds unencrypted unless its MFA adapter
+encrypts them, so `EncryptedMFAAdapter` uses a new `apps/core/crypto.py` (MultiFernet over
+`FIELD_ENCRYPTION_KEY`, first key encrypts). `cryptography` 50.0.2 is pinned now, and
+`FIELD_ENCRYPTION_KEY` is required by base settings. The Security foundation's encrypted field and
+key rotation command build on the same helpers, and rotation must re-encrypt MFA data too.
+Why: A TOTP secret in a database dump is a working second factor.
+Alternatives: waiting for the Security foundation task (secrets stored in plaintext until then).

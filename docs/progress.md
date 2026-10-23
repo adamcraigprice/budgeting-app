@@ -50,3 +50,17 @@ Files: requirements.txt, pyproject.toml, manage.py, config/, apps/users/, apps/c
 templates/, static/vendor/, scripts/vendor_assets.sh, tests/test_smoke.py
 Next: Auth (Milestone 1 task 3): allauth, invites, TOTP, axes on Django 6.1, idle timeout, admin
 limited to users and invites, production HTTPS/cookie/HSTS/CSP settings.
+
+## 2026-10-23: Auth
+Changed: allauth email login with mandatory verification, invite-only signup (`Invite` stores a
+code hash; `/invite/<code>/` opens signup for that session; `create_invite` prints a link), TOTP +
+recovery codes with secrets encrypted by a new `core.crypto` (MultiFernet), django-axes 8.3.1
+(works on Django 6.1: 5 failures per email + IP, 15-minute lockout) behind allauth's per-IP limit,
+30-minute idle timeout, login required by default, Django's CSP everywhere, admin limited to users
+and invites behind allauth's login, production HTTPS/cookie/HSTS and SMTP-from-EMAIL_URL settings.
+60 tests pass, `check --deploy` passes with no warnings, and Chromium ran invite to signup to
+email confirm to TOTP setup to TOTP sign-in plus the admin with no CSP violations.
+Files: requirements.txt, config/settings/, config/urls.py, apps/core/crypto.py, apps/users/
+(models, adapters, services, views, admin, create_invite), templates/, conftest.py, tests
+Next: Security foundation (Milestone 1 task 4). Production now requires APP_BASE_URL, EMAIL_URL
+and DEFAULT_FROM_EMAIL.

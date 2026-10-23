@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+
+{% block title %}Invite not valid · Budget{% endblock %}
+
+{% block content %}
+  <h1>This invite isn't valid</h1>
+  <p>The link has expired, has already been used, or was copied incompletely. Ask for a new one.</p>
+  <p><a href="{% url 'account_login' %}">Sign in</a></p>
+{% endblock %}

@@ -2,8 +2,9 @@
 
 <!-- How the app is built right now. Keep it current: update sections in place when things change. -->
 Status: planned design. Built so far: preflight gate and venv setup (scripts/), project skeleton
-(settings split, custom User, base template, vendored frontend, pytest + ruff). Update each section
-as roadmap tasks land.
+(settings split, custom User, base template, vendored frontend, pytest + ruff), auth (allauth,
+invites, TOTP, axes, idle timeout, CSP, production hardening). Update each section as roadmap
+tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -12,12 +13,13 @@ as roadmap tasks land.
 - Frontend: server-rendered templates + HTMX 2 + Alpine.js (CSP build, `@alpinejs/csp`), Chart.js
   for graphs, all vendored into `static/vendor/` at pinned versions (no CDNs) by
   `scripts/vendor_assets.sh`. Django's built-in CSP.
-- Auth: django-allauth (email login, invite-only signup) + allauth MFA (TOTP + recovery codes),
-  django-axes for login throttling
+- Auth: django-allauth 65.20 (email login, mandatory verification, invite-only signup) + allauth
+  MFA (TOTP + recovery codes), django-axes 8.3 for lockouts (works on Django 6.1)
 - Database: SQLite locally and in cloud sessions. Neon Postgres (free) in production, selected by
   `DATABASE_URL` through dj-database-url, with psycopg 3.
 - Config: django-environ reads environment variables (`.env` locally). `.env.example` is committed.
-- Encryption: `cryptography` (MultiFernet) through a small in-house encrypted field
+- Encryption: `cryptography` (MultiFernet) through `apps/core/crypto.py` (built) and a small
+  in-house encrypted field on top of it (Security foundation task)
 - Hosting: Vercel Hobby, Python runtime (WSGI). WhiteNoise serves static files. One daily Vercel cron.
 - Background work: none. Work runs in requests, the daily cron and Plaid webhooks.
 - Bank data: plaid-python, read-only products (Transactions, Balance, Investments). Sandbox first.
@@ -32,9 +34,11 @@ as roadmap tasks land.
 <!-- The top-level folders and what lives in each. -->
 ```
 config/            settings package (base, local, production, test), urls, wsgi
-apps/core/         encrypted fields + blind index, OwnedModel + scoped mixins, AuditEvent, money and
+apps/core/         crypto (MultiFernet helpers, built), encrypted fields + blind index, OwnedModel + scoped mixins, AuditEvent, money and
                    FX helpers, TimeBudget, cron job registry, the /cron/daily/ endpoint
-apps/users/        custom User, UserSettings, invites, allauth adapters, data export and delete
+apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
+                   MFA, axes username/IP), create_invite command, admin, UserSettings, data
+                   export and delete
 apps/banking/      Account, BalanceSnapshot, Security/HoldingSnapshot, net worth, contribution room
 apps/transactions/ Transaction, Category, MerchantRule, merchant cleanup, transfers, dedupe,
                    recurring detection
@@ -47,12 +51,14 @@ apps/planning/     IncomePeriod, RecurringExpense, Term, net pay estimate (tax t
 apps/insights/     chart JSON endpoints, insight cards, weekly check-ins, monthly summaries
 apps/ai/           gateway, providers/, redaction + scanner, tool schemas, AIProposal, chat,
                    usage caps, task-model routing, evals/
-templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/
+templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
+                   allauth/layouts/base.html puts allauth's pages inside our layout
 static/vendor/     pinned htmx, alpine, chart.js
 tests/             cross-cutting tests: cross-user access matrix, LLM leak tests, import guards
                    (app-level tests live in apps/<app>/tests/)
 scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, installs requirements),
                    vendor_assets.sh (pins and vendors htmx/Alpine/Chart.js from npm)
+conftest.py        clears the cache around every test (allauth rate limits live there)
 manage.py          defaults to config.settings.local
 pyproject.toml     pytest and ruff settings
 docs/              project memory
@@ -71,8 +77,10 @@ out. Every amount carries a currency code (CAD or USD).
 - **users**: `User` (built: custom, UUID primary key, unique email stored lowercase, no username;
   `apps/users/models.py`). `UserSettings` (timezone
   America/Toronto, week start Monday, term_mode, ai_enabled default false, AI provider and per-task
-  model overrides, AI monthly token cap, last check-in and summary dates). `Invite` (hashed code,
-  expiry, used_by).
+  model overrides, AI monthly token cap, last check-in and summary dates). `Invite` (built: UUID,
+  SHA-256 `code_hash` unique, created_by, created_at, expires_at, used_by one-to-one, used_at).
+  allauth adds `EmailAddress` and `Authenticator` (MFA data encrypted by our adapter), axes adds
+  `AccessAttempt`/`AccessLog`.
 - **banking**: `Account` (source plaid|manual, plaid_item FK, plaid_account_id, name (enc), last4
   (enc), notes (enc), type chequing|savings|credit_card|line_of_credit|loan|tfsa|fhsa|rrsp|
   non_registered|other, group cash|registered|non_registered|debt derived from type, currency,
@@ -150,6 +158,20 @@ Planned patterns get an example file path once they're built.
     400/401/403 is FAIL.
   - Once `manage.py` exists: `manage.py check`, `makemigrations --check --dry-run`,
     `migrate --check`.
+- **Auth:** `LoginRequiredMiddleware` makes every view private; a public view needs
+  `@login_not_required` (allauth's own views have it; example: `apps/users/views.py`). Signup is
+  open only when `request.session["invite_id"]` points at a usable invite
+  (`InviteOnlyAccountAdapter` in `apps/users/adapters.py`); `/invite/<code>/` sets it and
+  `services.redeem_invite` marks it used in the same transaction as the new user. Login is email +
+  password, then TOTP or a recovery code when 2FA is on. Axes (`AxesStandaloneBackend` first in
+  `AUTHENTICATION_BACKENDS`) locks an email + IP pair after 5 failures for 15 minutes; it takes the
+  username from allauth's `email` credential and the IP from allauth's resolver, so both honour
+  `ALLAUTH_TRUSTED_CLIENT_IP_HEADER` (`X-Real-IP` in production). allauth's failed-login limit is
+  per IP only. `authenticate()` needs the request (axes). Sessions expire after 30 idle minutes
+  (`SESSION_COOKIE_AGE` + `SESSION_SAVE_EVERY_REQUEST`), with no "remember me". The admin registers
+  User and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
+  through allauth (`secure_admin_login`), so 2FA and lockouts apply. Tests:
+  `apps/users/tests/test_auth.py`, `test_invites.py`.
 - **User scoping:** querysets always start from `Model.objects.for_user(request.user)`. HTML views
   use `OwnedObjectMixin` and DRF views use `OwnedViewSetMixin`, so another user's object returns 404.
   `tests/test_cross_user_access.py` lists every URL pattern. Each one needs a cross-user case (read
@@ -168,6 +190,10 @@ Planned patterns get an example file path once they're built.
   transactions count toward them at the transaction-date rate (until the FX task lands, budgets and
   charts count CAD rows only). USD balances and holdings are shown in USD plus a CAD equivalent, and
   totals are CAD. Registered contributions convert at the contribution-date rate.
+- **CSP:** Django's built-in `ContentSecurityPolicyMiddleware` with `SECURE_CSP` in `base.py`, so
+  dev and tests enforce it too: everything `'self'`, images also `data:` (allauth's TOTP QR code),
+  `object-src`, `base-uri` and `frame-ancestors` `'none'`, no `unsafe-inline` or `unsafe-eval`.
+  Plaid Link's `cdn.plaid.com` gets added in Milestone 2. No inline scripts or `style=` attributes.
 - **Frontend:** full pages extend `templates/base.html` (example: `templates/core/home.html`);
   interactive parts are HTMX partials (`request.htmx` from django-htmx) and Alpine handles small
   client state. Alpine is the CSP build, so attributes hold only simple expressions and any logic
@@ -225,10 +251,14 @@ Planned patterns get an example file path once they're built.
   accepts them, on the import review or one at a time or all at once for saved rows.
 - **Settings and secrets:** `config/settings/{base,local,production,test}.py`, with values only
   from the environment. `base.py` reads `.env` if present (real environment variables win) and
-  requires `DJANGO_SECRET_KEY` and `DATABASE_URL`; `production.py` forces DEBUG off and requires
-  `DJANGO_ALLOWED_HOSTS`; `test.py` sets a throwaway secret and in-memory SQLite, so tests need no
-  keys. `config/wsgi.py` defaults to production settings, `manage.py` to local. Email uses Django
-  6.1's `MAILERS` setting (console for now; `EMAIL_BACKEND` is deprecated). Dev-only Plaid and LLM keys in `.env` are read only by
+  requires `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY` and `DATABASE_URL`; `production.py` forces
+  DEBUG off, requires `DJANGO_ALLOWED_HOSTS`, `APP_BASE_URL` (also the only CSRF trusted origin),
+  `EMAIL_URL` and `DEFAULT_FROM_EMAIL`, and sets HTTPS redirect (trusting `X-Forwarded-Proto`),
+  secure + HttpOnly cookies, HSTS one year with subdomains and preload; `test.py` sets a throwaway
+  secret, Fernet key and in-memory SQLite, so tests need no keys. `tests/test_production_settings.py`
+  runs `check --deploy --fail-level WARNING` with production settings. `config/wsgi.py` defaults to production settings, `manage.py` to local. Email uses Django
+  6.1's `MAILERS` setting (console locally, SMTP built from `EMAIL_URL` in production;
+  `EMAIL_BACKEND` is deprecated). Dev-only Plaid and LLM keys in `.env` are read only by
   `scripts/preflight.sh` and the `seed_dev_credentials` command (refuses to run unless DEBUG), which
   stores them as the dev user's own encrypted keys. The AI eval (DEBUG only) runs through the
   gateway as that user. A test fails if any other code or settings read those variables.
@@ -264,10 +294,12 @@ Planned patterns get an example file path once they're built.
 - `DATABASE_URL`: SQLite locally, Neon pooled URL in production
 - `DIRECT_DATABASE_URL`: production only, Neon direct URL used by migrations
 - `DJANGO_ALLOWED_HOSTS`: production host names
-- `APP_BASE_URL`: public base URL for Plaid webhook URLs, emails and CSRF origins (ngrok URL in dev)
+- `APP_BASE_URL`: public base URL for invite links, Plaid webhook URLs, emails and CSRF origins
+  (ngrok URL in dev; required in production)
 - `CRON_SECRET`: production only; Vercel sends it as a Bearer token to `/cron/daily/`. When it's
   unset (locally), the endpoint rejects every request
-- `EMAIL_URL`, `DEFAULT_FROM_EMAIL`: production SMTP
+- `EMAIL_URL`, `DEFAULT_FROM_EMAIL`: production SMTP (required there), e.g.
+  `smtp+tls://user:password@host:587`
 - `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`: dev only, for the preflight check and seeding
   your own Sandbox credentials
 - `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `ANTHROPIC_API_KEY`: dev only,
