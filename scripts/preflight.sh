@@ -52,7 +52,7 @@ load_env_file() {
   done < .env
 }
 
-REQUIRED=(DJANGO_SECRET_KEY FIELD_ENCRYPTION_KEY DATABASE_URL)
+REQUIRED=(DJANGO_SECRET_KEY FIELD_ENCRYPTION_KEY BLIND_INDEX_KEY DATABASE_URL)
 missing_required() {
   local v out=()
   for v in "${REQUIRED[@]}"; do [ -n "${!v:-}" ] || out+=("$v"); done
@@ -97,6 +97,14 @@ EOF
     pass "FIELD_ENCRYPTION_KEY: $msg"
   else
     fail "FIELD_ENCRYPTION_KEY: $msg"
+  fi
+fi
+
+if [ -n "${BLIND_INDEX_KEY:-}" ]; then
+  if [ "${#BLIND_INDEX_KEY}" -ge 32 ]; then
+    pass "BLIND_INDEX_KEY: at least 32 characters"
+  else
+    fail "BLIND_INDEX_KEY: shorter than 32 characters"
   fi
 fi
 

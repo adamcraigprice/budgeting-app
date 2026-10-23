@@ -3,8 +3,9 @@
 <!-- How the app is built right now. Keep it current: update sections in place when things change. -->
 Status: planned design. Built so far: preflight gate and venv setup (scripts/), project skeleton
 (settings split, custom User, base template, vendored frontend, pytest + ruff), auth (allauth,
-invites, TOTP, axes, idle timeout, CSP, production hardening). Update each section as roadmap
-tasks land.
+invites, TOTP, axes, idle timeout, CSP, production hardening), security foundation (encrypted
+field, blind index, key rotation, OwnedModel, scoped mixin and form, AuditEvent + core services,
+cross-user URL test). Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -18,8 +19,8 @@ tasks land.
 - Database: SQLite locally and in cloud sessions. Neon Postgres (free) in production, selected by
   `DATABASE_URL` through dj-database-url, with psycopg 3.
 - Config: django-environ reads environment variables (`.env` locally). `.env.example` is committed.
-- Encryption: `cryptography` (MultiFernet) through `apps/core/crypto.py` (built) and a small
-  in-house encrypted field on top of it (Security foundation task)
+- Encryption: `cryptography` (MultiFernet) through `apps/core/crypto.py`, with the in-house
+  `EncryptedTextField` and `BlindIndexField` in `apps/core/fields.py` on top of it
 - Hosting: Vercel Hobby, Python runtime (WSGI). WhiteNoise serves static files. One daily Vercel cron.
 - Background work: none. Work runs in requests, the daily cron and Plaid webhooks.
 - Bank data: plaid-python, read-only products (Transactions, Balance, Investments). Sandbox first.
@@ -34,8 +35,11 @@ tasks land.
 <!-- The top-level folders and what lives in each. -->
 ```
 config/            settings package (base, local, production, test), urls, wsgi
-apps/core/         crypto (MultiFernet helpers, built), encrypted fields + blind index, OwnedModel + scoped mixins, AuditEvent, money and
-                   FX helpers, TimeBudget, cron job registry, the /cron/daily/ endpoint
+apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (EncryptedTextField,
+                   BlindIndexField), OwnedModel + AuditEvent, audit (Actor, diffs), services
+                   (audited create/update/delete), OwnedObjectMixin, OwnedModelForm,
+                   rotate_encryption_keys. Planned: money and FX helpers, TimeBudget, cron job
+                   registry, the /cron/daily/ endpoint
 apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
                    MFA, axes username/IP), create_invite command, admin, UserSettings, data
                    export and delete
@@ -56,6 +60,8 @@ templates/         base layout + per-app templates; HTMX partials in templates/<
 static/vendor/     pinned htmx, alpine, chart.js
 tests/             cross-cutting tests: cross-user access matrix, LLM leak tests, import guards
                    (app-level tests live in apps/<app>/tests/)
+tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exercises apps/core;
+                   no migrations, so the test database creates its tables directly
 scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, installs requirements),
                    vendor_assets.sh (pins and vendors htmx/Alpine/Chart.js from npm)
 conftest.py        clears the cache around every test (allauth rate limits live there)
@@ -71,8 +77,10 @@ Every user-owned model extends `OwnedModel` (UUID primary key, `user` FK, create
 (enc) marks an encrypted field. Money is `Decimal` (14 digits, 2 places) and negative means money
 out. Every amount carries a currency code (CAD or USD).
 
-- **core**: `AuditEvent` (user, actor_type user|ai|system, action, object type and id, changed
-  field names with non-sensitive old/new values, proposal FK). `ExchangeRate` (date, USD to CAD
+- **core**: `AuditEvent` (built, an `OwnedModel`: actor_type user|ai|system, action
+  create|update|delete or an app-specific verb, object_type `app.model`, object_id, `changes` JSON
+  `{field: {old, new}}` with encrypted and blind-index fields as `{changed: true}` only; the
+  proposal FK arrives in Milestone 4). `ExchangeRate` (date, USD to CAD
   rate, source "boc"; global, not user-owned).
 - **users**: `User` (built: custom, UUID primary key, unique email stored lowercase, no username;
   `apps/users/models.py`). `UserSettings` (timezone
@@ -145,8 +153,9 @@ Planned patterns get an example file path once they're built.
   - Python 3.12+ (`.venv/bin/python` when present), and venv active or `.venv` present.
   - `.env` present and gitignored. When `.env` is absent (cloud sessions, Vercel): SKIP if the
     required variables are in the environment, FAIL naming the missing ones otherwise.
-  - `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY` and `DATABASE_URL` are set, and every key in
-    `FIELD_ENCRYPTION_KEY` is a valid Fernet key (standard library check, no dependency).
+  - `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY`, `BLIND_INDEX_KEY` and `DATABASE_URL` are set,
+    every key in `FIELD_ENCRYPTION_KEY` is a valid Fernet key (standard library check, no
+    dependency), and `BLIND_INDEX_KEY` has at least 32 characters.
   - Postgres is reachable (TCP connect to the URL's host) if `DATABASE_URL` is postgres; SKIP for
     SQLite.
   - Plaid keys are valid via POST `https://{PLAID_ENV}.plaid.com/institutions/get` (sandbox by
@@ -172,19 +181,35 @@ Planned patterns get an example file path once they're built.
   User and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
   through allauth (`secure_admin_login`), so 2FA and lockouts apply. Tests:
   `apps/users/tests/test_auth.py`, `test_invites.py`.
-- **User scoping:** querysets always start from `Model.objects.for_user(request.user)`. HTML views
-  use `OwnedObjectMixin` and DRF views use `OwnedViewSetMixin`, so another user's object returns 404.
-  `tests/test_cross_user_access.py` lists every URL pattern. Each one needs a cross-user case (read
-  and write as user B against user A's data, expect 404/403 and no change) or an explicit public
-  exemption, so a new endpoint can't skip it.
+- **User scoping:** every user-owned model extends `core.models.OwnedModel`; querysets start from
+  `Model.objects.for_user(request.user)` (anonymous or None gives an empty queryset). Class-based
+  HTML views put `core.views.OwnedObjectMixin` first, so another user's object is a 404 (example:
+  `tests/testapp/views.py`). Forms extend `core.forms.OwnedModelForm(user=...)`, which limits every
+  choice of an OwnedModel to the user's own rows (the mixin passes `user`). DRF views get an
+  `OwnedViewSetMixin` when DRF arrives with the charts task. `tests/test_cross_user_access.py` walks
+  every URL pattern: each needs a `CASES` entry (A opens it with 200; B's GET is 404/403, B's POST
+  404/403/405; A's object unchanged) or an `EXEMPT_ROUTES`/`EXEMPT_INCLUDES` reason, so a new
+  endpoint can't skip it. Unnamed routes fail too.
 - **Services and audit:** all writes go through `apps/<app>/services.py` functions that take an
-  `actor` (user, AI proposal or system) and record an `AuditEvent`. Views, the AI apply step and the
-  cron call services and never save models directly.
-- **Encryption:** `core.fields.EncryptedTextField` uses MultiFernet keys from
-  `FIELD_ENCRYPTION_KEY`, split on commas (the first key encrypts, the rest only decrypt, which
-  allows rotation). Never filter on encrypted fields; use an HMAC blind index (`*_hash`) for
-  equality and dedupe. A management command re-encrypts after a key rotation. The Django admin
-  registers only users and invites, never financial models.
+  `actor` (`core.audit.Actor.for_user(user)` or `Actor.system()`; the AI actor comes with
+  proposals) and wrap `core.services.create/update/delete`. Those validate (`full_clean`), save
+  and record an `AuditEvent` in one transaction; a user actor writing another user's row raises
+  `PermissionDenied`, and the owner can never change. `update` takes its "before" values and owner
+  from the stored row (locked), because a bound ModelForm has already changed the instance, and
+  records nothing when nothing changed. Views pass `form.model_data()` to the service and never call
+  `form.save()` (example: `NoteUpdate` in `tests/testapp/views.py`). Views, the AI apply step and
+  the cron never save models directly.
+- **Encryption:** `core.fields.EncryptedTextField` stores a Fernet token from `core.crypto`
+  (MultiFernet keys from `FIELD_ENCRYPTION_KEY`, split on commas: the first encrypts, the rest only
+  decrypt). Every lookup but `isnull` raises `FieldError`. For equality and dedupe, services store
+  `crypto.blind_index(normalised_value, purpose)` (HMAC-SHA256 under `BLIND_INDEX_KEY`, with a
+  per-field purpose) in a `core.fields.BlindIndexField` named `*_hash`. `BLIND_INDEX_KEY` is never
+  rotated, because some hashes (e-transfer labels) have no stored plaintext to rebuild from.
+  Rotation: put a new key first in `FIELD_ENCRYPTION_KEY`, deploy, run
+  `manage.py rotate_encryption_keys` (re-encrypts every EncryptedTextField plus allauth MFA
+  `secret`/`seed`/`migrated_codes`, in batches; `--dry-run` only checks; a value no key decrypts
+  stops that model without printing it), then drop the old key. The Django admin registers only
+  users and invites, never financial models.
 - **Money:** `Decimal` everywhere, never float. `core.fx.to_cad(amount, currency, date)` converts
   using the Bank of Canada rate on that date, or the nearest earlier one. Budgets are CAD, and USD
   transactions count toward them at the transaction-date rate (until the FX task lands, budgets and
@@ -251,11 +276,12 @@ Planned patterns get an example file path once they're built.
   accepts them, on the import review or one at a time or all at once for saved rows.
 - **Settings and secrets:** `config/settings/{base,local,production,test}.py`, with values only
   from the environment. `base.py` reads `.env` if present (real environment variables win) and
-  requires `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY` and `DATABASE_URL`; `production.py` forces
+  requires `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY`, `BLIND_INDEX_KEY` and `DATABASE_URL`; `production.py` forces
   DEBUG off, requires `DJANGO_ALLOWED_HOSTS`, `APP_BASE_URL` (also the only CSRF trusted origin),
   `EMAIL_URL` and `DEFAULT_FROM_EMAIL`, and sets HTTPS redirect (trusting `X-Forwarded-Proto`),
   secure + HttpOnly cookies, HSTS one year with subdomains and preload; `test.py` sets a throwaway
-  secret, Fernet key and in-memory SQLite, so tests need no keys. `tests/test_production_settings.py`
+  secret, Fernet key, blind-index key and in-memory SQLite, and installs `tests.testapp`, so tests
+  need no keys. `tests/test_production_settings.py`
   runs `check --deploy --fail-level WARNING` with production settings. `config/wsgi.py` defaults to production settings, `manage.py` to local. Email uses Django
   6.1's `MAILERS` setting (console locally, SMTP built from `EMAIL_URL` in production;
   `EMAIL_BACKEND` is deprecated). Dev-only Plaid and LLM keys in `.env` are read only by
@@ -291,6 +317,7 @@ Planned patterns get an example file path once they're built.
 - `DJANGO_SECRET_KEY`: Django signing key
 - `DJANGO_DEBUG`: True only for local development
 - `FIELD_ENCRYPTION_KEY`: Fernet key(s), comma-separated; the first encrypts
+- `BLIND_INDEX_KEY`: HMAC key for blind indexes, 32+ characters, required everywhere, never rotated
 - `DATABASE_URL`: SQLite locally, Neon pooled URL in production
 - `DIRECT_DATABASE_URL`: production only, Neon direct URL used by migrations
 - `DJANGO_ALLOWED_HOSTS`: production host names

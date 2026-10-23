@@ -430,3 +430,19 @@ encrypts them, so `EncryptedMFAAdapter` uses a new `apps/core/crypto.py` (MultiF
 key rotation command build on the same helpers, and rotation must re-encrypt MFA data too.
 Why: A TOTP secret in a database dump is a working second factor.
 Alternatives: waiting for the Security foundation task (secrets stored in plaintext until then).
+
+## 2026-10-23: Blind-index key and security foundation details (refines "Field encryption in-house with MultiFernet")
+Decision: Blind indexes are HMAC-SHA256 under a separate required `BLIND_INDEX_KEY` (32+
+characters) that is never rotated, with a per-field purpose string so equal values in different
+fields don't match. Encrypted fields refuse every lookup but `isnull`. `core.services.update`
+reads the "before" values and the owner from the stored row (locked), and a user actor writing
+another user's row raises `PermissionDenied`. Audit events record encrypted and blind-index fields
+by name only. The cross-user test accepts 405 for a POST to a read-only view. The DRF
+`OwnedViewSetMixin` arrives with DRF in the charts task. Core is tested through a test-settings-only
+app, `tests/testapp`.
+Why: Your approval of the plan. Deriving the HMAC key from `FIELD_ENCRYPTION_KEY` or `SECRET_KEY`
+would break every hash on rotation, and e-transfer labels store only the hash. A bound ModelForm
+changes the instance before the view calls the service, so an in-memory "before" would hide
+every change. Packages arrive with the task that needs them.
+Alternatives: HKDF from the Fernet key; installing DRF now just for the mixin; testing core with
+the first real models (Manual accounts), which would leave this task untested.

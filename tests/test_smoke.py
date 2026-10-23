@@ -62,6 +62,7 @@ def run_with_settings(module, **env_overrides):
         "DJANGO_SETTINGS_MODULE": module,
         "DJANGO_SECRET_KEY": "smoke-test-secret",
         "FIELD_ENCRYPTION_KEY": "A" * 43 + "=",
+        "BLIND_INDEX_KEY": "smoke-test-blind-index-key-0123456789",
         "DATABASE_URL": "sqlite://:memory:",
         "DJANGO_ALLOWED_HOSTS": "example.com",
         "APP_BASE_URL": "https://example.com",
