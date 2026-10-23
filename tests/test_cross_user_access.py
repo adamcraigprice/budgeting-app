@@ -57,6 +57,21 @@ def make_transaction(owner):
     )
 
 
+def make_batch(owner):
+    from apps.imports.models import ImportBatch
+
+    return ImportBatch.objects.create(
+        user=owner, account=make_account(owner), parser="bmo_bank", file_sha256="0" * 64
+    )
+
+
+def make_committed_batch(owner):
+    batch = make_batch(owner)
+    batch.status = "committed"
+    batch.save()
+    return batch
+
+
 ACCOUNT_POST = {"name": "taken", "type": "savings", "currency": "CAD", "last4": "9999"}
 
 # Owned-data routes, by URL name. Each new view over user data adds a case here.
@@ -79,6 +94,10 @@ CASES: dict[str, Case] = {
     "transaction_apply_category": Case(make_transaction),
     "transaction_transfer": Case(make_transaction),
     "transaction_unmark_transfer": Case(make_transaction),
+    # apps/imports/tests/test_services.py also checks B can't confirm, discard or undo.
+    "import_detail": Case(make_batch),
+    "import_discard": Case(make_batch),
+    "import_undo": Case(make_committed_batch),
 }
 
 # Routes with no owned object in the URL, and why.
@@ -91,6 +110,8 @@ EXEMPT_ROUTES = {
     "category_create": "creates a category for request.user; no owned object in the URL",
     "transaction_list": "lists request.user's transactions only (transactions/tests/test_views.py)",
     "transaction_create": "creates a transaction in one of request.user's accounts (test_views.py)",
+    "import_list": "lists request.user's imports only (apps/imports/tests/test_views.py)",
+    "import_upload": "imports into one of request.user's accounts (imports/tests/test_views.py)",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

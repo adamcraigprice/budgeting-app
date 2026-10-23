@@ -130,7 +130,8 @@ class Transaction(OwnedModel):
     """Money in (positive) or out (negative) of an account, in the account's currency.
 
     `kind` follows the category (a transfer category makes a transfer), or the sign when
-    uncategorized. Import batches, Plaid IDs, pending and contributions arrive with their tasks.
+    uncategorized. Imported rows point at their batch, so undoing it deletes them. Plaid IDs,
+    pending and contributions arrive with their tasks.
     """
 
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="transactions")
@@ -155,6 +156,14 @@ class Transaction(OwnedModel):
     )
     source = models.CharField(
         max_length=10, choices=TransactionSource.choices, default=TransactionSource.MANUAL
+    )
+    import_batch = models.ForeignKey(
+        "imports.ImportBatch",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="transactions",
     )
     notes = EncryptedTextField(blank=True, validators=[no_account_numbers])
 

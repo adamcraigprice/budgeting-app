@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}Imports · Budget{% endblock %}
+
+{% block content %}
+  <h1>Imports</h1>
+  <p><a href="{% url 'import_upload' %}">Import a statement</a></p>
+
+  {% if object_list %}
+    <table>
+      <thead>
+        <tr><th>Uploaded</th><th>Account</th><th>Layout</th><th>Dates</th><th>Rows</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for batch in object_list %}
+          <tr>
+            <td><a href="{{ batch.get_absolute_url }}">{{ batch.created_at|date:"Y-m-d H:i" }}</a></td>
+            <td>{{ batch.account }}</td>
+            <td>{{ batch.get_parser_display }}</td>
+            <td>{{ batch.first_date }} to {{ batch.last_date }}</td>
+            <td>{% if batch.status == "committed" %}{{ batch.committed_count }} imported{% else %}{{ batch.row_count }}{% endif %}</td>
+            <td>{{ batch.get_status_display }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>No imports yet.</p>
+  {% endif %}
+{% endblock %}
