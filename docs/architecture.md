@@ -416,3 +416,6 @@ Planned patterns get an example file path once they're built.
 - `add-owned-feature`: build a user-owned data feature (OwnedModel, audited services,
   OwnedModelForm, scoped views with GET confirm pages, cross-user cases, tests, browser check),
   copying `apps/banking/`.
+- `write-migration`: migrate a change to an existing model (nullable field, RunPython backfill
+  with historical models, a separate migration to make it required, drift check, backfill tried
+  on a scratch SQLite DB), copying `apps/imports/migrations/0002-0003`.
