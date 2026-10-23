@@ -22,7 +22,7 @@ and undo, categorize spending, set budgets and see basic charts. All data is enc
 - [x] Categories and transactions: default categories (dining, groceries, rent, transit, subscriptions, travel, shopping, ...) + custom ones, manual transactions, list with filters, recategorize once and it's remembered, mark transfers
 - [x] Import pipeline with the BMO CSV parser: in-memory upload (one file per request), keep only transaction rows, strip identifiers, review, confirm, undo batch (needs a BMO sample header row from me)
 - [x] Daily cron skeleton: /cron/daily/ with a constant-time CRON_SECRET bearer check that rejects every request when CRON_SECRET is unset, job registry, TimeBudget, a first job that purges pending import rows older than 7 days, test that requests without CRON_SECRET are rejected
-- [ ] CIBC and Wealthsimple CSV parsers (chequing, credit card, investment activity), bank detection, multi-file upload into one review (needs sample headers from me)
+- [x] CIBC and Wealthsimple CSV parsers (chequing, credit card, investment activity), bank detection, multi-file upload into one review (needs sample headers from me)
 - [ ] Column-mapping screen for unrecognized CSV layouts, saved per header signature
 - [ ] Import intelligence: basic merchant normalization (e-transfers become "E-transfer (sent/received)", never a plaintext name), rules + learned categories, low-confidence flags, duplicates across overlapping statements and accounts (a file already imported to any account is flagged by its SHA-256), automatic transfer matching
 - [ ] Budgets: per-category budgets (daily/weekly/monthly), progress bars ("$180 of $250 dining this week"), daily/weekly/monthly views; CAD rows only until FX lands in Milestone 2

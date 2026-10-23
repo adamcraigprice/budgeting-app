@@ -10,7 +10,17 @@ IDENTIFIER = re.compile(r"\d{4}(?:[ -]\d{4}){2,}|\d{5,}")
 # BMO's transaction codes: [DN] debit, [CW] withdrawal, [PR] purchase, ...
 BANK_CODE = re.compile(r"\[[A-Z]{2}\]")
 STORE_NUMBER = re.compile(r"#\s*\d+")
+# CIBC chequing descriptions start with the channel and transaction type.
+CIBC_PREFIX = re.compile(
+    r"^(?:point of sale - (?:interac|visa debit) (?:retail purchase|refund)"
+    r"|electronic funds transfer (?:preauthorized debit|pay|deposit)"
+    r"|internet banking (?:internet bill pay|internet transfer)"
+    r"|automated banking machine)\b",
+    re.IGNORECASE,
+)
 E_TRANSFER = re.compile(r"\be[\s-]?(?:transfer|trnsfr|tfr|trf)\b", re.IGNORECASE)
+# Wealthsimple's transfers between people ("Received from Jane Example").
+PERSON_TRANSFER = re.compile(r"^(?:received from|sent to)\s", re.IGNORECASE)
 
 UNKNOWN_MERCHANT = "Unknown"
 
@@ -31,10 +41,14 @@ def is_e_transfer(description):
 
 
 def clean_merchant(description, amount):
-    """A merchant name to show and match rules on. E-transfers never carry the counterparty's
-    name: it stays only in the encrypted raw description."""
+    """A merchant name to show and match rules on. E-transfers and transfers between people
+    never carry the counterparty's name: it stays only in the encrypted raw description."""
+    direction = "sent" if amount < 0 else "received"
     if is_e_transfer(description):
-        return "E-transfer (sent)" if amount < 0 else "E-transfer (received)"
-    text = STORE_NUMBER.sub(" ", BANK_CODE.sub(" ", description))
+        return f"E-transfer ({direction})"
+    if PERSON_TRANSFER.search(description):
+        return f"Transfer ({direction})"
+    text = CIBC_PREFIX.sub(" ", description.strip())
+    text = STORE_NUMBER.sub(" ", BANK_CODE.sub(" ", text))
     text = strip_identifiers(text)[:100].strip()
     return text or UNKNOWN_MERCHANT

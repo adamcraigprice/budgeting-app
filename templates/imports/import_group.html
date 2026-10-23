@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Review import · Budget{% endblock %}
+
+{% block content %}
+  <p><a href="{% url 'import_list' %}">All imports</a></p>
+  <h1>Review import</h1>
+
+  {% if form %}
+    <p>Untick rows you don't want, and change categories if you like. A category you pick here is remembered for that merchant.</p>
+    <p><a href="{% url 'import_upload' %}?group={{ group.pk }}">Add more files to this review</a></p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {% for batch, rows in form.batches %}
+        <section>
+          <h2>{{ batch.get_parser_display }} into {{ batch.account }}</h2>
+          <p>
+            {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} transaction{{ batch.row_count|pluralize }} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
+            · <a href="{% url 'import_discard' batch.pk %}">Discard this file</a>
+          </p>
+          {% if batch.bank_differs_from_account %}
+            <p role="alert">This looks like a {{ batch.bank }} file, but {{ batch.account }} is at {{ batch.account.institution_name }}. Discard it and upload it again if you picked the wrong account.</p>
+          {% endif %}
+          {% if batch.earlier_imports %}
+            <div role="alert">
+              <p>You've uploaded this exact file before:</p>
+              <ul>
+                {% for each in batch.earlier_imports %}
+                  <li><a href="{{ each.get_absolute_url }}">{{ each.created_at|date:"Y-m-d H:i" }} into {{ each.account }}</a> ({{ each.get_status_display|lower }})</li>
+                {% endfor %}
+              </ul>
+              <p>Importing it again would add the same transactions twice.</p>
+            </div>
+          {% endif %}
+          <table>
+            <thead>
+              <tr><th>Import</th><th>Date</th><th>Merchant</th><th>Amount</th><th>Category</th></tr>
+            </thead>
+            <tbody>
+              {% for row, include, category in rows %}
+                <tr>
+                  <td>{{ include }}</td>
+                  <td>{{ row.date }}</td>
+                  <td>{{ row.merchant_name }}{% if row.raw_description and row.raw_description != row.merchant_name %}<br><small>{{ row.raw_description }}</small>{% endif %}</td>
+                  <td>{{ row.amount|money }} {{ batch.account.currency }}</td>
+                  <td>{{ category.errors }}{{ category }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </section>
+      {% endfor %}
+      <button type="submit">Import ticked rows</button>
+    </form>
+  {% else %}
+    <p>Nothing here is waiting for review.</p>
+  {% endif %}
+
+  {% if batches %}
+    <h2>Files in this import</h2>
+    <ul>
+      {% for batch in batches %}
+        <li><a href="{{ batch.get_absolute_url }}">{{ batch.get_parser_display }} into {{ batch.account }}</a>, {{ batch.first_date }} to {{ batch.last_date }}: {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} transaction{{ batch.committed_count|pluralize }}){% endif %}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+{% endblock %}

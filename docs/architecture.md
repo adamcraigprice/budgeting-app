@@ -7,8 +7,8 @@ invites, TOTP, axes, idle timeout, CSP, production hardening), security foundati
 field, blind index, key rotation, OwnedModel, scoped mixin and form, AuditEvent + core services,
 cross-user URL test), manual accounts (Account, BalanceSnapshot, pages under /banking/),
 categories and transactions (Category with defaults, Transaction, MerchantRule, pages under
-/categories/ and /transactions/), the import pipeline (ImportBatch, ImportRow, BMO CSV parsers,
-pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
+/categories/ and /transactions/), the import pipeline (ImportGroup, ImportBatch, ImportRow, BMO,
+CIBC and Wealthsimple CSV parsers, multi-file upload into one review, pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
 import purge). Update each section as roadmap tasks land.
 
 ## Stack
@@ -56,11 +56,13 @@ apps/transactions/ built: Category (+ defaults copied to every new user by a pos
                    from recategorizing), manual transfers, pages at /categories/ and
                    /transactions/ (htmx row recategorize). Planned: merchant cleanup, default
                    rules, transfer matching, dedupe, recurring detection
-apps/imports/      built: ImportBatch/ImportRow, parsers/ (CSVLayout base + BMO bank and credit
-                   card layouts, detection by header), cleaning (identifier stripping, merchant
-                   cleanup, e-transfers), services (create, confirm, discard, undo, purge),
-                   the `purge_stale_imports` cron job (cron.py), pages at /imports/. Planned: CIBC/Wealthsimple parsers, multi-file upload, column
-                   mapping, PDF parsers
+apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout for files with
+                   a header: BMO bank and credit card, Wealthsimple Cash and investment activity;
+                   DebitCreditLayout for headerless CIBC bank and credit card files), cleaning
+                   (identifier stripping, merchant cleanup, e-transfers and person-to-person
+                   transfers), services (create into a group, confirm group, discard, undo,
+                   purge), the `purge_stale_imports` cron job (cron.py), pages at /imports/.
+                   Planned: column mapping, PDF parsers
 apps/plaid_sync/   BYO Plaid credentials, Link, cursor sync, webhooks (named so it can't shadow
                    the `plaid` package)
 apps/budgets/      Budget, rollover, sinking funds, safe to spend, subscription audit
@@ -72,6 +74,7 @@ apps/ai/           gateway, providers/, redaction + scanner, tool schemas, AIPro
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout
 static/vendor/     pinned htmx, alpine, chart.js
+static/js/         our own scripts: Alpine components (imports.js: the multi-file upload picker)
 tests/             cross-cutting tests: cross-user access matrix, LLM leak tests, import guards
                    (app-level tests live in apps/<app>/tests/)
 tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exercises apps/core;
@@ -127,9 +130,11 @@ out. Every amount carries a currency code (CAD or USD).
   `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
   learned rules exist so far; display name arrives with import intelligence). `MerchantLabel` (user's label for an
   e-transfer counterparty, e.g. "Rent", matched by a blind index of the name, never the name itself).
-- **imports**: `ImportBatch` (built: account, parser bmo_bank|bmo_credit_card, file SHA-256,
-  status parsed|committed|undone|discarded, row/skipped/committed counts, first and last date,
-  committed_at, undone_at; the upload group for multi-file reviews arrives with task 9).
+- **imports**: `ImportGroup` (built: the files uploaded together and reviewed on one page; owner
+  and timestamps only). `ImportBatch` (built: group, account, parser
+  bmo_bank|bmo_credit_card|cibc_bank|cibc_credit_card|wealthsimple_cash|wealthsimple_investment,
+  file SHA-256, status parsed|committed|undone|discarded, row/skipped/committed counts, first and
+  last date, committed_at, undone_at).
   `ImportRow` (built: batch, position, date, amount, raw_description (enc, identifiers stripped),
   cleaned merchant, suggested category; rows are deleted on confirm or discard, and the daily
   cron discards batches left waiting for review for 7 days, deleting their rows; confidence and duplicate_of arrive with task 11).
@@ -264,7 +269,10 @@ Planned patterns get an example file path once they're built.
 - **Frontend:** full pages extend `templates/base.html` (example: `templates/core/home.html`);
   interactive parts are HTMX partials (`request.htmx` from django-htmx) and Alpine handles small
   client state. Alpine is the CSP build, so attributes hold only simple expressions and any logic
-  lives in components registered with `Alpine.data(...)` in our own static JS. htmx runs with
+  lives in components registered with `Alpine.data(...)` in our own static JS (`static/js/`,
+  loaded through base.html's `alpine_components` block, which comes before Alpine so the
+  `alpine:init` listener is in place; example: `static/js/imports.js`). Pages work without JS
+  where they can (the upload form falls back to one file). htmx runs with
   `allowEval: false` (meta tag in `base.html`). The CSRF token rides on every htmx request through
   `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/`.
 - **Vendored assets:** never edit `static/vendor/` by hand. Change a pin in
@@ -292,11 +300,20 @@ Planned patterns get an example file path once they're built.
   `MemoryFileUploadHandler`, so uploads never touch disk (`FILE_UPLOAD_MAX_MEMORY_SIZE` is 5 MB,
   since the handler drops a bigger body rather than spooling it). Built in `apps/imports/`: a bank
   layout is a `parsers.base.CSVLayout` (header, date/amount/description columns, date format,
-  sign flip) registered in `parsers.LAYOUTS`; `services.create_batch` parses, strips identifiers
-  (`cleaning`), suggests categories from merchant rules and bulk-creates rows; the review posts one
-  form (include + category per row) to `confirm_batch`, which creates transactions through
-  `transactions.services.create_imported_transaction`; undo uses `delete_imported_transaction`.
-  Tests: `apps/imports/tests/` (fake BMO files in `fixtures/`). The pipeline is: detect bank and layout,
+  sign flip, optional type column with skipped types and currency column) or, for files with no
+  header (CIBC), a `DebitCreditLayout` recognised by the shape of the first line; each names its
+  bank and is registered in `parsers.LAYOUTS`. `services.create_batch` parses, refuses rows in
+  another currency than the account, strips identifiers (`cleaning`), suggests categories from
+  merchant rules and bulk-creates rows, into a new `ImportGroup` or an earlier one (at most 3,000
+  pending rows per group). Several files go into one review: the upload page's Alpine component
+  posts each file with its account to `/imports/new/file/` (JSON) one request at a time, and
+  `/imports/new/?group=` adds one file without JS. The review at `/imports/review/<group>/` posts
+  one form (include + category per row) to `confirm_group`, which runs `confirm_batch` for every
+  pending file in one transaction, creating transactions through
+  `transactions.services.create_imported_transaction`; discard and undo stay per file, and undo
+  uses `delete_imported_transaction`. The review warns when a file's bank isn't the account's
+  institution. Wealthsimple investment buys and sells are skipped until holdings land.
+  Tests: `apps/imports/tests/` (fake files for every layout in `fixtures/`). The pipeline is: detect bank and layout,
   keep only transaction rows (date, description, amount) and drop headers and summaries before
   anything else, strip identifiers, clean the merchant, categorize, dedupe, then save `ImportRow`s.
   E-transfers get "E-transfer (sent/received)" as the merchant, so the counterparty's name stays
