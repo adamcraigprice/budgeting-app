@@ -3,14 +3,17 @@ from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.defaultfilters import pluralize
-from django.views.generic import DetailView, FormView, ListView
+from django.template.loader import render_to_string
+from django.urls import reverse_lazy
+from django.views.generic import DeleteView, DetailView, FormView, ListView
+from django.views.generic.detail import SingleObjectMixin
 
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 
 from . import parsers, services
-from .forms import ReviewForm, UploadForm
-from .models import BatchStatus, ImportBatch, ImportGroup, ImportRow
+from .forms import MappingForm, ReviewForm, UploadForm
+from .models import BatchStatus, ColumnMapping, ImportBatch, ImportGroup, ImportRow
 
 
 class ImportList(ListView):
@@ -49,34 +52,63 @@ class ImportUpload(FormView):
         ]
         return context
 
-    def create_batch(self, form):
-        return services.create_batch(
-            Actor.for_user(self.request.user),
-            form.cleaned_data["account"],
-            form.cleaned_data["file"].read(),
-            group=form.cleaned_data["group"],
-        )
-
     def form_valid(self, form):
+        """Reads the file with a known layout, or with the mapping posted beside it. A file no
+        layout recognises answers with the mapping form; the file isn't kept, so it's sent again
+        with the mapping."""
+        data = form.cleaned_data["file"].read()
+        mapping_form = None
+        if self.request.POST.get("mapping") == "1":
+            try:
+                preview = parsers.preview_of(data)
+            except ValidationError as error:
+                form.add_error("file", error)
+                return self.form_invalid(form)
+            mapping_form = self.mapping_form(preview, self.request.POST)
+            if not mapping_form.is_valid():
+                return self.needs_mapping(form, mapping_form)
         try:
-            batch = self.create_batch(form)
+            batch = services.create_batch(
+                Actor.for_user(self.request.user),
+                form.cleaned_data["account"],
+                data,
+                group=form.cleaned_data["group"],
+                mapping=mapping_form.mapping_values() if mapping_form else None,
+            )
+        except parsers.UnknownLayout as unknown:
+            return self.needs_mapping(form, self.mapping_form(unknown.preview))
         except ValidationError as error:
-            form.add_error("file", error)
-            return self.form_invalid(form)
+            if mapping_form is None:
+                form.add_error("file", error)
+                return self.form_invalid(form)
+            mapping_form.add_error(None, error)
+            return self.needs_mapping(form, mapping_form)
+        return self.uploaded(batch)
+
+    def mapping_form(self, preview, data=None):
+        return MappingForm.for_preview(preview, data)
+
+    def uploaded(self, batch):
         return redirect(batch.group)
+
+    def needs_mapping(self, form, mapping_form):
+        return self.render_to_response(self.get_context_data(form=form, mapping_form=mapping_form))
 
 
 class ImportUploadFile(ImportUpload):
-    """One file of a multi-file upload, answered in JSON for the upload page's script."""
+    """One file of a multi-file upload, answered in JSON for the upload page's script. A file
+    that needs mapping answers with the mapping form's HTML, for the script to show and send
+    back with the file."""
 
     http_method_names = ["post"]
 
-    def form_valid(self, form):
-        try:
-            batch = self.create_batch(form)
-        except ValidationError as error:
-            form.add_error("file", error)
-            return self.form_invalid(form)
+    def mapping_form(self, preview, data=None):
+        # Each file's form gets its own element IDs, since several can be on the page at once.
+        panel = self.request.POST.get("panel", "")
+        auto_id = f"id_map{panel}_%s" if panel.isdigit() else "id_%s"
+        return MappingForm.for_preview(preview, data, auto_id=auto_id)
+
+    def uploaded(self, batch):
         return JsonResponse(
             {
                 "group": str(batch.group_id),
@@ -85,6 +117,20 @@ class ImportUploadFile(ImportUpload):
                 "layout": batch.get_parser_display(),
             }
         )
+
+    def needs_mapping(self, form, mapping_form):
+        message = (
+            "Check the columns below, then upload again."
+            if mapping_form.is_bound
+            else "We don't recognise this layout yet. Say which column is which below, then "
+            "upload again."
+        )
+        html = render_to_string(
+            "imports/partials/mapping_fields.html",
+            {"mapping_form": mapping_form},
+            request=self.request,
+        )
+        return JsonResponse({"errors": [message], "mapping_html": html}, status=400)
 
     def form_invalid(self, form):
         errors = [message for messages in form.errors.values() for message in messages]
@@ -101,7 +147,7 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
     def review_form(self, data=None):
         rows = list(
             ImportRow.objects.filter(batch__in=self.object.pending_batches())
-            .select_related("category", "batch__account")
+            .select_related("category", "batch__account", "batch__mapping")
             .order_by("batch__created_at", "position")
         )
         earlier = {}
@@ -149,7 +195,7 @@ class ImportDetail(OwnedObjectMixin, DetailView):
     template_name = "imports/import_detail.html"
 
     def get_queryset(self):
-        return super().get_queryset().select_related("account", "group")
+        return super().get_queryset().select_related("account", "group", "mapping")
 
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
@@ -207,3 +253,53 @@ class ImportUndo(BatchActionView):
 
     def action(self, actor, batch):
         return services.undo_batch(actor, batch)
+
+
+class ColumnMappingList(ListView):
+    template_name = "imports/mapping_list.html"
+
+    def get_queryset(self):
+        return ColumnMapping.objects.for_user(self.request.user)
+
+
+class ColumnMappingUpdate(OwnedObjectMixin, SingleObjectMixin, FormView):
+    """Changes which column is which (and, for a file with no header row, the column names)."""
+
+    model = ColumnMapping
+    form_class = MappingForm
+    template_name = "imports/mapping_form.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form(self, form_class=None):
+        return MappingForm.for_mapping(self.object, **self.get_form_kwargs())
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs.pop("initial")
+        kwargs.pop("prefix")
+        return kwargs
+
+    def form_valid(self, form):
+        try:
+            services.update_mapping(
+                Actor.for_user(self.request.user), self.object, **form.mapping_values()
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(self.request, "Column mapping saved. It applies to your next imports.")
+        return redirect("column_mapping_list")
+
+
+class ColumnMappingDelete(OwnedObjectMixin, DeleteView):
+    model = ColumnMapping
+    template_name = "imports/mapping_confirm_delete.html"
+    success_url = reverse_lazy("column_mapping_list")
+
+    def form_valid(self, form):
+        services.delete_mapping(Actor.for_user(self.request.user), self.object)
+        messages.success(self.request, "Column mapping deleted.")
+        return redirect(self.success_url)

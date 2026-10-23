@@ -8,7 +8,8 @@ field, blind index, key rotation, OwnedModel, scoped mixin and form, AuditEvent 
 cross-user URL test), manual accounts (Account, BalanceSnapshot, pages under /banking/),
 categories and transactions (Category with defaults, Transaction, MerchantRule, pages under
 /categories/ and /transactions/), the import pipeline (ImportGroup, ImportBatch, ImportRow, BMO,
-CIBC and Wealthsimple CSV parsers, multi-file upload into one review, pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
+CIBC and Wealthsimple CSV parsers, multi-file upload into one review, column mappings for
+unknown layouts, pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
 import purge). Update each section as roadmap tasks land.
 
 ## Stack
@@ -58,11 +59,13 @@ apps/transactions/ built: Category (+ defaults copied to every new user by a pos
                    rules, transfer matching, dedupe, recurring detection
 apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout for files with
                    a header: BMO bank and credit card, Wealthsimple Cash and investment activity;
-                   DebitCreditLayout for headerless CIBC bank and credit card files), cleaning
+                   DebitCreditLayout for headerless CIBC bank and credit card files;
+                   mapped.py: MappedLayout from a user's ColumnMapping, Preview of an
+                   unknown file, header blind index), cleaning
                    (identifier stripping, merchant cleanup, e-transfers and person-to-person
                    transfers), services (create into a group, confirm group, discard, undo,
-                   purge), the `purge_stale_imports` cron job (cron.py), pages at /imports/.
-                   Planned: column mapping, PDF parsers
+                   purge, mappings), the `purge_stale_imports` cron job (cron.py), pages at
+                   /imports/ and /imports/mappings/. Planned: PDF parsers
 apps/plaid_sync/   BYO Plaid credentials, Link, cursor sync, webhooks (named so it can't shadow
                    the `plaid` package)
 apps/budgets/      Budget, rollover, sinking funds, safe to spend, subscription audit
@@ -74,7 +77,8 @@ apps/ai/           gateway, providers/, redaction + scanner, tool schemas, AIPro
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout
 static/vendor/     pinned htmx, alpine, chart.js
-static/js/         our own scripts: Alpine components (imports.js: the multi-file upload picker)
+static/js/         our own scripts: Alpine components (imports.js: the multi-file upload picker
+                   and its per-file column-mapping panels)
 tests/             cross-cutting tests: cross-user access matrix, LLM leak tests, import guards
                    (app-level tests live in apps/<app>/tests/)
 tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exercises apps/core;
@@ -132,13 +136,17 @@ out. Every amount carries a currency code (CAD or USD).
   e-transfer counterparty, e.g. "Rent", matched by a blind index of the name, never the name itself).
 - **imports**: `ImportGroup` (built: the files uploaded together and reviewed on one page; owner
   and timestamps only). `ImportBatch` (built: group, account, parser
-  bmo_bank|bmo_credit_card|cibc_bank|cibc_credit_card|wealthsimple_cash|wealthsimple_investment,
-  file SHA-256, status parsed|committed|undone|discarded, row/skipped/committed counts, first and
+  bmo_bank|bmo_credit_card|cibc_bank|cibc_credit_card|wealthsimple_cash|wealthsimple_investment|
+  column_mapping, mapping (nullable FK, set null), file SHA-256, status parsed|committed|undone|discarded, row/skipped/committed counts, first and
   last date, committed_at, undone_at).
   `ImportRow` (built: batch, position, date, amount, raw_description (enc, identifiers stripped),
   cleaned merchant, suggested category; rows are deleted on confirm or discard, and the daily
   cron discards batches left waiting for review for 7 days, deleting their rows; confidence and duplicate_of arrive with task 11).
-  `ColumnMapping` (user, header signature, column map, date format, sign convention).
+  `ColumnMapping` (built: has_header, header_hash (blind index of the normalised header, empty
+  when there's none; unique per user among header mappings), column_names (enc, JSON list: the
+  file's header with identifiers stripped, or the names the user typed), column_count, 0-based
+  date/description/amount/debit/credit/currency column indexes, date_format from a fixed list,
+  amount_style negative_out|positive_out|debit_credit; `clean()` holds every rule).
 - **plaid_sync**: `PlaidCredentials` (user, environment sandbox|production, client_id (enc),
   secret (enc), last-4 hints, status connected|invalid|sandbox_only, validated_at). `PlaidItem`
   (user, credentials FK, item_id, access_token (enc), institution, status
@@ -320,6 +328,18 @@ Planned patterns get an example file path once they're built.
   only in the encrypted raw description. A file whose SHA-256 matches an earlier import (any
   account) is flagged. The user reviews, then confirms (rows become Transactions) or discards. Undo
   deletes a batch's transactions. Unknown layouts go to the column-mapping screen, never to an LLM.
+  Column mappings (`parsers/mapped.py`): `parsers.parse(data, mappings=...)` tries the built-in
+  layouts, then the user's `ColumnMapping`s as `MappedLayout`s (a header mapping by
+  `header_hash` on any of the first 20 lines, one with no header row by the first line's shape).
+  When nothing matches it raises `UnknownLayout` carrying a `Preview` (column names or "Column
+  N", up to 3 example values per column with identifiers stripped, `guess()` for initial values);
+  a file with neither a header row nor transactions on its first line is a plain error. The
+  upload views answer with `MappingForm` (prefix `map`, rules from `ColumnMapping.clean`): the
+  HTML page re-renders with it (the file is picked again), and the JSON endpoint returns its HTML
+  (`imports/partials/mapping_fields.html`, IDs made unique per file by `panel`), which
+  `imports.js` puts in the file's panel and posts back with the file. `create_batch(...,
+  mapping=)` reads the file with the new mapping, refuses it if no rows come out, and saves or
+  updates the mapping in the batch's transaction. Edit and delete at `/imports/mappings/`.
 - **Plaid:** `plaid_sync.client.for_user(user)` builds a client from that user's encrypted
   credentials; there is no global key. Link asks for Transactions (Investments optional), country
   CA, `days_requested=730`, and our webhook URL. Sync uses `/transactions/sync` with the cursor

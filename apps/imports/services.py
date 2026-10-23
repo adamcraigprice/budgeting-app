@@ -2,6 +2,7 @@
 Every function takes an Actor; transactions are written through apps.transactions.services."""
 
 import hashlib
+import json
 
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
@@ -12,23 +13,34 @@ from apps.transactions import services as transactions
 from apps.transactions.models import CategorySource, MerchantRule, merchant_key
 
 from . import cleaning, parsers
-from .models import BatchStatus, ImportBatch, ImportGroup, ImportRow
+from .models import BatchStatus, ColumnMapping, ImportBatch, ImportGroup, ImportRow
+from .parsers.mapped import MappedLayout
 
 # Vercel caps request bodies at 4.5 MB.
 MAX_FILE_BYTES = 4 * 1024 * 1024
 
 
 @db_transaction.atomic
-def create_batch(actor, account, data, group=None):
+def create_batch(actor, account, data, group=None, mapping=None):
     """Parses the file's bytes (never written anywhere) and saves its rows for review, with
     identifiers stripped and categories suggested by the user's merchant rules. The batch joins
-    `group` (files reviewed together), or a new group of its own."""
+    `group` (files reviewed together), or a new group of its own.
+
+    The file is read by a built-in layout or one of the user's column mappings; an unknown one
+    raises parsers.UnknownLayout. `mapping` (ColumnMapping field values, plus `names` for a file
+    with no header row) reads it with a new mapping instead, saved for the next file like it."""
     services.check_can_write(actor, account.user)
     if group is not None and group.user_id != account.user_id:
         raise ValidationError("Add files to your own imports only.")
     if len(data) > MAX_FILE_BYTES:
         raise ValidationError("Statement files can be at most 4 MB.")
-    result = parsers.parse(data)
+    column_mapping = None
+    if mapping is None:
+        result = parsers.parse(data, mappings=ColumnMapping.objects.for_user(account.user))
+        if result.layout.name == parsers.mapped.NAME:
+            column_mapping = ColumnMapping.objects.get(pk=result.layout.mapping_id)
+    else:
+        result, column_mapping = parse_with_new_mapping(actor, account.user, data, mapping)
     check_currency(result.rows, account)
     if group is None:
         group = services.create(actor, ImportGroup, user=account.user)
@@ -48,6 +60,7 @@ def create_batch(actor, account, data, group=None):
         group=group,
         account=account,
         parser=result.layout.name,
+        mapping=column_mapping,
         file_sha256=hashlib.sha256(data).hexdigest(),
         row_count=len(result.rows),
         skipped_count=result.skipped,
@@ -78,6 +91,54 @@ def create_batch(actor, account, data, group=None):
     # Pending rows are short-lived and purged, so they aren't audited one by one; the batch is.
     ImportRow.objects.bulk_create(rows)
     return batch
+
+
+def parse_with_new_mapping(actor, user, data, values):
+    """Reads the file with the mapping in `values`, then saves it: over the user's mapping for
+    the same header if there is one, else as a new one. Returns (ParseResult, ColumnMapping)."""
+    preview = parsers.preview_of(data)
+    values = dict(values)
+    names = values.pop("names", None)
+    fields = {
+        **values,
+        "has_header": preview.has_header,
+        "header_hash": preview.header_hash,
+        "column_count": preview.column_count,
+    }
+    existing = None
+    if preview.has_header:
+        existing = ColumnMapping.objects.filter(
+            user=user, has_header=True, header_hash=preview.header_hash
+        ).first()
+    unsaved = ColumnMapping(user=user, **fields)
+    unsaved.names = preview.names if preview.has_header else names
+    # The same header's saved mapping is updated below, so the unique constraint waits for that.
+    unsaved.full_clean(validate_constraints=False)
+    try:
+        result = parsers.parse(data, layouts=[MappedLayout.from_mapping(unsaved)])
+    except (parsers.UnknownLayout, parsers.NoRows):
+        raise ValidationError(
+            "No transactions could be read with these columns. Check the date column and its "
+            "format, and the amount columns."
+        ) from None
+    fields["column_names"] = unsaved.column_names
+    if existing is None:
+        return result, services.create(actor, ColumnMapping, user=user, **fields)
+    return result, services.update(actor, existing, **fields)
+
+
+def update_mapping(actor, mapping, **fields):
+    """Changes which column is which; `names` renames the columns of a file with no header row
+    (a header row's names come from the file)."""
+    names = fields.pop("names", None)
+    if names is not None and not mapping.has_header:
+        fields["column_names"] = json.dumps(list(names))
+    return services.update(actor, mapping, **fields)
+
+
+def delete_mapping(actor, mapping):
+    """Forgets the mapping: the next file in its layout asks again. Imports made with it stay."""
+    services.delete(actor, mapping)
 
 
 def check_currency(rows, account):

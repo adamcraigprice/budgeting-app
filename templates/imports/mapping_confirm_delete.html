@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Delete column mapping · Budget{% endblock %}
+
+{% block content %}
+  <h1>Delete this column mapping?</h1>
+  <p>{{ object }}</p>
+  <p>The next file in this layout will ask which column is which again. Imports already made with it stay.</p>
+  <form method="post">
+    {% csrf_token %}
+    <button type="submit">Delete</button>
+  </form>
+  <p><a href="{% url 'column_mapping_list' %}">Cancel</a></p>
+{% endblock %}
