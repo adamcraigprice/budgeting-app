@@ -1,14 +1,17 @@
 import hashlib
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
+from django.utils import timezone
 
-from apps.core import crypto
+from apps.banking import services as banking
+from apps.core import cron, crypto
 from apps.core.audit import Actor
 from apps.core.models import AuditEvent
+from apps.core.timebudget import TimeBudget
 from apps.imports import services
 from apps.imports.models import BatchStatus, ImportBatch, ImportRow
 from apps.transactions import services as transactions
@@ -278,3 +281,58 @@ def test_imported_transactions_still_refuse_a_plain_delete(alice, batch):
     services.confirm_batch(Actor.for_user(alice), batch)
     with pytest.raises(ValidationError, match="undoing the import"):
         transactions.delete_transaction(Actor.for_user(alice), Transaction.objects.first())
+
+
+# --- purge_stale_batches (daily cron) ---
+
+
+def age(batch, days):
+    ImportBatch.objects.filter(pk=batch.pk).update(created_at=timezone.now() - timedelta(days=days))
+
+
+def test_purge_discards_pending_batches_older_than_a_week(alice, chequing, bmo_bank_csv):
+    stale = services.create_batch(Actor.for_user(alice), chequing, bmo_bank_csv)
+    age(stale, 8)
+    purged = services.purge_stale_batches(Actor.system(), alice, timezone.now() - timedelta(days=7))
+    assert purged == 1
+    stale.refresh_from_db()
+    assert stale.status == BatchStatus.DISCARDED
+    assert not ImportRow.objects.filter(batch=stale).exists()
+    event = AuditEvent.objects.filter(object_id=str(stale.pk), action="update").get()
+    assert event.actor_type == AuditEvent.ActorType.SYSTEM
+    assert event.changes["status"] == {"old": "parsed", "new": "discarded"}
+
+
+def test_purge_leaves_recent_committed_and_other_users_batches(
+    alice, bob, chequing, bmo_bank_csv, bmo_credit_card_csv
+):
+    recent = services.create_batch(Actor.for_user(alice), chequing, bmo_bank_csv)
+    age(recent, 6)
+    committed = services.create_batch(Actor.for_user(alice), chequing, bmo_credit_card_csv)
+    services.confirm_batch(Actor.for_user(alice), committed)
+    age(committed, 30)
+    bobs_account = banking.create_account(Actor.for_user(bob), name="Bob's", type="chequing")
+    bobs = services.create_batch(Actor.for_user(bob), bobs_account, bmo_bank_csv)
+    age(bobs, 30)
+
+    purged = services.purge_stale_batches(Actor.system(), alice, timezone.now() - timedelta(days=7))
+    assert purged == 0
+    for batch, status in [
+        (recent, BatchStatus.PARSED),
+        (committed, BatchStatus.COMMITTED),
+        (bobs, BatchStatus.PARSED),
+    ]:
+        batch.refresh_from_db()
+        assert batch.status == status
+    assert recent.rows.count() == 6
+    assert bobs.rows.count() == 6
+
+
+def test_purge_job_runs_from_the_daily_cron(alice, bob, chequing, bmo_bank_csv):
+    stale = services.create_batch(Actor.for_user(alice), chequing, bmo_bank_csv)
+    age(stale, 8)
+    result = cron.run_daily(TimeBudget(60))
+    assert result.failures == []
+    stale.refresh_from_db()
+    assert stale.status == BatchStatus.DISCARDED
+    assert not ImportRow.objects.filter(batch=stale).exists()
