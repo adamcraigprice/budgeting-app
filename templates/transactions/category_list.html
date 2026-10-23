@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Categories · Budget{% endblock %}
+
+{% block content %}
+  <h1>Categories</h1>
+  <p><a href="{% url 'category_create' %}">Add a category</a></p>
+
+  {% for label, categories in groups %}
+    <section>
+      <h2>{{ label }}</h2>
+      <table>
+        <thead>
+          <tr><th>Category</th><th>Colour</th><th>Transactions</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for category in categories %}
+            <tr>
+              <td>
+                {% if category.parent_id %}↳ {% endif %}{{ category.name }}
+                {% if category.archived %}<small>(archived)</small>{% endif %}
+              </td>
+              <td>{{ category.get_color_display }}</td>
+              <td><a href="{% url 'transaction_list' %}?category={{ category.pk }}">{{ category.transaction_count }}</a></td>
+              <td>
+                <a href="{% url 'category_update' category.pk %}">Edit</a>
+                <a href="{% url 'category_archive' category.pk %}">{% if category.archived %}Restore{% else %}Archive{% endif %}</a>
+                <a href="{% url 'category_delete' category.pk %}">Delete</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% empty %}
+    <p>No categories yet. Add one to start sorting your spending.</p>
+  {% endfor %}
+{% endblock %}

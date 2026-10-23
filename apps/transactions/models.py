@@ -1,0 +1,240 @@
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.db.models import F, Q
+from django.db.models.functions import Coalesce, Lower
+from django.urls import reverse
+
+from apps.banking.models import Account
+from apps.core.fields import BlindIndexField, EncryptedTextField
+from apps.core.models import OwnedModel, OwnedQuerySet
+from apps.core.money import currency_field, money_field
+from apps.core.validators import no_account_numbers
+
+
+def merchant_key(name):
+    """How merchant rules and "the same merchant" compare names: case and spacing don't count."""
+    return " ".join((name or "").split()).casefold()
+
+
+class CategoryKind(models.TextChoices):
+    EXPENSE = "expense"
+    INCOME = "income"
+    TRANSFER = "transfer"
+
+
+class Color(models.TextChoices):
+    """A fixed palette (charts map names to colours), so no colour ever needs an inline style."""
+
+    SLATE = "slate"
+    RED = "red"
+    ORANGE = "orange"
+    AMBER = "amber"
+    GREEN = "green"
+    TEAL = "teal"
+    BLUE = "blue"
+    INDIGO = "indigo"
+    PURPLE = "purple"
+    PINK = "pink"
+
+
+class CategoryQuerySet(OwnedQuerySet):
+    def active(self):
+        return self.filter(archived=False)
+
+    def in_tree_order(self):
+        """Each top-level category followed by its subcategories, alphabetically."""
+        return self.select_related("parent").order_by(
+            Lower(Coalesce("parent__name", "name")),
+            F("parent").asc(nulls_first=True),
+            Lower("name"),
+        )
+
+
+class Category(OwnedModel):
+    """A spending, income or transfer category. Subcategories go one level deep."""
+
+    name = models.CharField(max_length=60, validators=[no_account_numbers])
+    kind = models.CharField(
+        max_length=10, choices=CategoryKind.choices, default=CategoryKind.EXPENSE
+    )
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="children",
+        help_text="Optional. Makes this a subcategory.",
+    )
+    color = models.CharField(max_length=10, choices=Color.choices, default=Color.SLATE)
+    archived = models.BooleanField(default=False)
+
+    objects = CategoryQuerySet.as_manager()
+
+    class Meta:
+        verbose_name_plural = "categories"
+        constraints = [
+            models.UniqueConstraint(
+                "user",
+                Lower("name"),
+                name="unique_category_name_per_user",
+                violation_error_message="You already have a category with this name.",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.parent.name} › {self.name}" if self.parent_id else self.name
+
+    def clean(self):
+        parent = self.parent
+        if parent is None:
+            return
+        if parent.user_id != self.user_id:
+            raise ValidationError({"parent": "Pick one of your own categories."})
+        if parent.pk == self.pk:
+            raise ValidationError({"parent": "A category can't be its own parent."})
+        if parent.parent_id:
+            raise ValidationError({"parent": "Subcategories go one level deep."})
+        if parent.kind != self.kind:
+            raise ValidationError({"parent": "A subcategory has the same kind as its parent."})
+        if not self._state.adding and self.children.exists():
+            raise ValidationError({"parent": "This category has subcategories of its own."})
+
+    def get_absolute_url(self):
+        return reverse("category_update", kwargs={"pk": self.pk})
+
+
+class TransactionKind(models.TextChoices):
+    EXPENSE = "expense"
+    INCOME = "income"
+    TRANSFER = "transfer"
+    INVESTMENT = "investment"
+
+
+class CategorySource(models.TextChoices):
+    USER = "user"
+    LEARNED = "learned"
+    RULE = "rule"
+    PLAID = "plaid"
+    AI = "ai", "AI"
+
+
+class TransactionSource(models.TextChoices):
+    MANUAL = "manual"
+    IMPORT = "import"
+    PLAID = "plaid"
+
+
+class Transaction(OwnedModel):
+    """Money in (positive) or out (negative) of an account, in the account's currency.
+
+    `kind` follows the category (a transfer category makes a transfer), or the sign when
+    uncategorized. Import batches, Plaid IDs, pending and contributions arrive with their tasks.
+    """
+
+    account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="transactions")
+    date = models.DateField()
+    amount = money_field()
+    currency = currency_field()
+    merchant_name = models.CharField("merchant", max_length=100, validators=[no_account_numbers])
+    # Set on save from merchant_name; rules and "other transactions from this merchant" use it.
+    merchant_key = models.CharField(max_length=100, editable=False, db_index=True)
+    # The bank's text with identifiers stripped; imports and Plaid fill it, manual rows leave it.
+    raw_description = EncryptedTextField(blank=True)
+    description_hash = BlindIndexField(blank=True)
+    category = models.ForeignKey(
+        Category, on_delete=models.SET_NULL, null=True, blank=True, related_name="transactions"
+    )
+    category_source = models.CharField(max_length=10, choices=CategorySource.choices, blank=True)
+    confidence = models.DecimalField(max_digits=3, decimal_places=2, null=True, blank=True)
+    kind = models.CharField(max_length=10, choices=TransactionKind.choices)
+    # Both halves of a transfer point at each other.
+    transfer_pair = models.OneToOneField(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    source = models.CharField(
+        max_length=10, choices=TransactionSource.choices, default=TransactionSource.MANUAL
+    )
+    notes = EncryptedTextField(blank=True, validators=[no_account_numbers])
+
+    class Meta:
+        ordering = ["-date", "-created_at"]
+        indexes = [models.Index(fields=["user", "-date"])]
+
+    def __str__(self):
+        return f"{self.date} {self.merchant_name} {self.amount} {self.currency}"
+
+    def save(self, *args, **kwargs):
+        self.merchant_key = merchant_key(self.merchant_name)
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        errors = {}
+        if self.account_id:
+            if self.account.user_id != self.user_id:
+                errors["account"] = "Pick one of your own accounts."
+            elif self.currency != self.account.currency:
+                errors["currency"] = "A transaction is in its account's currency."
+        if self.category_id and self.category.user_id != self.user_id:
+            errors["category"] = "Pick one of your own categories."
+        pair = self.transfer_pair
+        if pair is not None:
+            if pair.user_id != self.user_id or pair.pk == self.pk:
+                errors["transfer_pair"] = "Pick another of your own transactions."
+            elif pair.account_id == self.account_id:
+                errors["transfer_pair"] = "A transfer's other half is in another account."
+        if errors:
+            raise ValidationError(errors)
+
+    @property
+    def is_editable_in_full(self):
+        """Imported and synced rows keep the date, amount and account their source gave them."""
+        return self.source == TransactionSource.MANUAL
+
+    def get_absolute_url(self):
+        return reverse("transaction_detail", kwargs={"pk": self.pk})
+
+
+class RuleSource(models.TextChoices):
+    LEARNED = "learned"
+    DEFAULT = "default"
+    AI = "ai", "AI"
+
+
+class MerchantRule(OwnedModel):
+    """Transactions from this merchant go in this category. Learned when the user recategorizes;
+    default and accepted-AI rules arrive with import intelligence and AI suggestions."""
+
+    merchant_key = models.CharField(max_length=100)
+    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="rules")
+    source = models.CharField(max_length=10, choices=RuleSource.choices, default=RuleSource.LEARNED)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "merchant_key"], name="one_rule_per_merchant")
+        ]
+
+    def __str__(self):
+        return f"{self.merchant_key} → {self.category}"
+
+    def clean(self):
+        if self.category_id and self.category.user_id != self.user_id:
+            raise ValidationError({"category": "Pick one of your own categories."})
+
+
+def transfer_candidates(transaction, days=5):
+    """Unpaired transactions that could be the other half: opposite amount, same currency,
+    another account, within `days` days."""
+    window = (transaction.date - timedelta(days=days), transaction.date + timedelta(days=days))
+    return (
+        Transaction.objects.filter(
+            user=transaction.user_id,
+            currency=transaction.currency,
+            amount=-transaction.amount,
+            date__range=window,
+            transfer_pair__isnull=True,
+        )
+        .exclude(Q(pk=transaction.pk) | Q(account=transaction.account_id))
+        .select_related("account")
+    )

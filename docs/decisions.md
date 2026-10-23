@@ -1,0 +1,477 @@
+# Decisions
+
+<!-- Every real choice and why. Newest at the bottom. Never delete an entry;
+     if a decision changes, add a new entry that says what it replaces.
+
+Entry format:
+
+## YYYY-MM-DD: short title
+Decision: what was chosen.
+Why: the reason.
+Alternatives: what else was considered.
+-->
+
+## 2026-10-22: Stack: Django 6.1 + DRF + HTMX/Alpine + Chart.js
+Decision: Django 6.1 with Django REST Framework, server-rendered templates with HTMX and Alpine.js,
+Chart.js for graphs, Python 3.13, all dependency versions pinned.
+Why: Your choice. One language, built-in auth/ORM/admin, no SPA build step, a good fit for a solo
+project. PyPI on 2026-10-22: Django 6.1.2, and DRF 3.18 and allauth 65.20 support Django 6.1.
+Vercel runs Python 3.12-3.14.
+Alternatives: React SPA + API (more moving parts); FastAPI (less built in).
+
+## 2026-10-22: Hosting: Vercel Hobby + Neon free Postgres (replaces Render from the brainstorm)
+Decision: Deploy free on Vercel Hobby (Python runtime) with Neon free Postgres in production. SQLite
+locally and in cloud sessions.
+Why: Render's free tier sleeps (missed webhooks and syncs) and deletes free Postgres after 30 days.
+Vercel Hobby + Neon free are permanent and free, and Hobby's personal-use rule fits this app.
+Alternatives: Render Starter web service (~US$7/mo) + paid Postgres (~US$6/mo); Render free tier.
+
+## 2026-10-22: No background worker (replaces Django-Q2)
+Decision: No Django-Q2 and no always-on worker. Work runs inside requests with a time budget,
+triggered by user actions, HTMX requests fired on page load, Plaid webhooks and one daily Vercel
+cron. Long work is idempotent and resumable.
+Why: Serverless has no worker process, and Vercel Hobby only allows daily crons.
+Alternatives: Django-Q2 with the ORM broker on a paid worker; Django 6's built-in tasks framework
+(still needs a separate worker backend).
+
+## 2026-10-22: Plaid sync triggers
+Decision: Sync from the daily cron, Plaid webhooks, a "Sync now" button, and a sync-if-stale (>24h)
+HTMX request that the dashboard fires after login, so login itself stays fast. The cursor is saved
+after every page so any trigger can resume.
+Why: Covers missed webhooks and the once-a-day cron without a worker.
+Alternatives: syncing inside the login request (slow logins); webhooks only (fragile in dev).
+
+## 2026-10-22: Daily cron endpoint
+Decision: A single `/cron/daily/` endpoint that requires `Authorization: Bearer <CRON_SECRET>`
+(constant-time compare; Vercel sends it automatically). It runs the registered jobs for each user
+whose work is due (Plaid sync, weekly check-in, monthly summary, FX rates, purging stale import
+rows) within a time budget.
+Why: Hobby crons run once a day (anywhere within the hour), only on production deployments, and
+aren't retried.
+Alternatives: several cron entries; an external scheduler calling the endpoint.
+
+## 2026-10-22: Neon connection settings and migrations
+Decision: `DATABASE_URL` is Neon's pooled URL with sslmode=require, CONN_MAX_AGE=0 and
+DISABLE_SERVER_SIDE_CURSORS=True. Migrations use `DIRECT_DATABASE_URL`, run from my machine or a
+production-only build step, never at request time. DatabaseCache in production.
+Why: Neon's pooler is PgBouncer in transaction mode (no server-side cursors or session state).
+Serverless instances shouldn't hold connections. The cache must be shared across instances so
+allauth's rate limits work.
+Alternatives: direct connections only (risk of running out of connections); LocMemCache (one per
+instance).
+
+## 2026-10-22: Statement import in memory, one file per request
+Decision: One file per request (max 4 MB); a multi-file upload is sent one file at a time into a
+single review. Only MemoryFileUploadHandler is used and parsing happens inside the request. File
+bytes are never stored, only a SHA-256. Raw row text is encrypted and purged on commit or discard
+(after 7 days if left pending).
+Why: Vercel caps request bodies at 4.5 MB, has a read-only filesystem and a 300s limit, and
+statements must never touch disk.
+Alternatives: Vercel Blob uploads (stores files, extra service); background parsing (no worker).
+
+## 2026-10-22: Config, secrets and preflight
+Decision: django-environ reads environment variables, from `.env` locally (never read, printed or
+committed by Claude). `.env.example` is committed. Settings are split into
+base/local/production/test. Preflight reports SKIP instead of FAIL for a missing `.env` when the
+required variables already come from the environment (Vercel, cloud sessions).
+Why: One source of config that works locally, in cloud sessions and on Vercel.
+Alternatives: python-dotenv (django-environ also parses database and email URLs); one settings file
+with DEBUG branches.
+
+## 2026-10-22: Auth: allauth, TOTP, axes, invite-only
+Decision: django-allauth email login (console backend in dev, SMTP via EMAIL_URL in production),
+optional TOTP 2FA with recovery codes through allauth MFA, django-axes throttling, a 30-minute idle
+session timeout, and signup by invite link only.
+Why: Your requirements. Invite-only keeps strangers out of an app that holds financial data.
+Alternatives: open signup with email verification; django-two-factor-auth.
+
+## 2026-10-22: Custom user model, ready for a shared login
+Decision: A custom User (UUID primary key, unique email, no username) from the first migration. A
+future shared login across my apps would plug into allauth as an OpenID Connect provider.
+Why: Swapping Django's user model later is painful, and UUIDs aren't guessable and map cleanly to
+an external identity.
+Alternatives: Django's default User with a username.
+
+## 2026-10-22: Field encryption in-house with MultiFernet
+Decision: An `EncryptedTextField` built on cryptography's MultiFernet, using `FIELD_ENCRYPTION_KEY`
+(comma-separated; the first key encrypts), plus an HMAC blind index for lookups and dedupe.
+Rotation uses a management command. Encrypted: account names, last-4, notes, Plaid credentials and
+access tokens, LLM keys, raw transaction descriptions, raw import text, chat messages and LLM call
+logs.
+Why: About 50 lines we control. The existing packages are stale (django-encrypted-model-fields,
+last release 2022) or derive their keys from SECRET_KEY.
+Alternatives: django-fernet-encrypted-fields; django-encrypted-model-fields; pgcrypto (not on
+SQLite).
+
+## 2026-10-22: Operator trust model
+Decision: One server key encrypts sensitive fields, so I (the operator) could technically decrypt
+friends' data. Amounts, dates and cleaned merchant names stay plaintext so they can be queried. The
+Django admin registers only users and invites, and a privacy note tells friends this.
+Why: Protects backups and leaked database copies while syncs, cron jobs and AI still work without
+the user present.
+Alternatives: per-user keys derived from passwords (hidden from the operator, but background syncs
+break and a forgotten password loses the data).
+
+## 2026-10-22: User scoping, services and audit
+Decision: An OwnedModel base with `for_user()`, scoped view mixins (other users' objects return 404),
+and a services layer that records AuditEvents with actor user, ai or system. A cross-user test
+enumerates every URL pattern, so an endpoint without a case fails the suite.
+Why: Your hard requirement. Forgetting to scope becomes a test failure.
+Alternatives: a schema or database per user (overkill); Postgres row-level security (not on SQLite).
+
+## 2026-10-22: Plaid: bring-your-own keys, read-only products
+Decision: Each user stores their own Plaid client_id and secret per environment, encrypted, with
+only the last 4 shown. Every call uses the owner's credentials. Production code has no global key;
+the `.env` Sandbox keys are only for preflight and the dev seeding command. Products are
+Transactions, Balance and Investments. Link asks for 730 days of history, country CA.
+Why: Your requirements, so my keys are never shared. Plaid's default history is 90 days, and it
+can't be extended without re-linking.
+Alternatives: one shared Plaid account (I'd pay for, and could see, friends' connections).
+
+## 2026-10-22: Plaid Trial plan limits
+Decision: Reconnect with Link update mode, never remove-and-relink. The setup guide explains the
+10-Item cap, and manual import is the fallback.
+Why: Plaid's free Trial plan (US/CA developer teams created on or after 2026-04-15) gives real data
+for up to 10 Items, and removing an Item doesn't free a slot. Production access for personal
+developer accounts isn't guaranteed.
+Alternatives: none needed; Sandbox and manual import stay fully supported.
+
+## 2026-10-22: Plaid webhook verification
+Decision: Verify every webhook: ES256 JWT in `Plaid-Verification`; key fetched by `kid` with the
+item owner's credentials (the unverified body is used only to find the item) and cached; recent
+`iat`; SHA-256 of the raw body must match `request_body_sha256`. Unverified webhooks are ignored.
+ngrok is used in dev.
+Why: The endpoint is public, and verification proves Plaid sent it.
+Alternatives: a secret token in the webhook URL (weaker).
+
+## 2026-10-22: Currency: CAD budgets, USD accounts converted
+Decision: Budgets are in CAD. Every account, balance, holding and transaction stores a currency code.
+USD amounts (mainly investments) are shown in USD plus CAD, and totals are CAD using the Bank of
+Canada daily rate (or the nearest earlier date). Registered contributions convert at the rate on
+the contribution date.
+Why: I hold USD accounts. The Bank of Canada Valet API is free, official and needs no key, and CRA
+values contributions in CAD.
+Alternatives: a commercial FX API (keys and limits); CAD only (totals would be wrong).
+
+## 2026-10-22: Investments depth
+Decision: Track balances, contributions, and a holdings snapshot for Plaid-linked accounts (for
+allocation). Manual investment accounts are balance-only. Returns tracking moves to Later ideas.
+Why: That covers net worth and contribution room. Returns are wanted, but not a priority.
+Alternatives: full portfolio and returns tracking in v1.
+
+## 2026-10-22: Account types extended
+Decision: chequing, savings, credit card, line of credit, loan, TFSA, FHSA, RRSP, non-registered
+investment, other. They're grouped as cash, registered, non-registered or debt.
+Why: OSAP, a car loan or a mortgage after graduation fit without a migration.
+Alternatives: only the seven types from the brainstorm.
+
+## 2026-10-22: Periods and timezone defaults
+Decision: Weeks start Monday, months are calendar months, and the timezone is America/Toronto. All
+three are per-user settings.
+Why: Sensible Canadian defaults that friends can change.
+Alternatives: months aligned to pay periods (could be added later as a setting).
+
+## 2026-10-22: AI: provider-agnostic gateway with your own keys (replaces "Claude API with tool use")
+Decision: One gateway in front of Groq (default) and Cloudflare Workers AI, both through the openai
+SDK's OpenAI-compatible API, and Anthropic (optional, paid) through the anthropic SDK. Every user,
+me included, pastes their own key per provider: validated, encrypted, last 4 shown, rotatable,
+deletable. Production code has no global key. The redaction scanner, per-user token caps, logging
+and tool-call validation run in the gateway for every provider.
+Why: Free by default, and I never pay for anyone else's usage. One place enforces the privacy rules.
+Alternatives: my Anthropic key shared with per-user caps (I'd pay for friends).
+
+## 2026-10-22: Only LLM providers that don't train on prompts
+Decision: Never use LLM providers or tiers whose terms allow training on prompts (for example the
+Gemini free tier, Mistral's Experiment plan, unvetted OpenRouter free models). Approved, checked
+2026-10-22: Groq (its Services Agreement bars training on inputs and outputs, and zero data
+retention can be turned on in Data Controls), Cloudflare Workers AI (its privacy page says customer
+content isn't used for training), and the Anthropic API (commercial terms, no training on API data).
+This rule is shown on the AI settings page. Re-check whenever terms change.
+Why: Financial data shouldn't train anyone's model, even after redaction.
+Alternatives: none.
+
+## 2026-10-22: AI model routing per task
+Decision: `apps/ai/routing.py` maps each task to a size and each provider to a model per size.
+Large (chat, proposals, scenarios, summaries): Groq `openai/gpt-oss-120b` or
+`llama-3.3-70b-versatile`, Cloudflare `@cf/openai/gpt-oss-120b`, Anthropic `claude-opus-5-5`.
+Small (categorization, merchant cleanup): Groq `llama-3.1-8b-instant`, a Cloudflare 8B instruct
+model, Anthropic `claude-haiku-5-5`. Users can override per task in their settings. Model IDs get
+checked against each provider's model list in Milestone 3, and the eval picks between candidates.
+Why: Your defaults, changeable in one file.
+Alternatives: one model for everything (slower, and uses up free-tier limits faster).
+
+## 2026-10-22: AI only proposes, the user confirms
+Decision: The LLM never writes to the database. Propose tools with strict JSON Schemas create pending
+AIProposals, which Django validates and previews with numbers computed in Python. Nothing applies
+until the user confirms. Invalid or incomplete tool calls are rejected with a clear message, never
+guessed. No tool can delete data or move money. All math is in Python. A compact per-user
+FinancialProfile is the chat context, and merchant text is treated as untrusted input.
+Why: Your requirements. Requiring confirmation is what defends against prompt injection.
+Alternatives: letting the model write directly (unsafe).
+
+## 2026-10-22: AI data rules
+Decision: The LLM may see: transaction date, cleaned merchant name, amount, category, aggregated
+totals and budgets. It must never see: account, card, transit or institution numbers; names,
+addresses, emails or phone numbers; Plaid tokens or keys; statement files, headers or footers.
+Cleanup and redaction run before any prompt is built. The gateway's scanner blocks any match and
+logs an alert, and the redacted payload is logged for audit.
+Why: Your hard requirements, shown word for word on the AI settings page.
+Alternatives: none.
+
+## 2026-10-22: AI rate limits and caps
+Decision: On a 429, back off (respecting retry-after, within the request's time budget). Queue
+categorization into batches that resume on the next import, page load or cron, and show "AI limit
+reached, try later". Each task has a per-request max_tokens, and each user has a monthly token cap.
+The app is fully usable with AI off or limited.
+Why: Free tiers have per-organization limits (for example Groq's free tier: about 30 requests a
+minute plus daily caps).
+Alternatives: none.
+
+## 2026-10-22: AI eval harness
+Decision: 10 realistic natural-language updates with expected proposals live in `apps/ai/evals/`.
+`manage.py ai_eval --provider --model` runs them against any provider using dev-only keys from the
+environment. They're excluded from the normal test run, and an offline test checks the expected
+answers against the schemas.
+Why: To compare quality when switching providers or models.
+Alternatives: manual spot checks.
+
+## 2026-10-22: Vendored frontend assets and built-in CSP
+Decision: HTMX, Alpine and Chart.js are copied into `static/vendor/` at pinned versions. Django's
+built-in CSP (new in 6.0) allows only our own scripts, plus cdn.plaid.com for Plaid Link.
+Why: A strict CSP for a financial app, with no third-party CDN at runtime. Plaid requires Link to
+load from its own CDN.
+Alternatives: CDN script tags; the django-csp package (not needed on Django 6).
+
+## 2026-10-22: Testing and tooling
+Decision: pytest + pytest-django, with ruff for lint and formatting. External APIs sit behind thin
+client modules that tests replace with fakes. Tests never use the network, except the opt-in eval.
+Why: Parametrized tests suit the cross-user matrix and the leak tests, and offline runs are fast.
+Alternatives: Django's unittest runner; black + flake8.
+
+## 2026-10-22: Streamed export, re-authenticated delete
+Decision: Data export streams a zip (StreamingHttpResponse), which isn't limited by Vercel's 4.5 MB
+response cap. Delete requires password + TOTP and revokes Plaid items and stored keys.
+Why: Vercel's body limits, and PIPEDA.
+Alternatives: emailing an export link (needs file storage).
+
+## 2026-10-22: Server key vs bring-your-own keys (clarifies "Operator trust model")
+Decision: "No global key" means no shared Plaid or LLM API credentials: every Plaid and LLM call is
+made with the owning user's own keys. The server key (`FIELD_ENCRYPTION_KEY`) is an encryption key
+for data at rest, not an API key. It can't call Plaid or an LLM and bills no one. It also encrypts
+each user's Plaid secret, access tokens and LLM keys, so I (the operator) could technically decrypt
+and use them. The privacy note says so, and the setup guides suggest keys that can be revoked at the
+provider, plus a monthly spend limit on paid Anthropic keys.
+Why: The daily cron, webhooks and summaries decrypt the owner's keys while they're logged out, which
+the server-key model allows and password-derived keys wouldn't. The plan audit found "no global key"
+and "one server key" reading like a contradiction.
+Alternatives: per-user keys derived from passwords (rejected in Q2).
+
+## 2026-10-22: Enforcing no global keys (refines "AI eval harness")
+Decision: A test fails if app code or settings read `PLAID_*`, `GROQ_API_KEY`, `CLOUDFLARE_*` or
+`ANTHROPIC_API_KEY`. Only `scripts/preflight.sh` and the DEBUG-only `seed_dev_credentials` command
+read them, and the command stores them as my dev user's own encrypted keys. `manage.py ai_eval`
+refuses to run unless DEBUG and calls the gateway as that dev user, so it never reads a key from the
+environment itself.
+Why: Nothing enforced the rule. An eval that read keys from the environment would also have to
+bypass the gateway and its provider-import guard, or give the gateway a global-key path.
+Alternatives: code review only; a DEBUG-only gateway path that takes an environment key.
+
+## 2026-10-22: Daily cron skeleton in Milestone 1
+Decision: `/cron/daily/` is built in Milestone 1 with its constant-time CRON_SECRET check, job
+registry, TimeBudget and rejection test. When CRON_SECRET is unset it rejects every request. Its
+first job purges pending import rows older than 7 days. Milestone 2 adds the Plaid sync and FX jobs,
+and Milestone 6 re-runs the test with production settings.
+Why: /ship requires the rejection test, which couldn't exist before Milestone 2 (the roadmap only
+listed it in Milestone 6). The purge job belongs with the imports it cleans up after.
+Alternatives: treating the /ship cron check as not applicable until Milestone 2.
+
+## 2026-10-22: USD transactions in CAD budgets
+Decision: Until the Milestone 2 FX task, budgets and charts count CAD rows only and say that USD
+rows are left out. From then on, USD transactions count in CAD budgets and charts at the Bank of
+Canada rate on the transaction date (or the nearest earlier one).
+Why: USD accounts exist from Milestone 1, and adding USD and CAD amounts together would be wrong.
+The plan said how USD balances convert, but not USD spending.
+Alternatives: moving FX into Milestone 1 (more MVP scope for accounts that are mostly investments);
+separate budgets per currency.
+
+## 2026-10-22: AI suggestions apply only when accepted
+Decision: AI category suggestions, and tidier merchant names from the small model, never apply on
+their own. On an import they appear on the review screen and apply when the batch is confirmed. For
+rows already saved (Plaid syncs, earlier imports) they show as suggestions to accept one at a time
+or all at once; until then the row keeps its category or stays uncategorized. The model gets only
+the cleaned merchant name, date, amount and category, never a raw description. Accepted merchant
+names become merchant rules.
+Why: "The AI only proposes, the user confirms" covers categories too, and the plan never said how
+AI categories reach synced rows. Q3 named merchant cleanup as a small-model task, but no roadmap
+task covered it.
+Alternatives: auto-applying AI categories, marked as AI and undoable (fewer clicks, but the AI would
+change data without confirmation).
+
+## 2026-10-22: Redaction scanner alerts
+Decision: A blocked call is saved as an `LLMCallLog` with status blocked and the pattern type, never
+the matched text. The user sees it on the AI activity page, and the server log gets one line with
+the user ID, task and pattern type only.
+Why: The brainstorm says a match "logs an alert" without saying where, and there's no worker or
+email to send one.
+Alternatives: emailing me on every block (needs SMTP early and puts metadata in email).
+
+## 2026-10-22: Rotating Plaid keys
+Decision: Saving a new secret for the same client_id keeps the linked items. Switching to a
+different client_id first revokes the old items with the old keys, then the user links again.
+Deleting keys revokes every item.
+Why: Access tokens belong to the Plaid team (client_id) that created them, so they stop working with
+another team's keys. A new secret for the same team doesn't affect them, so revoking on every
+rotation would force needless re-linking.
+Alternatives: revoking items on every rotation, as the brainstorm's wording could be read.
+
+## 2026-10-22: Wealthsimple on Plaid unconfirmed
+Decision: Wealthsimple is import-only (CSV in Milestone 1, PDF in Milestone 3) unless the
+Milestone 2 Link task finds it in Plaid's institution search for Canada.
+Why: Neither the planning session nor this audit could confirm that Plaid supports it. The planning
+questions said this assumption would be logged, and it wasn't.
+Alternatives: none needed; import covers it either way.
+
+## 2026-10-22: django-axes on Django 6.1
+Decision: Keep django-axes, and test it on Django 6.1 in the auth task. If it breaks, use allauth's
+built-in login rate limits (`ACCOUNT_RATE_LIMITS`, on the shared DatabaseCache in production).
+Why: PyPI on 2026-10-22: django-axes 8.3.1 (February 2026) lists Django up to 6.0, while allauth
+65.20.1 lists 6.1. The planning session noticed this but didn't log it.
+Alternatives: pinning Django 6.0.
+
+## 2026-10-22: First invite before the invite screen
+Decision: Until the Milestone 6 invite screen, a `create_invite` management command prints a
+one-time invite link. That's how my own account gets created.
+Why: Invite-only signup needs a first invite.
+Alternatives: `createsuperuser` for my everyday account (a staff account for daily use).
+
+## 2026-10-22: Delete re-auth when 2FA is off (refines "Streamed export, re-authenticated delete")
+Decision: Deleting everything asks for the password, plus a TOTP code when 2FA is on.
+Why: 2FA is optional, so "password + TOTP" can't apply to everyone.
+Alternatives: making 2FA mandatory (the brainstorm chose optional); requiring 2FA setup before a
+delete.
+
+## 2026-10-22: E-transfer names never stored in plaintext
+Decision: From Milestone 1, an e-transfer's cleaned merchant is "E-transfer (sent)" or "E-transfer
+(received)", and the counterparty's name stays only in the encrypted raw description. Milestone 3's
+user labels (e.g. "Rent") match the counterparty through a blind index.
+Why: Cleaned merchant names are plaintext under the server-key model, and e-transfer counterparties
+are people.
+Alternatives: waiting for the Milestone 3 cleanup and backfill (names would sit in plaintext until
+then).
+
+## 2026-10-22: Re-imported statement files
+Decision: A statement whose SHA-256 matches an earlier import, to any account, is flagged on the
+review screen. Row-level duplicate checks stay within one account; matching rows across accounts is
+transfer matching.
+Why: The brainstorm asks for duplicate detection "across overlapping statement periods and
+accounts". Comparing rows across accounts would flag real purchases of the same amount on the same
+day.
+Alternatives: row-level duplicate matching across all accounts.
+
+## 2026-10-22: Venv setup on session start, preflight details
+Decision: `scripts/setup_venv.sh` creates `.venv` with uv and installs the requirements files only
+when their hash changes. A SessionStart hook runs it every session, and a CLAUDE.md rule covers
+sessions where the hook didn't run. Pip is called as `.venv/bin/python -m pip`, because ensurepip in
+a uv-made venv only installs `pip3`. In preflight an unreachable provider is SKIP, not FAIL, and a
+provider with only some of its variables set is FAIL. Pinned `pytest` and `ruff` in
+`requirements-dev.txt` now, so the preflight tests run before the project skeleton task.
+Why: Cloud sessions start with a fresh clone and no `.env` or venv. A rule alone relies on Claude
+remembering it; the hook doesn't. A restricted network shouldn't block /build, but a half-set key
+is a real mistake.
+Alternatives: CLAUDE.md rule only; creating the venv inside preflight (a gate shouldn't change
+the machine); unreachable as FAIL.
+
+## 2026-10-23: Alpine CSP build, htmx 2, vendored from npm
+Decision: Vendor `@alpinejs/csp` 3.17.4 (not standard Alpine), htmx 2.0.11 (not 4.0) and Chart.js
+4.5.1, fetched from the npm registry by `scripts/vendor_assets.sh`, which checks each tarball's
+sha512 and records file SHA-256s in `static/vendor/VERSIONS.md`. Source maps a file references are
+vendored with it.
+Why: Your approval. Standard Alpine evaluates attributes as code and would need `unsafe-eval` in the
+strict CSP. htmx 4.0 is a two-month-old rewrite; 2.x is maintained. Chart.js 4.6.1 came out the day
+of the task. CDNs are blocked in cloud sessions, and npm's integrity hashes prove the files are the
+published ones. Production collectstatic fails on a missing source map.
+Alternatives: standard Alpine with `unsafe-eval`; downloading from a CDN by hand; stripping
+`sourceMappingURL` comments (the files would no longer match upstream).
+
+## 2026-10-23: Skeleton details
+Decision: Emails are lowercased in full on every save, so the unique constraint is effectively
+case-insensitive. Email goes through Django 6.1's `MAILERS` setting. `config/wsgi.py` defaults to
+production settings and `manage.py` to local. Ruff (line length 100) skips generated migrations.
+Runtime requirements hold only what the code uses; DRF, allauth and cryptography arrive with the
+tasks that need them.
+Why: `Alice@x.com` and `alice@x.com` must not become two accounts. `EMAIL_BACKEND` is deprecated in
+Django 6.1. Vercel serves `application` from wsgi.py, so forgetting the variable must not fall back
+to DEBUG-capable settings. Generated migrations would fail lint and format on every makemigrations.
+Alternatives: a `Lower("email")` unique constraint (allauth also lowercases, so lowercasing on save
+is enough); `EMAIL_BACKEND` (warns now, removed in Django 2028); pinning every planned package now.
+
+## 2026-10-23: Auth details (refines "Auth: allauth, TOTP, axes, invite-only")
+Decision: django-axes 8.3.1 stays: it works on Django 6.1 in tests. Axes locks out after 5 failures
+per email + IP for 15 minutes; allauth's failed-login limit is reduced to per IP only (10/min).
+Email verification is mandatory. Invites aren't tied to an email: opening the link stores the
+invite in the session, signup is open only while that invite is usable, and redeeming is a
+conditional update in the same transaction as the new user. `LoginRequiredMiddleware` makes every
+view private unless marked `@login_not_required`. The admin login is wrapped in allauth's
+`secure_admin_login`, and `apps.users` (last in INSTALLED_APPS) unregisters every admin model but
+User and Invite. Production email is SMTP from a required `EMAIL_URL`; lockouts and rate limits read
+the client IP from `X-Real-IP` in production.
+Why: Your approval of the plan. allauth's default per-email limit would let a stranger lock you out
+from everywhere. A forgotten `@login_required` is a data leak, a forgotten exemption is only a
+redirect. Django's admin login would skip 2FA. Django 6.1's `check --deploy` fails on a console
+mailer. Vercel overwrites `X-Real-IP`, so it can't be spoofed (to confirm in Milestone 6).
+Alternatives: allauth rate limits only; invites bound to an email; `@login_required` per view;
+optional email verification.
+
+## 2026-10-23: MFA secrets encrypted with core.crypto
+Decision: allauth stores TOTP secrets and recovery-code seeds unencrypted unless its MFA adapter
+encrypts them, so `EncryptedMFAAdapter` uses a new `apps/core/crypto.py` (MultiFernet over
+`FIELD_ENCRYPTION_KEY`, first key encrypts). `cryptography` 50.0.2 is pinned now, and
+`FIELD_ENCRYPTION_KEY` is required by base settings. The Security foundation's encrypted field and
+key rotation command build on the same helpers, and rotation must re-encrypt MFA data too.
+Why: A TOTP secret in a database dump is a working second factor.
+Alternatives: waiting for the Security foundation task (secrets stored in plaintext until then).
+
+## 2026-10-23: Blind-index key and security foundation details (refines "Field encryption in-house with MultiFernet")
+Decision: Blind indexes are HMAC-SHA256 under a separate required `BLIND_INDEX_KEY` (32+
+characters) that is never rotated, with a per-field purpose string so equal values in different
+fields don't match. Encrypted fields refuse every lookup but `isnull`. `core.services.update`
+reads the "before" values and the owner from the stored row (locked), and a user actor writing
+another user's row raises `PermissionDenied`. Audit events record encrypted and blind-index fields
+by name only. The cross-user test accepts 405 for a POST to a read-only view. The DRF
+`OwnedViewSetMixin` arrives with DRF in the charts task. Core is tested through a test-settings-only
+app, `tests/testapp`.
+Why: Your approval of the plan. Deriving the HMAC key from `FIELD_ENCRYPTION_KEY` or `SECRET_KEY`
+would break every hash on rotation, and e-transfer labels store only the hash. A bound ModelForm
+changes the instance before the view calls the service, so an in-memory "before" would hide
+every change. Packages arrive with the task that needs them.
+Alternatives: HKDF from the Fernet key; installing DRF now just for the mixin; testing core with
+the first real models (Manual accounts), which would leave this task untested.
+
+## 2026-10-23: Manual account details
+Decision: Debt balances are stored as the positive amount owed (as Plaid and statements show them),
+and net worth subtracts the debt group. Accounts are archived, never deleted, until the Milestone 6
+data delete. The "other" type counts as cash. Name, institution and notes reject 5+ digits in a row
+or a card number in groups of four, pointing at the last-4 field. An account's currency can't change
+once it has balances. Recording a balance for a date that already has one replaces it.
+Why: Your approval of the plan (debt sign and no delete). A stored negative for debt would disagree
+with Plaid's balances and every statement. Catching account numbers at entry keeps them out of the
+database, where the Milestone 3 scanner can't reach. Changing currency would mislabel old balances.
+Alternatives: negative debt balances; hard delete of accounts; letting "other" form a fifth group.
+
+## 2026-10-23: Categories, merchant rules and manual transfers
+Decision: Every new user gets 22 default categories (17 expense, 4 income, Transfer) from a
+`post_save` signal on User, audited as the system; `seed_default_categories` fills users with no
+categories. Subcategories go one level deep with their parent's kind. A transaction's kind follows
+its category, or its sign when uncategorized. Manual entry takes a positive amount plus
+spent/received. A refund can sit in an expense category (it reduces that category's spending) or in
+Refunds. Merchant rules match the exact merchant_key (casefolded, spaces collapsed); a category the
+user picks is never overwritten by a rule, and "apply to others" only moves rows the user didn't
+set. Deleting a category moves its transactions and rules to a chosen category or leaves them
+uncategorized; a category's kind locks once it has transactions. Manual transfers link two
+unpaired rows (opposite amount, same currency, another account, within 5 days) through a one-to-one
+self link on both halves. Imported and synced rows keep their date, amount and account.
+Why: Your approval of the plan. A signal covers invite signups, `createsuperuser` and the shell
+alike. Fuzzy and default rules belong to the import intelligence task. Editing an imported amount
+would break dedupe and undo.
+Alternatives: seeding in the allauth adapter only (misses other user creation); a signed amount
+field; fuzzy merchant matching now; reassigning on delete being mandatory.

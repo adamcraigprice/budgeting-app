@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}{% if object %}Edit transaction{% else %}Add a transaction{% endif %} · Budget{% endblock %}
+
+{% block content %}
+  <h1>{% if object %}Edit {{ object.merchant_name }}{% else %}Add a transaction{% endif %}</h1>
+  {% if object and not object.is_editable_in_full %}
+    <p>{{ object.date }} · {{ object.account }} · {{ object.amount|money }} {{ object.currency }}. The date, amount and account come from the {{ object.get_source_display|lower }} and can't be edited.</p>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <button type="submit">Save</button>
+  </form>
+  <p><a href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'transaction_list' %}{% endif %}">Cancel</a></p>
+{% endblock %}

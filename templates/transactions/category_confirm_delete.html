@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ category.name }} · Budget{% endblock %}
+
+{% block content %}
+  <h1>Delete {{ category.name }}?</h1>
+  {% if transaction_count %}
+    <p>It has {{ transaction_count }} transaction{{ transaction_count|pluralize }}. Merchant rules that use it move with them, or are forgotten if you leave them uncategorized.</p>
+  {% else %}
+    <p>It has no transactions.</p>
+  {% endif %}
+  {% if children %}
+    <p>Its subcategories ({{ children|join:", " }}) become top-level categories.</p>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {% if transaction_count %}{{ form.as_div }}{% endif %}
+    <button type="submit">Delete</button>
+  </form>
+  <p><a href="{% url 'category_list' %}">Cancel</a></p>
+{% endblock %}

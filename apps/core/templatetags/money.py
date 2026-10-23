@@ -1,0 +1,13 @@
+from decimal import Decimal
+
+from django import template
+
+register = template.Library()
+
+
+@register.filter
+def money(value):
+    """A Decimal as 1,234.50 (always 2 places, never through float). None stays empty."""
+    if value is None or value == "":
+        return ""
+    return f"{Decimal(value).quantize(Decimal('0.01')):,}"
