@@ -192,10 +192,20 @@ def create_transaction(actor, *, account, merchant_name, amount, category=None, 
 
 
 def create_imported_transaction(
-    actor, *, import_batch, date, amount, merchant_name, raw_description, category, category_source
+    actor,
+    *,
+    import_batch,
+    date,
+    amount,
+    merchant_name,
+    raw_description,
+    category,
+    category_source,
+    confidence=None,
 ):
     """Saves a confirmed import row. The caller has stripped identifiers from the description and
-    decided the category and its source; learning rules from review choices is theirs too."""
+    decided the category, its source and confidence; learning rules from review choices is
+    theirs too."""
     account = import_batch.account
     return services.create(
         actor,
@@ -211,6 +221,7 @@ def create_imported_transaction(
         description_hash=description_hash(raw_description),
         category=category,
         category_source=category_source if category else "",
+        confidence=confidence if category else None,
         kind=kind_for(amount, category),
         source=TransactionSource.IMPORT,
     )

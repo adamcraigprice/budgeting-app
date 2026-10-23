@@ -43,7 +43,7 @@ def test_upload_goes_to_the_review(client_alice, chequing, bmo_bank_csv):
     assert response.url == batch.group.get_absolute_url()
     page = client_alice.get(response.url)
     assert page.status_code == 200
-    assert b"PIZZA NOVA" in page.content
+    assert b"Pizza Nova" in page.content
     assert b"E-transfer (sent)" in page.content
     assert b"5000111122223333" not in page.content
 
@@ -93,9 +93,9 @@ def test_a_3mb_upload_stays_in_memory_and_arrives(client_alice, chequing, bmo_ba
 
 def test_confirm_with_choices(client_alice, alice, batch):
     rows = {row.merchant_name: row for row in batch.rows.all()}
-    groceries = Category.objects.get(user=alice, name="Groceries")
-    loblaws, payroll = rows["LOBLAWS 1234 TORONTO ON"], rows["PAYROLL DEPOSIT ACME CORP"]
-    data = review_data(batch, **{f"category_{loblaws.pk}": str(groceries.pk)})
+    shopping = Category.objects.get(user=alice, name="Shopping")
+    loblaws, payroll = rows["Loblaws"], rows["Payroll Deposit Acme Corp"]
+    data = review_data(batch, **{f"category_{loblaws.pk}": str(shopping.pk)})
     del data[f"include_{payroll.pk}"]
 
     response = client_alice.post(batch.group.get_absolute_url(), data)
@@ -104,7 +104,7 @@ def test_confirm_with_choices(client_alice, alice, batch):
     batch.refresh_from_db()
     assert batch.status == BatchStatus.COMMITTED
     assert batch.committed_count == 5
-    assert Transaction.objects.get(merchant_name__startswith="LOBLAWS").category == groceries
+    assert Transaction.objects.get(merchant_name="Loblaws").category == shopping
     page = client_alice.get(batch.get_absolute_url())
     assert b"Undo this import" in page.content
 

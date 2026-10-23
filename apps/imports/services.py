@@ -10,9 +10,10 @@ from django.utils import timezone
 
 from apps.core import services
 from apps.transactions import services as transactions
-from apps.transactions.models import CategorySource, MerchantRule, merchant_key
+from apps.transactions.models import CategoryKind, CategorySource, Transaction
+from apps.transactions.rules import Categorizer
 
-from . import cleaning, parsers
+from . import cleaning, intelligence, parsers
 from .models import BatchStatus, ColumnMapping, ImportBatch, ImportGroup, ImportRow
 from .parsers.mapped import MappedLayout
 
@@ -23,7 +24,8 @@ MAX_FILE_BYTES = 4 * 1024 * 1024
 @db_transaction.atomic
 def create_batch(actor, account, data, group=None, mapping=None):
     """Parses the file's bytes (never written anywhere) and saves its rows for review, with
-    identifiers stripped and categories suggested by the user's merchant rules. The batch joins
+    identifiers stripped, categories suggested by the user's merchant rules or the built-in
+    ones, and duplicates and likely transfers flagged (see `intelligence`). The batch joins
     `group` (files reviewed together), or a new group of its own.
 
     The file is read by a built-in layout or one of the user's column mappings; an unknown one
@@ -67,15 +69,9 @@ def create_batch(actor, account, data, group=None, mapping=None):
         first_date=min(dates),
         last_date=max(dates),
     )
-    rules = {
-        rule.merchant_key: rule.category
-        for rule in MerchantRule.objects.filter(
-            user=account.user, category__archived=False
-        ).select_related("category")
-    }
     rows = []
     for position, parsed in enumerate(result.rows):
-        merchant = cleaning.clean_merchant(parsed.description, parsed.amount)
+        raw_description = cleaning.strip_identifiers(parsed.description)
         rows.append(
             ImportRow(
                 user=account.user,
@@ -83,13 +79,19 @@ def create_batch(actor, account, data, group=None, mapping=None):
                 position=position,
                 date=parsed.date,
                 amount=parsed.amount,
-                raw_description=cleaning.strip_identifiers(parsed.description),
-                merchant_name=merchant,
-                category=rules.get(merchant_key(merchant)),
+                raw_description=raw_description,
+                description_hash=transactions.description_hash(raw_description),
+                merchant_name=cleaning.clean_merchant(parsed.description, parsed.amount),
             )
         )
+    intelligence.suggest_categories(rows, Categorizer(account.user))
+    intelligence.flag_duplicates(rows, batch)
+    matched = intelligence.match_transfers(
+        rows, batch, lambda: transactions.transfer_category(actor, account.user)
+    )
     # Pending rows are short-lived and purged, so they aren't audited one by one; the batch is.
     ImportRow.objects.bulk_create(rows)
+    ImportRow.objects.bulk_update(matched, [*intelligence.SUGGESTION_FIELDS, "transfer_match_row"])
     return batch
 
 
@@ -154,36 +156,54 @@ def check_currency(rows, account):
 @db_transaction.atomic
 def confirm_group(actor, group, excluded=(), categories=None):
     """Confirms every batch in the group still waiting for review, all or nothing (see
-    confirm_batch for `excluded` and `categories`). Returns the confirmed batches."""
+    confirm_batch for `excluded` and `categories`), then links the transfers whose rows kept a
+    transfer category. Returns the confirmed batches."""
     services.check_can_write(actor, group.user)
     batches = list(group.pending_batches())
     if not batches:
         raise ValidationError("Nothing in this import is waiting for review.")
-    return [confirm_batch(actor, batch, excluded, categories) for batch in batches]
+    transfers = {}
+    confirmed = [confirm_batch(actor, batch, excluded, categories, transfers) for batch in batches]
+    link_transfers(actor, transfers)
+    # Only now: deleting one file's rows clears the other files' matches with them.
+    ImportRow.objects.filter(batch__in=confirmed).delete()
+    return confirmed
 
 
 @db_transaction.atomic
-def confirm_batch(actor, batch, excluded=(), categories=None):
+def confirm_batch(actor, batch, excluded=(), categories=None, transfers=None):
     """Turns the batch's rows into transactions, except the `excluded` row IDs. `categories`
     maps row IDs to the category picked on the review (None for uncategorized); a pick that
-    differs from the suggestion counts as the user's and teaches the merchant rule. The rows
-    (and their raw text) are deleted afterwards."""
+    differs from the suggestion counts as the user's and teaches the merchant rule, and so does
+    keeping a low-confidence suggestion. The rows (and their raw text) are deleted afterwards.
+
+    Rows matched as transfers that kept a transfer category are linked to their other half;
+    confirm_group collects them in `transfers`, links them once every file is in and deletes
+    the rows then."""
     batch = _locked(
         actor, batch, BatchStatus.PARSED, "Only a batch waiting for review can be confirmed."
     )
     categories = categories or {}
     excluded = set(excluded)
+    to_link = {} if transfers is None else transfers
     created = 0
     for row in batch.rows.select_related("category"):
         if row.pk in excluded:
             continue
         category = categories.get(row.pk, row.category)
-        if category != row.category:
+        is_transfer = category is not None and category.kind == CategoryKind.TRANSFER
+        confidence = None
+        if row.has_transfer_match and is_transfer:
+            # Linking makes it the user's transfer, as marking one by hand does.
+            source = CategorySource.USER
+        elif category != row.category:
             source = CategorySource.USER
             transactions.learn_rule(actor, batch.user, row.merchant_name, category)
         else:
-            source = CategorySource.LEARNED
-        transactions.create_imported_transaction(
+            source, confidence = row.category_source or CategorySource.LEARNED, row.confidence
+            if category is not None and row.is_low_confidence:
+                transactions.learn_rule(actor, batch.user, row.merchant_name, category)
+        transaction = transactions.create_imported_transaction(
             actor,
             import_batch=batch,
             date=row.date,
@@ -192,9 +212,14 @@ def confirm_batch(actor, batch, excluded=(), categories=None):
             raw_description=row.raw_description,
             category=category,
             category_source=source,
+            confidence=confidence,
         )
+        if row.has_transfer_match and is_transfer:
+            to_link[row.pk] = (row, transaction)
         created += 1
-    batch.rows.all().delete()
+    if transfers is None:
+        link_transfers(actor, to_link)
+        batch.rows.all().delete()
     return services.update(
         actor,
         batch,
@@ -204,11 +229,43 @@ def confirm_batch(actor, batch, excluded=(), categories=None):
     )
 
 
+def link_transfers(actor, transfers):
+    """Links each confirmed row's transaction (`transfers` maps row IDs to (row, transaction))
+    with its matched other half: a saved transaction that's still unpaired and not settled as
+    something else, or the transaction of the matched row if that row was confirmed as a
+    transfer too. Returns how many pairs were linked."""
+    linked = 0
+    for row, transaction in transfers.values():
+        transaction = Transaction.objects.get(pk=transaction.pk)
+        if transaction.transfer_pair_id:
+            continue  # linked from the other half already
+        if row.transfer_match_row_id:
+            other = transfers.get(row.transfer_match_row_id)
+            pair = other and Transaction.objects.get(pk=other[1].pk)
+        else:
+            pair = (
+                Transaction.objects.select_related("category")
+                .filter(pk=row.transfer_match_id)
+                .first()
+            )
+            if pair is not None and intelligence.is_settled(pair):
+                pair = None
+        if pair is None:
+            continue
+        try:
+            transactions.mark_transfer(actor, transaction, pair)
+        except ValidationError:
+            continue  # the other half changed since the file was read
+        linked += 1
+    return linked
+
+
 @db_transaction.atomic
 def discard_batch(actor, batch):
     batch = _locked(
         actor, batch, BatchStatus.PARSED, "Only a batch waiting for review can be discarded."
     )
+    intelligence.release_transfer_matches(batch)
     batch.rows.all().delete()
     return services.update(actor, batch, status=BatchStatus.DISCARDED)
 

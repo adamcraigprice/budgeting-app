@@ -147,7 +147,14 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
     def review_form(self, data=None):
         rows = list(
             ImportRow.objects.filter(batch__in=self.object.pending_batches())
-            .select_related("category", "batch__account", "batch__mapping")
+            .select_related(
+                "category",
+                "batch__account",
+                "batch__mapping",
+                "duplicate_of",
+                "transfer_match__account",
+                "transfer_match_row__batch__account",
+            )
             .order_by("batch__created_at", "position")
         )
         earlier = {}

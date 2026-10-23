@@ -9,7 +9,8 @@ from apps.core.fields import BlindIndexField, EncryptedTextField
 from apps.core.models import OwnedModel
 from apps.core.money import money_field
 from apps.core.validators import no_account_numbers
-from apps.transactions.models import Category
+from apps.transactions.models import Category, CategorySource, Transaction
+from apps.transactions.rules import LOW_CONFIDENCE
 
 from .parsers.mapped import DATE_FORMATS
 
@@ -233,7 +234,11 @@ class ImportBatch(OwnedModel):
 
 class ImportRow(OwnedModel):
     """A parsed row waiting for review. Rows are deleted when the batch is confirmed or
-    discarded, which purges their raw text (stale ones go after 7 days, from the daily cron)."""
+    discarded, which purges their raw text (stale ones go after 7 days, from the daily cron).
+
+    Import intelligence fills the rest when the file is read: a duplicate of a transaction (or
+    of a row in another file waiting for review) in the same account starts unticked, and a
+    likely other half of a transfer, in another account, starts in the transfer category."""
 
     batch = models.ForeignKey(ImportBatch, on_delete=models.CASCADE, related_name="rows")
     position = models.PositiveIntegerField()  # order in the file
@@ -241,10 +246,27 @@ class ImportRow(OwnedModel):
     amount = money_field()
     # The bank's text with identifiers already stripped.
     raw_description = EncryptedTextField(blank=True)
+    description_hash = BlindIndexField(blank=True)
     merchant_name = models.CharField(max_length=100, validators=[no_account_numbers])
-    # Suggested by the user's merchant rules; the review can change it.
+    # Suggested by the user's merchant rules or the built-in ones; the review can change it.
     category = models.ForeignKey(
         Category, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    category_source = models.CharField(max_length=10, choices=CategorySource.choices, blank=True)
+    confidence = models.DecimalField(max_digits=3, decimal_places=2, null=True, blank=True)
+    duplicate_of = models.ForeignKey(
+        Transaction, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    duplicate_of_row = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    # The other half of a likely transfer: a saved transaction, or a row in another file of
+    # this review (both rows point at each other).
+    transfer_match = models.ForeignKey(
+        Transaction, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    transfer_match_row = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
 
     class Meta:
@@ -252,3 +274,15 @@ class ImportRow(OwnedModel):
 
     def __str__(self):
         return f"{self.date} {self.merchant_name} {self.amount}"
+
+    @property
+    def is_duplicate(self):
+        return bool(self.duplicate_of_id or self.duplicate_of_row_id)
+
+    @property
+    def has_transfer_match(self):
+        return bool(self.transfer_match_id or self.transfer_match_row_id)
+
+    @property
+    def is_low_confidence(self):
+        return self.confidence is not None and self.confidence < LOW_CONFIDENCE

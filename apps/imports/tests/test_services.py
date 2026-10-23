@@ -42,12 +42,12 @@ def test_create_batch_saves_cleaned_rows(batch, bmo_bank_csv):
     assert (batch.first_date, batch.last_date) == (date(2026, 10, 1), date(2026, 10, 6))
     merchants = [row.merchant_name for row in batch.rows.all()]
     assert merchants == [
-        "PIZZA NOVA",
+        "Pizza Nova",
         "E-transfer (sent)",
-        "PAYROLL DEPOSIT ACME CORP",
-        "BILL PAYMENT ROGERS, ACCT",
+        "Payroll Deposit Acme Corp",
+        "Bill Payment Rogers, Acct",
         "E-transfer (received)",
-        "LOBLAWS 1234 TORONTO ON",
+        "Loblaws",
     ]
 
 
@@ -73,8 +73,8 @@ def test_rules_suggest_categories(alice, chequing, bmo_bank_csv):
     transactions.learn_rule(Actor.for_user(alice), alice, "Pizza Nova", dining)
     batch = services.create_batch(Actor.for_user(alice), chequing, bmo_bank_csv)
     rows = rows_by_merchant(batch)
-    assert rows["PIZZA NOVA"].category == dining
-    assert rows["LOBLAWS 1234 TORONTO ON"].category is None
+    assert rows["Pizza Nova"].category == dining
+    assert rows["E-transfer (sent)"].category is None
 
 
 def test_rules_for_archived_categories_dont_suggest(alice, chequing, bmo_bank_csv):
@@ -82,7 +82,7 @@ def test_rules_for_archived_categories_dont_suggest(alice, chequing, bmo_bank_cs
     transactions.learn_rule(Actor.for_user(alice), alice, "Pizza Nova", dining)
     transactions.set_category_archived(Actor.for_user(alice), dining, True)
     batch = services.create_batch(Actor.for_user(alice), chequing, bmo_bank_csv)
-    assert rows_by_merchant(batch)["PIZZA NOVA"].category is None
+    assert rows_by_merchant(batch)["Pizza Nova"].category is None
 
 
 def test_create_batch_is_audited_once(alice, batch):
@@ -128,7 +128,7 @@ def test_confirm_creates_imported_transactions(alice, chequing, batch):
     assert batch.committed_at is not None
     imported = Transaction.objects.filter(import_batch=batch)
     assert imported.count() == 6
-    pizza = imported.get(merchant_name="PIZZA NOVA")
+    pizza = imported.get(merchant_name="Pizza Nova")
     assert pizza.source == "import"
     assert pizza.account == chequing
     assert pizza.currency == chequing.currency
@@ -136,7 +136,7 @@ def test_confirm_creates_imported_transactions(alice, chequing, batch):
     assert pizza.kind == "expense"
     assert pizza.raw_description == "[DN]PIZZA NOVA #123"
     assert pizza.description_hash == transactions.description_hash("[DN]PIZZA NOVA #123")
-    assert imported.get(merchant_name="PAYROLL DEPOSIT ACME CORP").kind == "income"
+    assert imported.get(merchant_name="Payroll Deposit Acme Corp").kind == "income"
 
 
 def test_confirm_purges_the_rows(alice, batch):
@@ -145,7 +145,7 @@ def test_confirm_purges_the_rows(alice, batch):
 
 
 def test_confirm_skips_excluded_rows(alice, batch):
-    loblaws = rows_by_merchant(batch)["LOBLAWS 1234 TORONTO ON"]
+    loblaws = rows_by_merchant(batch)["Loblaws"]
     services.confirm_batch(Actor.for_user(alice), batch, excluded=[loblaws.pk])
     batch.refresh_from_db()
     assert batch.committed_count == 5
@@ -154,21 +154,23 @@ def test_confirm_skips_excluded_rows(alice, batch):
 
 def test_kept_suggestions_are_learned_and_picks_are_the_users(alice, chequing, bmo_bank_csv):
     actor = Actor.for_user(alice)
-    dining, groceries = category(alice, "Dining"), category(alice, "Groceries")
+    dining, shopping = category(alice, "Dining"), category(alice, "Shopping")
     transactions.learn_rule(actor, alice, "Pizza Nova", dining)
     batch = services.create_batch(actor, chequing, bmo_bank_csv)
     rows = rows_by_merchant(batch)
-    loblaws = rows["LOBLAWS 1234 TORONTO ON"]
-    services.confirm_batch(actor, batch, categories={loblaws.pk: groceries})
+    loblaws = rows["Loblaws"]
+    services.confirm_batch(actor, batch, categories={loblaws.pk: shopping})
 
-    pizza = Transaction.objects.get(merchant_name="PIZZA NOVA")
-    assert (pizza.category, pizza.category_source) == (dining, "learned")
-    shop = Transaction.objects.get(merchant_name="LOBLAWS 1234 TORONTO ON")
-    assert (shop.category, shop.category_source) == (groceries, "user")
-    assert MerchantRule.objects.get(
-        user=alice, merchant_key="loblaws 1234 toronto on"
-    ).category == (groceries)
-    uncategorized = Transaction.objects.get(merchant_name="PAYROLL DEPOSIT ACME CORP")
+    pizza = Transaction.objects.get(merchant_name="Pizza Nova")
+    assert (pizza.category, pizza.category_source, pizza.confidence) == (
+        dining,
+        "learned",
+        Decimal("1.00"),
+    )
+    shop = Transaction.objects.get(merchant_name="Loblaws")
+    assert (shop.category, shop.category_source, shop.confidence) == (shopping, "user", None)
+    assert MerchantRule.objects.get(user=alice, merchant_key="loblaws").category == shopping
+    uncategorized = Transaction.objects.get(merchant_name="E-transfer (sent)")
     assert (uncategorized.category, uncategorized.category_source) == (None, "")
 
 
@@ -176,9 +178,9 @@ def test_clearing_a_suggestion_forgets_the_rule(alice, chequing, bmo_bank_csv):
     actor = Actor.for_user(alice)
     transactions.learn_rule(actor, alice, "Pizza Nova", category(alice, "Dining"))
     batch = services.create_batch(actor, chequing, bmo_bank_csv)
-    pizza = rows_by_merchant(batch)["PIZZA NOVA"]
+    pizza = rows_by_merchant(batch)["Pizza Nova"]
     services.confirm_batch(actor, batch, categories={pizza.pk: None})
-    assert Transaction.objects.get(merchant_name="PIZZA NOVA").category is None
+    assert Transaction.objects.get(merchant_name="Pizza Nova").category is None
     assert not MerchantRule.objects.filter(user=alice, merchant_key="pizza nova").exists()
 
 
@@ -257,10 +259,11 @@ def test_undo_unlinks_transfer_halves_outside_the_batch(alice, chequing, masterc
 
 def test_undo_keeps_rules_taught_on_review(alice, chequing, batch):
     actor = Actor.for_user(alice)
-    loblaws = rows_by_merchant(batch)["LOBLAWS 1234 TORONTO ON"]
-    services.confirm_batch(actor, batch, categories={loblaws.pk: category(alice, "Groceries")})
+    loblaws = rows_by_merchant(batch)["Loblaws"]
+    services.confirm_batch(actor, batch, categories={loblaws.pk: category(alice, "Shopping")})
     services.undo_batch(actor, batch)
-    assert MerchantRule.objects.filter(user=alice).count() == 1
+    rule = MerchantRule.objects.get(user=alice, merchant_key="loblaws")
+    assert rule.category == category(alice, "Shopping")
 
 
 def test_cannot_undo_twice_or_before_confirming(alice, batch):
