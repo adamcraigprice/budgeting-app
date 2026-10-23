@@ -17,6 +17,7 @@
     <nav>
       <a href="{% url 'home' %}">Budget</a>
       {% if user.is_authenticated %}
+        <a href="{% url 'account_list' %}">Accounts</a>
         <span>{{ user.email }}</span>
         <a href="{% url 'mfa_index' %}">Two-factor authentication</a>
         <a href="{% url 'account_change_password' %}">Change password</a>

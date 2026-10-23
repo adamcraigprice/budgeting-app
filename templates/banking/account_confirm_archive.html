@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}{% if account.archived %}Restore{% else %}Archive{% endif %} {{ account.name }} · Budget{% endblock %}
+
+{% block content %}
+  {% if account.archived %}
+    <h1>Restore {{ account.name }}?</h1>
+    <p>It will show in your accounts list again.</p>
+  {% else %}
+    <h1>Archive {{ account.name }}?</h1>
+    <p>It leaves your accounts list but keeps its balance history. You can restore it later.</p>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <button type="submit">{% if account.archived %}Restore{% else %}Archive{% endif %}</button>
+  </form>
+  <p><a href="{{ account.get_absolute_url }}">Cancel</a></p>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Accounts · Budget{% endblock %}
+
+{% block content %}
+  <h1>Accounts</h1>
+  <p><a href="{% url 'account_create' %}">Add an account</a></p>
+
+  {% for label, accounts in groups %}
+    <section>
+      <h2>{{ label }}</h2>
+      <table>
+        <thead>
+          <tr><th>Account</th><th>Type</th><th>Balance</th><th>As of</th></tr>
+        </thead>
+        <tbody>
+          {% for account in accounts %}
+            <tr>
+              <td>
+                <a href="{{ account.get_absolute_url }}">{{ account }}</a>
+                {% if account.institution_name %}<small>{{ account.institution_name }}</small>{% endif %}
+                {% if account.archived %}<small>(archived)</small>{% endif %}
+              </td>
+              <td>{{ account.get_type_display }}</td>
+              <td>
+                {% if account.latest_balance is not None %}
+                  {{ account.latest_balance|money }} {{ account.currency }}{% if account.is_debt %} owed{% endif %}
+                {% else %}
+                  No balance yet
+                {% endif %}
+              </td>
+              <td>{{ account.latest_balance_date|default:"" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% empty %}
+    <p>{% if show_archived %}No accounts yet.{% else %}No active accounts yet. Add one to start tracking balances.{% endif %}</p>
+  {% endfor %}
+
+  {% if show_archived %}
+    <p><a href="{% url 'account_list' %}">Hide archived accounts</a></p>
+  {% elif archived_count %}
+    <p><a href="{% url 'account_list' %}?archived=1">Show archived accounts ({{ archived_count }})</a></p>
+  {% endif %}
+{% endblock %}

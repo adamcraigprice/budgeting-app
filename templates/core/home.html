@@ -2,5 +2,6 @@
 
 {% block content %}
   <h1>Budget</h1>
-  <p>You're signed in as {{ user.email }}. Accounts, imports and budgets arrive in the next tasks.</p>
+  <p>You're signed in as {{ user.email }}. </p>
+  <p><a href="{% url 'account_list' %}">Your accounts</a>. Imports and budgets arrive in the next tasks.</p>
 {% endblock %}

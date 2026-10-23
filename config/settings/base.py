@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "allauth.mfa",
     "axes",
     "apps.core",
+    "apps.banking",
     # Last, so its admin.py can unregister what the apps above put in the admin.
     "apps.users",
 ]

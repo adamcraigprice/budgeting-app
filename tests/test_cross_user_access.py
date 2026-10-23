@@ -23,13 +23,39 @@ class Case:
     post_data: dict = field(default_factory=dict)  # a valid-looking write from user B
 
 
+def make_account(owner):
+    from apps.banking.models import Account
+
+    return Account.objects.create(user=owner, name="Chequing", type="chequing")
+
+
+def make_balance(owner):
+    from apps.banking.models import BalanceSnapshot
+
+    account = make_account(owner)
+    return BalanceSnapshot.objects.create(
+        user=owner, account=account, date="2026-10-01", balance="10.00"
+    )
+
+
+ACCOUNT_POST = {"name": "taken", "type": "savings", "currency": "CAD", "last4": "9999"}
+
 # Owned-data routes, by URL name. Each new view over user data adds a case here.
-CASES: dict[str, Case] = {}
+CASES: dict[str, Case] = {
+    "account_detail": Case(make_account),
+    "account_update": Case(make_account, post_data=ACCOUNT_POST),
+    "account_archive": Case(make_account),
+    # apps/banking/tests/test_views.py also checks no balance was added.
+    "balance_create": Case(make_account, post_data={"date": "2026-10-02", "balance": "1"}),
+    "balance_delete": Case(make_balance),
+}
 
 # Routes with no owned object in the URL, and why.
 EXEMPT_ROUTES = {
     "home": "renders a page with no user data",
     "accept_invite": "public; takes an invite code, not an owned object",
+    "account_list": "lists request.user's accounts only (apps/banking/tests/test_views.py)",
+    "account_create": "creates an account for request.user; no owned object in the URL",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.
@@ -98,7 +124,7 @@ def test_no_stale_entries():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("name", sorted(CASES) or [pytest.param(None, marks=pytest.mark.skip)])
+@pytest.mark.parametrize("name", sorted(CASES))
 def test_another_user_cannot_read_or_write(client, name):
     check_case(client, name, CASES[name])
 

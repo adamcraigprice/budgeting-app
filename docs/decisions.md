@@ -446,3 +446,14 @@ changes the instance before the view calls the service, so an in-memory "before"
 every change. Packages arrive with the task that needs them.
 Alternatives: HKDF from the Fernet key; installing DRF now just for the mixin; testing core with
 the first real models (Manual accounts), which would leave this task untested.
+
+## 2026-10-23: Manual account details
+Decision: Debt balances are stored as the positive amount owed (as Plaid and statements show them),
+and net worth subtracts the debt group. Accounts are archived, never deleted, until the Milestone 6
+data delete. The "other" type counts as cash. Name, institution and notes reject 5+ digits in a row
+or a card number in groups of four, pointing at the last-4 field. An account's currency can't change
+once it has balances. Recording a balance for a date that already has one replaces it.
+Why: Your approval of the plan (debt sign and no delete). A stored negative for debt would disagree
+with Plaid's balances and every statement. Catching account numbers at entry keeps them out of the
+database, where the Milestone 3 scanner can't reach. Changing currency would mislabel old balances.
+Alternatives: negative debt balances; hard delete of accounts; letting "other" form a fifth group.
