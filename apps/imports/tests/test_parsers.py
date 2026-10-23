@@ -121,3 +121,90 @@ def test_too_many_rows_is_rejected(monkeypatch):
 )
 def test_parse_amount(text, expected):
     assert parse_amount(text) == expected
+
+
+def test_cibc_bank_has_no_header_and_signs_debits_and_credits(cibc_bank_csv):
+    result = parsers.parse(cibc_bank_csv)
+    assert result.layout.name == "cibc_bank"
+    assert result.skipped == 0
+    amounts = [row.amount for row in result.rows]
+    assert amounts == [
+        Decimal("-45.67"),
+        Decimal("-1500.00"),
+        Decimal("2345.10"),
+        Decimal("-89.99"),
+        Decimal("-60.00"),
+    ]
+    assert result.rows[0].date == date(2026, 10, 1)
+
+
+def test_cibc_credit_card_keeps_purchases_as_money_out(cibc_credit_card_csv):
+    result = parsers.parse(cibc_credit_card_csv)
+    assert result.layout.name == "cibc_credit_card"
+    amounts = [row.amount for row in result.rows]
+    assert amounts == [Decimal("-45.67"), Decimal("-1299.00"), Decimal("500.00"), Decimal("20.00")]
+    assert result.rows[1].description == "BEST BUY #987 TORONTO, ON"
+    for row in result.rows:
+        assert "4500" not in str(row) and "1234" not in str(row)
+
+
+def test_cibc_lines_with_both_or_neither_amount_are_skipped():
+    data = csv_bytes(
+        "2026-10-01,COFFEE,4.50,",
+        "2026-10-02,BOTH,4.50,1.00",
+        "2026-10-03,NEITHER,,",
+        "2026-10-04,CARD COLUMN IN A BANK FILE,4.50,,4500********1234",
+    )
+    result = parsers.parse(data)
+    assert [row.description for row in result.rows] == ["COFFEE"]
+    assert result.skipped == 3
+
+
+def test_headerless_layouts_are_only_detected_on_the_first_line():
+    data = csv_bytes("Some report title", "2026-10-01,COFFEE,4.50,")
+    with pytest.raises(ValidationError, match="isn't a statement layout we recognise"):
+        parsers.parse(data)
+
+
+def test_wealthsimple_cash(wealthsimple_cash_csv):
+    result = parsers.parse(wealthsimple_cash_csv)
+    assert result.layout.name == "wealthsimple_cash"
+    assert [row.amount for row in result.rows] == [
+        Decimal("-45.67"),
+        Decimal("-1500.00"),
+        Decimal("2345.10"),
+        Decimal("25.00"),
+        Decimal("1.23"),
+    ]
+    assert result.rows[0].description == "Pizza Nova"
+    # The running balance is never read.
+    assert "1954.33" not in str(result.rows[0])
+
+
+def test_wealthsimple_investment_keeps_cash_movements_and_skips_trades(
+    wealthsimple_investment_csv,
+):
+    result = parsers.parse(wealthsimple_investment_csv)
+    assert result.layout.name == "wealthsimple_investment"
+    assert [row.amount for row in result.rows] == [
+        Decimal("500.00"),
+        Decimal("4.12"),
+        Decimal("-0.50"),
+    ]
+    assert result.skipped == 2  # the buy and the sell
+    assert {row.currency for row in result.rows} == {"CAD"}
+
+
+@pytest.mark.parametrize(
+    ("fixture", "bank"),
+    [
+        ("bmo_bank_csv", "BMO"),
+        ("bmo_credit_card_csv", "BMO"),
+        ("cibc_bank_csv", "CIBC"),
+        ("cibc_credit_card_csv", "CIBC"),
+        ("wealthsimple_cash_csv", "Wealthsimple"),
+        ("wealthsimple_investment_csv", "Wealthsimple"),
+    ],
+)
+def test_bank_detection(request, fixture, bank):
+    assert parsers.parse(request.getfixturevalue(fixture)).layout.bank == bank

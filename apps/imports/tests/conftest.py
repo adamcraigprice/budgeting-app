@@ -1,5 +1,5 @@
-"""Fixtures for import tests. The CSV files in fixtures/ are fake data in BMO's documented layouts,
-not yet checked against a real export."""
+"""Fixtures for import tests. The CSV files in fixtures/ are fake data in BMO's, CIBC's and
+Wealthsimple's documented layouts, not yet checked against real exports."""
 
 from pathlib import Path
 
@@ -23,6 +23,26 @@ def bmo_bank_csv():
 @pytest.fixture
 def bmo_credit_card_csv():
     return fixture_bytes("bmo_credit_card.csv")
+
+
+@pytest.fixture
+def cibc_bank_csv():
+    return fixture_bytes("cibc_bank.csv")
+
+
+@pytest.fixture
+def cibc_credit_card_csv():
+    return fixture_bytes("cibc_credit_card.csv")
+
+
+@pytest.fixture
+def wealthsimple_cash_csv():
+    return fixture_bytes("wealthsimple_cash.csv")
+
+
+@pytest.fixture
+def wealthsimple_investment_csv():
+    return fixture_bytes("wealthsimple_investment.csv")
 
 
 @pytest.fixture

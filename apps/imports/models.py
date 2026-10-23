@@ -13,6 +13,10 @@ from apps.transactions.models import Category
 class Parser(models.TextChoices):
     BMO_BANK = "bmo_bank", "BMO bank account CSV"
     BMO_CREDIT_CARD = "bmo_credit_card", "BMO credit card CSV"
+    CIBC_BANK = "cibc_bank", "CIBC bank account CSV"
+    CIBC_CREDIT_CARD = "cibc_credit_card", "CIBC credit card CSV"
+    WEALTHSIMPLE_CASH = "wealthsimple_cash", "Wealthsimple Cash CSV"
+    WEALTHSIMPLE_INVESTMENT = "wealthsimple_investment", "Wealthsimple investment activity CSV"
 
 
 class BatchStatus(models.TextChoices):
@@ -22,11 +26,28 @@ class BatchStatus(models.TextChoices):
     DISCARDED = "discarded", "Discarded"
 
 
+class ImportGroup(OwnedModel):
+    """Statement files uploaded together and reviewed on one page, each its own batch."""
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Import of {self.created_at:%Y-%m-%d %H:%M}"
+
+    def get_absolute_url(self):
+        return reverse("import_group", kwargs={"pk": self.pk})
+
+    def pending_batches(self):
+        return self.batches.filter(status=BatchStatus.PARSED).select_related("account")
+
+
 class ImportBatch(OwnedModel):
     """One uploaded statement file. Its rows wait for review, then become transactions (or are
     discarded); undo deletes those transactions. The file itself is never stored, only its
     SHA-256, so a re-imported file can be flagged."""
 
+    group = models.ForeignKey(ImportGroup, on_delete=models.CASCADE, related_name="batches")
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="import_batches")
     parser = models.CharField(max_length=30, choices=Parser.choices)
     file_sha256 = models.CharField(max_length=64, db_index=True)
@@ -51,6 +72,19 @@ class ImportBatch(OwnedModel):
     def clean(self):
         if self.account_id and self.account.user_id != self.user_id:
             raise ValidationError({"account": "Pick one of your own accounts."})
+        if self.group_id and self.group.user_id != self.user_id:
+            raise ValidationError({"group": "Add files to your own imports only."})
+
+    @property
+    def bank(self):
+        from .parsers import BY_NAME
+
+        return BY_NAME[self.parser].bank
+
+    def bank_differs_from_account(self):
+        """True when the account names an institution and this file's bank isn't it."""
+        institution = self.account.institution_name.casefold()
+        return bool(institution) and self.bank.casefold() not in institution
 
     def get_absolute_url(self):
         return reverse("import_detail", kwargs={"pk": self.pk})

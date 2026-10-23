@@ -1,0 +1,6 @@
+date,transaction,description,amount,balance,currency
+2026-10-01,CONT,Contribution (executed at 2026-10-01),500.00,500.00,CAD
+2026-10-02,BUY,"XEQT - iShares Core Equity ETF Portfolio: Bought 10.0000 shares (executed at 2026-10-02)",-312.50,187.50,CAD
+2026-10-15,DIV,XEQT - iShares Core Equity ETF Portfolio: Cash dividend distribution,4.12,191.62,CAD
+2026-10-20,SELL,"XEQT - iShares Core Equity ETF Portfolio: Sold 2.0000 shares (executed at 2026-10-20)",63.00,254.62,CAD
+2026-10-31,FEE,Service fee,-0.50,254.12,CAD

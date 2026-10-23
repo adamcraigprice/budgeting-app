@@ -10,6 +10,7 @@ from .base import CSVLayout
 # 'XXXXXXXXXXXXXXXX',DEBIT,20261002,-45.67,[DN]PIZZA NOVA #123
 BMO_BANK = CSVLayout(
     name="bmo_bank",
+    bank="BMO",
     header=(
         "first bank card",
         "transaction type",
@@ -27,6 +28,7 @@ BMO_BANK = CSVLayout(
 # Purchases are positive and payments negative, so the sign flips.
 BMO_CREDIT_CARD = CSVLayout(
     name="bmo_credit_card",
+    bank="BMO",
     header=(
         "item #",
         "card #",
