@@ -1,0 +1,15 @@
+"""pytest: in-memory SQLite and a fixed throwaway secret, so tests never need real keys."""
+
+import os
+
+os.environ["DJANGO_SECRET_KEY"] = "test-only-secret-key-not-used-anywhere-else"
+os.environ["DATABASE_URL"] = "sqlite://:memory:"
+
+from .base import *  # noqa: E402, F403
+
+DEBUG = False
+ALLOWED_HOSTS = ["testserver"]
+
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+# Serve static files through the finders, so tests need no collectstatic.
+WHITENOISE_AUTOREFRESH = True

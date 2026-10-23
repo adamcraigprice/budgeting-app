@@ -58,6 +58,7 @@ Always call the venv binaries directly; the shell may not have .venv activated.
 - Migrations: `.venv/bin/python manage.py makemigrations` then `.venv/bin/python manage.py migrate`
 - Tests: `.venv/bin/python -m pytest`
 - Lint and format: `.venv/bin/python -m ruff check .` and `.venv/bin/python -m ruff format --check .`
+- Vendor frontend libraries (after changing a pin in the script): `bash scripts/vendor_assets.sh`
 - Deploy check: `DJANGO_SETTINGS_MODULE=config.settings.production .venv/bin/python manage.py check --deploy`
 - AI eval (from Milestone 4, dev-only keys): `.venv/bin/python manage.py ai_eval --provider groq --model <model-id>`
 - Plaid webhooks in dev: `ngrok http 8000`, then set APP_BASE_URL to the ngrok URL

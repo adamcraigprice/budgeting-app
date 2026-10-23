@@ -380,3 +380,27 @@ remembering it; the hook doesn't. A restricted network shouldn't block /build, b
 is a real mistake.
 Alternatives: CLAUDE.md rule only; creating the venv inside preflight (a gate shouldn't change
 the machine); unreachable as FAIL.
+
+## 2026-10-23: Alpine CSP build, htmx 2, vendored from npm
+Decision: Vendor `@alpinejs/csp` 3.17.4 (not standard Alpine), htmx 2.0.11 (not 4.0) and Chart.js
+4.5.1, fetched from the npm registry by `scripts/vendor_assets.sh`, which checks each tarball's
+sha512 and records file SHA-256s in `static/vendor/VERSIONS.md`. Source maps a file references are
+vendored with it.
+Why: Your approval. Standard Alpine evaluates attributes as code and would need `unsafe-eval` in the
+strict CSP. htmx 4.0 is a two-month-old rewrite; 2.x is maintained. Chart.js 4.6.1 came out the day
+of the task. CDNs are blocked in cloud sessions, and npm's integrity hashes prove the files are the
+published ones. Production collectstatic fails on a missing source map.
+Alternatives: standard Alpine with `unsafe-eval`; downloading from a CDN by hand; stripping
+`sourceMappingURL` comments (the files would no longer match upstream).
+
+## 2026-10-23: Skeleton details
+Decision: Emails are lowercased in full on every save, so the unique constraint is effectively
+case-insensitive. Email goes through Django 6.1's `MAILERS` setting. `config/wsgi.py` defaults to
+production settings and `manage.py` to local. Ruff (line length 100) skips generated migrations.
+Runtime requirements hold only what the code uses; DRF, allauth and cryptography arrive with the
+tasks that need them.
+Why: `Alice@x.com` and `alice@x.com` must not become two accounts. `EMAIL_BACKEND` is deprecated in
+Django 6.1. Vercel serves `application` from wsgi.py, so forgetting the variable must not fall back
+to DEBUG-capable settings. Generated migrations would fail lint and format on every makemigrations.
+Alternatives: a `Lower("email")` unique constraint (allauth also lowercases, so lowercasing on save
+is enough); `EMAIL_BACKEND` (warns now, removed in Django 2028); pinning every planned package now.
