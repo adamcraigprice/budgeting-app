@@ -64,3 +64,10 @@ Files: requirements.txt, config/settings/, config/urls.py, apps/core/crypto.py, 
 (models, adapters, services, views, admin, create_invite), templates/, conftest.py, tests
 Next: Security foundation (Milestone 1 task 4). Production now requires APP_BASE_URL, EMAIL_URL
 and DEFAULT_FROM_EMAIL.
+
+## 2026-10-23: Project skill browser-check
+Changed: Added the browser-check project skill (dev server, seeded or invite-signed-up user,
+Playwright in Chromium, CSP/console/page-error report, cleanup), with the gotchas from the auth
+task's browser run. You approved it after the auth task.
+Files: .claude/skills/browser-check/SKILL.md, docs/architecture.md
+Next: Security foundation (Milestone 1 task 4).
