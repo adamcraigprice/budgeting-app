@@ -98,3 +98,10 @@ every page with no CSP or page errors.
 Files: apps/banking/, apps/core/ (money, validators, templatetags/money), templates/banking/,
 templates/base.html, tests/test_cross_user_access.py, conftest.py (alice/bob fixtures moved here)
 Next: Categories and transactions (Milestone 1 task 6).
+
+## 2026-10-23: Project skill add-owned-feature
+Changed: Added the add-owned-feature project skill (app, OwnedModel, migration, services, forms,
+scoped views with GET confirm pages, templates, cross-user cases, tests, checks), copying
+`apps/banking/` with this task's gotchas. You approved it after the manual accounts task.
+Files: .claude/skills/add-owned-feature/SKILL.md, docs/architecture.md
+Next: Categories and transactions (Milestone 1 task 6).
