@@ -1,0 +1,161 @@
+"""Category suggestions for imported (and later synced) rows: the user's learned merchant rules
+first, then built-in keyword rules. Each suggestion carries a confidence, and one below
+LOW_CONFIDENCE is flagged for the user to check."""
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+
+from .models import Category, CategoryKind, CategorySource, MerchantRule, merchant_key
+
+EXACT = Decimal("1.00")  # a learned rule for this exact merchant
+DEFAULT = Decimal("0.70")  # a built-in keyword rule
+PARTIAL = Decimal("0.60")  # a learned rule for a merchant whose name starts the same way
+LOW_CONFIDENCE = Decimal("0.80")
+# A learned rule's name must be at least this long to match other merchants by prefix.
+MIN_PARTIAL_KEY = 4
+
+IN, OUT = "in", "out"
+
+# (keywords, default category name, direction or None for either). The first rule with a
+# keyword that appears as whole words in the cleaned merchant wins, so specific ones go first.
+# A rule names a default category; if the user renamed or deleted it, the rule does nothing.
+DEFAULT_RULES = [
+    (("payroll", "direct deposit", "salary"), "Pay", IN),
+    (("interest", "dividend", "distribution"), "Interest & dividends", IN),
+    (
+        ("monthly fee", "service fee", "service charge", "annual fee", "overdraft", "nsf",
+         "interest charge", "interest", "fee"),
+        "Fees & interest",
+        OUT,
+    ),
+    (
+        ("uber eats", "doordash", "skipthedishes", "skip the dishes", "tim hortons", "starbucks",
+         "second cup", "mcdonald's", "mcdonalds", "a&w", "harvey's", "wendy's", "burger king",
+         "taco bell", "popeyes", "kfc", "chipotle", "pizza pizza", "domino's", "restaurant",
+         "cafe", "coffee", "pizza"),
+        "Dining",
+        None,
+    ),
+    (
+        ("loblaws", "no frills", "metro", "sobeys", "food basics", "freshco", "zehrs",
+         "fortinos", "farm boy", "longo's", "t&t", "superstore", "whole foods", "safeway",
+         "iga", "foodland", "valu-mart"),
+        "Groceries",
+        None,
+    ),
+    (
+        ("presto", "ttc", "go transit", "oc transpo", "via rail", "translink", "uber", "lyft"),
+        "Transit",
+        None,
+    ),
+    (
+        ("petro-canada", "petro canada", "esso", "shell", "ultramar", "pioneer", "parking",
+         "impark", "green p"),
+        "Car",
+        None,
+    ),
+    (
+        ("netflix", "spotify", "disney plus", "disney+", "crave", "apple.com/bill",
+         "amazon prime", "youtube premium", "google one", "icloud", "patreon", "dropbox"),
+        "Subscriptions",
+        OUT,
+    ),
+    (
+        ("rogers", "bell", "telus", "fido", "koodo", "virgin plus", "freedom mobile",
+         "public mobile", "chatr", "teksavvy", "shaw"),
+        "Phone & internet",
+        None,
+    ),
+    (("hydro", "enbridge", "alectra", "reliance"), "Utilities", None),
+    (
+        ("shoppers drug mart", "rexall", "pharmacy", "pharma", "dental", "physio"),
+        "Health",
+        None,
+    ),
+    (("barber", "salon", "sephora"), "Personal care", None),
+    (
+        ("cineplex", "ticketmaster", "steam", "playstation", "nintendo", "xbox"),
+        "Entertainment",
+        None,
+    ),
+    (
+        ("air canada", "westjet", "porter", "airbnb", "expedia", "booking.com", "hotel",
+         "marriott", "hilton"),
+        "Travel",
+        None,
+    ),
+    (("university", "college", "tuition", "coursera"), "Education", None),
+    (("canadahelps", "donation"), "Gifts & donations", None),
+    (
+        ("amazon", "amzn", "best buy", "canadian tire", "walmart", "winners", "ikea",
+         "dollarama", "indigo", "staples", "sport chek", "uniqlo"),
+        "Shopping",
+        None,
+    ),
+]  # fmt: skip
+
+
+def _keyword_pattern(keywords):
+    alternatives = "|".join(re.escape(keyword) for keyword in keywords)
+    return re.compile(rf"(?<![\w&'+])(?:{alternatives})(?![\w&'+])")
+
+
+COMPILED_RULES = [
+    (_keyword_pattern(keywords), name, direction) for keywords, name, direction in DEFAULT_RULES
+]
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    category: Category
+    source: str
+    confidence: Decimal
+
+    @property
+    def is_low_confidence(self):
+        return self.confidence < LOW_CONFIDENCE
+
+
+class Categorizer:
+    """Loads one user's rules and categories once, then suggests a category per row."""
+
+    def __init__(self, user):
+        self.learned = {
+            rule.merchant_key: rule.category
+            for rule in MerchantRule.objects.filter(
+                user=user, category__archived=False
+            ).select_related("category")
+        }
+        # Longest first, so the most specific partial match wins.
+        self.partial_keys = sorted(
+            (key for key in self.learned if len(key) >= MIN_PARTIAL_KEY), key=len, reverse=True
+        )
+        self.by_name = {
+            category.name.casefold(): category
+            for category in Category.objects.for_user(user).active()
+        }
+
+    def suggest(self, merchant_name, amount):
+        """A Suggestion, or None when no rule knows this merchant."""
+        key = merchant_key(merchant_name)
+        if not key:
+            return None
+        if key in self.learned:
+            return Suggestion(self.learned[key], CategorySource.LEARNED, EXACT)
+        for rule_key in self.partial_keys:
+            if key.startswith(rule_key + " ") or rule_key.startswith(key + " "):
+                return Suggestion(self.learned[rule_key], CategorySource.LEARNED, PARTIAL)
+        return self.default_rule(key, amount)
+
+    def default_rule(self, key, amount):
+        direction = IN if amount > 0 else OUT
+        for pattern, name, wanted in COMPILED_RULES:
+            if wanted not in (None, direction) or not pattern.search(key):
+                continue
+            category = self.by_name.get(name.casefold())
+            expected = CategoryKind.INCOME if wanted == IN else CategoryKind.EXPENSE
+            if category is None or category.kind != expected:
+                continue
+            return Suggestion(category, CategorySource.RULE, DEFAULT)
+        return None

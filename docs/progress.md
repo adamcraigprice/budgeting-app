@@ -206,3 +206,19 @@ mapping_*.html, upload, review, detail, list), static/js/imports.js,
 tests/test_cross_user_access.py
 Next: Import intelligence (Milestone 1 task 11). Still open: check the BMO, CIBC and Wealthsimple
 layouts against real export header rows.
+
+## 2026-10-23: Import intelligence
+Changed: Merchant cleanup drops processor prefixes, store numbers, trailing city/province and
+"(REFUND)", and title-cases all-caps names. New `transactions.rules.Categorizer`: exact learned
+rules (1.00), similar-name learned matches (0.60) and 141 built-in keywords (0.70); below 0.80
+the review says "Check", and keeping it teaches the rule. Duplicates in the same account (saved or
+waiting for review) start unticked with an "Already imported" link. Transfers between your
+accounts are proposed on the review (Transfer category, "Transfer with <account> on <date>") and
+linked on confirm. Migration imports 0005 (7 nullable `ImportRow` fields). The rows of a group are
+now deleted after linking. 496 tests pass, ruff clean, preflight OK, Chromium ran the review and
+confirm (duplicate unticked and skipped, transfer linked) with no CSP or page errors.
+Files: apps/imports/ (cleaning, intelligence, models, migration 0005, services, forms, views,
+tests/test_intelligence.py), apps/transactions/ (rules.py, services, tests/test_rules.py),
+templates/imports/import_group.html
+Next: Budgets (Milestone 1 task 12). Still open: check the BMO, CIBC and Wealthsimple layouts
+against real export header rows.
