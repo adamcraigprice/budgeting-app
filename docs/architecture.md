@@ -7,7 +7,8 @@ invites, TOTP, axes, idle timeout, CSP, production hardening), security foundati
 field, blind index, key rotation, OwnedModel, scoped mixin and form, AuditEvent + core services,
 cross-user URL test), manual accounts (Account, BalanceSnapshot, pages under /banking/),
 categories and transactions (Category with defaults, Transaction, MerchantRule, pages under
-/categories/ and /transactions/). Update each section as roadmap tasks land.
+/categories/ and /transactions/), the import pipeline (ImportBatch, ImportRow, BMO CSV parsers,
+pages under /imports/). Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -53,7 +54,11 @@ apps/transactions/ built: Category (+ defaults copied to every new user by a pos
                    from recategorizing), manual transfers, pages at /categories/ and
                    /transactions/ (htmx row recategorize). Planned: merchant cleanup, default
                    rules, transfer matching, dedupe, recurring detection
-apps/imports/      statement upload, per-bank CSV/PDF parsers, column mapping, ImportBatch/ImportRow
+apps/imports/      built: ImportBatch/ImportRow, parsers/ (CSVLayout base + BMO bank and credit
+                   card layouts, detection by header), cleaning (identifier stripping, merchant
+                   cleanup, e-transfers), services (create, confirm, discard, undo), pages at
+                   /imports/. Planned: CIBC/Wealthsimple parsers, multi-file upload, column
+                   mapping, PDF parsers
 apps/plaid_sync/   BYO Plaid credentials, Link, cursor sync, webhooks (named so it can't shadow
                    the `plaid` package)
 apps/budgets/      Budget, rollover, sinking funds, safe to spend, subscription audit
@@ -114,15 +119,18 @@ out. Every amount carries a currency code (CAD or USD).
   for manual rows), description_hash (blind index), category (null is uncategorized),
   category_source user|learned|rule|plaid|ai, confidence, kind expense|income|transfer|investment
   (follows the category's kind, or the sign when uncategorized), transfer_pair (one-to-one self,
-  both halves point at each other), source manual|import|plaid, notes (enc)). `import_batch`,
+  both halves point at each other), source manual|import|plaid, notes (enc),
+  `import_batch` (built: FK, cascade, so undo and batch deletion remove imported rows).
   `plaid_transaction_id`, `pending` and `is_contribution` arrive with their tasks.
   `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
   learned rules exist so far; display name arrives with import intelligence). `MerchantLabel` (user's label for an
   e-transfer counterparty, e.g. "Rent", matched by a blind index of the name, never the name itself).
-- **imports**: `ImportBatch` (user, account, upload group (one review covers a multi-file
-  upload), parser used, file SHA-256, status parsed|committed|undone|discarded, row counts).
-  `ImportRow` (batch, date, raw text (enc, purged on commit or discard; stale ones purged after 7
-  days), amount, cleaned merchant, suggested category, confidence, duplicate_of FK).
+- **imports**: `ImportBatch` (built: account, parser bmo_bank|bmo_credit_card, file SHA-256,
+  status parsed|committed|undone|discarded, row/skipped/committed counts, first and last date,
+  committed_at, undone_at; the upload group for multi-file reviews arrives with task 9).
+  `ImportRow` (built: batch, position, date, amount, raw_description (enc, identifiers stripped),
+  cleaned merchant, suggested category; rows are deleted on confirm or discard, and stale ones
+  will be purged after 7 days by the cron; confidence and duplicate_of arrive with task 11).
   `ColumnMapping` (user, header signature, column map, date format, sign convention).
 - **plaid_sync**: `PlaidCredentials` (user, environment sandbox|production, client_id (enc),
   secret (enc), last-4 hints, status connected|invalid|sandbox_only, validated_at). `PlaidItem`
@@ -270,7 +278,14 @@ Planned patterns get an example file path once they're built.
   when CRON_SECRET is unset), then runs the jobs registered in `core.cron` for each user while time
   remains. Leftover users are picked up by the next trigger.
 - **Statement import:** one file per request (4 MB max, under Vercel's 4.5 MB body limit) with only
-  `MemoryFileUploadHandler`, so uploads never touch disk. The pipeline is: detect bank and layout,
+  `MemoryFileUploadHandler`, so uploads never touch disk (`FILE_UPLOAD_MAX_MEMORY_SIZE` is 5 MB,
+  since the handler drops a bigger body rather than spooling it). Built in `apps/imports/`: a bank
+  layout is a `parsers.base.CSVLayout` (header, date/amount/description columns, date format,
+  sign flip) registered in `parsers.LAYOUTS`; `services.create_batch` parses, strips identifiers
+  (`cleaning`), suggests categories from merchant rules and bulk-creates rows; the review posts one
+  form (include + category per row) to `confirm_batch`, which creates transactions through
+  `transactions.services.create_imported_transaction`; undo uses `delete_imported_transaction`.
+  Tests: `apps/imports/tests/` (fake BMO files in `fixtures/`). The pipeline is: detect bank and layout,
   keep only transaction rows (date, description, amount) and drop headers and summaries before
   anything else, strip identifiers, clean the merchant, categorize, dedupe, then save `ImportRow`s.
   E-transfers get "E-transfer (sent/received)" as the merchant, so the counterparty's name stays

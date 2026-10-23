@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Import a statement · Budget{% endblock %}
+
+{% block content %}
+  <h1>Import a statement</h1>
+  {% if form.fields.account.queryset.exists %}
+    <p>Supported so far: BMO bank account and BMO credit card CSV exports. You'll review the rows before anything is added.</p>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      {{ form.as_div }}
+      <button type="submit">Upload and review</button>
+    </form>
+  {% else %}
+    <p><a href="{% url 'account_create' %}">Add an account</a> first, then import its statements.</p>
+  {% endif %}
+  <p><a href="{% url 'import_list' %}">Cancel</a></p>
+{% endblock %}

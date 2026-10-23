@@ -4,7 +4,7 @@ through core; views never save these models themselves."""
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 
-from apps.core import services
+from apps.core import crypto, services
 
 from .models import (
     Category,
@@ -189,6 +189,46 @@ def create_transaction(actor, *, account, merchant_name, amount, category=None, 
         source=TransactionSource.MANUAL,
         **fields,
     )
+
+
+def create_imported_transaction(
+    actor, *, import_batch, date, amount, merchant_name, raw_description, category, category_source
+):
+    """Saves a confirmed import row. The caller has stripped identifiers from the description and
+    decided the category and its source; learning rules from review choices is theirs too."""
+    account = import_batch.account
+    return services.create(
+        actor,
+        Transaction,
+        user=account.user,
+        account=account,
+        import_batch=import_batch,
+        date=date,
+        amount=amount,
+        currency=account.currency,
+        merchant_name=merchant_name,
+        raw_description=raw_description,
+        description_hash=description_hash(raw_description),
+        category=category,
+        category_source=category_source if category else "",
+        kind=kind_for(amount, category),
+        source=TransactionSource.IMPORT,
+    )
+
+
+def description_hash(raw_description):
+    """Blind index of the stripped bank text, for dedupe and e-transfer labels."""
+    if not raw_description:
+        return ""
+    return crypto.blind_index(merchant_key(raw_description), "transaction.raw_description")
+
+
+@db_transaction.atomic
+def delete_imported_transaction(actor, transaction):
+    """Only undoing an import calls this; the transaction's other half stays, unlinked."""
+    if transaction.transfer_pair_id:
+        _unlink(actor, transaction)
+    services.delete(actor, transaction)
 
 
 @db_transaction.atomic
