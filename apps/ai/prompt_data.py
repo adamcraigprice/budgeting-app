@@ -6,10 +6,35 @@ can't reach a prompt by accident.
 Every public function here is a prompt builder the leak tests cover (tests/leak/): adding one
 without a leak case there fails `test_every_prompt_builder_has_a_leak_case`."""
 
-from apps.banking.models import BalanceSnapshot
-from apps.imports.cleaning import p2p_processor
+from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
-__all__ = ["account", "transaction"]
+from apps.banking import networth
+from apps.banking.models import AccountType, BalanceSnapshot
+from apps.budgets import summary as budget_summary
+from apps.budgets.periods import CENT, Period, Span
+from apps.imports.cleaning import p2p_processor
+from apps.insights import charts
+from apps.transactions.models import Category, Transaction
+
+__all__ = [
+    "account",
+    "accounts_overview",
+    "budgets",
+    "financial_profile",
+    "holdings",
+    "income_expenses",
+    "spending",
+    "transaction",
+    "transaction_search",
+]
+
+# Rows `transaction_search` lists at most; its totals still count every matching row.
+MAX_TRANSACTIONS = 50
+# Top-level categories the profile names (the spending tool lists them all).
+PROFILE_TOP_CATEGORIES = 5
+# Full months the profile averages income and expenses over.
+PROFILE_MONTHS = 3
 
 
 def _processor(row):
@@ -41,4 +66,219 @@ def account(account):
         "type": account.type,
         "currency": account.currency,
         "balance": str(latest.balance) if latest else None,
+    }
+
+
+def _money(amount):
+    return str(Decimal(amount).quantize(CENT, rounding=ROUND_HALF_UP))
+
+
+def _span(span):
+    return {"period": span.period, "start": span.start.isoformat(), "end": span.end.isoformat()}
+
+
+def accounts_overview(user, day):
+    """Net worth in CAD on `day` (assets, debt, total, each group's total), each included
+    account by type (currency, balance in its own currency and in CAD, the balance's date) and
+    how many balances had no exchange rate. Never an account's name, institution or numbers."""
+    result = networth.summary(user, day)
+    types = dict(AccountType.choices)
+    groups, accounts = [], []
+    for group in result.groups:
+        groups.append({"group": group.group, "total_cad": _money(group.total)})
+        for line in group.accounts:
+            accounts.append(
+                {
+                    "type": types.get(line.account.type, line.account.type),
+                    "group": group.group,
+                    "currency": line.account.currency,
+                    "balance": None if line.balance is None else _money(line.balance),
+                    "balance_cad": None if line.cad is None else _money(line.cad),
+                    "as_of": line.balance_date.isoformat() if line.balance_date else None,
+                    "is_debt": line.account.is_debt,
+                }
+            )
+    return {
+        "as_of": day.isoformat(),
+        "net_worth_cad": _money(result.total),
+        "assets_cad": _money(result.assets),
+        "debt_cad": _money(result.debt),
+        "groups": groups,
+        "accounts": accounts,
+        "balances_without_exchange_rate": result.unconverted,
+    }
+
+
+def spending(user, span):
+    """Net spending in CAD in one day, week or month, by top-level category (largest first,
+    with its share of the total)."""
+    result = charts.category_breakdown(user, span)
+    return {
+        **_span(span),
+        "total_cad": _money(result.total),
+        "categories": [
+            {
+                "category": part.name,
+                "spent_cad": _money(part.amount),
+                "share_percent": str(part.share),
+            }
+            for part in result.slices
+        ],
+        "rows_without_exchange_rate": result.unconverted,
+    }
+
+
+def budgets(user, span):
+    """Every budget active in one day, week or month: its amount for that span, spent,
+    remaining and whether it's over, plus the totals."""
+    result = budget_summary.overview(user, span)
+    return {
+        **_span(span),
+        "budgets": [
+            {
+                "category": row.budget.category.name,
+                "budget_period": row.budget.period,
+                "amount_cad": _money(row.amount),
+                "converted_from_another_period": row.approximate,
+                "spent_cad": _money(row.spent),
+                "remaining_cad": _money(row.remaining),
+                "over": row.over,
+                "over_by_cad": _money(row.over_by) if row.over else None,
+            }
+            for row in result.rows
+        ],
+        "total_budgeted_cad": _money(result.total_budgeted),
+        "total_spent_cad": _money(result.total_spent),
+        "total_remaining_cad": _money(result.total_remaining),
+        "spent_outside_budgets_cad": _money(result.unbudgeted_spent),
+        "rows_without_exchange_rate": result.unconverted,
+    }
+
+
+def income_expenses(user, span, months):
+    """Income, net spending and their difference in CAD for each of the `months` calendar
+    months ending with `span`'s month, with the averages over those months."""
+    result = charts.income_vs_expenses(user, charts.month_containing(span.start), months)
+    count = len(result.spans)
+    return {
+        "months": [
+            {
+                "month": month.start.strftime("%Y-%m"),
+                "income_cad": _money(income),
+                "expenses_cad": _money(spent),
+                "net_cad": _money(net),
+            }
+            for month, income, spent, net in zip(
+                result.spans, result.income, result.expenses, result.net, strict=True
+            )
+        ],
+        "average_income_cad": _money(sum(result.income, Decimal(0)) / count),
+        "average_expenses_cad": _money(sum(result.expenses, Decimal(0)) / count),
+        "average_net_cad": _money(sum(result.net, Decimal(0)) / count),
+        "rows_without_exchange_rate": result.unconverted,
+    }
+
+
+def holdings(user, day):
+    """What the included investment accounts hold on `day`, in CAD, by security type only
+    (equity, ETF, ...): never a security's name or ticker, so the chat stays education, not
+    picks."""
+    result = networth.allocation(user, day)
+    return {
+        "as_of": day.isoformat(),
+        "total_cad": _money(result.total),
+        "by_type": [
+            {"type": part.name, "value_cad": _money(part.amount), "share_percent": str(part.share)}
+            for part in result.parts
+        ],
+        "values_without_exchange_rate": result.unconverted,
+    }
+
+
+def _categories_named(user, name):
+    """The user's categories called `name` (any case) and their subcategories."""
+    matches = Category.objects.for_user(user).filter(name__iexact=name.strip())
+    ids = set(matches.values_list("pk", flat=True))
+    ids |= set(Category.objects.for_user(user).filter(parent__in=ids).values_list("pk", flat=True))
+    return ids
+
+
+def transaction_search(user, start, end, category=None, merchant=None, kind=None, limit=25):
+    """Saved transactions from `start` to `end` (dates, both included), optionally only one
+    category (and its subcategories), a merchant name containing some text, or one kind:
+    the newest `limit` (at most MAX_TRANSACTIONS) through `transaction`, plus the count and
+    per-currency totals of every match. An unknown category answers with the category names
+    instead."""
+    rows = Transaction.objects.for_user(user).filter(date__gte=start, date__lte=end)
+    if category:
+        ids = _categories_named(user, category)
+        if not ids:
+            names = Category.objects.for_user(user).filter(archived=False).order_by("name")
+            return {
+                "error": "No category with that name.",
+                "categories": list(names.values_list("name", flat=True)),
+            }
+        rows = rows.filter(category__in=ids)
+    if merchant:
+        rows = rows.filter(merchant_name__icontains=merchant.strip())
+    if kind:
+        rows = rows.filter(kind=kind)
+    totals = {}
+    for amount, currency in rows.values_list("amount", "currency"):
+        totals[currency] = totals.get(currency, Decimal(0)) + amount
+    limit = max(1, min(int(limit), MAX_TRANSACTIONS))
+    shown = list(rows.select_related("category").order_by("-date", "-created_at")[:limit])
+    count = rows.count()
+    return {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "count": count,
+        "totals": {currency: _money(total) for currency, total in sorted(totals.items())},
+        "transactions": [{**transaction(row), "kind": row.kind} for row in shown],
+        "more_not_shown": max(0, count - len(shown)),
+    }
+
+
+def financial_profile(user, day):
+    """The compact context every chat turn starts from: net worth and accounts by type, this
+    month's income, spending and top categories, the last PROFILE_MONTHS full months'
+    averages, and this month's budgets in short. Goals, income periods and planned expenses
+    join it when those features exist (Milestones 4 and 5)."""
+    month = Span.containing(Period.MONTHLY, day)
+    last_full = Span.containing(Period.MONTHLY, month.start - timedelta(days=1))
+    this_month = income_expenses(user, month, 1)["months"][0]
+    history = income_expenses(user, last_full, PROFILE_MONTHS)
+    month_spending = spending(user, month)
+    month_budgets = budgets(user, month)
+    overview = accounts_overview(user, day)
+    return {
+        "today": day.isoformat(),
+        "currency": "CAD",
+        "net_worth": {
+            key: overview[key] for key in ("net_worth_cad", "assets_cad", "debt_cad", "groups")
+        },
+        "accounts": [
+            {key: line[key] for key in ("type", "currency", "balance", "balance_cad")}
+            for line in overview["accounts"]
+        ],
+        "this_month": {
+            "month": this_month["month"],
+            "income_so_far_cad": this_month["income_cad"],
+            "spent_so_far_cad": this_month["expenses_cad"],
+            "net_so_far_cad": this_month["net_cad"],
+            "top_categories": month_spending["categories"][:PROFILE_TOP_CATEGORIES],
+        },
+        f"last_{PROFILE_MONTHS}_full_months": {
+            "from": history["months"][0]["month"],
+            "to": history["months"][-1]["month"],
+            "average_income_cad": history["average_income_cad"],
+            "average_expenses_cad": history["average_expenses_cad"],
+            "average_net_cad": history["average_net_cad"],
+        },
+        "budgets_this_month": {
+            "count": len(month_budgets["budgets"]),
+            "over": [row["category"] for row in month_budgets["budgets"] if row["over"]],
+            "total_budgeted_cad": month_budgets["total_budgeted_cad"],
+            "total_spent_cad": month_budgets["total_spent_cad"],
+        },
     }

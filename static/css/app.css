@@ -1213,3 +1213,130 @@ form.card.upload,
 form.card.wide {
   max-width: none;
 }
+
+/* htmx's indicator styles are off (CSP): an indicator shows only while its request runs. */
+.htmx-indicator {
+  display: none;
+}
+
+.htmx-request .htmx-indicator,
+.htmx-request.htmx-indicator {
+  display: inline;
+}
+
+/* A highlighted note above a page's content (the chat's education-only notice). */
+.callout {
+  margin: 0 0 1.25rem;
+  padding: 0.75rem 1rem;
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* AI chat: the conversation beside the list of chats (stacked on narrow screens). */
+.chat-layout {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+  align-items: start;
+}
+
+.chat-layout > .card {
+  margin: 0;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .chat-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-message {
+  max-width: 85%;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+
+.chat-message.user {
+  align-self: flex-end;
+  background: var(--accent-soft);
+}
+
+.chat-message.assistant {
+  align-self: flex-start;
+  background: var(--surface);
+}
+
+.chat-who {
+  margin: 0 0 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.chat-body > :first-child {
+  margin-top: 0;
+}
+
+.chat-body > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-body ul {
+  padding-left: 1.25rem;
+}
+
+.chat-check {
+  margin: 0.5rem 0 0;
+  padding: 0.35rem 0.6rem;
+  background: var(--warning-soft);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.chat-message .note {
+  margin: 0.4rem 0 0;
+}
+
+.chat-examples ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-form textarea {
+  width: 100%;
+}
+
+.chat-list ul {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-list li {
+  display: flex;
+  flex-direction: column;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-list li.current > a {
+  font-weight: 600;
+}

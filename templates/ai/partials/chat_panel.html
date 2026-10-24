@@ -1,0 +1,54 @@
+{% load chat_text %}
+<div id="chat-panel" class="chat-panel">
+  {% if chat_messages %}
+    <ol class="chat-log">
+      {% for message in chat_messages %}
+        <li class="chat-message {{ message.role }}">
+          <p class="chat-who">{% if message.role == "user" %}You{% else %}AI{% endif %}</p>
+          {% if message.role == "user" %}
+            <div class="chat-body">{{ message.content|linebreaks }}</div>
+          {% else %}
+            <div class="chat-body">{{ message.content|chat_text }}</div>
+            {% if message.unverified_numbers %}
+              <p class="chat-check" role="note">Check these in the app: {{ message.unverified_numbers|join:", " }} didn't come from the app's numbers.</p>
+            {% endif %}
+            {% if message.investment_note %}
+              <p class="note">{{ investment_note }}</p>
+            {% endif %}
+            {% if message.tools_used %}
+              <p class="note">Looked at: {{ message.tools_used|join:"; " }}</p>
+            {% endif %}
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <div class="chat-examples">
+      <p class="muted">Try one of these, or ask your own:</p>
+      <ul>
+        {% for example in examples %}
+          <li>
+            <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button" hx-indicator="#chat-thinking">
+              {% csrf_token %}
+              <input type="hidden" name="message" value="{{ example }}">
+              <button type="submit" class="small">{{ example }}</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {% if error %}<ul class="messages" role="alert"><li class="message error">{{ error }}</li></ul>{% endif %}
+
+  <form id="chat-form" class="chat-form" method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#chat-panel" hx-swap="outerHTML show:#chat-form:bottom" hx-disabled-elt="find button, find textarea" hx-indicator="#chat-thinking">
+    {% csrf_token %}
+    <label for="chat-message">Your question</label>
+    <textarea id="chat-message" name="message" rows="3" maxlength="{{ max_question }}" required aria-describedby="chat-help">{{ text }}</textarea>
+    <p id="chat-help" class="helptext">Don't type names, addresses, emails, phone or account numbers: a question that contains one is blocked and nothing is sent.</p>
+    <div class="form-actions">
+      <button type="submit" class="primary">Ask</button>
+      <span id="chat-thinking" class="htmx-indicator muted" role="status">Thinking… this can take up to a minute.</span>
+    </div>
+  </form>
+</div>

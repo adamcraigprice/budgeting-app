@@ -290,3 +290,119 @@ def test_bad_arguments_are_programming_errors(ai_user, fake_llm):
     with pytest.raises(ValueError):
         gateway.call(ai_user, "chat", USER, tools=[{"name": "x"}])
     assert fake_llm.calls == []
+
+
+# --- Conversations with tool results ---
+
+
+def test_tool_results_go_back_to_the_model(ai_user, fake_llm):
+    arguments = json.dumps({"category": "dining", "amount": "120.00"})
+    fake_llm.replies = [reply(tool_calls=[RawToolCall("c1", "set_budget", arguments)])]
+    first = gateway.call(ai_user, "chat", USER, tools=[TOOL])
+    messages = [
+        *USER,
+        gateway.assistant_message(first),
+        gateway.tool_message(first.tool_calls[0], '{"spent": "80.00"}'),
+    ]
+    fake_llm.replies = [reply("You spent $80.00.")]
+    second = gateway.call(ai_user, "chat", messages, tools=[TOOL])
+    assert second.text == "You spent $80.00."
+    sent = fake_llm.calls[1][3].messages
+    assert sent[1] == {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+            {
+                "id": "c1",
+                "name": "set_budget",
+                "arguments": {"category": "dining", "amount": "120.00"},
+            }
+        ],
+    }
+    assert sent[2] == {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "name": "set_budget",
+        "content": '{"spent": "80.00"}',
+    }
+
+
+def test_a_missing_tool_call_id_gets_one(ai_user, fake_llm):
+    fake_llm.replies = [
+        reply(tool_calls=[RawToolCall("", "set_budget", '{"category": "a", "amount": "1"}')])
+    ]
+    [call] = gateway.call(ai_user, "chat", USER, tools=[TOOL]).tool_calls
+    assert call.id == "call_0"
+
+
+def test_the_scanner_checks_tool_results_too(ai_user, fake_llm):
+    messages = [
+        *USER,
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"id": "c1", "name": "t", "arguments": {}}],
+        },
+        {"role": "tool", "tool_call_id": "c1", "name": "t", "content": "card 4111 1111 1111 1111"},
+    ]
+    with pytest.raises(gateway.Blocked) as blocked:
+        gateway.call(ai_user, "chat", messages)
+    assert blocked.value.kinds == ["card_number"]
+    assert fake_llm.calls == []
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        # A tool answer that names no earlier call.
+        [*USER, {"role": "tool", "tool_call_id": "c9", "name": "t", "content": "{}"}],
+        # A tool answer missing its name.
+        [
+            *USER,
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"id": "c1", "name": "t", "arguments": {}}],
+            },
+            {"role": "tool", "tool_call_id": "c1", "content": "{}"},
+        ],
+        # Tool call arguments must be a dict.
+        [
+            *USER,
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"id": "c1", "name": "t", "arguments": "{}"}],
+            },
+        ],
+        # Only assistants make tool calls.
+        [{"role": "user", "content": "x", "tool_calls": []}],
+    ],
+)
+def test_malformed_tool_turns_are_programming_errors(ai_user, fake_llm, messages):
+    with pytest.raises(ValueError):
+        gateway.call(ai_user, "chat", messages)
+    assert fake_llm.calls == []
+
+
+def test_provider_tool_call_ids_dont_trip_the_scanner(ai_user, fake_llm):
+    """Groq and Anthropic IDs are long opaque tokens that look like API keys to the scanner;
+    they're the provider's own and are left out of the scan (found in a live Groq run)."""
+    for call_id in (
+        "fc_8f14e45fceea167a5a36dedd4bea2543c0ffee11",
+        "toolu_01A09q90qw90lq917835lq9x",
+    ):
+        messages = [
+            *USER,
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"id": call_id, "name": "t", "arguments": {}}],
+            },
+            {"role": "tool", "tool_call_id": call_id, "name": "t", "content": '{"spent": "8.00"}'},
+        ]
+        assert gateway.call(ai_user, "chat", messages).text == "ok"
+    # The rest of a tool call is still scanned.
+    messages[-2]["tool_calls"][0]["arguments"] = {"q": "4111 1111 1111 1111"}
+    with pytest.raises(gateway.Blocked):
+        gateway.call(ai_user, "chat", messages)

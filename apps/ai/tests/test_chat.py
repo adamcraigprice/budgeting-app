@@ -1,0 +1,459 @@
+"""The read-only chat: the builders' numbers, the cached profile, a turn with tool rounds, and
+the checks on answers. The model is `fake_llm`; nothing reaches a provider."""
+
+import json
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+
+from apps.ai import chat, gateway, prompt_data, providers
+from apps.ai.models import ChatMessage, Conversation, FinancialProfile
+from apps.ai.providers import RawToolCall
+from apps.ai.schema import validate
+from apps.ai.templatetags.chat_text import chat_text
+from apps.banking import services as banking
+from apps.banking.models import HoldingSnapshot, Security
+from apps.budgets.models import Budget
+from apps.budgets.periods import Period, Span
+from apps.core.audit import Actor
+from apps.core.timebudget import TimeBudget
+from apps.transactions import services as transactions
+from apps.transactions.models import Category
+
+from .conftest import reply
+
+pytestmark = pytest.mark.django_db
+
+TODAY = date(2026, 10, 24)
+
+
+def spend(user, account, amount, category, day, merchant="Pizza Nova", **fields):
+    return transactions.create_transaction(
+        Actor.for_user(user),
+        account=account,
+        merchant_name=merchant,
+        amount=Decimal(amount),
+        date=day,
+        category=Category.objects.get(user=user, name=category) if category else None,
+        **fields,
+    )
+
+
+@pytest.fixture
+def money(alice):
+    """Alice: a chequing account ($1,500.00), a credit card ($200.00 owed), dining and
+    grocery spending and pay this month and last, and a $300 monthly dining budget."""
+    actor = Actor.for_user(alice)
+    chequing = banking.create_account(
+        actor,
+        user=alice,
+        name="Jordan's chequing",
+        type="chequing",
+        last4="4567",
+        opening_balance=Decimal("1500.00"),
+        balance_date=TODAY,
+    )
+    banking.create_account(
+        actor,
+        user=alice,
+        name="Visa",
+        type="credit_card",
+        opening_balance=Decimal("200.00"),
+        balance_date=TODAY,
+    )
+    spend(alice, chequing, "-45.67", "Dining", date(2026, 10, 20))
+    spend(alice, chequing, "-120.33", "Groceries", date(2026, 10, 21), merchant="Loblaws")
+    spend(alice, chequing, "2000.00", "Pay", date(2026, 10, 15), merchant="Payroll")
+    spend(alice, chequing, "-30.00", "Dining", date(2026, 9, 10))
+    spend(alice, chequing, "1800.00", "Pay", date(2026, 9, 15), merchant="Payroll")
+    Budget.objects.create(
+        user=alice,
+        category=Category.objects.get(user=alice, name="Dining"),
+        amount=Decimal("300.00"),
+        start_date=date(2026, 1, 1),
+    )
+    return alice
+
+
+def month(day=TODAY):
+    return Span.containing(Period.MONTHLY, day)
+
+
+# --- Builders: numbers computed in Python ---
+
+
+def test_accounts_overview(money):
+    data = prompt_data.accounts_overview(money, TODAY)
+    assert (data["net_worth_cad"], data["assets_cad"], data["debt_cad"]) == (
+        "1300.00",
+        "1500.00",
+        "200.00",
+    )
+    assert sorted((a["type"], a["balance"], a["is_debt"]) for a in data["accounts"]) == [
+        ("Chequing", "1500.00", False),
+        ("Credit card", "200.00", True),
+    ]
+    assert "Jordan" not in json.dumps(data) and "4567" not in json.dumps(data)
+
+
+def test_spending_and_budgets(money):
+    spending = prompt_data.spending(money, month())
+    assert spending["total_cad"] == "166.00"
+    assert [(c["category"], c["spent_cad"]) for c in spending["categories"]] == [
+        ("Groceries", "120.33"),
+        ("Dining", "45.67"),
+    ]
+    budgets = prompt_data.budgets(money, month())
+    [dining] = budgets["budgets"]
+    assert (dining["amount_cad"], dining["spent_cad"], dining["remaining_cad"]) == (
+        "300.00",
+        "45.67",
+        "254.33",
+    )
+    assert dining["over"] is False and dining["over_by_cad"] is None
+    spend(money, money.account_set.first(), "-300.00", "Dining", TODAY)
+    [dining] = prompt_data.budgets(money, month())["budgets"]
+    assert (dining["over"], dining["over_by_cad"], dining["remaining_cad"]) == (
+        True,
+        "45.67",
+        "-45.67",
+    )
+    assert budgets["spent_outside_budgets_cad"] == "120.33"
+
+
+def test_income_expenses_with_averages(money):
+    data = prompt_data.income_expenses(money, month(), 2)
+    assert [
+        (m["month"], m["income_cad"], m["expenses_cad"], m["net_cad"]) for m in data["months"]
+    ] == [
+        ("2026-09", "1800.00", "30.00", "1770.00"),
+        ("2026-10", "2000.00", "166.00", "1834.00"),
+    ]
+    assert (data["average_income_cad"], data["average_expenses_cad"], data["average_net_cad"]) == (
+        "1900.00",
+        "98.00",
+        "1802.00",
+    )
+
+
+def test_holdings_by_type_only(money):
+    tfsa = banking.create_account(Actor.for_user(money), user=money, name="TFSA", type="tfsa")
+    security = Security.objects.create(
+        user=money, plaid_security_id="s1", name="Big Bank Corp", ticker="BBC", type="equity"
+    )
+    HoldingSnapshot.objects.create(
+        user=money, account=tfsa, date=TODAY, security=security, quantity=2, value="500.00"
+    )
+    data = prompt_data.holdings(money, TODAY)
+    assert data["by_type"] == [{"type": "Equity", "value_cad": "500.00", "share_percent": "100.0"}]
+    assert "BBC" not in json.dumps(data) and "Big Bank" not in json.dumps(data)
+
+
+def test_transaction_search(money):
+    start, end = date(2026, 9, 1), TODAY
+    data = prompt_data.transaction_search(money, start, end, category="dining")
+    assert data["count"] == 2 and data["totals"] == {"CAD": "-75.67"}
+    assert [t["amount"] for t in data["transactions"]] == ["-45.67", "-30.00"]
+    assert set(data["transactions"][0]) == {
+        "date",
+        "merchant",
+        "amount",
+        "currency",
+        "category",
+        "kind",
+    }
+    limited = prompt_data.transaction_search(money, start, end, limit=2)
+    assert (limited["count"], len(limited["transactions"]), limited["more_not_shown"]) == (5, 2, 3)
+    assert limited["totals"] == {"CAD": "3604.00"}
+    assert prompt_data.transaction_search(money, start, end, merchant="loblaw")["count"] == 1
+    assert prompt_data.transaction_search(money, start, end, kind="income")["count"] == 2
+    unknown = prompt_data.transaction_search(money, start, end, category="Yachts")
+    assert unknown["error"] and "Dining" in unknown["categories"]
+
+
+def test_transaction_search_includes_subcategories(money):
+    dining = Category.objects.get(user=money, name="Dining")
+    Category.objects.create(user=money, name="Coffee", parent=dining)
+    account = money.account_set.first()
+    spend(money, account, "-4.50", "Coffee", TODAY, merchant="Cafe")
+    data = prompt_data.transaction_search(money, date(2026, 10, 1), TODAY, category="Dining")
+    assert data["count"] == 2 and data["totals"] == {"CAD": "-50.17"}
+
+
+def test_financial_profile(money):
+    profile = prompt_data.financial_profile(money, TODAY)
+    assert profile["net_worth"]["net_worth_cad"] == "1300.00"
+    assert profile["this_month"]["spent_so_far_cad"] == "166.00"
+    assert profile["this_month"]["top_categories"][0]["category"] == "Groceries"
+    assert profile["last_3_full_months"]["from"] == "2026-07"
+    assert profile["last_3_full_months"]["average_income_cad"] == "600.00"
+    assert profile["budgets_this_month"] == {
+        "count": 1,
+        "over": [],
+        "total_budgeted_cad": "300.00",
+        "total_spent_cad": "45.67",
+    }
+
+
+# --- The cached profile ---
+
+
+def test_the_profile_is_cached_until_its_data_changes(money, monkeypatch):
+    built = []
+    real = prompt_data.financial_profile
+    monkeypatch.setattr(
+        prompt_data, "financial_profile", lambda u, d: built.append(d) or real(u, d)
+    )
+    first = chat.profile_for(money, TODAY)
+    assert chat.profile_for(money, TODAY) == first
+    assert len(built) == 1
+    assert json.loads(FinancialProfile.objects.get(user=money).content) == first
+
+    row = spend(money, money.account_set.first(), "-10.00", "Dining", TODAY)
+    chat.profile_for(money, TODAY)
+    assert len(built) == 2
+    row.delete()
+    chat.profile_for(money, TODAY)
+    assert len(built) == 3
+    chat.profile_for(money, TODAY + timedelta(days=1))
+    assert len(built) == 4
+    assert FinancialProfile.objects.filter(user=money).count() == 1
+
+
+def test_profiles_are_per_user(money, bob):
+    chat.profile_for(money, TODAY)
+    assert chat.profile_for(bob, TODAY)["net_worth"]["net_worth_cad"] == "0.00"
+
+
+# --- A turn ---
+
+
+def ask(user, text="How much did I spend on dining?", conversation=None, seconds=200):
+    return chat.ask(user, conversation, text, TimeBudget(seconds), today=TODAY)
+
+
+@pytest.fixture
+def ready(money):
+    from .conftest import make_key, make_settings
+
+    make_key(money)
+    make_settings(money, enabled=True)
+    return money
+
+
+def test_a_plain_answer_is_saved_with_the_question(ready, fake_llm):
+    fake_llm.replies = [reply("You spent $45.67 on dining.", tokens_in=100, tokens_out=20)]
+    turn = ask(ready)
+    request = fake_llm.calls[0][3]
+    assert request.model == "openai/gpt-oss-120b"
+    assert [m["role"] for m in request.messages] == ["system", "user"]
+    assert '"net_worth_cad": "1300.00"' in request.messages[0]["content"]
+    assert (
+        "Never recommend buying, selling or holding a specific stock"
+        in request.messages[0]["content"]
+    )
+    assert {tool["name"] for tool in request.tools} == set(chat.TOOL_LABELS)
+    assert turn.conversation.title == "How much did I spend on dining?"
+    assert [(m.role, m.content) for m in turn.conversation.messages.all()] == [
+        ("user", "How much did I spend on dining?"),
+        ("assistant", "You spent $45.67 on dining."),
+    ]
+    assert (turn.answer.tokens_in, turn.answer.tokens_out) == (100, 20)
+    assert turn.answer.unverified_numbers == [] and turn.answer.investment_note is False
+
+
+def test_earlier_turns_go_with_a_new_question(ready, fake_llm):
+    fake_llm.replies = [reply("You spent $45.67.")]
+    turn = ask(ready)
+    ask(ready, "And groceries?", conversation=turn.conversation)
+    sent = fake_llm.calls[1][3].messages
+    assert [(m["role"], m["content"]) for m in sent[1:]] == [
+        ("user", "How much did I spend on dining?"),
+        ("assistant", "You spent $45.67."),
+        ("user", "And groceries?"),
+    ]
+    assert turn.conversation.messages.count() == 4
+
+
+def test_history_is_capped(ready, fake_llm, monkeypatch):
+    monkeypatch.setattr(chat, "HISTORY_MESSAGES", 2)
+    turn = ask(ready, "One")
+    ask(ready, "Two", conversation=turn.conversation)
+    ask(ready, "Three", conversation=turn.conversation)
+    sent = fake_llm.calls[2][3].messages
+    assert [m["content"] for m in sent[1:]] == ["Two", "ok", "Three"]
+
+
+def test_tool_rounds_send_python_numbers_back(ready, fake_llm):
+    fake_llm.replies = [
+        reply(
+            tool_calls=[
+                RawToolCall("c1", "get_spending", '{"period": "monthly"}'),
+                RawToolCall("c2", "get_budgets", '{"period": "monthly", "date": "2026-10-01"}'),
+            ]
+        ),
+        reply("Dining: $45.67 of $300.00, $254.33 left."),
+    ]
+    turn = ask(ready)
+    second = fake_llm.calls[1][3].messages
+    assistant, spending, budgets = second[-3:]
+    assert [c["name"] for c in assistant["tool_calls"]] == ["get_spending", "get_budgets"]
+    assert spending["tool_call_id"] == "c1"
+    assert json.loads(spending["content"])["total_cad"] == "166.00"
+    assert json.loads(budgets["content"])["budgets"][0]["remaining_cad"] == "254.33"
+    assert turn.answer.tools_used == ["Spending, October 2026", "Budgets, October 2026"]
+    assert turn.answer.unverified_numbers == []
+
+
+def test_a_bad_tool_argument_goes_back_as_an_error(ready, fake_llm):
+    fake_llm.replies = [
+        reply(tool_calls=[RawToolCall("c1", "find_transactions", '{"start": "last week"}')]),
+        reply("Which dates?"),
+    ]
+    turn = ask(ready)
+    tool = fake_llm.calls[1][3].messages[-1]
+    assert json.loads(tool["content"]) == {"error": "Dates must be YYYY-MM-DD."}
+    assert turn.answer.tools_used == []
+
+
+def test_find_transactions_defaults_to_the_last_30_days(ready):
+    data, label = chat.run_tool(ready, "find_transactions", {}, TODAY)
+    assert (data["start"], data["end"], label) == ("2026-09-24", "2026-10-24", "Transactions")
+    assert data["count"] == 3
+    with pytest.raises(chat.ToolInputError):
+        chat.run_tool(
+            ready, "find_transactions", {"start": "2026-10-24", "end": "2026-10-01"}, TODAY
+        )
+    with pytest.raises(chat.ToolInputError):
+        chat.run_tool(ready, "get_income_expenses", {"months": 3, "end_month": "Oct"}, TODAY)
+
+
+def test_tools_only_read_the_users_own_data(ready, bob):
+    data, _ = chat.run_tool(bob, "find_transactions", {"start": "2026-01-01"}, TODAY)
+    assert data["count"] == 0
+    data, _ = chat.run_tool(bob, "get_accounts", {}, TODAY)
+    assert data["accounts"] == []
+
+
+def test_a_turn_that_never_stops_calling_tools_saves_nothing(ready, fake_llm):
+    fake_llm.replies = [reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")])]
+    with pytest.raises(chat.ChatError, match="narrower question"):
+        ask(ready)
+    assert len(fake_llm.calls) == chat.MAX_ROUNDS
+    assert not Conversation.objects.exists() and not ChatMessage.objects.exists()
+
+
+def test_no_call_starts_without_enough_time_left(ready, fake_llm):
+    with pytest.raises(chat.ChatError):
+        ask(ready, seconds=chat.SECONDS_PER_CALL - 1)
+    assert fake_llm.calls == []
+
+
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        (providers.RateLimited(retry_after=60), "AI limit reached"),
+        (providers.ProviderError("http_500"), "didn't answer"),
+    ],
+)
+def test_gateway_errors_save_nothing(ready, fake_llm, error, message):
+    fake_llm.replies = [error]
+    with pytest.raises(chat.ChatError, match=message):
+        ask(ready)
+    assert not ChatMessage.objects.exists()
+
+
+def test_an_empty_answer_is_an_error(ready, fake_llm):
+    fake_llm.replies = [reply("   ")]
+    with pytest.raises(chat.ChatError, match="empty"):
+        ask(ready)
+
+
+def test_ai_off_sends_nothing(money, fake_llm):
+    with pytest.raises(chat.ChatError, match="AI is off"):
+        ask(money)
+    assert fake_llm.calls == []
+
+
+def test_a_flagged_question_is_blocked_not_redacted(ready, fake_llm):
+    with pytest.raises(chat.ChatError, match="card number"):
+        ask(ready, "Why was card 4111111111111111 charged?")
+    assert fake_llm.calls == []
+    assert not ChatMessage.objects.exists()
+
+
+@pytest.mark.parametrize("text, error", [("  ", "Type a question"), ("x" * 1001, "under 1000")])
+def test_questions_are_checked(ready, fake_llm, text, error):
+    with pytest.raises(Exception, match=error):
+        ask(ready, text)
+    assert fake_llm.calls == []
+
+
+def test_a_full_chat_takes_no_more(ready, fake_llm, monkeypatch):
+    turn = ask(ready)
+    monkeypatch.setattr(chat, "MAX_MESSAGES", 2)
+    with pytest.raises(Exception, match="Start a new one"):
+        ask(ready, "More?", conversation=turn.conversation)
+
+
+def test_deleting_a_chat_is_audited_without_its_content(ready, fake_llm):
+    from apps.core.models import AuditEvent
+
+    turn = ask(ready)
+    chat.delete_conversation(Actor.for_user(ready), turn.conversation)
+    assert not ChatMessage.objects.exists()
+    event = AuditEvent.objects.filter(user=ready, object_type="ai.conversation").get()
+    assert event.action == "delete" and "dining" not in json.dumps(event.changes)
+
+
+# --- Checks on the answer ---
+
+
+def test_numbers_the_app_didnt_compute_are_listed(ready, fake_llm):
+    fake_llm.replies = [
+        reply("Net worth $1,300.00. You could save $999.99 a month, 12% more, in 3 months by 2027.")
+    ]
+    turn = ask(ready)
+    assert turn.answer.unverified_numbers == ["999.99"]
+
+
+def test_unverified_numbers():
+    context = ['{"spent_cad": "1234.50", "share_percent": "18.3", "net_cad": "-75.00"}']
+    assert chat.unverified_numbers("$1,234.50 is 18.3% and -$75.00 net", context) == []
+    assert chat.unverified_numbers("About $1,235 or 1234.5", context) == ["1,235"]
+    assert chat.unverified_numbers("On 2026-10-24, 3 items, in 2025", context) == []
+
+
+def test_investing_answers_carry_the_education_note(ready, fake_llm):
+    fake_llm.replies = [reply("I can't recommend specific stocks. A TFSA holds investments.")]
+    turn = ask(ready, "Which stock should I buy?")
+    assert turn.answer.investment_note is True
+    assert chat.touches_investing("What's an ETF?") and not chat.touches_investing("Dining?")
+
+
+def test_every_tool_is_read_only_and_strict():
+    for tool in chat.TOOLS:
+        assert tool["name"].startswith(("get_", "find_"))
+        assert tool["parameters"]["additionalProperties"] is False
+        if not tool["parameters"]["required"]:
+            validate(tool["parameters"], {})
+    validate(chat.TOOLS[1]["parameters"], {"period": "weekly", "date": "2026-10-24"})
+
+
+def test_chat_text_escapes_and_formats():
+    html = chat_text("**Total**: $5 <script>x</script>\n\n- one\n* two\n1. three\n### Head")
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert "<strong>Total</strong>" in html
+    assert "<ul><li>one</li><li>two</li><li>three</li></ul>" in html
+    assert html.endswith("<p>Head</p>")
+
+
+def test_gateway_messages_from_a_turn_are_valid(ready, fake_llm):
+    """The messages a turn builds pass the gateway's own checks (it raises otherwise)."""
+    fake_llm.replies = [
+        reply(tool_calls=[RawToolCall("", "get_accounts", "{}")]),
+        reply("Your net worth is $1,300.00."),
+    ]
+    ask(ready)
+    gateway._check_messages(fake_llm.calls[1][3].messages)

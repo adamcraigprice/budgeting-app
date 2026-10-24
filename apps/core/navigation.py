@@ -23,7 +23,14 @@ class Group:
 
 
 NAV = (
-    Group("Overview", (Item("Dashboard", "home"), Item("Net worth", "net_worth"))),
+    Group(
+        "Overview",
+        (
+            Item("Dashboard", "home"),
+            Item("Net worth", "net_worth"),
+            Item("Ask AI", "ai_chat", section="/ai/chat/"),
+        ),
+    ),
     Group(
         "Money",
         (

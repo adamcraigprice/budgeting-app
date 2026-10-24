@@ -22,7 +22,7 @@ from .schema import SchemaError, validate
 
 logger = logging.getLogger(__name__)
 
-ROLES = {"system", "user", "assistant"}
+ROLES = {"system", "user", "assistant", "tool"}
 # 429 handling: up to this many retries, each wait at most MAX_WAIT seconds, and never a wait
 # that would leave less than SAFETY_MARGIN seconds of the caller's TimeBudget.
 MAX_RETRIES = 2
@@ -108,13 +108,57 @@ class Result:
 
 
 def _check_messages(messages):
+    """Messages are `{"role": system|user|assistant, "content": str}`. In a conversation with
+    tools, an assistant message may also carry the `tool_calls` it made (`assistant_message`),
+    and each call's answer follows as `{"role": "tool", "tool_call_id", "name", "content"}`
+    (`tool_message`), naming a call an earlier assistant message made."""
     if not messages:
         raise ValueError("A call needs at least one message.")
+    called = set()
     for message in messages:
-        if set(message) != {"role", "content"} or message["role"] not in ROLES:
+        role = message.get("role") if isinstance(message, dict) else None
+        if role not in ROLES:
+            raise ValueError("Messages are {'role': system|user|assistant|tool, 'content': str}.")
+        keys = set(message)
+        if role == "tool":
+            if keys != {"role", "tool_call_id", "name", "content"}:
+                raise ValueError("Tool messages are {'role', 'tool_call_id', 'name', 'content'}.")
+            if message["tool_call_id"] not in called:
+                raise ValueError("A tool message must answer an earlier assistant tool call.")
+        elif role == "assistant" and "tool_calls" in message:
+            if keys != {"role", "content", "tool_calls"}:
+                raise ValueError("Assistant messages are {'role', 'content', 'tool_calls'}.")
+            for tool_call in message["tool_calls"]:
+                if set(tool_call) != {"id", "name", "arguments"} or not isinstance(
+                    tool_call["arguments"], dict
+                ):
+                    raise ValueError("Tool calls are {'id', 'name', 'arguments': dict}.")
+                called.add(tool_call["id"])
+        elif keys != {"role", "content"}:
             raise ValueError("Messages are {'role': system|user|assistant, 'content': str}.")
         if not isinstance(message["content"], str):
             raise ValueError("Message content must be text.")
+
+
+def assistant_message(result):
+    """The assistant's turn from a `Result`, to send back with the tools' answers."""
+    message = {"role": "assistant", "content": result.text}
+    if result.tool_calls:
+        message["tool_calls"] = [
+            {"id": call.id, "name": call.name, "arguments": call.arguments}
+            for call in result.tool_calls
+        ]
+    return message
+
+
+def tool_message(tool_call, content):
+    """A tool's answer to `tool_call` (a `ToolCall`), as text (usually JSON)."""
+    return {
+        "role": "tool",
+        "tool_call_id": tool_call.id,
+        "name": tool_call.name,
+        "content": content,
+    }
 
 
 def _check_tools(tools):
@@ -172,6 +216,22 @@ def _log(user, provider, model, task, status, **fields):
     )
 
 
+def _scannable(payload):
+    """The payload as the scanner checks it: tool call IDs are the provider's own opaque
+    tokens ("call_8f14e45fceea167a…", "toolu_01A09q…"), which look like API keys, and carry
+    none of the user's data, so they're left out. Everything else is scanned."""
+    messages = []
+    for message in payload["messages"]:
+        message = {key: value for key, value in message.items() if key != "tool_call_id"}
+        if "tool_calls" in message:
+            message["tool_calls"] = [
+                {key: value for key, value in call.items() if key != "id"}
+                for call in message["tool_calls"]
+            ]
+        messages.append(message)
+    return {**payload, "messages": messages}
+
+
 def _dump(value):
     return json.dumps(scanner.redact_payload(value), ensure_ascii=False)
 
@@ -197,7 +257,7 @@ def _send(provider, credential, request, deadline):
 def _parse_tool_calls(raw_calls, tools):
     schemas = {tool["name"]: tool["parameters"] for tool in tools}
     calls = []
-    for raw in raw_calls:
+    for index, raw in enumerate(raw_calls):
         if raw.name not in schemas:
             raise InvalidOutput
         try:
@@ -205,7 +265,8 @@ def _parse_tool_calls(raw_calls, tools):
             validate(schemas[raw.name], arguments)
         except (ValueError, SchemaError):
             raise InvalidOutput from None
-        calls.append(ToolCall(id=raw.id, name=raw.name, arguments=arguments))
+        # Some OpenAI-compatible providers leave the id out; the answer must still name it.
+        calls.append(ToolCall(id=raw.id or f"call_{index}", name=raw.name, arguments=arguments))
     return calls
 
 
@@ -235,7 +296,8 @@ def call(
 ):
     """Sends one request for `task` with the user's own key and returns a `Result`, or raises
     a `GatewayError` (its `message` is fit to show). `messages` are
-    `{"role", "content"}` dicts built only from cleaned fields; `tools` are
+    `{"role", "content"}` dicts built only from cleaned fields (in a tool conversation, plus
+    `assistant_message(result)` and `tool_message(call, content)` turns); `tools` are
     `{"name", "description", "parameters"}` with strict JSON Schemas; `json_output` (or a
     `response_schema`) asks for one JSON object and checks it; `deadline` is the request's
     `core.timebudget.TimeBudget`, so 429 backoff never outlives it."""
@@ -259,7 +321,7 @@ def call(
         _log(user, provider, model, task, CallStatus.OVER_CAP)
         raise OverCap
 
-    kinds = scanner.kinds(payload)
+    kinds = scanner.kinds(_scannable(payload))
     if kinds:
         _log(user, provider, model, task, CallStatus.BLOCKED, blocked_kinds=",".join(kinds))
         logger.warning("LLM call blocked: user=%s task=%s kinds=%s", user.pk, task, ",".join(kinds))

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from apps.ai import gateway, prompt_data, scanner, suggestions
+from apps.ai import chat, gateway, prompt_data, scanner, suggestions
 from apps.ai.models import CallStatus, LLMCallLog
 from apps.ai.tests.conftest import (
     ANTHROPIC_KEY,
@@ -27,7 +27,9 @@ from apps.ai.tests.conftest import (
     make_settings,
 )
 from apps.banking import services as banking
-from apps.banking.models import Account
+from apps.banking.models import Account, HoldingSnapshot, Security
+from apps.budgets.models import Budget
+from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
 from apps.imports import parsers
@@ -37,15 +39,32 @@ from apps.plaid_sync import services as plaid_services
 from apps.plaid_sync import sync
 from apps.plaid_sync.models import PlaidItem
 from apps.plaid_sync.tests.conftest import make_credentials
-from apps.transactions.models import Transaction
+from apps.transactions.models import Category, CategoryKind, Transaction
 
 from . import statements
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def without_call_ids(value):
+    """The payload minus the providers' own tool call IDs (opaque tokens the scanner reads as
+    API keys; the gateway leaves them out of its scan the same way): "tool_call_id" and
+    "tool_use_id", and the "id" of a function call or tool_use block."""
+    if isinstance(value, list):
+        return [without_call_ids(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    call = value.get("type") in ("function", "tool_use")
+    return {
+        key: without_call_ids(item)
+        for key, item in value.items()
+        if key not in ("tool_call_id", "tool_use_id") and not (call and key == "id")
+    }
+
+
 def problems(payload):
     """What in the payload must never reach a prompt: scanner kinds and canaries found."""
+    payload = without_call_ids(payload)
     text = json.dumps(payload, ensure_ascii=False, default=str).casefold()
     found = scanner.kinds(payload)
     return found + [f"name/address: {canary}" for canary in statements.CANARIES if canary in text]
@@ -117,10 +136,90 @@ def account_payloads(user):
     return [prompt_data.account(account) for account in Account.objects.for_user(user)]
 
 
+def transaction_days(user):
+    return sorted(set(Transaction.objects.for_user(user).values_list("date", flat=True)))
+
+
+def every_span(user):
+    """Each day, week and month holding a planted transaction."""
+    return sorted(
+        {Span.containing(period, day) for day in transaction_days(user) for period in Period},
+        key=lambda span: (span.start, span.period),
+    )
+
+
+def with_budgets(user):
+    """A monthly budget on every expense category (the planted data has none)."""
+    for category in Category.objects.for_user(user).filter(kind=CategoryKind.EXPENSE):
+        Budget.objects.get_or_create(
+            user=user,
+            category=category,
+            defaults={"amount": "250.00", "start_date": transaction_days(user)[0]},
+        )
+    return user
+
+
+def with_holdings(user):
+    """A holding whose security's name and ticker carry a canary and digits: the holdings
+    builder must send its type and value only."""
+    account = Account.objects.for_user(user).filter(type="tfsa").first() or Account.objects.create(
+        user=user, name="Jordan's TFSA", type="tfsa"
+    )
+    security, _ = Security.objects.get_or_create(
+        user=user,
+        plaid_security_id="sec-leak",
+        defaults={"name": "Jordan Quinlan Larkspur Fund", "ticker": "JQ1234567", "type": "etf"},
+    )
+    HoldingSnapshot.objects.get_or_create(
+        user=user,
+        account=account,
+        date=transaction_days(user)[-1],
+        security=security,
+        defaults={"quantity": "3", "value": "1500.00", "currency": "CAD"},
+    )
+    return user
+
+
+def search_payloads(user):
+    days = transaction_days(user)
+    payloads = [
+        prompt_data.transaction_search(user, span.start, span.end, limit=50)
+        for span in every_span(user)
+        if span.period == Period.MONTHLY
+    ]
+    for category in Category.objects.for_user(user):
+        payloads.append(prompt_data.transaction_search(user, days[0], days[-1], category.name))
+    for kind in ("expense", "income", "transfer"):
+        payloads.append(prompt_data.transaction_search(user, days[0], days[-1], kind=kind))
+    for merchant in ("paypal", "venmo", "wise", "cash", "e-transfer", "quinlan"):
+        payloads.append(prompt_data.transaction_search(user, days[0], days[-1], merchant=merchant))
+    payloads.append(prompt_data.transaction_search(user, days[0], days[-1], "No such category"))
+    return payloads
+
+
 # Builder name -> a function returning every payload that builder makes from a user's data.
 BUILDER_CASES = {
     "transaction": transaction_payloads,
     "account": account_payloads,
+    "accounts_overview": lambda user: [
+        prompt_data.accounts_overview(user, day) for day in transaction_days(user)[-1:]
+    ],
+    "spending": lambda user: [prompt_data.spending(user, span) for span in every_span(user)],
+    "budgets": lambda user: [
+        prompt_data.budgets(with_budgets(user), span) for span in every_span(user)
+    ],
+    "income_expenses": lambda user: [
+        prompt_data.income_expenses(user, Span.containing(Period.MONTHLY, day), 12)
+        for day in transaction_days(user)[-1:]
+    ],
+    "holdings": lambda user: [
+        prompt_data.holdings(with_holdings(user), day) for day in transaction_days(user)[-1:]
+    ],
+    "transaction_search": search_payloads,
+    "financial_profile": lambda user: [
+        prompt_data.financial_profile(with_holdings(with_budgets(user)), day)
+        for day in transaction_days(user)[-1:]
+    ],
 }
 
 
@@ -143,13 +242,49 @@ def ask_about_every_row(user, ask):
             pass
 
 
+def every_tool_call(user):
+    """One round of chat tool calls that, together, read everything the tools can show for
+    the planted user."""
+    days = transaction_days(user)
+    calls = [("get_accounts", {}), ("get_holdings", {})]
+    for span in every_span(user):
+        for name in ("get_spending", "get_budgets"):
+            calls.append((name, {"period": span.period, "date": span.start.isoformat()}))
+    calls.append(("get_income_expenses", {"months": 12, "end_month": days[-1].strftime("%Y-%m")}))
+    for span in every_span(user):
+        if span.period == Period.MONTHLY:
+            calls.append(
+                (
+                    "find_transactions",
+                    {"start": span.start.isoformat(), "end": span.end.isoformat(), "limit": 50},
+                )
+            )
+    # (The model's own arguments go back on the wire with its tool calls, so they hold no
+    # canary here; the transaction_search builder case searches for one.)
+    for merchant in ("paypal", "venmo", "wise", "cash"):
+        calls.append(("find_transactions", {"start": days[0].isoformat(), "merchant": merchant}))
+    calls.append(("find_transactions", {"category": "Nope", "start": "bad date"}))
+    return calls
+
+
+def chat_with_every_tool(user, wire):
+    """A chat turn in which the model calls every read-only tool over the planted data, then
+    answers; the question, profile and every tool result are what reach the wire."""
+    with_holdings(with_budgets(user))
+    wire.script = [every_tool_call(user), "You spent $80.00 on dining."]
+    chat.ask(
+        user, None, "How am I doing this month?", TimeBudget(200), today=transaction_days(user)[-1]
+    )
+
+
 # "module:function" of each function that calls ai.gateway.call -> a function that runs it for
 # the planted user (with the provider wire mocked) so the harness can check what was sent.
 GATEWAY_CALLER_CASES = {
-    "apps.ai.suggestions:_categorize": lambda user: ask_about_every_row(
+    "apps.ai.suggestions:_categorize": lambda user, wire: ask_about_every_row(
         user, suggestions._categorize
     ),
-    "apps.ai.suggestions:_names": lambda user: ask_about_every_row(user, suggestions._names),
+    "apps.ai.suggestions:_names": lambda user, wire: ask_about_every_row(user, suggestions._names),
+    "apps.ai.chat:_converse": chat_with_every_tool,
 }
 
 
@@ -307,7 +442,7 @@ def test_every_gateway_caller_case_sends_only_prompt_safe_text(planted, wire):
     use_provider(planted, "groq")
     for name, case in GATEWAY_CALLER_CASES.items():
         before = len(wire.requests)
-        case(planted)
+        case(planted, wire)
         assert len(wire.requests) > before, f"{name} sent nothing to check."
         assert_prompt_safe(wire.bodies[before:])
     assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()
@@ -319,16 +454,58 @@ def test_a_processor_handle_never_reaches_the_wire(planted, wire):
     "Processor handles never reach the AI")."""
     use_provider(planted, "groq")
     for case in GATEWAY_CALLER_CASES.values():
-        case(planted)
-    prompts = [json.loads(body["messages"][-1]["content"]) for body in wire.bodies]
-    sent = json.dumps(prompts).casefold()
+        case(planted, wire)
+    sent = json.dumps(wire.bodies).casefold()
     for handle in ("jquinlan", "priyaraman", "okafor", "jordan quinlan"):
         assert handle not in sent
+    prompts = [
+        json.loads(message["content"])
+        for body in wire.bodies
+        for message in body["messages"]
+        if message["role"] in ("user", "tool") and message["content"].startswith("{")
+    ]
     merchants = {row["merchant"] for prompt in prompts for row in prompt.get("transactions", [])}
     assert {"PayPal", "Venmo", "Cash App", "Wise"} <= merchants
     named = {row["merchant"] for prompt in prompts for row in prompt.get("merchants", [])}
     assert not named & {"PayPal", "Venmo", "Cash App", "Wise"}
     assert "Pizza Nova" in merchants and "Pizza Nova" in named
+
+
+@pytest.mark.parametrize("provider", sorted(PROVIDER_KEYS))
+def test_a_chat_turn_with_every_tool_is_prompt_safe_on_each_provider(planted, wire, provider):
+    """The question, the profile, the assistant's tool calls and every tool result, as each
+    provider's SDK puts them on the wire in the second request of the turn."""
+    use_provider(planted, provider)
+    chat_with_every_tool(planted, wire)
+    assert len(wire.requests) == 2
+    assert_prompt_safe(wire.bodies)
+    second = json.dumps(wire.bodies[1])
+    assert "get_spending" in second and "net_worth_cad" in second
+    assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Is card 4111 1111 1111 1111 over budget?",
+        "Email me at jordan.quinlan@example.com",
+        "My account 1234567 at transit 12345-001",
+        "Call 416-555-0199 about rent",
+        "Ship it to M5V 2T6",
+    ],
+)
+def test_a_flagged_chat_question_is_blocked_and_never_stored(planted, wire, question):
+    from apps.ai.models import ChatMessage, Conversation
+
+    use_provider(planted, "groq")
+    with pytest.raises(chat.ChatError) as error:
+        chat.ask(planted, None, question, TimeBudget(200))
+    assert "Nothing was sent" in error.value.message
+    assert wire.requests == []
+    assert not Conversation.objects.filter(user=planted).exists()
+    assert not ChatMessage.objects.filter(user=planted).exists()
+    log = LLMCallLog.objects.get(user=planted)
+    assert (log.task, log.status, log.payload) == ("chat", CallStatus.BLOCKED, "")
 
 
 # --- Coverage: a new prompt builder or gateway caller without a leak case fails here ---

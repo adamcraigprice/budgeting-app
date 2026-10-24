@@ -60,6 +60,7 @@ class TestSidebar:
         assert labels == [
             "Dashboard",
             "Net worth",
+            "Ask AI",
             "Accounts",
             "Transactions",
             "Import",
