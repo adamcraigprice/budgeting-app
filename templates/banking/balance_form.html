@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}Update balance · Budget{% endblock %}
+
+{% block content %}
+  <h1>Update the balance of {{ account.name }}</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <button type="submit">Save balance</button>
+  </form>
+  <p><a href="{{ account.get_absolute_url }}">Cancel</a></p>
+{% endblock %}

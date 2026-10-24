@@ -84,3 +84,17 @@ passes with a throwaway key. The DRF mixin waits for the charts task, as agreed.
 Files: apps/core/ (crypto, fields, models, audit, services, views, forms, rotate_encryption_keys,
 migrations, tests), tests/test_cross_user_access.py, tests/testapp/, config/settings/, scripts/preflight.sh
 Next: Manual accounts (Milestone 1 task 5): first real `CASES` entries in the cross-user test.
+
+## 2026-10-23: Manual accounts
+Changed: New `apps/banking`: `Account` (name, last 4 and notes encrypted; 10 types with a derived
+group; CAD/USD; archived; include in net worth) and `BalanceSnapshot` (one per account per date,
+in the account's currency). Audited services create (with optional opening balance), edit,
+archive/restore, record a balance (same date replaces) and delete a balance. The currency locks once
+balances exist. Pages: list grouped by group with latest balance, add, detail with history and
+update-balance form, edit, archive confirm, delete-balance confirm. Free-text fields reject 5+ digit
+runs and grouped card numbers. Added `core.money` (Currency, money/currency fields), the `money`
+template filter and the first real cross-user `CASES`. 144 tests pass, preflight OK, Chromium checked
+every page with no CSP or page errors.
+Files: apps/banking/, apps/core/ (money, validators, templatetags/money), templates/banking/,
+templates/base.html, tests/test_cross_user_access.py, conftest.py (alice/bob fixtures moved here)
+Next: Categories and transactions (Milestone 1 task 6).

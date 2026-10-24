@@ -5,7 +5,8 @@ Status: planned design. Built so far: preflight gate and venv setup (scripts/), 
 (settings split, custom User, base template, vendored frontend, pytest + ruff), auth (allauth,
 invites, TOTP, axes, idle timeout, CSP, production hardening), security foundation (encrypted
 field, blind index, key rotation, OwnedModel, scoped mixin and form, AuditEvent + core services,
-cross-user URL test). Update each section as roadmap tasks land.
+cross-user URL test), manual accounts (Account, BalanceSnapshot, pages under /banking/). Update
+each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -38,12 +39,14 @@ config/            settings package (base, local, production, test), urls, wsgi
 apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (EncryptedTextField,
                    BlindIndexField), OwnedModel + AuditEvent, audit (Actor, diffs), services
                    (audited create/update/delete), OwnedObjectMixin, OwnedModelForm,
-                   rotate_encryption_keys. Planned: money and FX helpers, TimeBudget, cron job
-                   registry, the /cron/daily/ endpoint
+                   rotate_encryption_keys, money (Currency, money_field, currency_field),
+                   validators (no_account_numbers), the `money` template filter. Planned: FX
+                   helpers, TimeBudget, cron job registry, the /cron/daily/ endpoint
 apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
                    MFA, axes username/IP), create_invite command, admin, UserSettings, data
                    export and delete
-apps/banking/      Account, BalanceSnapshot, Security/HoldingSnapshot, net worth, contribution room
+apps/banking/      built: Account, BalanceSnapshot, services, account pages at /banking/.
+                   Planned: Security/HoldingSnapshot, net worth, contribution room
 apps/transactions/ Transaction, Category, MerchantRule, merchant cleanup, transfers, dedupe,
                    recurring detection
 apps/imports/      statement upload, per-bank CSV/PDF parsers, column mapping, ImportBatch/ImportRow
@@ -89,11 +92,13 @@ out. Every amount carries a currency code (CAD or USD).
   SHA-256 `code_hash` unique, created_by, created_at, expires_at, used_by one-to-one, used_at).
   allauth adds `EmailAddress` and `Authenticator` (MFA data encrypted by our adapter), axes adds
   `AccessAttempt`/`AccessLog`.
-- **banking**: `Account` (source plaid|manual, plaid_item FK, plaid_account_id, name (enc), last4
-  (enc), notes (enc), type chequing|savings|credit_card|line_of_credit|loan|tfsa|fhsa|rrsp|
-  non_registered|other, group cash|registered|non_registered|debt derived from type, currency,
-  institution name, include_in_net_worth, archived). `BalanceSnapshot` (account, date, balance,
-  currency, source; unique per account per date). `Security` (ticker, name, type, currency).
+- **banking**: `Account` (built: source manual|plaid, name (enc), last4 (enc, exactly 4 digits),
+  notes (enc), type chequing|savings|credit_card|line_of_credit|loan|tfsa|fhsa|rrsp|
+  non_registered|other, `group` property cash|registered|non_registered|debt derived from type
+  (other is cash), currency, institution_name, include_in_net_worth, archived; plaid_item FK and
+  plaid_account_id arrive in Milestone 2). `BalanceSnapshot` (built: account, date, balance,
+  currency copied from the account, source; unique per account per date). Debt balances are the
+  positive amount owed. `Account.objects.with_latest_balance()` annotates the newest snapshot. `Security` (ticker, name, type, currency).
   `HoldingSnapshot` (account, date, security, quantity, value, currency). `ContributionRoom`
   (user, tfsa|fhsa|rrsp, year, starting room from CRA, entered by the user).
 - **transactions**: `Category` (user, name, kind expense|income|transfer, parent, color; defaults
@@ -181,6 +186,9 @@ Planned patterns get an example file path once they're built.
   User and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
   through allauth (`secure_admin_login`), so 2FA and lockouts apply. Tests:
   `apps/users/tests/test_auth.py`, `test_invites.py`.
+- **Account numbers:** free-text fields users type into (account name, institution, notes) carry
+  `core.validators.no_account_numbers` (rejects 5+ digits in a row or a card number in groups of
+  four); last 4 digits get their own encrypted field.
 - **User scoping:** every user-owned model extends `core.models.OwnedModel`; querysets start from
   `Model.objects.for_user(request.user)` (anonymous or None gives an empty queryset). Class-based
   HTML views put `core.views.OwnedObjectMixin` first, so another user's object is a 404 (example:
@@ -210,7 +218,11 @@ Planned patterns get an example file path once they're built.
   `secret`/`seed`/`migrated_codes`, in batches; `--dry-run` only checks; a value no key decrypts
   stops that model without printing it), then drop the old key. The Django admin registers only
   users and invites, never financial models.
-- **Money:** `Decimal` everywhere, never float. `core.fx.to_cad(amount, currency, date)` converts
+- **Money:** `Decimal` everywhere, never float. Amount columns use `core.money.money_field()` (14
+  digits, 2 places) beside a `currency_field()`; templates show amounts with `{% load money %}`
+  `{{ amount|money }}` (2 places, thousands separators; SQLite returns subquery decimals
+  unquantized, so never print a raw annotation). Debt balances are the positive amount owed and
+  net worth subtracts the debt group. `core.fx.to_cad(amount, currency, date)` converts
   using the Bank of Canada rate on that date, or the nearest earlier one. Budgets are CAD, and USD
   transactions count toward them at the transaction-date rate (until the FX task lands, budgets and
   charts count CAD rows only). USD balances and holdings are shown in USD plus a CAD equivalent, and
@@ -289,7 +301,8 @@ Planned patterns get an example file path once they're built.
   stores them as the dev user's own encrypted keys. The AI eval (DEBUG only) runs through the
   gateway as that user. A test fails if any other code or settings read those variables.
 - **Testing:** pytest-django (`pyproject.toml` points it at `config.settings.test`; app tests live
-  in `apps/<app>/tests/`, e.g. `apps/users/tests/test_models.py`). Ruff skips generated migrations. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
+  in `apps/<app>/tests/`, e.g. `apps/banking/tests/test_views.py`; the root `conftest.py` has the
+  `alice` and `bob` user fixtures). Ruff skips generated migrations. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
   client modules that tests replace with fakes, so no test touches the network except the opt-in
   AI eval. Fixtures are realistic fake statements and Plaid payloads with no real data.
 

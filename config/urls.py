@@ -8,5 +8,6 @@ urlpatterns = [
     path("", core_views.home, name="home"),
     path("invite/<str:code>/", user_views.accept_invite, name="accept_invite"),
     path("accounts/", include("allauth.urls")),
+    path("banking/", include("apps.banking.urls")),
     path("admin/", admin.site.urls),
 ]
