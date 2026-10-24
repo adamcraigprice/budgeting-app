@@ -159,6 +159,10 @@ class FakePlaid:
     # page once they're used up.
     investment_pages: list = field(default_factory=list)
     investment_calls: list = field(default_factory=list)
+    # What get_webhook_verification_key answers, by kid (a WebhookKey or an exception);
+    # an unknown kid gets Plaid's INVALID_INPUT error.
+    webhook_keys: dict = field(default_factory=dict)
+    webhook_key_calls: list = field(default_factory=list)
 
     def _maybe_fail(self, name):
         if name in self.errors:
@@ -216,6 +220,15 @@ class FakePlaid:
             raise answer
         return answer
 
+    def get_webhook_verification_key(self, credentials, key_id):
+        self.webhook_key_calls.append((credentials.client_id, key_id))
+        answer = self.webhook_keys.get(key_id)
+        if answer is None:
+            raise client.PlaidError("INVALID_INPUT", "INVALID_WEBHOOK_VERIFICATION_KEY_ID")
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
 
 @pytest.fixture
 def fake_plaid(monkeypatch):
@@ -229,6 +242,7 @@ def fake_plaid(monkeypatch):
         "sync_transactions",
         "get_holdings",
         "get_investment_transactions",
+        "get_webhook_verification_key",
     ):
         monkeypatch.setattr(client, name, getattr(fake, name))
     return fake

@@ -89,6 +89,9 @@ class PlaidItem(OwnedModel):
     # The end of the last date range of investment transactions read in full; the next run
     # starts a week before it. Empty until the first full read (730 days).
     investments_synced_through = models.DateField(null=True, blank=True)
+    # When a webhook last said Plaid has new data. While set, the item is due for a sync; a
+    # sync that catches up clears it.
+    sync_requested_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["institution_name", "created_at"]
@@ -99,3 +102,25 @@ class PlaidItem(OwnedModel):
     def clean(self):
         if self.credentials_id and self.credentials.user_id != self.user_id:
             raise ValidationError("An item belongs to its credentials' owner.")
+
+
+class WebhookEvent(OwnedModel):
+    """A verified Plaid webhook for one of the user's items: its type and code, and Plaid's
+    error code when it carried one. The body is never stored, and unverified webhooks never
+    get this far. The daily cron purges events after 90 days."""
+
+    item = models.ForeignKey(PlaidItem, on_delete=models.CASCADE, related_name="webhook_events")
+    webhook_type = models.CharField(max_length=50)
+    webhook_code = models.CharField(max_length=50)
+    error_code = models.CharField(max_length=100, blank=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.webhook_type} {self.webhook_code}"
+
+    def clean(self):
+        if self.item_id and self.item.user_id != self.user_id:
+            raise ValidationError("A webhook event belongs to its item's owner.")

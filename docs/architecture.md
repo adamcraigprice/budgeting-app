@@ -18,7 +18,8 @@ credentials (PlaidCredentials, PlaidItem, the Bank connections page under /plaid
 seed_dev_credentials), the Plaid Link flow (link page, token exchange, account mapping, per-item
 load accounts and disconnect), transactions sync (cursor sync, Sync now, sync-if-stale from the
 dashboard), balances and investments (Plaid balance snapshots, Security, HoldingSnapshot,
-InvestmentTransaction, holdings and investment activity on the account page). Update each
+InvestmentTransaction, holdings and investment activity on the account page), webhooks and the
+Plaid cron job (verified `/plaid/webhook/`, WebhookEvent, the `plaid_sync` daily job). Update each
 section as roadmap tasks land.
 
 ## Stack
@@ -87,15 +88,17 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
 apps/plaid_sync/   built: PlaidCredentials, PlaidItem, client (the plaid-python wrapper:
                    validate, remove_item, create_link_token, exchange_public_token,
                    get_accounts with cached balances, sync_transactions, get_holdings,
-                   get_investment_transactions), mapping (Plaid account type/subtype to
+                   get_investment_transactions, get_webhook_verification_key), mapping (Plaid account type/subtype to
                    ours), categories (Plaid's personal finance categories to the default
                    categories), sync (sync_item, sync_stale, is_stale), balances
                    (record_balances), investments (holdings snapshot and investment
-                   transactions), services (connect,
+                   transactions), webhooks (verify, handle, purge events), cron (the
+                   `plaid_sync` daily job; named so it can't shadow the `plaid`
+                   package), services (connect,
                    replace keys, check again, revoke items or one item, delete, link token,
                    link item, refresh accounts), the Bank connections pages, Sync now and
-                   the Link page at /plaid/, seed_dev_credentials. Planned: webhooks, the
-                   Plaid cron job (named so it can't shadow the `plaid` package)
+                   the Link page at /plaid/, the webhook at /plaid/webhook/,
+                   seed_dev_credentials
 apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday-to-Sunday week
                    or month holding a date, convert between period lengths), summary
                    (spending against budgets for a span), services, pages at /budgets/.
@@ -218,9 +221,11 @@ out. Every amount carries a currency code (CAD or USD).
   consent_expires_at, transactions_cursor (saved after every page), pagination_cursor (where the
   current run of pages started, for Plaid's restart), last_synced_at, sync_pending (true from
   linking until a sync ends with Plaid's full history), investments_synced_through (the end of
-  the last investment transactions range read in full); its accounts are `banking.Account`s with
-  `plaid_item` set). `WebhookEvent`
-  (item, type and code, verified, processed_at).
+  the last investment transactions range read in full), sync_requested_at (set by a new-data
+  webhook, so the item is due; a sync that catches up clears it); its accounts are
+  `banking.Account`s with `plaid_item` set). `WebhookEvent` (built: item (cascade), webhook_type,
+  webhook_code, error_code (Plaid's code only), processed_at; verified webhooks only, never the
+  body; purged after 90 days by the daily cron).
 - **budgets**: `Budget` (built: category (an expense category, cascade; one budget per
   category), period daily|weekly|monthly, amount in CAD (at least 0.01), start_date (default
   today), optional end_date; `rollover_mode` none|carry_forward|to_savings arrives with rollover
@@ -425,8 +430,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   users left, failures). An app adds a job by decorating `job(user, budget)` with
   `@core.cron.register("name")` in its own `cron.py`, imported from its `AppConfig.ready()`
   (example: `apps/imports/cron.py`). `run_daily` goes through active users by primary key and runs
-  each job in its own transaction; a job that raises is rolled back and logged by job name and user
-  ID only (never the exception text), and the rest go on. When the budget runs out, the remaining
+  each job in its own transaction, unless it was registered with `atomic=False` (a job that commits
+  its own steps, like the Plaid sync's pages); a job that raises is rolled back (or keeps what it
+  committed) and logged by job name and user ID only (never the exception text), and the rest go on.
+  Jobs: `purge_stale_imports` (`apps/imports/cron.py`) and `plaid_sync` (`apps/plaid_sync/cron.py`,
+  `atomic=False`: `sync_stale` with a 12-hour threshold, since Vercel's cron drifts within its
+  hour, then purges webhook events older than 90 days). When the budget runs out, the remaining
   users wait for the next run, so jobs are idempotent and write through services as
   `Actor.system()`. Tests: `apps/core/tests/test_cron.py`.
 - **Statement import:** one file per request (4 MB max, under Vercel's 4.5 MB body limit) with only
@@ -544,11 +553,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   within 5 days only when one of the two looks like a transfer (Plaid's TRANSFER_IN/OUT or
   credit card payment, or a transfer category), neither is settled, and each is the other's one
   closest match. `ITEM_LOGIN_REQUIRED` sets the item to login_required, other `ITEM_ERROR`s to
-  error, and a later successful page back to ok; errors carry Plaid's code only. Triggers: Sync
+  error, and a later successful page back to login_required or error items only (a webhook's
+  pending_expiration or revoked stays); errors carry Plaid's code only. Triggers: Sync
   now (`ItemSync`, POST, 120s) per institution on Bank connections, and the dashboard's
   `hx-post` to `/plaid/sync/stale/` on load (`sync_stale`, 60s, connected keys only), which syncs
-  items not synced in 24 hours, or still waiting for history and not tried in 10 minutes
-  (`is_stale`; login_required items wait), and answers a notice with a Refresh link
+  items not synced in 24 hours, asked for by a webhook (`sync_requested_at`), or still waiting
+  for history and not tried in 10 minutes (`is_stale`; login_required items wait), and answers a notice with a Refresh link
   (`plaid_sync/partials/sync_notice.html`) only when something changed or failed. Reconnecting
   uses Link update mode, never remove-and-relink.
   Balances and investments: `sync_item` first reads `/accounts/get` (Plaid's cached balances,
@@ -568,9 +578,30 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `PRODUCTS_NOT_SUPPORTED` and `ADDITIONAL_CONSENT_REQUIRED` mean nothing to read yet; other
   errors go through the same item status handling. The sync summary counts new investment
   transactions (which make it "changed"), balances and holdings. A new secret for the same client_id keeps the items;
-  switching to another client_id revokes the old items first. Webhooks are verified: ES256 JWT in
-  `Plaid-Verification`, key fetched by `kid` with the item owner's credentials and cached, recent
-  `iat`, and the body's SHA-256 must match.
+  switching to another client_id revokes the old items first.
+  Webhooks (`plaid_sync/webhooks.py`, `views.webhook` at `/plaid/webhook/`: POST only, CSRF exempt,
+  `@login_not_required`, 64 KB max): the unverified body is read only for `item_id` (an active
+  owner's item), then `verify` checks the ES256 JWT in `Plaid-Verification` with PyJWT: the header
+  must say ES256 and carry a plain `kid`, the key comes from
+  `client.get_webhook_verification_key` on the item owner's keys (cached an hour per environment,
+  refused once `expired_at` passes; Plaid failing leaves it unverified, so Plaid's retry asks
+  again), `iat` within 5 minutes (1 minute ahead allowed) and `request_body_sha256` equal to the
+  raw body's SHA-256 (`hmac.compare_digest`). Anything unverified gets the same bare 400 and
+  nothing is stored. Verified: a `WebhookEvent` (codes cut to Plaid's shape), then
+  TRANSACTIONS SYNC_UPDATES_AVAILABLE, HOLDINGS and INVESTMENTS_TRANSACTIONS DEFAULT_UPDATE set
+  `sync_requested_at` and run `sync_item` for 6 seconds (`SYNC_SECONDS`; Plaid waits about 10)
+  unless the item is login_required or revoked or its keys aren't connected; ITEM ERROR sets
+  login_required (ITEM_LOGIN_REQUIRED) or error, PENDING_EXPIRATION and PENDING_DISCONNECT set
+  pending_expiration and the consent expiry when given, USER_PERMISSION_REVOKED and
+  USER_ACCOUNT_REVOKED set revoked, LOGIN_REPAIRED sets ok; other codes are only recorded. A
+  sync clears `sync_requested_at` when it catches up, unless a newer request arrived meanwhile.
+  Answers 200 when handled. The webhook URL is set on items at Link only when `APP_BASE_URL` is
+  https, so items linked over http locally get no webhooks. Dev with ngrok: run
+  `ngrok http 8000`, set `APP_BASE_URL` to the https ngrok URL and add its host
+  to `DJANGO_ALLOWED_HOSTS` (with localhost and 127.0.0.1), restart runserver, link a Sandbox item, then
+  fire one with `/sandbox/item/fire_webhook` (e.g. SYNC_UPDATES_AVAILABLE) and watch for a
+  `WebhookEvent`; a new ngrok URL means relinking (or `/item/webhook/update`, not built yet).
+  Tests: `apps/plaid_sync/tests/test_webhooks.py` signs tokens with a throwaway P-256 key.
 - **AI gateway:** `ai.gateway.call(user, task, messages, tools)` is the only path to an LLM, and a
   test fails if any other module imports a provider SDK. Steps: check AI is on, resolve
   provider/model (`apps/ai/routing.py` defaults, then per-user overrides), load the user's key,

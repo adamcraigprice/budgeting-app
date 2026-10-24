@@ -37,6 +37,9 @@ from .models import ItemStatus, PlaidItem, Status
 SYNC_NOW_SECONDS = 120
 STALE_SYNC_SECONDS = 60
 STALE_AFTER = timedelta(hours=24)
+# Items that sync's own success clears back to ok. A webhook's pending_expiration or revoked
+# says something about consent that a working sync doesn't change.
+RECOVERABLE = {ItemStatus.LOGIN_REQUIRED, ItemStatus.ERROR}
 # How soon an item still waiting for its history is tried again by the stale sync.
 RETRY_PENDING_AFTER = timedelta(minutes=10)
 
@@ -111,13 +114,26 @@ def sync_item(actor, item, budget):
     reads investments, stopping when the budget runs out or Plaid fails. Returns a
     SyncResult; Plaid's failures are in `error`, never raised."""
     services.check_can_write(actor, item.user)
+    started = timezone.now()
     result = SyncResult(item)
     if not _sync_balances(actor, item, result):
         return result
     _sync_transactions(actor, item, budget, result)
     if result.caught_up and not result.error:
         _sync_investments(actor, item, budget, result)
+    if result.caught_up and not result.error:
+        _clear_request(actor, item, started)
     return result
+
+
+def _clear_request(actor, item, started):
+    """Clears a webhook's sync request this sync has answered. One that arrived after the sync
+    started stays, since Plaid may have more than this sync read."""
+    requested = (
+        PlaidItem.objects.filter(pk=item.pk).values_list("sync_requested_at", flat=True).first()
+    )
+    if requested is not None and requested <= started:
+        services.update(actor, item, sync_requested_at=None)
 
 
 def _sync_balances(actor, item, result):
@@ -192,25 +208,26 @@ def _cursor_fields(item, page):
     if not page.has_more:
         fields["pagination_cursor"] = page.next_cursor
         fields["sync_pending"] = page.update_status in HISTORY_NOT_READY
-    if item.status != ItemStatus.OK:
+    if item.status in RECOVERABLE:
         fields["status"] = ItemStatus.OK
     return fields
 
 
-def is_stale(item, now=None):
-    """Due for an automatic sync: not synced in 24 hours, or still waiting for Plaid's history
-    and not tried in the last 10 minutes. Items that need a new login wait for the user."""
+def is_stale(item, now=None, after=STALE_AFTER):
+    """Due for an automatic sync: a webhook asked for one, not synced for `after` (24 hours),
+    or still waiting for Plaid's history and not tried in the last 10 minutes. Items that need a
+    new login wait for the user."""
     if item.status == ItemStatus.LOGIN_REQUIRED:
         return False
-    if item.last_synced_at is None:
+    if item.last_synced_at is None or item.sync_requested_at is not None:
         return True
     age = (now or timezone.now()) - item.last_synced_at
-    return age >= (RETRY_PENDING_AFTER if item.sync_pending else STALE_AFTER)
+    return age >= (RETRY_PENDING_AFTER if item.sync_pending else after)
 
 
-def sync_stale(actor, user, budget):
-    """Syncs the user's stale items (connected keys only), the longest-waiting first, while
-    time is left. Returns their SyncResults."""
+def sync_stale(actor, user, budget, after=STALE_AFTER):
+    """Syncs the user's stale items (connected keys only; `after` as in `is_stale`), the
+    longest-waiting first, while time is left. Returns their SyncResults."""
     services.check_can_write(actor, user)
     now = timezone.now()
     items = (
@@ -223,7 +240,7 @@ def sync_stale(actor, user, budget):
     for item in items:
         if budget.expired():
             break
-        if is_stale(item, now):
+        if is_stale(item, now, after):
             results.append(sync_item(actor, item, budget))
     return results
 
