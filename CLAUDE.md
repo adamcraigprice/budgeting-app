@@ -21,7 +21,7 @@ place rather than appending notes at the bottom.
 - A one-line rule that always applies goes in the Rules section below
 - A multi-step procedure we repeat (add a route, write a migration, deploy)
   becomes a project skill in .claude/skills/, only with my approval
-- Never edit the framework skills in .claude/skills/ (build, plan-idea, add-feature, ship, project-init, make-skill, skill-suggestions). Project skills in that folder can be created and updated with my approval.
+- Never edit the framework skills in .claude/skills/ (build, plan-idea, add-feature, ship, project-init, make-skill, skill-suggestions, auto-continue). Project skills in that folder can be created and updated with my approval.
 
 ## How to work
 - Plan before coding on anything bigger than a small fix
@@ -67,3 +67,4 @@ Always call the venv binaries directly; the shell may not have .venv activated.
 
 ## Framework settings
 - Skill suggestions: default
+- Auto-continue: default
