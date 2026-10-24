@@ -596,3 +596,6 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - `add-chart`: add a chart (Decimal aggregation in `apps/insights/charts.py`, string-amount
   serializer, read-only `ChartView`, table fallback, `charts.js` component, cross-user exemption,
   tests, browser check), copying the dashboard's three charts.
+- `add-plaid-call`: add a Plaid endpoint (client wrapper on the owner's keys returning
+  dataclasses, `fake_plaid` stand-in, service mapping Unreachable/PlaidError, tests with
+  `plaid_response`, a real Sandbox run on a scratch DB), copying the Link flow in `apps/plaid_sync/`.

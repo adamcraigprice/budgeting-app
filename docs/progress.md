@@ -336,3 +336,11 @@ apps/banking/ (models, forms, services, migration 0002, tests), templates/plaid_
 templates/banking/, static/js/plaid_link.js, static/css/app.css, tests/test_cross_user_access.py
 Next: Transactions sync (Milestone 2 task 4). Try one real Link run locally, or add cdn.plaid.com
 to the cloud environment's allowed domains. Linking the same bank twice makes duplicate accounts.
+
+## 2026-10-24: Project skill add-plaid-call
+Changed: Added the add-plaid-call project skill at your request: a client wrapper that takes the
+owner's keys and returns dataclasses, its fake_plaid stand-in, a service mapping Plaid errors,
+tests that parse answers into plaid-python's models, and a real Sandbox run on a scratch DB, with
+the gotchas from the Link task (complete fake answers, Chromium's proxy flags, cdn.plaid.com).
+Files: .claude/skills/add-plaid-call/SKILL.md, docs/architecture.md
+Next: Transactions sync (Milestone 2 task 4).
