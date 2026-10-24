@@ -456,3 +456,15 @@ templates/ (budgets/overview, insights/dashboard, banking/account_list, account_
 conftest.py, tests in budgets, insights, banking, imports
 Next: Net worth dashboard (Milestone 2 task 10), which can use `fx.rates_for` for USD balances
 and holdings. The transactions list still shows USD rows in USD only.
+
+## 2026-10-24: Framework: auto-continue
+Changed: Took the claude-framework auto-continue change (PR #1 there) into this repo's copy.
+New `Auto-continue` setting (on in .claude/framework-settings.md, `default` in CLAUDE.md) and
+`/auto-continue` toggle. With it on, /build no longer waits for plan approval, stops only for
+decisions that need you (open product questions, going against a logged decision, keys or samples,
+checks it can't fix, skill suggestions), and runs each next task in the milestone in a fresh
+subagent, stopping at the milestone's end. Not yet tried in a live chain.
+Files: .claude/skills/build/SKILL.md, .claude/skills/auto-continue/SKILL.md,
+.claude/framework-settings.md, CLAUDE.md
+Next: Net worth dashboard (Milestone 2 task 10), the last task in Milestone 2, so a chain
+started there stops after it.
