@@ -11,4 +11,22 @@ urlpatterns = [
     path("keys/new/<str:provider>/", views.KeyCreate.as_view(), name="ai_key_create"),
     path("keys/<uuid:pk>/replace/", views.KeyReplace.as_view(), name="ai_key_replace"),
     path("keys/<uuid:pk>/delete/", views.KeyDelete.as_view(), name="ai_key_delete"),
+    path("suggestions/", views.SuggestionList.as_view(), name="ai_suggestions"),
+    path("suggestions/run/", views.suggestion_run, name="ai_suggestion_run"),
+    path(
+        "suggestions/accept-all/",
+        views.SuggestionAcceptAll.as_view(),
+        name="ai_suggestion_accept_all",
+    ),
+    path(
+        "suggestions/<uuid:pk>/accept/",
+        views.SuggestionAccept.as_view(),
+        name="ai_suggestion_accept",
+    ),
+    path(
+        "suggestions/<uuid:pk>/dismiss/",
+        views.SuggestionDismiss.as_view(),
+        name="ai_suggestion_dismiss",
+    ),
+    path("names/<uuid:pk>/delete/", views.AliasDelete.as_view(), name="ai_alias_delete"),
 ]

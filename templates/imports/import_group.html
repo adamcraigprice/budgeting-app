@@ -14,7 +14,9 @@
 
   {% if form %}
     <p>Untick rows you don't want, and change categories if you like. A category you pick here, or a suggestion marked "check" that you keep, is remembered for that merchant.</p>
+    {% if ai_on %}<p>With AI on, rows your rules couldn't settle start on the AI's suggested category, marked AI, and a tidier merchant name is offered ticked. They apply only if you import with them; a category you keep is remembered for that merchant.</p>{% endif %}
     <p>Rows that look already imported start unticked. Rows that look like a transfer between your accounts start in the transfer category and are linked to their other half when you import them; pick another category to leave them unlinked.</p>
+    {% if ai_queued %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML" hx-vals='{"group": "{{ group.pk }}"}'><p class="muted" role="status">Asking the AI to suggest categories for {{ ai_queued }} row{{ ai_queued|pluralize }}…</p></div>{% endif %}
     <form method="post">
       {% csrf_token %}
       {{ form.non_field_errors }}
@@ -50,7 +52,7 @@
                 <tr><th>Import</th><th>Date</th><th>Merchant</th><th class="num">Amount</th><th>Category</th></tr>
               </thead>
               <tbody>
-                {% for row, include, category in rows %}
+                {% for row, include, category, rename in rows %}
                   <tr>
                     <td>{{ include }}</td>
                     <td>{{ row.date }}</td>
@@ -61,6 +63,7 @@
                       {% elif row.duplicate_of_row_id %}
                         <span class="badge warning">Also in another file waiting for review</span> <small>into this account</small>
                       {% endif %}
+                      {% if rename %}<small>{{ rename }} <label for="{{ rename.id_for_label }}">{{ rename.label }}</label> <span class="badge">AI</span></small>{% endif %}
                     </td>
                     <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ batch.account.currency }}</td>
                     <td>
@@ -69,6 +72,8 @@
                         <small>Transfer with {{ row.transfer_match.account }} on {{ row.transfer_match.date }}</small>
                       {% elif row.transfer_match_row %}
                         <small>Transfer with {{ row.transfer_match_row.batch.account }} on {{ row.transfer_match_row.date }} (in this review)</small>
+                      {% elif row.ai_category %}
+                        <small><span class="badge">AI</span> suggested {{ row.ai_category }}{% if row.category %} (a {% if row.category_source == "rule" %}built-in rule{% else %}rule{% endif %} said {{ row.category }}){% endif %}; importing it keeps the pick you leave here</small>
                       {% elif row.is_low_confidence %}
                         <small><strong>Check:</strong> {% if row.category_source == "rule" %}suggested by a built-in rule{% else %}from a rule for a similar merchant{% endif %}</small>
                       {% endif %}

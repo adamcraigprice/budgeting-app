@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Stop renaming {{ object.name }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Stop renaming to {{ object.name }}?</h1>
+    <p>Later transactions from "{{ object.merchant_key }}" keep their cleaned name. Transactions already renamed stay as they are.</p>
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-actions">
+        <button type="submit" class="danger">Stop renaming</button>
+        <a href="{% url 'ai_suggestions' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

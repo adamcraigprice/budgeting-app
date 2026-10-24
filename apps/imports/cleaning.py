@@ -71,6 +71,24 @@ STREET_ADDRESS = re.compile(
 )
 # Card processors' prefixes: Square, Toast, Shopify, PayPal, FastSpring.
 PROCESSOR_PREFIX = re.compile(r"^(?:sq ?\*|tst[-*]|sp ?\*|paypal ?\*|pp ?\*|fs ?\*)\s*", re.I)
+# Person-to-person payment processors: their merchant text can carry a person's handle
+# ("PAYPAL *JQUINLAN"), so the AI sees only the processor's name (decisions.md, "Processor
+# handles never reach the AI"). Checked against the bank text and the merchant name.
+P2P_PROCESSORS = [
+    (re.compile(r"\bpaypal\b|(?<![a-z])pp ?\*", re.I), "PayPal"),
+    (re.compile(r"\bvenmo\b", re.I), "Venmo"),
+    (re.compile(r"\bcash ?app\b|\bsquare ?cash\b|(?<![a-z])sq ?\*\s*cash\b", re.I), "Cash App"),
+    (
+        re.compile(
+            r"\btransfer ?wise\b|^wise\b|\bwise\s*(?:\*|\b(?:inc|ltd|payments?|transfer)\b)",
+            re.I,
+        ),
+        "Wise",
+    ),
+    (re.compile(r"\bzelle\b", re.I), "Zelle"),
+    (re.compile(r"\bapple ?cash\b", re.I), "Apple Cash"),
+    (re.compile(r"\brevolut\b", re.I), "Revolut"),
+]
 E_TRANSFER = re.compile(r"\be[\s-]?(?:transfer|trnsfr|tfr|trf)\b", re.IGNORECASE)
 # Wealthsimple's transfers between people ("Received from Jane Example").
 PERSON_TRANSFER = re.compile(r"^(?:received from|sent to)\s", re.IGNORECASE)
@@ -178,6 +196,17 @@ PERSON_TRANSFER_MERCHANTS = frozenset(
     for kind in ("E-transfer", "Transfer")
     for direction in ("sent", "received")
 )
+
+
+def p2p_processor(*texts):
+    """The person-to-person processor ("PayPal", "Venmo", ...) named in any of the texts (the
+    bank text, the merchant name), or None."""
+    for text in texts:
+        text = CIBC_PREFIX.sub(" ", BANK_CODE.sub(" ", text or "")).strip()
+        for pattern, name in P2P_PROCESSORS:
+            if pattern.search(text):
+                return name
+    return None
 
 
 def clean_merchant(description, amount):
