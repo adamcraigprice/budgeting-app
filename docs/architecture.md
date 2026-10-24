@@ -14,8 +14,9 @@ duplicates, transfer matching, pages under /imports/), the daily cron skeleton (
 import purge), budgets (Budget, daily/weekly/monthly views with progress bars, pages under
 /budgets/), the charts dashboard (home page, DRF chart endpoints under /insights/api/), the UI
 design pass (static/css/app.css, grouped sidebar navigation, light/dark themes), BYO Plaid
-credentials (PlaidCredentials, a minimal PlaidItem, the Bank connections page under /plaid/,
-seed_dev_credentials). Update each section as roadmap tasks land.
+credentials (PlaidCredentials, PlaidItem, the Bank connections page under /plaid/,
+seed_dev_credentials), the Plaid Link flow (link page, token exchange, account mapping, per-item
+load accounts and disconnect). Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -77,11 +78,13 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
                    matches), services (create into a group, confirm group, discard, undo,
                    purge, mappings), the `purge_stale_imports` cron job (cron.py), pages at
                    /imports/ and /imports/mappings/. Planned: PDF parsers
-apps/plaid_sync/   built: PlaidCredentials, PlaidItem (minimal), client (the plaid-python
-                   wrapper: validate, remove_item), services (connect, replace keys, check
-                   again, revoke items, delete), the Bank connections pages at /plaid/,
-                   seed_dev_credentials. Planned: Link, cursor sync, webhooks (named so it
-                   can't shadow the `plaid` package)
+apps/plaid_sync/   built: PlaidCredentials, PlaidItem, client (the plaid-python wrapper:
+                   validate, remove_item, create_link_token, exchange_public_token,
+                   get_accounts), mapping (Plaid account type/subtype to ours), services
+                   (connect, replace keys, check again, revoke items or one item, delete,
+                   link token, link item, refresh accounts), the Bank connections pages and
+                   the Link page at /plaid/, seed_dev_credentials. Planned: cursor sync,
+                   webhooks (named so it can't shadow the `plaid` package)
 apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday-to-Sunday week
                    or month holding a date, convert between period lengths), summary
                    (spending against budgets for a span), services, pages at /budgets/.
@@ -101,7 +104,8 @@ static/vendor/     pinned htmx, alpine, chart.js
 static/css/        app.css: the one stylesheet (tokens, layout, components)
 static/js/         our own scripts: Alpine components (layout.js: the sidebar's mobile Menu
                    button; imports.js: the multi-file upload picker and its per-file
-                   column-mapping panels; charts.js: the dashboard charts)
+                   column-mapping panels; charts.js: the dashboard charts; plaid_link.js:
+                   the Link page's token, Plaid Link and exchange steps)
 tests/             cross-cutting tests: cross-user access matrix, design rules (no inline
                    styles or scripts in templates, WCAG contrast of every colour token),
                    no global keys (test_no_global_keys.py), LLM leak tests, import guards
@@ -139,8 +143,9 @@ out. Every amount carries a currency code (CAD or USD).
 - **banking**: `Account` (built: source manual|plaid, name (enc), last4 (enc, exactly 4 digits),
   notes (enc), type chequing|savings|credit_card|line_of_credit|loan|tfsa|fhsa|rrsp|
   non_registered|other, `group` property cash|registered|non_registered|debt derived from type
-  (other is cash), currency, institution_name, include_in_net_worth, archived; plaid_item FK and
-  plaid_account_id arrive in Milestone 2). `BalanceSnapshot` (built: account, date, balance,
+  (other is cash), currency, institution_name, include_in_net_worth, archived, plaid_item
+  (nullable FK, SET_NULL: a disconnected item leaves its accounts and history, unlinked) and
+  plaid_account_id, unique per item; a Plaid account's currency can't be edited). `BalanceSnapshot` (built: account, date, balance,
   currency copied from the account, source; unique per account per date). Debt balances are the
   positive amount owed. `Account.objects.with_latest_balance()` annotates the newest snapshot. `Security` (ticker, name, type, currency).
   `HoldingSnapshot` (account, date, security, quantity, value, currency). `ContributionRoom`
@@ -181,9 +186,10 @@ out. Every amount carries a currency code (CAD or USD).
   environment, client_id (enc), secret (enc), `client_id_hint`/`secret_hint` properties (last 4
   only, computed), status connected|invalid|sandbox_only, validated_at). `PlaidItem` (built:
   credentials FK with RESTRICT, so keys can't be deleted while items hold tokens but deleting the
-  user removes both; item_id unique, access_token (enc), institution_name, status
-  ok|login_required|pending_expiration|revoked|error; the Link task adds consent_expires_at,
-  transactions cursor, last_synced_at, sync_pending and the account mapping). `WebhookEvent`
+  user removes both; item_id unique, access_token (enc), institution_id, institution_name,
+  status ok|login_required|pending_expiration|revoked|error, products (JSON list Plaid granted),
+  consent_expires_at, transactions_cursor, last_synced_at, sync_pending (true from linking until
+  a sync finishes); its accounts are `banking.Account`s with `plaid_item` set). `WebhookEvent`
   (item, type and code, verified, processed_at).
 - **budgets**: `Budget` (built: category (an expense category, cascade; one budget per
   category), period daily|weekly|monthly, amount in CAD (at least 0.01), start_date (default
@@ -337,7 +343,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **CSP:** Django's built-in `ContentSecurityPolicyMiddleware` with `SECURE_CSP` in `base.py`, so
   dev and tests enforce it too: everything `'self'`, images also `data:` (allauth's TOTP QR code),
   `object-src`, `base-uri` and `frame-ancestors` `'none'`, no `unsafe-inline` or `unsafe-eval`.
-  Plaid Link's `cdn.plaid.com` gets added in Milestone 2. No inline scripts or `style=` attributes
+  Only the Plaid Link page allows Plaid (`plaid_sync.views.link_csp`: Link's script and a
+  `frame-src` of `https://cdn.plaid.com/`, set on that response); `SECURE_CSP` never names it.
+  No inline scripts or `style=` attributes
   (a test enforces it); styles come from `static/css/app.css`. Scripts may still set
   `element.style` (CSSOM, which the CSP allows): Chart.js does, and charts.js reads tokens that way.
 - **Frontend:** full pages extend `templates/base.html` (example: `templates/banking/account_detail.html`; see Layout and styling);
@@ -463,8 +471,23 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   "delete" with `plaid_error` when Plaid refuses) and stops on `Unreachable`, so a retry resumes.
   `delete_credentials` revokes, then deletes. The forms are plain `Form`s whose inputs never
   render a submitted key back. Pages at `/plaid/` (Bank connections: a card per environment
-  with status, last-4 hints, Check again, Replace keys, Delete). Link asks for Transactions (Investments optional), country
-  CA, `days_requested=730`, and our webhook URL. Sync uses `/transactions/sync` with the cursor
+  with status, last-4 hints, Link an institution, Check again, Replace keys, Delete, then each
+  linked institution with its accounts, Load accounts when it has none, and Disconnect; plus
+  disconnected accounts). Link (`PlaidLink` at `/plaid/keys/<pk>/link/`; its GET never calls
+  Plaid): `static/js/plaid_link.js` posts `step=token` (`services.link_token`: Transactions,
+  Investments as an optional product, country CA, `days_requested=730`, the user's UUID as
+  `client_user_id`, and `APP_BASE_URL/plaid/webhook/` when the base URL is https), opens Plaid
+  Link, then posts `step=exchange` with the public token; both answer JSON. `link_item`
+  exchanges it and saves the `PlaidItem` at once in its own transaction (Plaid already counts
+  it), then `refresh_accounts` reads `/accounts/get` (institution, products, consent expiry
+  and accounts) and creates an `Account` (source plaid) for each one not yet mapped, through
+  `banking.services`; accounts already mapped keep the user's edits. `plaid_sync.mapping` maps
+  Plaid's type and subtype (RRIF, LIRA, LRSP, LIF and similar as RRSP; RESP, RDSP and other
+  investment accounts as non-registered; unknown types as other), strips identifiers from names
+  (`imports.cleaning.strip_identifiers`), keeps an exact 4-digit mask as last4, and skips
+  currencies other than CAD and USD. If the accounts can't load, the item stays with "Load
+  accounts" (`ItemRefresh`). Disconnect (`ItemDisconnect`, `services.revoke_item`) revokes one
+  item; its accounts stay, unlinked. Wealthsimple (Canada) is on Plaid (`ins_118273`). Sync uses `/transactions/sync` with the cursor
   saved after every page, and synced rows go through the same identifier stripping, merchant
   cleanup, rules and transfer matching as imports before they're saved. Reconnecting uses Link
   update mode, never remove-and-relink. A new secret for the same client_id keeps the items;
@@ -513,8 +536,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `alice` and `bob` user fixtures). Ruff skips generated migrations. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
   client modules that tests replace with fakes, so no test touches the network except the opt-in
   AI eval. The root `conftest.py` makes `plaid_sync.client._api` raise in every test;
-  `apps/plaid_sync/tests/conftest.py` has the `fake_plaid` fixture (answers for `validate`,
-  per-token errors for `remove_item`, and records each call). Fixtures are realistic fake statements and Plaid payloads with no real data.
+  `apps/plaid_sync/tests/conftest.py` has the `fake_plaid` fixture (stands in for every client
+  function: answers for `validate`, per-token errors for `remove_item`, link tokens, exchanges
+  and `get_accounts` with `plaid_account()`/`item_info()` data, `errors` per step, and records
+  each call); client tests parse answers into plaid-python's own models (`plaid_response`). Fixtures are realistic fake statements and Plaid payloads with no real data.
 
 ## External services
 <!-- APIs, auth providers, storage, email, etc. -->

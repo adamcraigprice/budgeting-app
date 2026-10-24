@@ -100,6 +100,24 @@ def test_edit_cannot_change_currency_with_balances(client, alice, account):
     assert account.currency == "CAD"
 
 
+def test_edit_keeps_a_plaid_accounts_currency(client, alice):
+    account = Account.objects.create(user=alice, name="Linked", type="chequing", source="plaid")
+    client.force_login(alice)
+    url = reverse("account_update", args=[account.pk])
+    assert "Set by Plaid." in client.get(url).content.decode()
+    response = client.post(url, {"name": "Renamed", "type": "savings", "currency": "USD"})
+    assert response.status_code == 302
+    account.refresh_from_db()
+    assert (account.name, account.type, account.currency) == ("Renamed", "savings", "CAD")
+
+
+def test_plaid_accounts_show_their_link(client, alice):
+    Account.objects.create(user=alice, name="Gone", type="chequing", source="plaid")
+    client.force_login(alice)
+    page = client.get(reverse("account_list")).content.decode()
+    assert "Plaid, disconnected" in page
+
+
 def test_archive_then_restore(client, alice, account):
     client.force_login(alice)
     url = reverse("account_archive", args=[account.pk])

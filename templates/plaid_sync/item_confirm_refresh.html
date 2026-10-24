@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Load accounts from {{ object }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Load accounts from {{ object }}?</h1>
+    <p>Plaid will list this institution's accounts, and any that aren't here yet are added. Accounts already here keep your edits.</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="primary">Load accounts</button>
+      <a href="{% url 'plaid_connections' %}">Cancel</a>
+    </form>
+  </section>
+{% endblock %}

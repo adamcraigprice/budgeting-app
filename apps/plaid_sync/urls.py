@@ -18,4 +18,9 @@ urlpatterns = [
     path(
         "keys/<uuid:pk>/delete/", views.CredentialsDelete.as_view(), name="plaid_credentials_delete"
     ),
+    path("keys/<uuid:pk>/link/", views.PlaidLink.as_view(), name="plaid_link"),
+    path("items/<uuid:pk>/refresh/", views.ItemRefresh.as_view(), name="plaid_item_refresh"),
+    path(
+        "items/<uuid:pk>/disconnect/", views.ItemDisconnect.as_view(), name="plaid_item_disconnect"
+    ),
 ]

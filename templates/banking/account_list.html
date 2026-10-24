@@ -23,6 +23,7 @@
                 <td>
                   <a href="{{ account.get_absolute_url }}">{{ account }}</a>
                   {% if account.archived %}<span class="badge">archived</span>{% endif %}
+                  {% if account.is_plaid %}<span class="badge">{% if account.plaid_item_id %}Plaid{% else %}Plaid, disconnected{% endif %}</span>{% endif %}
                   {% if account.institution_name %}<small>{{ account.institution_name }}</small>{% endif %}
                 </td>
                 <td>{{ account.get_type_display }}</td>

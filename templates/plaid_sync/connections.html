@@ -34,10 +34,32 @@
             </dl>
             <form method="post" action="{% url 'plaid_credentials_check' credentials.pk %}" class="form-actions">
               {% csrf_token %}
+              {% if credentials.status == "connected" %}<a class="button primary" href="{% url 'plaid_link' credentials.pk %}">Link an institution</a>{% endif %}
               <button type="submit">Check again</button>
               <a class="button" href="{% url 'plaid_credentials_replace' credentials.pk %}">Replace keys</a>
               <a class="button" href="{% url 'plaid_credentials_delete' credentials.pk %}">Delete</a>
             </form>
+            {% for item in credentials.items.all %}
+              <section class="linked-item" aria-labelledby="item-{{ item.pk }}">
+                <h3 id="item-{{ item.pk }}">{{ item }}</h3>
+                {% with accounts=item.accounts.all %}
+                  {% if accounts %}
+                    <ul>
+                      {% for account in accounts %}
+                        <li><a href="{{ account.get_absolute_url }}">{{ account }}</a> <small>{{ account.get_type_display }} · {{ account.currency }}</small>{% if account.archived %} <span class="badge">archived</span>{% endif %}</li>
+                      {% endfor %}
+                    </ul>
+                  {% else %}
+                    <p>No accounts loaded yet.</p>
+                  {% endif %}
+                  <form method="post" action="{% url 'plaid_item_refresh' item.pk %}" class="form-actions">
+                    {% csrf_token %}
+                    {% if not accounts %}<button type="submit" class="small">Load accounts</button>{% endif %}
+                    <a class="button small" href="{% url 'plaid_item_disconnect' item.pk %}">Disconnect</a>
+                  </form>
+                {% endwith %}
+              </section>
+            {% endfor %}
           {% else %}
             <div class="empty">
               <p>{% if env.value == "sandbox" %}Sandbox uses Plaid's test banks, so you can try linking with fake data.{% else %}Production links your real banks once Plaid gives your team access.{% endif %}</p>
@@ -48,6 +70,18 @@
       </section>
     {% endfor %}
   </div>
+
+  {% if disconnected_accounts %}
+    <section class="card" aria-labelledby="disconnected">
+      <h2 id="disconnected">Disconnected accounts</h2>
+      <p>These were linked through Plaid. Their history stays; new transactions no longer arrive. Archive any you no longer need.</p>
+      <ul>
+        {% for account in disconnected_accounts %}
+          <li><a href="{{ account.get_absolute_url }}">{{ account }}</a>{% if account.institution_name %} <small>{{ account.institution_name }}</small>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
 
   <section class="card">
     <h2>Where to find your keys</h2>

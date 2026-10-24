@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import pytest
 from django.utils import timezone
@@ -12,15 +13,53 @@ NEW_CLIENT_ID = "bbbbbbbbbbbbbbbbbbbb5678"
 NEW_SECRET = "ttttttttttttttttttttttttttwxyz"
 
 
+CONSENT_EXPIRES = datetime(2027, 4, 1, tzinfo=UTC)
+
+
+def plaid_account(account_id="acc-chq", **fields):
+    values = {
+        "account_id": account_id,
+        "name": "Plaid Chequing",
+        "official_name": "Plaid Gold Standard Chequing",
+        "mask": "0000",
+        "type": "depository",
+        "subtype": "checking",
+        "currency": "CAD",
+    }
+    return client.PlaidAccount(**(values | fields))
+
+
+def item_info(**fields):
+    values = {
+        "institution_id": "ins_43",
+        "institution_name": "Tartan-Dominion Bank of Canada",
+        "products": ["investments", "transactions"],
+        "consent_expires_at": CONSENT_EXPIRES,
+    }
+    return client.ItemInfo(**(values | fields))
+
+
 @dataclass
 class FakePlaid:
-    """Stands in for client.validate and client.remove_item. `status` is what validate answers
-    (or an exception to raise); `remove_errors` maps an access token to an exception."""
+    """Stands in for the client's functions. `status` is what validate answers (or an
+    exception to raise); `remove_errors` maps an access token to an exception; `errors` maps a
+    function name (link_token, exchange, accounts) to an exception it raises; `accounts` is
+    what get_accounts lists."""
 
     status: object = Status.CONNECTED
     remove_errors: dict = field(default_factory=dict)
+    errors: dict = field(default_factory=dict)
+    info: client.ItemInfo = field(default_factory=item_info)
+    accounts: list = field(default_factory=lambda: [plaid_account()])
     validated: list = field(default_factory=list)
     removed: list = field(default_factory=list)
+    link_tokens: list = field(default_factory=list)
+    exchanged: list = field(default_factory=list)
+    account_calls: list = field(default_factory=list)
+
+    def _maybe_fail(self, name):
+        if name in self.errors:
+            raise self.errors[name]
 
     def validate(self, environment, client_id, secret):
         self.validated.append((environment, client_id, secret))
@@ -34,12 +73,34 @@ class FakePlaid:
             raise error
         self.removed.append((credentials.client_id, credentials.secret, access_token))
 
+    def create_link_token(self, credentials, client_user_id, webhook=""):
+        self._maybe_fail("link_token")
+        self.link_tokens.append((credentials.client_id, client_user_id, webhook))
+        return "link-sandbox-fake"
+
+    def exchange_public_token(self, credentials, public_token):
+        self._maybe_fail("exchange")
+        self.exchanged.append((credentials.client_id, public_token))
+        n = len(self.exchanged)
+        return client.LinkedItem(item_id=f"item-new-{n}", access_token=f"access-sandbox-new-{n}")
+
+    def get_accounts(self, credentials, access_token):
+        self._maybe_fail("accounts")
+        self.account_calls.append((credentials.client_id, access_token))
+        return self.info, list(self.accounts)
+
 
 @pytest.fixture
 def fake_plaid(monkeypatch):
     fake = FakePlaid()
-    monkeypatch.setattr(client, "validate", fake.validate)
-    monkeypatch.setattr(client, "remove_item", fake.remove_item)
+    for name in (
+        "validate",
+        "remove_item",
+        "create_link_token",
+        "exchange_public_token",
+        "get_accounts",
+    ):
+        monkeypatch.setattr(client, name, getattr(fake, name))
     return fake
 
 
