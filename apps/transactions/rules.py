@@ -138,11 +138,20 @@ class Categorizer:
 
     def suggest(self, merchant_name, amount):
         """A Suggestion, or None when no rule knows this merchant."""
+        return self.exact(merchant_name) or self.inexact(merchant_name, amount)
+
+    def exact(self, merchant_name):
+        """The learned rule for this exact merchant, or None."""
+        key = merchant_key(merchant_name)
+        if key in self.learned:
+            return Suggestion(self.learned[key], CategorySource.LEARNED, EXACT)
+        return None
+
+    def inexact(self, merchant_name, amount):
+        """A learned rule for a similar name, else a built-in keyword rule, or None."""
         key = merchant_key(merchant_name)
         if not key:
             return None
-        if key in self.learned:
-            return Suggestion(self.learned[key], CategorySource.LEARNED, EXACT)
         for rule_key in self.partial_keys:
             if key.startswith(rule_key + " ") or rule_key.startswith(key + " "):
                 return Suggestion(self.learned[rule_key], CategorySource.LEARNED, PARTIAL)
@@ -153,9 +162,14 @@ class Categorizer:
         for pattern, name, wanted in COMPILED_RULES:
             if wanted not in (None, direction) or not pattern.search(key):
                 continue
-            category = self.by_name.get(name.casefold())
             expected = CategoryKind.INCOME if wanted == IN else CategoryKind.EXPENSE
-            if category is None or category.kind != expected:
-                continue
-            return Suggestion(category, CategorySource.RULE, DEFAULT)
+            category = self.default_category(name, expected)
+            if category is not None:
+                return Suggestion(category, CategorySource.RULE, DEFAULT)
         return None
+
+    def default_category(self, name, kind):
+        """The user's active category with a default category's name, if it still has that
+        default's kind (renamed, archived or changed categories are left alone)."""
+        category = self.by_name.get(name.casefold())
+        return category if category is not None and category.kind == kind else None

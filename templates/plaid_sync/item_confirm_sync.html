@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Sync {{ object }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Sync {{ object }} now?</h1>
+    <p>Plaid sends the transactions that are new or changed since the last sync. Your categories, merchant names and notes stay as you left them.</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="primary">Sync now</button>
+      <a href="{% url 'plaid_connections' %}">Cancel</a>
+    </form>
+  </section>
+{% endblock %}

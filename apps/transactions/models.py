@@ -166,10 +166,20 @@ class Transaction(OwnedModel):
         related_name="transactions",
     )
     notes = EncryptedTextField(blank=True, validators=[no_account_numbers])
+    # Plaid's ID for a synced row; a pending row takes its posted ID when it posts.
+    plaid_transaction_id = models.CharField(max_length=100, blank=True, editable=False)
+    pending = models.BooleanField(default=False, editable=False)
 
     class Meta:
         ordering = ["-date", "-created_at"]
         indexes = [models.Index(fields=["user", "-date"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "plaid_transaction_id"],
+                condition=~Q(plaid_transaction_id=""),
+                name="one_transaction_per_plaid_id",
+            )
+        ]
 
     def __str__(self):
         return f"{self.date} {self.merchant_name} {self.amount} {self.currency}"
