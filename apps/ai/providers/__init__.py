@@ -19,7 +19,9 @@ TIMEOUT = 60
 @dataclass(frozen=True)
 class ProviderRequest:
     model: str
-    # [{"role": "system" | "user" | "assistant", "content": str}, ...]
+    # [{"role": "system" | "user" | "assistant", "content": str}, ...]; an assistant message
+    # may carry "tool_calls": [{"id", "name", "arguments": dict}], answered by
+    # {"role": "tool", "tool_call_id", "name", "content": str} messages (gateway.tool_message).
     messages: list
     max_tokens: int
     # [{"name", "description", "parameters": JSON Schema}, ...]

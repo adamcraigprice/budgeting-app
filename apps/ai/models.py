@@ -195,3 +195,71 @@ class Suggestion(OwnedModel):
 
     def __str__(self):
         return f"AI suggestion ({self.status})"
+
+
+class FinancialProfile(OwnedModel):
+    """The compact context every chat turn starts from (`prompt_data.financial_profile`),
+    cached as JSON text and rebuilt when the day changes or the data behind it does
+    (`fingerprint`, see `chat.profile_for`)."""
+
+    content = EncryptedTextField()
+    fingerprint = models.CharField(max_length=64)
+    built_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "financial profile"
+        constraints = [
+            models.UniqueConstraint(fields=["user"], name="one_financial_profile_per_user")
+        ]
+
+    def __str__(self):
+        return "Financial profile"
+
+
+class Conversation(OwnedModel):
+    """One chat: the user's questions and the AI's answers, kept until the user deletes it."""
+
+    # The start of the first question, shown in the list of chats.
+    title = EncryptedTextField()
+
+    class Meta:
+        ordering = ["-updated_at"]
+        indexes = [models.Index(fields=["user", "-updated_at"])]
+
+    def __str__(self):
+        return "Chat"
+
+    def get_absolute_url(self):
+        from django.urls import reverse
+
+        return reverse("ai_chat_conversation", kwargs={"pk": self.pk})
+
+
+class ChatRole(models.TextChoices):
+    USER = "user"
+    ASSISTANT = "assistant"
+
+
+class ChatMessage(OwnedModel):
+    """A question, or the AI's answer to it. Only answered turns are saved: a blocked or
+    failed question is never stored."""
+
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.CASCADE, related_name="messages"
+    )
+    role = models.CharField(max_length=10, choices=ChatRole.choices)
+    content = EncryptedTextField()
+    tokens_in = models.PositiveIntegerField(default=0)
+    tokens_out = models.PositiveIntegerField(default=0)
+    # Labels of the read-only tools the answer used ("Spending, Oct 2026").
+    tools_used = models.JSONField(default=list, blank=True)
+    # Numbers in the answer the app didn't compute (not in the profile or a tool result).
+    unverified_numbers = models.JSONField(default=list, blank=True)
+    # The answer touches investing: shown with the education-only note.
+    investment_note = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.role} message"

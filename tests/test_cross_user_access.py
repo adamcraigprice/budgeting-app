@@ -201,6 +201,16 @@ def make_alias(owner):
     return MerchantAlias.objects.create(user=owner, merchant_key="amzn mktp", name="Amazon")
 
 
+def make_conversation(owner):
+    from apps.ai.models import ChatMessage, Conversation
+
+    conversation = Conversation.objects.create(user=owner, title="Owner's question")
+    ChatMessage.objects.create(
+        user=owner, conversation=conversation, role="user", content="Owner's question"
+    )
+    return conversation
+
+
 PLAID_KEYS_POST = {
     "client_id": "bbbbbbbbbbbbbbbbbbbb5678",
     "secret": "ttttttttttttttttttttttttttwxyz",
@@ -258,6 +268,9 @@ CASES: dict[str, Case] = {
     "ai_suggestion_accept": Case(make_suggestion),
     "ai_suggestion_dismiss": Case(make_suggestion),
     "ai_alias_delete": Case(make_alias),
+    # apps/ai/tests/test_chat_views.py also checks B's question reaches no AI.
+    "ai_chat_conversation": Case(make_conversation, post_data={"message": "Taken?"}),
+    "ai_chat_delete": Case(make_conversation),
     "plaid_item_disconnect": Case(make_plaid_item),
     "plaid_item_sync": Case(make_plaid_item),
     # plaid_sync/tests/test_reconnect.py also checks B's token step reaches no Plaid.
@@ -299,6 +312,7 @@ EXEMPT_ROUTES = {
     "ai_key_create": "saves a key for request.user; the URL names a provider only",
     "ai_activity": "lists request.user's AI calls and usage only (ai/tests/test_activity.py)",
     "ai_token_cap": "saves request.user's own monthly AI limit; no owned object in the URL",
+    "ai_chat": "starts a chat for request.user; no owned object in the URL (test_chat_views.py)",
     "ai_suggestions": "lists request.user's suggestions only (ai/tests/test_suggestion_views.py)",
     "ai_suggestion_run": "runs request.user's own queue; a group must be theirs (same tests)",
     "ai_suggestion_accept_all": "accepts request.user's own suggestions only (same tests)",

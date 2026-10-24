@@ -619,3 +619,22 @@ templates/imports/import_group.html, templates/transactions/transaction_list.htm
 static/css/app.css, tests/leak/, tests/test_cross_user_access.py
 Next: Read-only chat Q&A (Milestone 3 task 8): its builders and gateway callers need leak
 cases. Processor detection is pattern-based on fake wording; tune against real statements.
+
+## 2026-10-24: Read-only chat Q&A
+Changed: The gateway now sends tool results back to the model (all three adapters; provider tool
+call IDs skip the scanner after a live Groq run showed them blocked as API keys). New
+`ai/chat.py` and "Ask AI" pages at /ai/chat/ (htmx, works without JS, delete per chat): cached
+`FinancialProfile`, six read-only tools over new `prompt_data` builders (accounts and net worth,
+spending, budgets, income/expenses, holdings by type only, transaction search with cleaned
+fields), up to 5 rounds in a 200s budget, flagged questions blocked and never stored, numbers the
+app didn't compute flagged on the answer, education-only disclaimer and no picks. Activity page
+gained a Chat filter. htmx no longer settles `style` (a CSP violation the browser check found).
+Leak tests cover every new builder and the chat turn on all three providers. Live Groq answered
+budget, transaction and holdings questions with the right numbers and refused a stock pick.
+1770 tests pass, ruff clean, preflight OK; Chromium (light, dark/mobile) no CSP or page errors.
+Built under auto-continue; chats kept until deleted (your call to change, see decisions.md).
+Files: apps/ai/ (chat, gateway, providers/, prompt_data, models, migration 0004, views, urls,
+templatetags/chat_text, tests), templates/ai/ (chat, chat_confirm_delete, partials/chat_panel,
+activity), templates/base.html, static/css/app.css, apps/core/navigation.py, tests/leak/,
+tests/test_cross_user_access.py
+Next: Milestone 3 is done. Milestone 4 task 1: income periods and dated recurring expenses.

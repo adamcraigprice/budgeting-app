@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Delete chat · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Delete this chat?</h1>
+    <p>“{{ object.title }}” and all its messages are deleted for good. Its AI activity entries stay.</p>
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-actions">
+        <button type="submit" class="danger">Delete chat</button>
+        <a href="{{ object.get_absolute_url }}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}
