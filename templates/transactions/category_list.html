@@ -3,36 +3,43 @@
 {% block title %}Categories · Budget{% endblock %}
 
 {% block content %}
-  <h1>Categories</h1>
-  <p><a href="{% url 'category_create' %}">Add a category</a></p>
+  <header class="page-header">
+    <h1>Categories</h1>
+    <div class="actions"><a class="button primary" href="{% url 'category_create' %}">Add a category</a></div>
+  </header>
 
   {% for label, categories in groups %}
-    <section>
+    <section class="card">
       <h2>{{ label }}</h2>
-      <table>
-        <thead>
-          <tr><th>Category</th><th>Colour</th><th>Transactions</th><th></th></tr>
-        </thead>
-        <tbody>
-          {% for category in categories %}
-            <tr>
-              <td>
-                {% if category.parent_id %}↳ {% endif %}{{ category.name }}
-                {% if category.archived %}<small>(archived)</small>{% endif %}
-              </td>
-              <td>{{ category.get_color_display }}</td>
-              <td><a href="{% url 'transaction_list' %}?category={{ category.pk }}">{{ category.transaction_count }}</a></td>
-              <td>
-                <a href="{% url 'category_update' category.pk %}">Edit</a>
-                <a href="{% url 'category_archive' category.pk %}">{% if category.archived %}Restore{% else %}Archive{% endif %}</a>
-                <a href="{% url 'category_delete' category.pk %}">Delete</a>
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Category</th><th>Colour</th><th class="num">Transactions</th><th><span class="visually-hidden">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            {% for category in categories %}
+              <tr>
+                <td>
+                  {% if category.parent_id %}↳ {% endif %}{{ category.name }}
+                  {% if category.archived %}<small>(archived)</small>{% endif %}
+                </td>
+                <td><span class="swatch {{ category.color }}" aria-hidden="true"></span> {{ category.get_color_display }}</td>
+                <td class="num"><a href="{% url 'transaction_list' %}?category={{ category.pk }}">{{ category.transaction_count }}</a></td>
+                <td class="row-actions">
+                  <a href="{% url 'category_update' category.pk %}">Edit</a>
+                  <a href="{% url 'category_archive' category.pk %}">{% if category.archived %}Restore{% else %}Archive{% endif %}</a>
+                  <a href="{% url 'category_delete' category.pk %}">Delete</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </section>
   {% empty %}
-    <p>No categories yet. Add one to start sorting your spending.</p>
+    <div class="empty">
+      <p>No categories yet. Add one to start sorting your spending.</p>
+      <a class="button primary" href="{% url 'category_create' %}">Add a category</a>
+    </div>
   {% endfor %}
 {% endblock %}

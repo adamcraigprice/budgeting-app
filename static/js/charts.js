@@ -4,6 +4,7 @@
 document.addEventListener("alpine:init", () => {
   // Category palette names (transactions.models.Color) in four shades, so categories that share
   // a colour still look different side by side. "none" is Uncategorized, "other" everything else.
+  // The first two shades swap in the dark theme, so the lead shade stays bright on a dark card.
   const PALETTE = {
     slate: ["#64748b", "#94a3b8", "#334155", "#cbd5e1"],
     red: ["#dc2626", "#f87171", "#991b1b", "#fca5a5"],
@@ -18,17 +19,49 @@ document.addEventListener("alpine:init", () => {
     none: ["#a1a1aa"],
     other: ["#d4d4d8"],
   };
-  const INCOME = PALETTE.green[0];
-  const EXPENSES = PALETTE.red[0];
-  const NET = PALETTE.slate[2];
 
-  function colours(names) {
+  // The theme's colours, read from app.css's tokens each time a chart draws. A token holds a
+  // light-dark() pair, so it's resolved through an element's computed colour.
+  function token(name) {
+    const probe = document.createElement("span");
+    probe.hidden = true;
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  }
+
+  function isDark() {
+    const [r, g, b] = token("--surface").match(/\d+/g).map(Number);
+    return (r + g + b) / 3 < 128;
+  }
+
+  function theme() {
+    const dark = isDark();
+    const text = token("--chart-text");
+    const grid = token("--chart-grid");
+    if (window.Chart) {
+      window.Chart.defaults.color = text;
+      window.Chart.defaults.borderColor = grid;
+    }
+    return {
+      dark,
+      surface: token("--surface"),
+      income: token("--chart-income"),
+      expenses: token("--chart-expenses"),
+      net: token("--chart-net"),
+    };
+  }
+
+  function colours(names, dark) {
     const used = {};
     return names.map((name) => {
       const shades = PALETTE[name] || PALETTE.slate;
+      const ordered = dark && shades.length > 1 ? [shades[1], shades[0], ...shades.slice(2)] : shades;
       const count = used[name] || 0;
       used[name] = count + 1;
-      return shades[count % shades.length];
+      return ordered[count % ordered.length];
     });
   }
 
@@ -43,8 +76,9 @@ document.addEventListener("alpine:init", () => {
   const money = { callbacks: { label: (item) => `${item.dataset.label || item.label}: ${dollars(item.raw)}` } };
   const moneyAxis = { ticks: { callback: (value) => dollars(value) } };
 
-  // Shared fetch-then-draw: `extra.config(data)` returns the Chart.js config. The chart and its
-  // data stay outside Alpine's reactive state, whose proxies Chart.js doesn't work with.
+  // Shared fetch-then-draw: `extra.config(data, colour)` returns the Chart.js config. The chart
+  // and its data stay outside Alpine's reactive state, whose proxies Chart.js doesn't work with.
+  // Charts redraw when the device switches between light and dark.
   function chartComponent(extra) {
     let chart = null;
     let data = null;
@@ -54,6 +88,7 @@ document.addEventListener("alpine:init", () => {
         const response = await fetch(this.$el.dataset.url, { headers: { Accept: "application/json" } });
         if (!response.ok) return;
         data = await response.json();
+        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.draw());
         if (window.Chart) {
           this.draw();
         } else {
@@ -64,7 +99,7 @@ document.addEventListener("alpine:init", () => {
       draw() {
         if (!data) return;
         if (chart) chart.destroy();
-        chart = new window.Chart(this.$refs.canvas, this.config(data));
+        chart = new window.Chart(this.$refs.canvas, this.config(data, theme()));
       },
     };
     // Copies getters as getters (spreading would freeze their values).
@@ -73,7 +108,7 @@ document.addEventListener("alpine:init", () => {
 
   window.Alpine.data("categoryDonut", () =>
     chartComponent({
-      config(data) {
+      config(data, colour) {
         return {
           type: "doughnut",
           data: {
@@ -81,14 +116,15 @@ document.addEventListener("alpine:init", () => {
             datasets: [
               {
                 data: data.slices.map((slice) => Number(slice.amount)),
-                backgroundColor: colours(data.slices.map((slice) => slice.color)),
+                backgroundColor: colours(data.slices.map((slice) => slice.color), colour.dark),
+                borderColor: colour.surface,
               },
             ],
           },
           options: {
-            aspectRatio: 2,
+            maintainAspectRatio: false,
             plugins: {
-              legend: { position: "right" },
+              legend: { position: window.innerWidth < 600 ? "bottom" : "right" },
               tooltip: {
                 callbacks: {
                   label: (item) => {
@@ -126,9 +162,9 @@ document.addEventListener("alpine:init", () => {
         this.draw();
       },
 
-      config(data) {
+      config(data, colour) {
         const stacked = this.style === "bar";
-        const backgrounds = colours(data.series.map((series) => series.color));
+        const backgrounds = colours(data.series.map((series) => series.color), colour.dark);
         return {
           type: this.style,
           data: {
@@ -142,6 +178,7 @@ document.addEventListener("alpine:init", () => {
             })),
           },
           options: {
+            maintainAspectRatio: false,
             interaction: { mode: "index", intersect: false },
             plugins: { tooltip: money },
             scales: { x: { stacked }, y: { ...moneyAxis, stacked, beginAtZero: true } },
@@ -153,25 +190,26 @@ document.addEventListener("alpine:init", () => {
 
   window.Alpine.data("incomeExpenses", () =>
     chartComponent({
-      config(data) {
+      config(data, colour) {
         return {
           type: "bar",
           data: {
             labels: data.labels,
             datasets: [
-              { label: "Income", data: numbers(data.income), backgroundColor: INCOME, order: 2 },
-              { label: "Expenses", data: numbers(data.expenses), backgroundColor: EXPENSES, order: 2 },
+              { label: "Income", data: numbers(data.income), backgroundColor: colour.income, order: 2 },
+              { label: "Expenses", data: numbers(data.expenses), backgroundColor: colour.expenses, order: 2 },
               {
                 label: "Net",
                 type: "line",
                 data: numbers(data.net),
-                borderColor: NET,
-                backgroundColor: NET,
+                borderColor: colour.net,
+                backgroundColor: colour.net,
                 order: 1,
               },
             ],
           },
           options: {
+            maintainAspectRatio: false,
             interaction: { mode: "index", intersect: false },
             plugins: { tooltip: money },
             scales: { y: { ...moneyAxis, beginAtZero: true } },

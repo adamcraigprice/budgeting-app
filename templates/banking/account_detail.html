@@ -4,46 +4,58 @@
 {% block title %}{{ account.name }} · Budget{% endblock %}
 
 {% block content %}
-  <p><a href="{% url 'account_list' %}">All accounts</a></p>
-  <h1>{{ account }}</h1>
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'account_list' %}">← All accounts</a></p>
+      <h1>{{ account }}{% if account.archived %} <span class="badge">archived</span>{% endif %}</h1>
+    </div>
+    <div class="actions">
+      <a class="button" href="{% url 'transaction_list' %}?account={{ account.pk }}">Transactions</a>
+      <a class="button" href="{% url 'transaction_create' %}?account={{ account.pk }}">Add a transaction</a>
+      <a class="button" href="{% url 'account_update' account.pk %}">Edit</a>
+      <a class="button" href="{% url 'account_archive' account.pk %}">{% if account.archived %}Restore{% else %}Archive{% endif %}</a>
+    </div>
+  </header>
   {% if account.archived %}<p>This account is archived.</p>{% endif %}
 
-  <dl>
+  <dl class="details">
     <dt>Type</dt><dd>{{ account.get_type_display }} ({{ account.get_group_display }})</dd>
     <dt>Currency</dt><dd>{{ account.currency }}</dd>
     {% if account.institution_name %}<dt>Institution</dt><dd>{{ account.institution_name }}</dd>{% endif %}
     <dt>In net worth</dt><dd>{{ account.include_in_net_worth|yesno:"Yes,No" }}</dd>
     {% if account.notes %}<dt>Notes</dt><dd>{{ account.notes|linebreaksbr }}</dd>{% endif %}
   </dl>
-  <p>
-    <a href="{% url 'account_update' account.pk %}">Edit</a>
-    <a href="{% url 'transaction_list' %}?account={{ account.pk }}">Transactions</a>
-    <a href="{% url 'transaction_create' %}?account={{ account.pk }}">Add a transaction</a>
-    <a href="{% url 'account_archive' account.pk %}">{% if account.archived %}Restore{% else %}Archive{% endif %}</a>
-  </p>
 
-  <h2>Update balance</h2>
-  <form method="post" action="{% url 'balance_create' account.pk %}">
-    {% csrf_token %}
-    {{ balance_form.as_div }}
-    <button type="submit">Save balance</button>
-  </form>
+  <div class="grid">
+    <section class="card">
+      <h2>Update balance</h2>
+      <form method="post" action="{% url 'balance_create' account.pk %}">
+        {% csrf_token %}
+        {{ balance_form.as_div }}
+        <div class="form-actions"><button type="submit" class="primary">Save balance</button></div>
+      </form>
+    </section>
 
-  <h2>Balance history</h2>
-  {% if balances %}
-    <table>
-      <thead><tr><th>Date</th><th>Balance</th><th></th></tr></thead>
-      <tbody>
-        {% for snapshot in balances %}
-          <tr>
-            <td>{{ snapshot.date }}</td>
-            <td>{{ snapshot.balance|money }} {{ snapshot.currency }}{% if account.is_debt %} owed{% endif %}</td>
-            <td><a href="{% url 'balance_delete' snapshot.pk %}">Delete</a></td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  {% else %}
-    <p>No balances yet.</p>
-  {% endif %}
+    <section class="card">
+      <h2>Balance history</h2>
+      {% if balances %}
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Date</th><th class="num">Balance</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody>
+              {% for snapshot in balances %}
+                <tr>
+                  <td>{{ snapshot.date }}</td>
+                  <td class="num">{{ snapshot.balance|money }} {{ snapshot.currency }}{% if account.is_debt %} owed{% endif %}</td>
+                  <td class="row-actions"><a href="{% url 'balance_delete' snapshot.pk %}">Delete</a></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="empty"><p>No balances yet.</p></div>
+      {% endif %}
+    </section>
+  </div>
 {% endblock %}

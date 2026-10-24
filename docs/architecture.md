@@ -12,8 +12,9 @@ CIBC and Wealthsimple CSV parsers, multi-file upload into one review, column map
 unknown layouts, import intelligence: merchant cleanup, built-in and learned rules with confidence,
 duplicates, transfer matching, pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
 import purge), budgets (Budget, daily/weekly/monthly views with progress bars, pages under
-/budgets/), the charts dashboard (home page, DRF chart endpoints under /insights/api/). Update
-each section as roadmap tasks land.
+/budgets/), the charts dashboard (home page, DRF chart endpoints under /insights/api/), the UI
+design pass (static/css/app.css, grouped sidebar navigation, light/dark themes). Update each
+section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -21,7 +22,8 @@ each section as roadmap tasks land.
 - Web: Django 6.1 + Django REST Framework 3.18 (JSON endpoints for charts, later webhooks)
 - Frontend: server-rendered templates + HTMX 2 + Alpine.js (CSP build, `@alpinejs/csp`), Chart.js
   for graphs, all vendored into `static/vendor/` at pinned versions (no CDNs) by
-  `scripts/vendor_assets.sh`. Django's built-in CSP.
+  `scripts/vendor_assets.sh`. Our own stylesheet `static/css/app.css` (no CSS framework, system
+  fonts). Django's built-in CSP.
 - Auth: django-allauth 65.20 (email login, mandatory verification, invite-only signup) + allauth
   MFA (TOTP + recovery codes), django-axes 8.3 for lockouts (works on Django 6.1)
 - Database: SQLite locally and in cloud sessions. Neon Postgres (free) in production, selected by
@@ -48,7 +50,9 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
                    (audited create/update/delete), OwnedObjectMixin, OwnedModelForm,
                    rotate_encryption_keys, money (Currency, money_field, currency_field),
                    validators (no_account_numbers), the `money` template filter, TimeBudget
-                   (timebudget), the cron job registry (cron) and the /cron/daily/ view.
+                   (timebudget), the cron job registry (cron) and the /cron/daily/ view,
+                   navigation (the sidebar's groups, theme cookie), the `layout` context
+                   processor and the /theme/ view.
                    Planned: FX helpers
 apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
                    MFA, axes username/IP), create_invite command, admin, UserSettings, data
@@ -85,11 +89,17 @@ apps/insights/     built: charts (category breakdown, spending over time, income
 apps/ai/           gateway, providers/, redaction + scanner, tool schemas, AIProposal, chat,
                    usage caps, task-model routing, evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
-                   allauth/layouts/base.html puts allauth's pages inside our layout
+                   allauth/layouts/base.html puts allauth's pages inside our layout,
+                   allauth/layouts/entrance.html makes sign-in pages a centred card and
+                   allauth/elements/button.html gives allauth's buttons our classes
 static/vendor/     pinned htmx, alpine, chart.js
-static/js/         our own scripts: Alpine components (imports.js: the multi-file upload picker
-                   and its per-file column-mapping panels; charts.js: the dashboard charts)
-tests/             cross-cutting tests: cross-user access matrix, LLM leak tests, import guards
+static/css/        app.css: the one stylesheet (tokens, layout, components)
+static/js/         our own scripts: Alpine components (layout.js: the sidebar's mobile Menu
+                   button; imports.js: the multi-file upload picker and its per-file
+                   column-mapping panels; charts.js: the dashboard charts)
+tests/             cross-cutting tests: cross-user access matrix, design rules (no inline
+                   styles or scripts in templates, WCAG contrast of every colour token),
+                   LLM leak tests, import guards
                    (app-level tests live in apps/<app>/tests/)
 tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exercises apps/core;
                    no migrations, so the test database creates its tables directly
@@ -267,7 +277,9 @@ Planned patterns get an example file path once they're built.
   `SpendingOverTimeView` and `IncomeExpensesView` (GET `?month=`, 400 for a bad month). Their
   serializers send amounts as strings. DRF settings in `base.py`: session auth, `IsAuthenticated`,
   JSON renderer and parser only (no browsable API). Charts use the category's palette name, which
-  charts.js maps to one of four shades so repeated colours stay distinct. The chart objects live
+  charts.js maps to one of four shades so repeated colours stay distinct (the lighter shade leads
+  in the dark theme). Text, grid, income, expense and net colours come from app.css's `--chart-*`
+  tokens, read when a chart draws, and charts redraw when the device's theme changes. The chart objects live
   outside Alpine's reactive state (Chart.js breaks inside its proxies).
 - **Account numbers:** free-text fields users type into (account name, institution, notes, merchant names, category names) carry
   `core.validators.no_account_numbers` (rejects 5+ digits in a row or a card number in groups of
@@ -314,8 +326,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **CSP:** Django's built-in `ContentSecurityPolicyMiddleware` with `SECURE_CSP` in `base.py`, so
   dev and tests enforce it too: everything `'self'`, images also `data:` (allauth's TOTP QR code),
   `object-src`, `base-uri` and `frame-ancestors` `'none'`, no `unsafe-inline` or `unsafe-eval`.
-  Plaid Link's `cdn.plaid.com` gets added in Milestone 2. No inline scripts or `style=` attributes.
-- **Frontend:** full pages extend `templates/base.html` (example: `templates/core/home.html`);
+  Plaid Link's `cdn.plaid.com` gets added in Milestone 2. No inline scripts or `style=` attributes
+  (a test enforces it); styles come from `static/css/app.css`. Scripts may still set
+  `element.style` (CSSOM, which the CSP allows): Chart.js does, and charts.js reads tokens that way.
+- **Frontend:** full pages extend `templates/base.html` (example: `templates/banking/account_detail.html`; see Layout and styling);
   interactive parts are HTMX partials (`request.htmx` from django-htmx) and Alpine handles small
   client state. Alpine is the CSP build, so attributes hold only simple expressions and any logic
   lives in components registered with `Alpine.data(...)` in our own static JS (`static/js/`,
@@ -324,6 +338,27 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   where they can (the upload form falls back to one file). htmx runs with
   `allowEval: false` (meta tag in `base.html`). The CSRF token rides on every htmx request through
   `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/` (see Charts).
+- **Layout and styling:** `templates/base.html` draws a left sidebar (signed in) or a top bar
+  (signed out) and `<main id="main">` with a skip link. The sidebar's groups come from
+  `core.navigation.NAV` (Overview: Dashboard; Money: Accounts, Transactions, Import; Planning:
+  Budgets, Categories), passed in by the `core.context_processors.layout` context processor; a new
+  page slots in by adding an `Item` (with `section=` when its pages live under a wider prefix, as
+  Accounts' do under `/banking/`). The current item gets `aria-current` ("page" on its own URL,
+  "true" elsewhere in its section). Under 900px the sidebar collapses behind a Menu button
+  (`navMenu` in `static/js/layout.js`; without JS the nav shows expanded). The account menu is a
+  `<details>`: email, two-factor, password, theme and sign out. Styling is
+  `static/css/app.css` only: colour tokens as `light-dark()` pairs, so the device picks the theme
+  unless the `theme` cookie (set by POST `/theme/`, `core.views.set_theme`: system|light|dark,
+  HttpOnly, a year; system deletes it) makes base.html put `data-theme` on `<html>`. Templates
+  stay semantic and mostly classless (Django's `as_div` forms, tables, `<meter>`, `<details>`),
+  plus a few classes: `page-header` (with `crumb` and `actions`), `button primary|danger|small|link`,
+  `card`, `grid`, `stats`, `toolbar`, `pager`, `segmented`, `filters`, `form-actions`,
+  `table-scroll` around every table, `num` on amount columns (`positive` for money in), `empty`
+  for empty states with a call to action, `badge`, `details` on `<dl>`, `confirm` for confirm
+  pages (danger button for deletes), `entrance` on `<main>` for sign-in-style pages (`main_class`
+  block). `tests/test_design.py` fails on any `style=`, `<style>`, inline `<script>` or `on*=`
+  handler in a template, and checks WCAG contrast of every token pair in both themes (4.5:1
+  text, 3:1 borders, focus and chart marks). Example page: `templates/banking/account_detail.html`.
 - **Vendored assets:** never edit `static/vendor/` by hand. Change a pin in
   `scripts/vendor_assets.sh` and re-run it: it verifies each npm tarball's sha512, copies the file
   (plus its source map if the file references one, or production collectstatic fails) and rewrites

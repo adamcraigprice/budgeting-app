@@ -630,3 +630,20 @@ before Milestone 2 means the Plaid, net worth and later pages are built in the n
 of being restyled afterwards.
 Alternatives: at the end of Milestone 1 (already finished); with the Milestone 6 deploy (every
 page built before then would need restyling).
+
+## 2026-10-24: Own stylesheet, sidebar navigation and a theme cookie (refines "UI design pass before Plaid")
+Decision: The app has one hand-written stylesheet, `static/css/app.css`, with no CSS framework
+and system fonts. Colours are `light-dark()` tokens, so the device's setting picks light or dark,
+and the account menu's System/Light/Dark buttons save a `theme` cookie that base.html turns into
+`<html data-theme>`. Navigation is a left sidebar with group headings (Overview, Money, Planning),
+defined once in `core.navigation.NAV`. It collapses behind a Menu button under 900px, and the
+account menu sits at the bottom of the sidebar. A test checks every colour pair for WCAG AA
+contrast in both themes and fails on inline styles or scripts in any template.
+Why: Your approval of the plan. The templates were already semantic, so a mostly classless
+stylesheet styles them with little markup change, and a vendored base (Pico, ~80 KB) would bring
+its own nav, dropdown and theme conventions to override and one more pin to maintain. A cookie
+read by the server sets the theme before the first paint without an inline script (the CSP
+forbids one) and works without JS. A sidebar leaves room for the pages Milestones 2-5 add (net
+worth, Plaid, AI chat, goals) without crowding.
+Alternatives: vendoring Pico CSS or simple.css; following the device's theme only; a theme saved
+in localStorage (needs an inline script to avoid a flash); a top bar with one dropdown per group.

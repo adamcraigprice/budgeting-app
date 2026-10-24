@@ -161,6 +161,7 @@ EXEMPT_ROUTES = {
     "chart_spending_over_time": "request.user's numbers only (insights/tests/test_views.py)",
     "chart_income_expenses": "request.user's numbers only (insights/tests/test_views.py)",
     "accept_invite": "public; takes an invite code, not an owned object",
+    "set_theme": "sets the theme cookie on request.user's own browser; no owned object",
     "cron_daily": "CRON_SECRET only, no session or owned object (apps/core/tests/test_cron.py)",
     "account_list": "lists request.user's accounts only (apps/banking/tests/test_views.py)",
     "account_create": "creates an account for request.user; no owned object in the URL",

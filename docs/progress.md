@@ -280,3 +280,23 @@ stylesheet, uncluttered layout, grouped navigation (Overview, Money, Planning, a
 mobile menu, light and dark themes, consistent components, accessibility. Logged in decisions.
 Files: docs/roadmap.md, docs/decisions.md
 Next: UI design pass (Milestone 2 task 1), then BYO Plaid credentials.
+
+## 2026-10-24: UI design pass
+Changed: Every page uses one hand-written stylesheet (static/css/app.css, light-dark() colour
+tokens, system fonts) and a new layout: a left sidebar grouped into Overview, Money and Planning
+(defined once in `core.navigation`, current section marked with aria-current), a Menu button under
+900px, an account menu (2FA, password, System/Light/Dark theme saved in a cookie, sign out), a
+skip link and focus rings. Pages got headers with action buttons, cards, number columns,
+scrollable tables, empty states with a call to action, danger buttons on deletes, stat tiles on
+budgets, and the dashboard charts follow the theme. allauth's sign-in pages are a centred card.
+New tests: no inline styles or scripts in any template, WCAG contrast of every token pair in both
+themes, navigation, and the theme view. 721 tests pass, ruff clean, preflight OK. Chromium
+opened 42 pages at desktop and mobile width in light and dark (168 loads) with no CSP violations,
+page errors or horizontal scroll, and the menu, the chart toggle, the theme switch and the skip
+link all worked.
+Files: static/css/app.css, static/js/layout.js, static/js/charts.js, templates/ (all pages,
+base.html, allauth/layouts/entrance.html, allauth/elements/button.html), apps/core/navigation.py,
+apps/core/context_processors.py, apps/core/views.py, config/urls.py, config/settings/base.py,
+tests/test_design.py, apps/core/tests/test_layout.py, tests/test_cross_user_access.py
+Next: BYO Plaid credentials (Milestone 2 task 2).
+
