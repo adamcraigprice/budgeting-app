@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}AI suggestions · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'transaction_list' %}">← Transactions</a></p>
+      <h1>AI suggestions</h1>
+    </div>
+    {% if suggestions %}
+      <div class="actions"><a class="button primary" href="{% url 'ai_suggestion_accept_all' %}">Accept all</a></div>
+    {% endif %}
+  </header>
+  <p>For transactions your rules couldn't categorize, the AI suggests a category and sometimes a tidier merchant name. Nothing changes until you accept. An accepted category is remembered for that merchant, unless you've taught a rule for it yourself, and an accepted name is used for that merchant's later transactions too. The AI sees only the cleaned merchant, date, amount and category (<a href="{% url 'ai_settings' %}">what the AI sees</a>).</p>
+
+  {% if ai_enabled %}
+    {% if queued %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML"><p class="muted" role="status">Asking the AI about {{ queued }} transaction{{ queued|pluralize }}…</p></div>{% endif %}
+  {% else %}
+    <p role="status">AI is off, so nothing new is suggested. <a href="{% url 'ai_settings' %}">Turn it on in AI settings.</a></p>
+  {% endif %}
+
+  {% if suggestions %}
+    <section class="card">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Merchant</th><th class="num">Amount</th><th>Now</th><th>Suggested</th><th><span class="visually-hidden">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            {% for suggestion in suggestions %}
+              {% with row=suggestion.transaction %}
+                <tr>
+                  <td>{{ row.date }}</td>
+                  <td><a href="{{ row.get_absolute_url }}">{{ row.merchant_name }}</a></td>
+                  <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ row.currency }}</td>
+                  <td>{{ row.category|default:"Uncategorized" }}</td>
+                  <td>
+                    {% if suggestion.category %}{{ suggestion.category }}{% endif %}
+                    {% if suggestion.merchant_name %}<small>Rename to {{ suggestion.merchant_name }}</small>{% endif %}
+                  </td>
+                  <td class="row-actions">
+                    <form method="post" action="{% url 'ai_suggestion_accept' suggestion.pk %}">{% csrf_token %}<button type="submit" class="small">Accept</button></form>
+                    <form method="post" action="{% url 'ai_suggestion_dismiss' suggestion.pk %}">{% csrf_token %}<button type="submit" class="small">Dismiss</button></form>
+                  </td>
+                </tr>
+              {% endwith %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% else %}
+    <div class="empty"><p>No suggestions waiting.</p></div>
+  {% endif %}
+
+  {% if aliases %}
+    <section class="card">
+      <h2>Merchant names you accepted</h2>
+      <p class="muted">Later transactions from these merchants get the new name.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Cleaned name</th><th>Shown as</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>
+            {% for alias in aliases %}
+              <tr>
+                <td>{{ alias.merchant_key }}</td>
+                <td>{{ alias.name }}</td>
+                <td class="row-actions"><a href="{% url 'ai_alias_delete' alias.pk %}">Stop renaming</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

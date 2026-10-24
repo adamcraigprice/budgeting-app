@@ -13,8 +13,10 @@ from .models import (
     CategoryKind,
     CategorySource,
     Color,
+    MerchantAlias,
     MerchantLabel,
     MerchantRule,
+    RuleSource,
     Transaction,
     TransactionKind,
     TransactionSource,
@@ -147,8 +149,9 @@ def learned_category(user, merchant_name):
     return rule.category if rule else None
 
 
-def learn_rule(actor, user, merchant_name, category):
-    """Remembers that this merchant goes in `category` (or forgets it when category is None)."""
+def learn_rule(actor, user, merchant_name, category, source=RuleSource.LEARNED):
+    """Remembers that this merchant goes in `category` (or forgets it when category is None).
+    An accepted AI suggestion (`source` ai) never replaces a rule the user taught."""
     key = merchant_key(merchant_name)
     if not key:
         return None
@@ -158,8 +161,29 @@ def learn_rule(actor, user, merchant_name, category):
             services.delete(actor, rule)
         return None
     if rule:
-        return services.update(actor, rule, category=category)
-    return services.create(actor, MerchantRule, user=user, merchant_key=key, category=category)
+        if source == RuleSource.AI and rule.source == RuleSource.LEARNED:
+            return rule
+        return services.update(actor, rule, category=category, source=source)
+    return services.create(
+        actor, MerchantRule, user=user, merchant_key=key, category=category, source=source
+    )
+
+
+def set_alias(actor, user, merchant_name, name):
+    """Later rows whose cleaned merchant is `merchant_name` show `name` (an accepted AI
+    suggestion). Returns the alias, or None when the two names are the same."""
+    key = merchant_key(merchant_name)
+    if not key or key == merchant_key(name):
+        return None
+    alias = MerchantAlias.objects.filter(user=user, merchant_key=key).first()
+    if alias:
+        return services.update(actor, alias, name=name)
+    return services.create(actor, MerchantAlias, user=user, merchant_key=key, name=name)
+
+
+def delete_alias(actor, alias):
+    """Forgets the alias: later rows keep their cleaned name. Rows already renamed stay."""
+    services.delete(actor, alias)
 
 
 # --- Transactions ---
@@ -425,6 +449,13 @@ def recategorize(actor, transaction, category):
     _set_category(actor, transaction, category, CategorySource.USER)
     learn_rule(actor, transaction.user, transaction.merchant_name, category)
     return transaction
+
+
+@db_transaction.atomic
+def apply_ai_category(actor, transaction, category):
+    """The user accepted the AI's suggested category for this row (apps/ai/suggestions.py)."""
+    services.check_can_write(actor, transaction.user)
+    return _set_category(actor, transaction, category, CategorySource.AI)
 
 
 def similar_transactions(transaction):

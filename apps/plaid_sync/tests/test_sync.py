@@ -692,3 +692,18 @@ def test_sync_stale_skips_fresh_items_and_keys_that_dont_work(fake_plaid, alice,
 def test_sync_stale_refuses_another_user(fake_plaid, alice, bob):
     with pytest.raises(PermissionDenied):
         sync.sync_stale(Actor.for_user(bob), alice, TimeBudget(60))
+
+
+def test_new_rows_take_an_accepted_merchant_name(fake_plaid, item, chequing):
+    """An AI name the user accepted (a MerchantAlias) renames that merchant's new rows, and the
+    rule taught on the tidy name categorizes them."""
+    actor = Actor.for_user(item.user)
+    transaction_services.set_alias(actor, item.user, "Amzn Mktp Ca", "Amazon")
+    shopping = category(item.user, "Shopping")
+    transaction_services.learn_rule(actor, item.user, "Amazon", shopping)
+    fake_plaid.sync_pages = [
+        sync_page(added=[synced(description="AMZN MKTP CA", merchant_name="", amount=Decimal("9"))])
+    ]
+    run(item)
+    row = Transaction.objects.get(user=item.user)
+    assert (row.merchant_name, row.category) == ("Amazon", shopping)

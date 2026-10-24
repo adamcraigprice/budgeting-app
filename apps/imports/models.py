@@ -271,6 +271,14 @@ class ImportRow(OwnedModel):
     transfer_match_row = models.ForeignKey(
         "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    # AI suggestions (apps/ai/suggestions.py): `ai_checked` is set once the AI has looked at
+    # the row, whatever it answered. The review starts on `ai_category` and offers
+    # `ai_merchant_name` ticked; both apply only if the review keeps them (confirm_batch).
+    ai_checked = models.BooleanField(default=False)
+    ai_category = models.ForeignKey(
+        Category, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    ai_merchant_name = models.CharField(max_length=100, blank=True)
 
     class Meta:
         ordering = ["batch", "position"]

@@ -10,8 +10,9 @@ from django.utils import timezone
 
 from apps.core import services
 from apps.transactions import services as transactions
+from apps.transactions.aliases import AliasBook
 from apps.transactions.labels import LabelBook
-from apps.transactions.models import CategoryKind, CategorySource, Transaction
+from apps.transactions.models import CategoryKind, CategorySource, RuleSource, Transaction
 from apps.transactions.rules import Categorizer
 
 from . import cleaning, intelligence, parsers
@@ -74,6 +75,7 @@ def create_batch(actor, account, data, group=None, mapping=None):
     )
     rows = []
     label_book = LabelBook(account.user)
+    alias_book = AliasBook(account.user)
     for position, parsed in enumerate(result.rows):
         raw_description = cleaning.strip_identifiers(parsed.description)
         merchant = cleaning.clean_merchant(parsed.description, parsed.amount)
@@ -86,7 +88,7 @@ def create_batch(actor, account, data, group=None, mapping=None):
                 amount=parsed.amount,
                 raw_description=raw_description,
                 description_hash=transactions.description_hash(raw_description),
-                merchant_name=label_book.merchant(raw_description, merchant),
+                merchant_name=alias_book.merchant(label_book.merchant(raw_description, merchant)),
             )
         )
     intelligence.suggest_categories(rows, Categorizer(account.user))
@@ -159,16 +161,18 @@ def check_currency(rows, account):
 
 
 @db_transaction.atomic
-def confirm_group(actor, group, excluded=(), categories=None):
+def confirm_group(actor, group, excluded=(), categories=None, renames=()):
     """Confirms every batch in the group still waiting for review, all or nothing (see
-    confirm_batch for `excluded` and `categories`), then links the transfers whose rows kept a
-    transfer category. Returns the confirmed batches."""
+    confirm_batch for `excluded`, `categories` and `renames`), then links the transfers whose
+    rows kept a transfer category. Returns the confirmed batches."""
     services.check_can_write(actor, group.user)
     batches = list(group.pending_batches())
     if not batches:
         raise ValidationError("Nothing in this import is waiting for review.")
     transfers = {}
-    confirmed = [confirm_batch(actor, batch, excluded, categories, transfers) for batch in batches]
+    confirmed = [
+        confirm_batch(actor, batch, excluded, categories, transfers, renames) for batch in batches
+    ]
     link_transfers(actor, transfers)
     # Only now: deleting one file's rows clears the other files' matches with them.
     ImportRow.objects.filter(batch__in=confirmed).delete()
@@ -176,11 +180,15 @@ def confirm_group(actor, group, excluded=(), categories=None):
 
 
 @db_transaction.atomic
-def confirm_batch(actor, batch, excluded=(), categories=None, transfers=None):
+def confirm_batch(actor, batch, excluded=(), categories=None, transfers=None, renames=()):
     """Turns the batch's rows into transactions, except the `excluded` row IDs. `categories`
     maps row IDs to the category picked on the review (None for uncategorized); a pick that
     differs from the suggestion counts as the user's and teaches the merchant rule, and so does
-    keeping a low-confidence suggestion. The rows (and their raw text) are deleted afterwards.
+    keeping a low-confidence suggestion. Picking the AI's suggested category (the review starts
+    on it) accepts it: source ai, and it teaches the rule as an AI rule, never over the user's
+    own. A row missing from `categories` keeps the rule's suggestion, never the AI's. `renames`
+    is the row IDs whose AI merchant name the review kept ticked; a kept name becomes the row's
+    merchant and an alias for later rows. The rows (and their raw text) are deleted afterwards.
 
     Rows matched as transfers that kept a transfer category are linked to their other half;
     confirm_group collects them in `transfers`, links them once every file is in and deletes
@@ -192,28 +200,36 @@ def confirm_batch(actor, batch, excluded=(), categories=None, transfers=None):
     excluded = set(excluded)
     to_link = {} if transfers is None else transfers
     created = 0
-    for row in batch.rows.select_related("category"):
+    renames = set(renames)
+    for row in batch.rows.select_related("category", "ai_category"):
         if row.pk in excluded:
             continue
+        merchant = row.merchant_name
+        if row.ai_merchant_name and row.pk in renames:
+            transactions.set_alias(actor, batch.user, merchant, row.ai_merchant_name)
+            merchant = row.ai_merchant_name
         category = categories.get(row.pk, row.category)
         is_transfer = category is not None and category.kind == CategoryKind.TRANSFER
         confidence = None
         if row.has_transfer_match and is_transfer:
             # Linking makes it the user's transfer, as marking one by hand does.
             source = CategorySource.USER
+        elif category is not None and category != row.category and category == row.ai_category:
+            source = CategorySource.AI
+            transactions.learn_rule(actor, batch.user, merchant, category, RuleSource.AI)
         elif category != row.category:
             source = CategorySource.USER
-            transactions.learn_rule(actor, batch.user, row.merchant_name, category)
+            transactions.learn_rule(actor, batch.user, merchant, category)
         else:
             source, confidence = row.category_source or CategorySource.LEARNED, row.confidence
             if category is not None and row.is_low_confidence:
-                transactions.learn_rule(actor, batch.user, row.merchant_name, category)
+                transactions.learn_rule(actor, batch.user, merchant, category)
         transaction = transactions.create_imported_transaction(
             actor,
             import_batch=batch,
             date=row.date,
             amount=row.amount,
-            merchant_name=row.merchant_name,
+            merchant_name=merchant,
             raw_description=row.raw_description,
             category=category,
             category_source=source,

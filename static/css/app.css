@@ -937,6 +937,14 @@ td form + form {
   margin-left: 0.75rem;
 }
 
+.row-actions form {
+  display: inline;
+}
+
+.row-actions form + form {
+  margin-left: 0.5rem;
+}
+
 /* ---------- Lists, details, meters ---------- */
 
 dl.details {

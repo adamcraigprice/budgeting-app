@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Accept AI suggestion · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Accept the AI's suggestion?</h1>
+    <p>{{ object.transaction.date }} · {{ object.transaction.merchant_name }} · {{ object.transaction.amount|money }} {{ object.transaction.currency }}</p>
+    <ul>
+      {% if object.category %}<li>Category: {{ object.category }} (remembered for this merchant unless you've taught a rule for it)</li>{% endif %}
+      {% if object.merchant_name %}<li>Merchant name: {{ object.merchant_name }} (also for this merchant's later transactions)</li>{% endif %}
+    </ul>
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-actions">
+        <button type="submit" class="primary">Accept</button>
+        <a href="{% url 'ai_suggestions' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

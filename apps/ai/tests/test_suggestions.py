@@ -1,0 +1,428 @@
+"""AI suggestions: which rows are queued, what the AI is asked, what comes back and what
+accepting does. The provider is a fake that answers from the request (no network)."""
+
+import json
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from apps.ai import cron, providers, suggestions
+from apps.ai.models import CallStatus, LLMCallLog, Suggestion, SuggestionStatus
+from apps.banking import services as banking
+from apps.core import cron as core_cron
+from apps.core.audit import Actor
+from apps.core.models import AuditEvent
+from apps.core.timebudget import TimeBudget
+from apps.transactions import services as transactions
+from apps.transactions.models import (
+    Category,
+    CategorySource,
+    MerchantAlias,
+    MerchantRule,
+    RuleSource,
+    Transaction,
+)
+
+from .conftest import reply
+
+pytestmark = pytest.mark.django_db
+
+
+class SmartLLM:
+    """Answers each gateway request from its prompt: `categories` maps a merchant (as sent) to
+    a category name, `names` maps a merchant to a tidier name. `errors` are raised first, in
+    order. Records each request's task prompt (parsed JSON)."""
+
+    def __init__(self):
+        self.categories = {}
+        self.names = {}
+        self.errors = []
+        self.prompts = []
+
+    def complete(self, provider, api_key, account_id, request):
+        if self.errors:
+            raise self.errors.pop(0)
+        prompt = json.loads(request.messages[-1]["content"])
+        self.prompts.append(prompt)
+        if "transactions" in prompt:
+            answer = {
+                "suggestions": [
+                    {"id": row["id"], "category": self.categories.get(row["merchant"])}
+                    for row in prompt["transactions"]
+                ]
+            }
+        else:
+            answer = {
+                "names": [
+                    {"id": row["id"], "name": self.names.get(row["merchant"])}
+                    for row in prompt["merchants"]
+                ]
+            }
+        return reply(json.dumps(answer))
+
+    def sent(self, key):
+        return [row for prompt in self.prompts for row in prompt.get(key, [])]
+
+
+@pytest.fixture
+def llm(monkeypatch):
+    from apps.ai import gateway
+
+    fake = SmartLLM()
+    monkeypatch.setattr(providers, "adapter_for", lambda provider: fake.complete)
+    monkeypatch.setattr(gateway, "_sleep", lambda seconds: None)
+    return fake
+
+
+@pytest.fixture
+def account(alice):
+    return banking.create_account(Actor.for_user(alice), user=alice, name="Card", type="chequing")
+
+
+def saved(account, merchant, amount="-20.00", raw="", **fields):
+    return transactions.create_transaction(
+        Actor.for_user(account.user),
+        account=account,
+        merchant_name=merchant,
+        amount=Decimal(amount),
+        date=date(2026, 10, 1),
+        raw_description=raw,
+        **fields,
+    )
+
+
+def category(user, name):
+    return Category.objects.get(user=user, name=name)
+
+
+def run(user, seconds=60, **kwargs):
+    return suggestions.run(user, TimeBudget(seconds), **kwargs)
+
+
+# --- The queue ---
+
+
+def test_an_uncategorized_row_gets_a_pending_suggestion_and_stays_as_it_is(ai_user, account, llm):
+    row = saved(account, "Amzn Mktp Ca")
+    llm.categories["Amzn Mktp Ca"] = "Shopping"
+    llm.names["Amzn Mktp Ca"] = "Amazon"
+    result = run(ai_user)
+    assert (result.checked, result.suggested, result.error) == (1, 1, "")
+    suggestion = Suggestion.objects.get(transaction=row)
+    assert suggestion.status == SuggestionStatus.PENDING
+    assert suggestion.category == category(ai_user, "Shopping")
+    assert suggestion.merchant_name == "Amazon"
+    row.refresh_from_db()
+    assert (row.category, row.merchant_name) == (None, "Amzn Mktp Ca")
+    assert list(suggestions.pending(ai_user)) == [suggestion]
+
+
+def test_the_ai_sees_only_the_allowed_fields(ai_user, account, llm):
+    saved(account, "Grounds Cafe", raw="SQ *GROUNDS CAFE", notes="with Jordan")
+    run(ai_user)
+    (sent,) = llm.sent("transactions")
+    assert sent == {
+        "id": 0,
+        "date": "2026-10-01",
+        "merchant": "Grounds Cafe",
+        "amount": "-20.00",
+        "currency": "CAD",
+        "category": None,
+    }
+    assert llm.sent("merchants") == [{"id": 0, "merchant": "Grounds Cafe"}]
+    names = {c["name"] for c in llm.prompts[0]["categories"]}
+    assert "Dining" in names and "Transfer" not in names
+
+
+def test_settled_rows_are_never_queued(ai_user, account, llm):
+    dining = category(ai_user, "Dining")
+    saved(account, "Mine", category=dining)  # the user's pick
+    learned = saved(account, "Learned")
+    Transaction.objects.filter(pk=learned.pk).update(
+        category=dining, category_source=CategorySource.LEARNED, confidence=Decimal("0.60")
+    )
+    sure = saved(account, "Plaid sure")
+    Transaction.objects.filter(pk=sure.pk).update(
+        category=dining, category_source=CategorySource.PLAID, confidence=Decimal("0.85")
+    )
+    unsure = saved(account, "Plaid unsure")
+    Transaction.objects.filter(pk=unsure.pk).update(
+        category=dining, category_source=CategorySource.PLAID, confidence=Decimal("0.50")
+    )
+    rule = saved(account, "Some Cafe")
+    Transaction.objects.filter(pk=rule.pk).update(
+        category=dining, category_source=CategorySource.RULE, confidence=Decimal("0.70")
+    )
+    assert set(suggestions.queued_transactions(ai_user)) == {unsure, rule}
+
+
+def test_transfer_halves_are_never_queued(ai_user, account, llm):
+    other = banking.create_account(
+        Actor.for_user(ai_user), user=ai_user, name="Savings", type="savings"
+    )
+    out = saved(account, "Transfer out", amount="-50")
+    back = saved(other, "Transfer in", amount="50")
+    transactions.mark_transfer(Actor.for_user(ai_user), out, back)
+    assert list(suggestions.queued_transactions(ai_user)) == []
+
+
+def test_a_rule_taught_since_settles_the_row_without_asking(ai_user, account, llm):
+    row = saved(account, "Corner Store")
+    MerchantRule.objects.create(
+        user=ai_user, merchant_key="corner store", category=category(ai_user, "Groceries")
+    )
+    result = run(ai_user)
+    assert llm.prompts == []
+    assert result.checked == 1 and result.suggested == 0
+    assert Suggestion.objects.get(transaction=row).status == SuggestionStatus.EMPTY
+
+
+def test_a_row_the_scanner_would_block_is_left_out_not_the_batch(ai_user, account, llm):
+    typed = saved(account, "Spotify P1A 2B3")  # a postal code's shape, typed by hand
+    shop = saved(account, "Wdgt Wrld Mkt")
+    llm.categories["Wdgt Wrld Mkt"] = "Shopping"
+    result = run(ai_user)
+    assert result.suggested == 1
+    assert [row["merchant"] for row in llm.sent("transactions")] == ["Wdgt Wrld Mkt"]
+    assert Suggestion.objects.get(transaction=typed).status == SuggestionStatus.EMPTY
+    assert Suggestion.objects.get(transaction=shop).status == SuggestionStatus.PENDING
+    assert not LLMCallLog.objects.filter(user=ai_user, status=CallStatus.BLOCKED).exists()
+
+
+def test_nothing_useful_is_kept_as_empty_and_not_asked_again(ai_user, account, llm):
+    row = saved(account, "Zzz Unknown")
+    run(ai_user)
+    assert Suggestion.objects.get(transaction=row).status == SuggestionStatus.EMPTY
+    calls = len(llm.prompts)
+    run(ai_user)
+    assert len(llm.prompts) == calls
+    assert list(suggestions.pending(ai_user)) == []
+
+
+def test_ai_off_sends_nothing(alice, account, llm):
+    saved(account, "Amzn Mktp Ca")
+    assert run(alice) == suggestions.RunResult()
+    assert llm.prompts == []
+
+
+def test_rows_go_in_batches(ai_user, account, llm, monkeypatch):
+    monkeypatch.setattr(suggestions, "BATCH_SIZE", 2)
+    for index in range(5):
+        saved(account, f"Shop {chr(65 + index)}")
+    result = run(ai_user)
+    assert result.checked == 5
+    assert [len(p["transactions"]) for p in llm.prompts if "transactions" in p] == [2, 2, 1]
+
+
+def test_a_short_budget_leaves_rows_queued(ai_user, account, llm):
+    saved(account, "Amzn Mktp Ca")
+    result = run(ai_user, seconds=suggestions.MIN_SECONDS_FOR_A_BATCH - 1)
+    assert (result.checked, result.remaining) == (0, True)
+    assert llm.prompts == []
+
+
+def test_a_rate_limit_stops_and_the_rows_are_retried_next_time(ai_user, account, llm):
+    row = saved(account, "Amzn Mktp Ca")
+    llm.categories["Amzn Mktp Ca"] = "Shopping"
+    llm.errors = [providers.RateLimited(retry_after=60)]
+    result = run(ai_user)
+    assert result.retry and result.remaining and "try later" in result.error
+    assert not Suggestion.objects.filter(transaction=row).exists()
+    assert LLMCallLog.objects.get(user=ai_user).status == CallStatus.RATE_LIMITED
+    result = run(ai_user)
+    assert result.error == "" and result.suggested == 1
+    assert Suggestion.objects.get(transaction=row).category == category(ai_user, "Shopping")
+
+
+def test_a_rate_limit_on_the_names_call_keeps_the_whole_batch_queued(ai_user, account, llm):
+    row = saved(account, "Amzn Mktp Ca")
+    llm.categories["Amzn Mktp Ca"] = "Shopping"
+    original = llm.complete
+
+    def categorize_then_429(provider, api_key, account_id, request):
+        if "merchants" in request.messages[-1]["content"]:
+            raise providers.RateLimited(retry_after=60)
+        return original(provider, api_key, account_id, request)
+
+    llm.complete = categorize_then_429
+    assert run(ai_user).retry
+    assert not Suggestion.objects.filter(transaction=row).exists()
+
+
+def test_an_answer_out_of_shape_marks_the_rows_looked_at(ai_user, account, monkeypatch):
+    from apps.ai import gateway
+
+    monkeypatch.setattr(providers, "adapter_for", lambda p: lambda *a: reply('{"ok": true}'))
+    monkeypatch.setattr(gateway, "_sleep", lambda seconds: None)
+    row = saved(account, "Amzn Mktp Ca")
+    result = run(ai_user)
+    assert (result.checked, result.error) == (1, "")
+    assert Suggestion.objects.get(transaction=row).status == SuggestionStatus.EMPTY
+
+
+def test_a_key_problem_stops_with_its_message(ai_user, account, llm):
+    saved(account, "Amzn Mktp Ca")
+    llm.errors = [providers.KeyRejected("key_rejected")]
+    result = run(ai_user)
+    assert "refused your key" in result.error and not result.retry
+
+
+def test_answers_that_dont_fit_are_dropped(ai_user, account, llm):
+    shop = saved(account, "Some Shop")
+    pay = saved(account, "Acme", amount="-10")
+    same = saved(account, "Pizza Place", category=category(ai_user, "Dining"))
+    Transaction.objects.filter(pk=same.pk).update(
+        category_source=CategorySource.RULE, confidence=Decimal("0.70")
+    )
+    llm.categories.update({"Some Shop": "Made Up", "Acme": "Pay", "Pizza Place": "Dining"})
+    llm.names.update({"Some Shop": "Call 416-555-0199", "Acme": "ACME", "Pizza Place": "x" * 61})
+    result = run(ai_user)
+    assert result.suggested == 0
+    assert {s.transaction for s in Suggestion.objects.all()} == {shop, pay, same}
+    assert set(Suggestion.objects.values_list("status", flat=True)) == {SuggestionStatus.EMPTY}
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("Amazon", "Amazon"),
+        ("  Amazon  Marketplace ", "Amazon Marketplace"),
+        ("amzn mktp ca", ""),
+        ("Amazon 4111 1111 1111 1111", ""),
+        ("jordan@example.com", ""),
+        ("Shop 1234567", ""),
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_tidy_name(name, kept):
+    assert suggestions.tidy_name(name, "Amzn Mktp Ca") == kept
+
+
+def test_processor_rows_send_only_the_processor_and_get_no_name(ai_user, account, llm):
+    paypal = saved(account, "Jquinlan", raw="PAYPAL *JQUINLAN")
+    saved(account, "Pizza Nova", raw="TST-PIZZA NOVA 1234 TOR")
+    saved(account, "E-transfer (sent)", raw="INTERAC E-TRANSFER SENT JANE EXAMPLE")
+    llm.categories["PayPal"] = "Shopping"
+    llm.names["PayPal"] = "Jquinlan's Shop"
+    run(ai_user)
+    assert {row["merchant"] for row in llm.sent("transactions")} == {
+        "PayPal",
+        "Pizza Nova",
+        "E-transfer (sent)",
+    }
+    assert [row["merchant"] for row in llm.sent("merchants")] == ["Pizza Nova"]
+    suggestion = Suggestion.objects.get(transaction=paypal)
+    assert (suggestion.category.name, suggestion.merchant_name) == ("Shopping", "")
+    assert "quinlan" not in json.dumps(llm.prompts).casefold()
+
+
+# --- Accepting and dismissing ---
+
+
+def pending_suggestion(ai_user, account, llm, merchant="Amzn Mktp Ca", amount="-20.00"):
+    row = saved(account, merchant, amount=amount)
+    llm.categories[merchant] = "Shopping"
+    llm.names[merchant] = "Amazon"
+    run(ai_user)
+    return row, Suggestion.objects.get(transaction=row)
+
+
+def test_accepting_applies_the_name_category_alias_and_an_ai_rule(ai_user, account, llm):
+    row, suggestion = pending_suggestion(ai_user, account, llm)
+    suggestions.accept(Actor.for_user(ai_user), suggestion)
+    row.refresh_from_db()
+    shopping = category(ai_user, "Shopping")
+    assert (row.merchant_name, row.category, row.category_source) == (
+        "Amazon",
+        shopping,
+        CategorySource.AI,
+    )
+    alias = MerchantAlias.objects.get(user=ai_user)
+    assert (alias.merchant_key, alias.name) == ("amzn mktp ca", "Amazon")
+    rule = MerchantRule.objects.get(user=ai_user)
+    assert (rule.merchant_key, rule.category, rule.source) == ("amazon", shopping, RuleSource.AI)
+    suggestion.refresh_from_db()
+    assert suggestion.status == SuggestionStatus.ACCEPTED
+    changed = AuditEvent.objects.filter(
+        user=ai_user, object_type="transactions.transaction", action="update"
+    )
+    assert changed.exists()
+
+
+def test_accepting_never_replaces_the_users_rule(ai_user, account, llm):
+    row, suggestion = pending_suggestion(ai_user, account, llm, merchant="Corner")
+    suggestion.merchant_name = ""
+    suggestion.save()
+    groceries = category(ai_user, "Groceries")
+    MerchantRule.objects.create(user=ai_user, merchant_key="corner", category=groceries)
+    suggestions.accept(Actor.for_user(ai_user), suggestion)
+    rule = MerchantRule.objects.get(user=ai_user)
+    assert (rule.category, rule.source) == (groceries, RuleSource.LEARNED)
+    row.refresh_from_db()
+    assert row.category == category(ai_user, "Shopping")  # the row the user accepted it for
+
+
+def test_a_category_the_user_picked_since_stays(ai_user, account, llm):
+    row, suggestion = pending_suggestion(ai_user, account, llm)
+    dining = category(ai_user, "Dining")
+    transactions.recategorize(Actor.for_user(ai_user), row, dining)
+    assert list(suggestions.pending(ai_user)) == []  # no longer worth showing
+    suggestions.accept(Actor.for_user(ai_user), suggestion)
+    row.refresh_from_db()
+    assert row.category == dining
+
+
+def test_accepting_twice_is_refused(ai_user, account, llm):
+    _, suggestion = pending_suggestion(ai_user, account, llm)
+    suggestions.accept(Actor.for_user(ai_user), suggestion)
+    with pytest.raises(Exception, match="already handled"):
+        suggestions.accept(Actor.for_user(ai_user), suggestion)
+
+
+def test_another_user_cannot_accept(ai_user, account, llm, bob):
+    _, suggestion = pending_suggestion(ai_user, account, llm)
+    with pytest.raises(Exception, match="another user"):
+        suggestions.accept(Actor.for_user(bob), suggestion)
+
+
+def test_dismissing_keeps_the_row_and_never_asks_again(ai_user, account, llm):
+    row, suggestion = pending_suggestion(ai_user, account, llm)
+    suggestions.dismiss(Actor.for_user(ai_user), suggestion)
+    row.refresh_from_db()
+    assert (row.category, row.merchant_name) == (None, "Amzn Mktp Ca")
+    assert list(suggestions.queued_transactions(ai_user)) == []
+
+
+def test_accept_all(ai_user, account, llm):
+    pending_suggestion(ai_user, account, llm, merchant="Amzn Mktp Ca")
+    pending_suggestion(ai_user, account, llm, merchant="Best Buy Ca")
+    assert suggestions.accept_all(Actor.for_user(ai_user), ai_user) == 2
+    assert not Transaction.objects.filter(user=ai_user, category=None).exists()
+
+
+def test_an_accepted_name_renames_later_imports_and_syncs(ai_user, account, llm):
+    _, suggestion = pending_suggestion(ai_user, account, llm)
+    suggestions.accept(Actor.for_user(ai_user), suggestion)
+    from apps.transactions.aliases import AliasBook
+
+    book = AliasBook(ai_user)
+    assert book.merchant("AMZN MKTP CA") == "Amazon"
+    assert book.merchant("Pizza Nova") == "Pizza Nova"
+
+
+# --- The daily cron ---
+
+
+def test_the_cron_job_is_registered_and_not_atomic():
+    job = core_cron.jobs()["ai_suggestions"]
+    assert job is cron.ai_suggestions and job.cron_atomic is False
+
+
+def test_the_cron_job_works_through_the_queue(ai_user, account, llm):
+    row = saved(account, "Amzn Mktp Ca")
+    llm.categories["Amzn Mktp Ca"] = "Shopping"
+    result = core_cron.run_daily(TimeBudget(200), {"ai_suggestions": cron.ai_suggestions})
+    assert result.failures == []
+    assert Suggestion.objects.get(transaction=row).status == SuggestionStatus.PENDING

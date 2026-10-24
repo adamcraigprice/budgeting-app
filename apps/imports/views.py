@@ -8,6 +8,7 @@ from django.urls import reverse_lazy
 from django.views.generic import DeleteView, DetailView, FormView, ListView
 from django.views.generic.detail import SingleObjectMixin
 
+from apps.ai import suggestions
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 
@@ -149,6 +150,7 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             ImportRow.objects.filter(batch__in=self.object.pending_batches())
             .select_related(
                 "category",
+                "ai_category",
                 "batch__account",
                 "batch__mapping",
                 "duplicate_of",
@@ -169,6 +171,11 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
         context["batches"] = self.object.batches.select_related("account").order_by("created_at")
         if "form" not in context and self.object.pending_batches().exists():
             context["form"] = self.review_form()
+        context["ai_on"] = suggestions.is_ready(self.object.user)
+        if context["ai_on"] and "form" in context:
+            context["ai_queued"] = suggestions.queued_import_rows(
+                self.object.user, self.object
+            ).count()
         return context
 
     def post(self, request, *args, **kwargs):
@@ -185,6 +192,7 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
                 self.object,
                 excluded=form.excluded(),
                 categories=form.chosen_categories(),
+                renames=form.renames(),
             )
         except ValidationError as error:
             messages.error(request, " ".join(error.messages))

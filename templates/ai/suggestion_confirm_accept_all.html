@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Accept all AI suggestions · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Accept all {{ count }} suggestion{{ count|pluralize }}?</h1>
+    {% if count %}
+      <p>Each transaction takes its suggested category and name. Categories are remembered for their merchants, except where you've taught a rule yourself, and names are used for later transactions too.</p>
+      <form method="post">
+        {% csrf_token %}
+        <div class="form-actions">
+          <button type="submit" class="primary">Accept all</button>
+          <a href="{% url 'ai_suggestions' %}">Cancel</a>
+        </div>
+      </form>
+    {% else %}
+      <p>No suggestions are waiting. <a href="{% url 'ai_suggestions' %}">Back to suggestions</a></p>
+    {% endif %}
+  </section>
+{% endblock %}

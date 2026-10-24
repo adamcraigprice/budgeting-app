@@ -1046,3 +1046,57 @@ Alternatives: leaving merchants alone and relying on the gateway's block (AI bat
 one bad row, addresses pass); a separate postal/email stripper in cleanup (would drift from
 the scanner); a registry decorator for builders (the syntax-tree check needs no cooperation
 from new code).
+
+## 2026-10-24: Processor handles never reach the AI (refines "Leak tests and the AI's view of stored rows")
+Decision: Your decision: for person-to-person payment processors whose merchant text can carry a
+person's handle (PayPal, Venmo, Square Cash / Cash App, Wise, and similar: Zelle, Apple Cash and
+Revolut are included), the AI sees only the processor's name ("PayPal"), never the handle.
+`prompt_data.transaction` sends `cleaning.p2p_processor(raw description, merchant)` in place of
+the merchant when it finds one (PayPal also by its "PP*" prefix, Cash App also as "SQ *CASH",
+Wise as "TRANSFERWISE", "WISE*" or "WISE" first); the merchant shown in the app is unchanged, and
+ordinary stores ("Pizza Nova", "SQ *GROUNDS CAFE", "PENNY WISE GROCER") still go through. The AI
+is never asked for a tidier name for such a row, so a proposed name can't bring a handle back.
+Leak tests: "PAYPAL *JQUINLAN", "VENMO *PRIYARAMAN", "CASH APP*MATEO OKAFOR" and "WISE*JORDAN
+QUINLAN" in the fake statements and a Plaid payload.
+Why: The leak tests found that cleanup turns "PAYPAL *JQUINLAN" into the merchant "Jquinlan", a
+person's handle the scanner can't recognise. PayPal store purchases lose their store name in the
+prompt too, which costs only category accuracy.
+Alternatives: dropping such rows from AI suggestions entirely; stripping the handle in cleanup
+(would change what the app shows).
+
+## 2026-10-24: AI suggestions (refines "AI suggestions apply only when accepted" and "AI rate limits and caps")
+Decision: `apps/ai/suggestions.py`. The queue is the rows themselves: import rows waiting for
+review with `ImportRow.ai_checked` false, and saved transactions with no `ai.Suggestion`, when
+uncategorized or holding only a built-in (rule) or Plaid category below 0.80, never a duplicate,
+a transfer match or a linked transfer, and never a user, learned (even a partial 0.60 match) or
+AI category: those are the user's rules. A row whose merchant gained an exact learned rule since
+is settled without asking, and a row whose fields the scanner flags (a typed merchant) is left
+out, so one row can't block a batch. Batches of 20 rows, two gateway calls each on the small
+model with strict JSON schemas: `categorize` (prompt_data rows plus the user's expense and income
+category names; answers outside the list, an income category for money out or the current
+category are dropped) and `merchant_names` (only the merchant, never for a processor row, a
+transfer between people or "Unknown"; a name must fit 60 characters, pass the scanner and the
+account-number check and differ from the current one). Triggers, all within a time budget: the
+review page and the suggestions page and transactions list post to `/ai/suggestions/run/` on
+load (htmx, 25 seconds, continuing while each run makes progress), and the daily cron job
+`ai_suggestions` (at most 60 seconds per user). A 429 after the gateway's retries or a provider
+failure stops the run with the rows still queued; an answer out of shape or a block marks the
+batch's rows looked at with nothing suggested; a key, cap or AI-off error stops with its message.
+Applying: an import row keeps the rule's category and holds `ai_category` and `ai_merchant_name`
+beside it; the review starts on the AI's category (marked AI) and offers the name as a ticked
+"Rename to …" box, and only confirming with them accepts them (`confirm_batch` with the form's
+picks; a confirm without them keeps the rule's suggestion). Saved rows get a pending `Suggestion`
+on the new AI suggestions page (`/ai/suggestions/`, linked from Transactions) with Accept,
+Dismiss and Accept all. Accepting sets category source ai and teaches a `MerchantRule` with
+source ai, which never replaces a learned rule; an accepted name renames the row and becomes a
+`MerchantAlias` (cleaned merchant key to name) that later imports and syncs apply before the
+rules, and the page lists aliases with "Stop renaming". A category the user picked since is left
+alone. Suggestions themselves aren't audited (they change nothing); accepting is.
+Why: "Accepted merchant names become merchant rules" needs a rename that sticks, or every
+later import would ask the AI about the same messy name again. Keeping the AI's pick beside the
+rule's means a review posted before the AI answered can't turn the rule's suggestion into a
+"user pick". No worker: every run fits a request or the cron.
+Alternatives: one combined call per batch (but the two tasks have separate model picks in AI
+settings); overwriting the import row's category with the AI's; storing renames on
+`MerchantRule` (a rename with no category would need a nullable category); suggestions for
+partial learned matches.
