@@ -20,10 +20,11 @@ from django.utils import timezone
 
 from apps.banking.models import Account
 from apps.core import services
-from apps.imports.cleaning import clean_merchant, collapse, strip_identifiers
+from apps.imports.cleaning import clean_merchant, clean_name, strip_identifiers
 from apps.imports.intelligence import TRANSFER_DAYS, is_settled
 from apps.transactions import dedupe
 from apps.transactions import services as transaction_services
+from apps.transactions.labels import LabelBook
 from apps.transactions.models import (
     CategorySource,
     Transaction,
@@ -271,6 +272,7 @@ class _PageSync:
         self.actor = actor
         self.item = item
         self.categorizer = Categorizer(item.user)
+        self.label_book = LabelBook(item.user)
 
     def apply(self, page):
         """Applies the page and returns its counts (a SyncResult)."""
@@ -330,7 +332,7 @@ class _PageSync:
             self.known[synced.transaction_id] = row
             self.result.updated += 1
             return None
-        merchant = merchant_for(synced, raw, amount)
+        merchant = merchant_for(synced, raw, amount, self.label_book)
         suggestion = categories.suggest(self.categorizer, synced, merchant, amount, raw)
         row = transaction_services.create_synced_transaction(
             self.actor,
@@ -421,10 +423,11 @@ def _closest(row, candidates):
     return candidates[distances[0][1]]
 
 
-def merchant_for(synced, raw_description, amount):
-    """Plaid's merchant name with identifiers stripped, else the cleaned description. An
-    e-transfer or a transfer between people never carries the counterparty's name."""
+def merchant_for(synced, raw_description, amount, label_book=None):
+    """Plaid's merchant name with identifiers, reference and phone numbers stripped, else the
+    cleaned description. An e-transfer or a transfer between people never carries the
+    counterparty's name: it gets the user's label for that person, or "E-transfer (sent)"."""
     if categories.is_person_transfer(raw_description):
-        return clean_merchant(raw_description, amount)
-    name = collapse(strip_identifiers(synced.merchant_name))[:100].strip()
-    return name or clean_merchant(raw_description, amount)
+        merchant = clean_merchant(raw_description, amount)
+        return label_book.merchant(raw_description, merchant) if label_book else merchant
+    return clean_name(synced.merchant_name) or clean_merchant(raw_description, amount)

@@ -44,6 +44,22 @@
     {% if transaction.notes %}<dt>Notes</dt><dd>{{ transaction.notes|linebreaksbr }}</dd>{% endif %}
   </dl>
 
+  {% if can_label %}
+    <section class="card" aria-labelledby="label-heading">
+      <h2 id="label-heading">Label this person</h2>
+      {% if person_label %}
+        <p>Transfers to and from this person show as <strong>{{ person_label.label }}</strong>. Change the label here, or <a href="{% url 'label_delete' person_label.pk %}">delete it</a>.</p>
+      {% else %}
+        <p>Give this person a label, such as Rent. It replaces "{{ transaction.merchant_name }}" on every transfer to or from them, past and future. Pick a category once and it's remembered.</p>
+      {% endif %}
+      <form method="post" action="{% url 'transaction_label' transaction.pk %}">
+        {% csrf_token %}
+        {{ label_form.as_div }}
+        <div class="form-actions"><button type="submit">{% if person_label %}Rename label{% else %}Save label{% endif %}</button></div>
+      </form>
+    </section>
+  {% endif %}
+
   {% if similar_count %}
     <p><a class="button" href="{% url 'transaction_apply_category' transaction.pk %}">Move {{ similar_count }} other transaction{{ similar_count|pluralize }} from {{ transaction.merchant_name }} to {{ transaction.category }}</a></p>
   {% endif %}

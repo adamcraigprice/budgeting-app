@@ -266,6 +266,46 @@ def test_e_transfers_never_keep_the_counterpartys_name(fake_plaid, item, chequin
     assert row.kind == TransactionKind.EXPENSE
 
 
+def test_synced_e_transfers_take_the_persons_label(fake_plaid, item, chequing):
+    old = transaction_services.create_synced_transaction(
+        Actor.system(),
+        account=chequing,
+        plaid_transaction_id="p-old",
+        date=date(2026, 9, 1),
+        amount=Decimal("-900"),
+        pending=False,
+        merchant_name="E-transfer (sent)",
+        raw_description="Sent to Jane Example",
+        category=None,
+        category_source="",
+    )
+    transaction_services.set_label(Actor.for_user(item.user), old, "Rent")
+    rule_category = category(item.user, "Rent")
+    transaction_services.learn_rule(Actor.for_user(item.user), item.user, "Rent", rule_category)
+    fake_plaid.sync_pages = [
+        sync_page(
+            added=[
+                synced(
+                    description="INTERAC E-TRANSFER JANE EXAMPLE",
+                    merchant_name="Jane Example",
+                    amount=Decimal("900"),
+                    **transfer_category("TRANSFER_OUT"),
+                ),
+                synced(
+                    transaction_id="t-john",
+                    description="INTERAC E-TRANSFER JOHN SAMPLE",
+                    amount=Decimal("40"),
+                ),
+            ]
+        )
+    ]
+    run(item)
+    new = Transaction.objects.exclude(pk=old.pk)
+    jane = new.get(merchant_name="Rent")
+    assert (jane.category, jane.counterparty_hash) == (rule_category, old.counterparty_hash)
+    assert new.get(plaid_transaction_id="t-john").merchant_name == "E-transfer (sent)"
+
+
 def test_plaids_merchant_name_loses_identifiers(fake_plaid, item, chequing):
     fake_plaid.sync_pages = [sync_page(added=[synced(merchant_name="Shop 1234567890")])]
     run(item)

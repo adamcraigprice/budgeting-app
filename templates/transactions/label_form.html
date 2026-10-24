@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Rename {{ object.label }} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'label_list' %}">← All labels</a></p>
+      <h1>Rename {{ object.label }}</h1>
+    </div>
+  </header>
+  <form method="post" class="card">
+    {% csrf_token %}
+    <p>Transactions showing {{ object.label }} take the new name, and its remembered category moves with it.</p>
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% url 'label_list' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

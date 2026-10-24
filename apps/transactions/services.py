@@ -5,12 +5,15 @@ from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 
 from apps.core import crypto, services
+from apps.imports.cleaning import PERSON_TRANSFER_MERCHANTS, UNKNOWN_MERCHANT, clean_merchant
 
+from . import labels
 from .models import (
     Category,
     CategoryKind,
     CategorySource,
     Color,
+    MerchantLabel,
     MerchantRule,
     Transaction,
     TransactionKind,
@@ -210,8 +213,12 @@ def create_imported_transaction(
 ):
     """Saves a confirmed import row. The caller has stripped identifiers from the description and
     decided the category, its source and confidence; learning rules from review choices is
-    theirs too."""
+    theirs too. A row still named "E-transfer (sent)" takes its person's label, in case the
+    label was set while the file waited for review."""
     account = import_batch.account
+    chash = labels.counterparty_hash(raw_description)
+    if labels.is_default_merchant(merchant_name):
+        merchant_name = labels.label_for(account.user, chash) or merchant_name
     return services.create(
         actor,
         Transaction,
@@ -224,6 +231,7 @@ def create_imported_transaction(
         merchant_name=merchant_name,
         raw_description=raw_description,
         description_hash=description_hash(raw_description),
+        counterparty_hash=chash,
         category=category,
         category_source=category_source if category else "",
         confidence=confidence if category else None,
@@ -247,7 +255,8 @@ def create_synced_transaction(
     confidence=None,
 ):
     """Saves a transaction from a Plaid sync. The caller has stripped identifiers from the
-    description and decided the category, its source and confidence."""
+    description, applied the person's label and decided the category, its source and
+    confidence."""
     return services.create(
         actor,
         Transaction,
@@ -261,6 +270,7 @@ def create_synced_transaction(
         merchant_name=merchant_name,
         raw_description=raw_description,
         description_hash=description_hash(raw_description),
+        counterparty_hash=labels.counterparty_hash(raw_description),
         category=category,
         category_source=category_source if category else "",
         confidence=confidence if category else None,
@@ -284,6 +294,7 @@ def update_synced_transaction(
         "pending": pending,
         "raw_description": raw_description,
         "description_hash": description_hash(raw_description),
+        "counterparty_hash": labels.counterparty_hash(raw_description),
         "kind": kind_for(amount, stored.category),
     }
     moved = (date, amount) != (stored.date, stored.amount)
@@ -313,6 +324,7 @@ def merge_duplicate(actor, synced, imported):
         "pending": synced.pending,
         "raw_description": synced.raw_description,
         "description_hash": synced.description_hash,
+        "counterparty_hash": synced.counterparty_hash,
         "source": TransactionSource.PLAID,
         "import_batch": None,
     }
@@ -496,3 +508,127 @@ def _unlink(actor, transaction):
         if half.transfer_pair_id:
             services.update(actor, half, transfer_pair=None)
     transaction.transfer_pair = None
+
+
+# --- E-transfer labels ---
+
+
+def clean_label(text):
+    """The label text, checked: not empty, not the default wording."""
+    text = " ".join((text or "").split())
+    if not text:
+        raise ValidationError({"label": "Enter a label, such as Rent."})
+    if text in PERSON_TRANSFER_MERCHANTS or text == UNKNOWN_MERCHANT:
+        raise ValidationError({"label": "Pick a label of your own, such as Rent."})
+    return text
+
+
+@db_transaction.atomic
+def set_label(actor, transaction, text):
+    """Labels the person on the other side of this e-transfer: their transfers, sent and
+    received, past and future, show `text` as the merchant. Only the blind index of the
+    person's name is stored. Renames the person's label if they already have one. Returns
+    (label, rows relabelled)."""
+    services.check_can_write(actor, transaction.user)
+    user = transaction.user
+    text = clean_label(text)
+    stored = Transaction.objects.get(pk=transaction.pk)
+    chash = labels.counterparty_hash(stored.raw_description)
+    if not chash:
+        raise ValidationError("Only a transfer to or from a person can be labelled.")
+    fill_counterparty_hashes(actor, user)
+    existing = MerchantLabel.objects.filter(user=user, counterparty_hash=chash).first()
+    if existing is not None:
+        return existing, rename_label(actor, existing, text, also=stored)
+    label = services.create(actor, MerchantLabel, user=user, counterparty_hash=chash, label=text)
+    rows = _labelled_rows(label, old=None, also=stored)
+    for row in rows:
+        services.update(actor, row, merchant_name=text)
+    return label, len(rows)
+
+
+@db_transaction.atomic
+def rename_label(actor, label, text, also=None):
+    """Renames a label and the merchant of the rows that carry it. The merchant rule learned
+    for the old name is copied to the new one (if it has none), so categories keep coming.
+    Returns how many rows changed."""
+    stored = MerchantLabel.objects.get(pk=label.pk)
+    services.check_can_write(actor, stored.user)
+    text = clean_label(text)
+    rows = _labelled_rows(stored, old=stored.label, also=also)
+    services.update(actor, label, label=text)
+    old_rule = MerchantRule.objects.filter(
+        user=stored.user, merchant_key=merchant_key(stored.label)
+    ).first()
+    if (
+        old_rule
+        and not MerchantRule.objects.filter(
+            user=stored.user, merchant_key=merchant_key(text)
+        ).exists()
+    ):
+        services.create(
+            actor,
+            MerchantRule,
+            user=stored.user,
+            merchant_key=merchant_key(text),
+            category=old_rule.category,
+            source=old_rule.source,
+        )
+    changed = [row for row in rows if row.merchant_name != text]
+    for row in changed:
+        services.update(actor, row, merchant_name=text)
+    return len(changed)
+
+
+@db_transaction.atomic
+def delete_label(actor, label):
+    """Deletes a label; its rows go back to "E-transfer (sent)" or the matching wording.
+    Returns how many rows changed."""
+    stored = MerchantLabel.objects.get(pk=label.pk)
+    services.check_can_write(actor, stored.user)
+    rows = list(label_rows(stored))
+    for row in rows:
+        services.update(actor, row, merchant_name=clean_merchant(row.raw_description, row.amount))
+    services.delete(actor, label)
+    return len(rows)
+
+
+def label_rows(label):
+    """The transactions that carry this label: its person's, still named by it."""
+    return Transaction.objects.filter(
+        user=label.user_id,
+        counterparty_hash=label.counterparty_hash,
+        merchant_key=merchant_key(label.label),
+    )
+
+
+def _labelled_rows(label, old, also):
+    """The person's rows a (new or renamed) label applies to: still on the default wording,
+    or on the old label; plus `also`, the row the user labelled from."""
+    names = set(PERSON_TRANSFER_MERCHANTS) | ({old} if old else set())
+    rows = list(
+        Transaction.objects.filter(
+            user=label.user_id,
+            counterparty_hash=label.counterparty_hash,
+            merchant_name__in=names,
+        )
+    )
+    if also is not None and all(row.pk != also.pk for row in rows):
+        rows.append(also)
+    return rows
+
+
+def fill_counterparty_hashes(actor, user):
+    """Sets the counterparty hash on rows saved before labels existed that still carry the
+    default e-transfer wording (`backfill_merchants` does every row). Returns how many."""
+    services.check_can_write(actor, user)
+    filled = 0
+    rows = Transaction.objects.filter(
+        user=user, counterparty_hash="", merchant_name__in=PERSON_TRANSFER_MERCHANTS
+    )
+    for row in rows:
+        chash = labels.counterparty_hash(row.raw_description)
+        if chash:
+            services.update(actor, row, counterparty_hash=chash)
+            filled += 1
+    return filled

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Label this person · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{{ transaction.get_absolute_url }}">← Back to the transaction</a></p>
+      <h1>Label this person</h1>
+    </div>
+  </header>
+  {% if can_label %}
+    <form method="post" class="card">
+      {% csrf_token %}
+      <p>The label replaces the merchant on every transfer to or from this person, past and future.{% if person_label %} It's {{ person_label.label }} now.{% endif %}</p>
+      {{ form.as_div }}
+      <div class="form-actions">
+        <button type="submit" class="primary">Save label</button>
+        <a href="{{ transaction.get_absolute_url }}">Cancel</a>
+      </div>
+    </form>
+  {% else %}
+    <div class="empty">
+      <p>Only an e-transfer or a transfer to or from a person can be labelled.</p>
+      <a class="button" href="{{ transaction.get_absolute_url }}">Back to the transaction</a>
+    </div>
+  {% endif %}
+{% endblock %}

@@ -25,7 +25,8 @@ imported dedupe (`transactions/dedupe.py`, merging a manual account into a Plaid
 (ExchangeRate, `core/fx.py`, the global `fx_rates` cron job, USD converted in budgets, charts
 and account pages), the net worth page (`banking/networth.py`, `/net-worth/`, net worth and
 allocation chart endpoints), PDF statements (`imports/parsers/pdf.py`, the `pdf_layout`
-command). Update each
+command), merchant cleanup v2 and e-transfer labels (MerchantLabel, `transactions/labels.py`,
+the Labels page under /labels/, the `backfill_merchants` command). Update each
 section as roadmap tasks land.
 
 ## Stack
@@ -81,6 +82,8 @@ apps/transactions/ built: Category (+ defaults copied to every new user by a pos
                    `seed_default_categories` for older users), Transaction, MerchantRule (learned
                    from recategorizing), manual transfers, rules.py (Categorizer: learned
                    rules, partial matches and built-in keyword rules with a confidence),
+                   MerchantLabel + labels.py (counterparty_hash, LabelBook) and label
+                   services, the `backfill_merchants` command, the Labels pages at /labels/,
                    dedupe.py (Plaid vs imported duplicates), pages
                    at /categories/ and /transactions/ (htmx row recategorize). Planned:
                    recurring detection
@@ -91,8 +94,9 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
                    unknown file, header blind index; pdf.py: PDF statements as lines of
                    cells, PDFLayout), the `pdf_layout` command (a statement's masked
                    structure), cleaning
-                   (identifier stripping, merchant cleanup, e-transfers and person-to-person
-                   transfers), intelligence (category suggestions, duplicates, transfer
+                   (identifier stripping, merchant cleanup v2, e-transfers and person-to-person
+                   transfers, counterparty extraction), legacy_cleaning (cleanup v1, frozen,
+                   for the backfill), intelligence (category suggestions, duplicates, transfer
                    matches), services (create into a group, confirm group, discard, undo,
                    purge, mappings), the `purge_stale_imports` cron job (cron.py), pages at
                    /imports/ and /imports/mappings/
@@ -197,7 +201,9 @@ out. Every amount carries a currency code (CAD or USD).
   `Transaction` (built: account, date, amount (negative is money out), currency copied from the
   account, merchant_name (cleaned, plaintext, no account numbers), merchant_key (casefolded,
   spaces collapsed, set on save), raw_description (enc, identifiers stripped before storing; empty
-  for manual rows), description_hash (blind index), category (null is uncategorized),
+  for manual rows), description_hash (blind index), counterparty_hash (built: blind index of an
+  e-transfer's or person-to-person transfer's counterparty name, purpose
+  `transaction.counterparty`; empty for other rows), category (null is uncategorized),
   category_source user|learned|rule|plaid|ai, confidence, kind expense|income|transfer|investment
   (follows the category's kind, or the sign when uncategorized), transfer_pair (one-to-one self,
   both halves point at each other), source manual|import|plaid, notes (enc),
@@ -209,8 +215,10 @@ out. Every amount carries a currency code (CAD or USD).
   `InvestmentTransaction.is_contribution`; one for imported or manual rows arrives with the
   contribution room task.
   `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
-  learned rules are stored: built-in keyword rules live in code, `transactions/rules.py`). `MerchantLabel` (user's label for an
-  e-transfer counterparty, e.g. "Rent", matched by a blind index of the name, never the name itself).
+  learned rules are stored: built-in keyword rules live in code, `transactions/rules.py`). `MerchantLabel` (built: the
+  user's label for an e-transfer counterparty, e.g. "Rent" (plaintext, 100 characters, no account
+  numbers), and counterparty_hash, the same blind index as `Transaction.counterparty_hash`, unique
+  per user; the person's name is never stored).
 - **imports**: `ImportGroup` (built: the files uploaded together and reviewed on one page; owner
   and timestamps only). `ImportBatch` (built: group, account, parser
   bmo_bank|bmo_credit_card|cibc_bank|cibc_credit_card|wealthsimple_cash|wealthsimple_investment|
@@ -539,10 +547,37 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   keep only transaction rows (date, description, amount) and drop headers and summaries before
   anything else, strip identifiers, clean the merchant, categorize, dedupe, then save `ImportRow`s.
   E-transfers get "E-transfer (sent/received)" as the merchant, so the counterparty's name stays
-  only in the encrypted raw description. Merchant cleanup (`cleaning.clean_merchant`) also drops
-  processor prefixes (SQ *, TST-, SP *, PAYPAL *, PP*, FS *), store numbers, a trailing city from
-  a fixed list, province code or "(REFUND)"-style marker, and turns all-caps names into title
-  case (known acronyms such as ATM stay). A file whose SHA-256 matches an earlier import (any
+  only in the encrypted raw description. Merchant cleanup (`cleaning.clean_merchant`, v2) also
+  drops a "BILL PAYMENT" prefix, processor prefixes (SQ *, TST-, SP *, PAYPAL *, PP*, FS *),
+  store numbers, reference/confirmation/order codes (the word and a code with a digit), payee
+  account numbers ("ACCT 123456789", "A/C XXXX1234"), masked numbers ("******1234"), phone
+  numbers, long digit strings, a trailing city from a fixed list or city code (TOR, MTL, VAN...),
+  province code or "(REFUND)"-style marker, and turns all-caps names into title case (known
+  acronyms such as ATM stay): "TST-PIZZA NOVA 1234 TOR" is "Pizza Nova". `strip_identifiers`
+  (stored bank text too) also drops digit groups of 5+ digits split by spaces or dashes
+  ("12-3456", "416 555 0199"), except dates. `cleaning.clean_name` gives Plaid's merchant names
+  the same noise stripping.
+  E-transfer labels (`transactions/labels.py`, writes in `transactions.services`):
+  `cleaning.counterparty` finds the name after the e-transfer words (or after "Received
+  from"/"Sent to", or before the e-transfer words), drops bank codes, words with digits and
+  filler words (INTERAC, SENT, TO, AUTODEPOSIT...) and casefolds it; `labels.counterparty_hash`
+  is its blind index, stored on every transaction (imports, syncs, synced updates, merges).
+  "Label this person" on an e-transfer's page (`TransactionLabel`, POST
+  `/transactions/<pk>/label/`) calls `set_label`: it fills the hash on older rows still on the
+  default wording (`fill_counterparty_hashes`), creates the `MerchantLabel` (or renames the
+  person's label) and sets the merchant of that person's rows on the default wording ("E-transfer
+  (sent/received)", "Transfer (sent/received)") plus the row labelled from; a merchant the user
+  typed stays. New rows take it through `LabelBook` (once per import or sync page, before
+  categorization, so a rule learned for "Rent" categorizes them) and
+  `create_imported_transaction` (a label set while a file waited for review). The Labels page
+  (`/labels/`, Planning) lists each label with the rows that carry it (`label_rows`: the
+  person's hash and the label as merchant); rename (`rename_label`) renames those rows and
+  copies the old name's learned rule to the new one; delete (`delete_label`) puts the default
+  wording back from the bank text. `manage.py backfill_merchants [--dry-run] [--email]`
+  brings saved imported and synced rows up to v2 in one transaction per user: re-strips the
+  stored bank text (and its hash), fills counterparty hashes, rewrites the merchant only while it
+  equals what `legacy_cleaning.clean_merchant` (cleanup v1, frozen) makes from the stored text,
+  applies labels, copies learned rules to new names, and prints counts only; idempotent. A file whose SHA-256 matches an earlier import (any
   account) is flagged. The user reviews, then confirms (rows become Transactions) or discards. Undo
   deletes a batch's transactions. Unknown layouts go to the column-mapping screen, never to an LLM.
   Column mappings (`parsers/mapped.py`): `parsers.parse(data, mappings=...)` tries the built-in
@@ -625,8 +660,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   restarts once from `pagination_cursor`. A page that fails validation is rolled back whole and
   reported. Added rows: Plaid's sign is flipped, rows for unmapped accounts or another currency
   are skipped and counted, the description goes through `strip_identifiers`, the merchant is
-  Plaid's `merchant_name` with identifiers stripped (else `clean_merchant`), and e-transfers or
-  transfers between people get "E-transfer (sent/received)". Categories
+  Plaid's `merchant_name` through `clean_name` (else `clean_merchant`), and e-transfers or
+  transfers between people get the user's label for that person or "E-transfer
+  (sent/received)". Categories
   (`plaid_sync/categories.py`): an exact learned rule, then Plaid's category mapped to a default
   category name (source plaid; VERY_HIGH 0.95, HIGH 0.85, MEDIUM 0.70, LOW 0.50; income needs
   money in; nothing if the default was renamed, archived or changed kind; an e-transfer is never

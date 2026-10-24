@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 
 from apps.core.validators import ACCOUNT_NUMBER_SHAPE
-from apps.imports.cleaning import clean_merchant, strip_identifiers
+from apps.imports.cleaning import clean_merchant, clean_name, counterparty, strip_identifiers
 
 
 @pytest.mark.parametrize(
@@ -15,6 +15,10 @@ from apps.imports.cleaning import clean_merchant, strip_identifiers
         ("TRANSIT 00012 INST 001", "TRANSIT INST 001"),
         ("LOBLAWS 1234 TORONTO", "LOBLAWS 1234 TORONTO"),
         ("REF 1234 5678 9012", "REF"),
+        ("ENBRIDGE ACCT 12-3456", "ENBRIDGE ACCT"),
+        ("CALL 416-555-0199 OR 416 555 0199", "CALL OR"),
+        ("GIC 1234567890 2027", "GIC 2027"),
+        ("PAID 2026-10-03 STORE 12", "PAID 2026-10-03 STORE 12"),
     ],
 )
 def test_strip_identifiers(text, expected):
@@ -31,7 +35,7 @@ def test_stripped_text_never_matches_the_account_number_shape():
     [
         ("[DN]PIZZA NOVA #123", "-45.67", "Pizza Nova"),
         ("PIZZA NOVA # 123 TORONTO ON", "-45.67", "Pizza Nova"),
-        ("[PR]BILL PAYMENT ROGERS, ACCT 123456789", "-89.99", "Bill Payment Rogers, Acct"),
+        ("[PR]BILL PAYMENT ROGERS, ACCT 123456789", "-89.99", "Rogers"),
         ("[CW] INTERAC E-TRANSFER SENT JANE EXAMPLE", "-1500", "E-transfer (sent)"),
         ("[DS]INTERAC ETRNSFR RECEIVED JOHN SAMPLE", "250", "E-transfer (received)"),
         ("E TRANSFER AUTODEPOSIT J SAMPLE", "250", "E-transfer (received)"),
@@ -93,3 +97,62 @@ def test_basic_merchant_normalization(description, expected):
 @pytest.mark.parametrize("description", ["TORONTO ON", "ON", "1234"])
 def test_normalization_keeps_at_least_one_word(description):
     assert clean_merchant(description, Decimal("-1")) not in ("", "Unknown")
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("TST-PIZZA NOVA 1234 TOR", "Pizza Nova"),
+        ("SQ *BLUE BOTTLE 0042 VAN", "Blue Bottle"),
+        ("[PR]BILL PAYMENT ROGERS, ACCT 123456789", "Rogers"),
+        ("BILL PAYMENT ENBRIDGE GAS ACCT # 12-3456", "Enbridge Gas"),
+        ("BELL CANADA A/C XXXX1234", "Bell Canada"),
+        ("ROGERS ******1234", "Rogers"),
+        ("Internet Banking INTERNET BILL PAY 000000123456 ROGERS", "Rogers"),
+        ("NETFLIX.COM REF#A1B2C3", "Netflix.com"),
+        ("HYDRO ONE CONF: 88A7 TORONTO ON", "Hydro One"),
+        ("AMAZON.CA ORDER 702-1234567 (416) 555-0199", "Amazon.ca"),
+        ("UBER EATS 1-800-555-0199", "Uber Eats"),
+        ("CINEPLEX 12 3456 789", "Cineplex"),
+        ("PIZZA NOVA REF", "Pizza Nova"),
+        ("MAIL ORDER PHARMACY", "Mail Order Pharmacy"),
+        ("ACCOUNT FEE", "Account Fee"),
+        ("407 ETR", "407 Etr"),
+    ],
+)
+def test_cleanup_v2(description, expected):
+    assert clean_merchant(description, Decimal("-1")) == expected
+
+
+def test_cleaned_merchants_pass_the_account_number_check():
+    for text in ["SHOP 12-345-678 TOR", "A 4500 1234 5678 9012", "PAY 416.555.0199"]:
+        assert not ACCOUNT_NUMBER_SHAPE.search(clean_merchant(text, Decimal("-1")))
+
+
+def test_plaid_names_lose_noise():
+    assert clean_name("Rogers Acct 123456789") == "Rogers"
+    assert clean_name("Uber 1-800-555-0199") == "Uber"
+    assert clean_name(None) == ""
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "[CW] INTERAC E-TRANSFER SENT JANE EXAMPLE",
+        "[DS]INTERAC ETRNSFR RECEIVED JANE EXAMPLE",
+        "Internet Banking E-TRANSFER Jane Example",
+        "Interac e-Transfer to Jane Example",
+        "Interac e-Transfer from Jane Example",
+        "Received from Jane Example",
+        "Sent to Jane Example",
+        "INTERAC E-TRANSFER JANE EXAMPLE CA8Nd7f2",
+        "JANE EXAMPLE E-TRANSFER",
+    ],
+)
+def test_counterparty_is_the_same_across_wordings(description):
+    assert counterparty(description) == "jane example"
+
+
+@pytest.mark.parametrize("description", ["INTERAC E-TFR", "PIZZA NOVA", "", "E-TRANSFER 12345"])
+def test_no_counterparty(description):
+    assert counterparty(description) == ""

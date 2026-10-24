@@ -501,3 +501,22 @@ templates/imports/import_list.html, requirements.txt, requirements-dev.txt
 Next: Run `manage.py pdf_layout` on one statement of each kind (BMO chequing and Mastercard,
 CIBC chequing and Visa, Wealthsimple) and paste the output so the reader can be tuned. Next
 task: Merchant cleanup v2 (Milestone 3 task 2).
+
+## 2026-10-24: Merchant cleanup v2 and e-transfer labels
+Changed: Cleanup v2 ("TST-PIZZA NOVA 1234 TOR" is "Pizza Nova"; reference codes, payee account,
+masked and phone numbers, long digit strings and "BILL PAYMENT" dropped; Plaid names stripped
+too). Stored bank text also loses 5+ digit groups split by spaces or dashes. Your label design:
+"Label this person" on an e-transfer's page stores a `MerchantLabel` (blind index of the
+counterparty plus the label), relabels that person's rows sent and received (Wealthsimple
+transfers too) and future imports and syncs; Labels page under Planning to rename or delete.
+New `Transaction.counterparty_hash` (migration 0004, no data migration). `manage.py
+backfill_merchants [--dry-run] [--email]` rewrites only merchants that still equal the frozen v1
+output, fills hashes, applies labels, copies rules. 1324 tests pass, ruff clean, preflight OK.
+Chromium (light, dark/mobile): detail form, Labels, rename and delete pages, no CSP violations
+or page errors. Built under auto-continue; choices in decisions.md.
+Files: apps/imports/ (cleaning, legacy_cleaning, services), apps/transactions/ (models,
+labels, services, forms, views, urls, migration 0004, backfill_merchants, tests), apps/plaid_sync/sync.py,
+apps/core/navigation.py, templates/transactions/ (detail, label pages), tests/test_cross_user_access.py
+Next: Counterparty extraction is built on fake fixture wording and may need tuning against real
+statements. Run `backfill_merchants --dry-run` then `backfill_merchants` on existing data. Next
+task: Redaction scanner (Milestone 3 task 3).
