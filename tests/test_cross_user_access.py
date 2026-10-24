@@ -156,7 +156,10 @@ CASES: dict[str, Case] = {
 
 # Routes with no owned object in the URL, and why.
 EXEMPT_ROUTES = {
-    "home": "renders a page with no user data",
+    "home": "dashboard of request.user's numbers only (apps/insights/tests/test_views.py)",
+    "chart_category_breakdown": "request.user's numbers only (insights/tests/test_views.py)",
+    "chart_spending_over_time": "request.user's numbers only (insights/tests/test_views.py)",
+    "chart_income_expenses": "request.user's numbers only (insights/tests/test_views.py)",
     "accept_invite": "public; takes an invite code, not an owned object",
     "cron_daily": "CRON_SECRET only, no session or owned object (apps/core/tests/test_cron.py)",
     "account_list": "lists request.user's accounts only (apps/banking/tests/test_views.py)",

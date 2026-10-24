@@ -3,16 +3,11 @@ import hmac
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import render
 from django.views.decorators.http import require_GET
 
 from . import cron
 from .forms import OwnedModelForm
 from .timebudget import TimeBudget
-
-
-def home(request):
-    return render(request, "core/home.html")
 
 
 def has_cron_secret(request):
