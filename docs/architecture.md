@@ -308,4 +308,5 @@ Planned patterns get an example file path once they're built.
 
 ## Project skills
 <!-- Procedures saved as skills in .claude/skills/. Name and one line each. -->
-None yet.
+- `browser-check`: run the dev server, sign in a test user, drive changed pages in Chromium and
+  report CSP violations, console errors and page errors (for UI changes in /build step 4).
