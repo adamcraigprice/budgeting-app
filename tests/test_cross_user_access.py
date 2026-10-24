@@ -160,6 +160,7 @@ CASES: dict[str, Case] = {
     "account_detail": Case(make_account),
     "account_update": Case(make_account, post_data=ACCOUNT_POST),
     "account_archive": Case(make_account),
+    "account_merge": Case(make_account),
     # apps/banking/tests/test_views.py also checks no balance was added.
     "balance_create": Case(make_account, post_data={"date": "2026-10-02", "balance": "1"}),
     "balance_delete": Case(make_balance),

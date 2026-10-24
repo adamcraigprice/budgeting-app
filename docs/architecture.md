@@ -20,7 +20,8 @@ load accounts and disconnect), transactions sync (cursor sync, Sync now, sync-if
 dashboard), balances and investments (Plaid balance snapshots, Security, HoldingSnapshot,
 InvestmentTransaction, holdings and investment activity on the account page), webhooks and the
 Plaid cron job (verified `/plaid/webhook/`, WebhookEvent, the `plaid_sync` daily job), the
-reconnect banner (Link update mode at `/plaid/items/<pk>/reconnect/`, a banner on every page). Update each
+reconnect banner (Link update mode at `/plaid/items/<pk>/reconnect/`, a banner on every page), Plaid vs
+imported dedupe (`transactions/dedupe.py`, merging a manual account into a Plaid one). Update each
 section as roadmap tasks land.
 
 ## Stack
@@ -68,12 +69,14 @@ apps/users/        custom User, Invite + services, allauth adapters (invite-only
 apps/banking/      built: Account, BalanceSnapshot, Security, HoldingSnapshot,
                    InvestmentTransaction, services (accounts, balances, save_security,
                    replace_holdings, save_investment_transaction), account pages at /banking/
-                   (holdings and investment activity on investment accounts).
+                   (holdings and investment activity on investment accounts), merge
+                   (a manual account into a Plaid account, `/banking/accounts/<pk>/merge/`).
                    Planned: net worth, contribution room
 apps/transactions/ built: Category (+ defaults copied to every new user by a post_save signal,
                    `seed_default_categories` for older users), Transaction, MerchantRule (learned
                    from recategorizing), manual transfers, rules.py (Categorizer: learned
-                   rules, partial matches and built-in keyword rules with a confidence), pages
+                   rules, partial matches and built-in keyword rules with a confidence),
+                   dedupe.py (Plaid vs imported duplicates), pages
                    at /categories/ and /transactions/ (htmx row recategorize). Planned:
                    recurring detection
 apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout for files with
@@ -192,7 +195,8 @@ out. Every amount carries a currency code (CAD or USD).
   `import_batch` (built: FK, cascade, so undo and batch deletion remove imported rows),
   `plaid_transaction_id` (built: Plaid's ID for a synced row, unique per account when set; a
   pending row takes its posted ID) and `pending` (built: the bank hasn't posted it yet; pending
-  rows count in budgets and charts). Contributions from Plaid investment accounts are
+  rows count in budgets and charts). An imported row merged with its Plaid duplicate becomes
+  source plaid with no `import_batch`. Contributions from Plaid investment accounts are
   `InvestmentTransaction.is_contribution`; one for imported or manual rows arrives with the
   contribution room task.
   `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
@@ -478,6 +482,22 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   then deletes the rows, since deleting one file's rows clears the others' matches. Discarding a
   file gives rows matched with it their usual suggestion back (`release_transfer_matches`).
   Wealthsimple investment buys and sells are skipped until holdings land.
+  Plaid vs imported duplicates (`transactions/dedupe.py`): `matches(left, right)` pairs rows of
+  one account with the same amount, at most `DUPLICATE_DAYS` (3) apart and a similar merchant
+  (`similarity`: same bank text or merchant key, else a shared distinctive word of 4+ letters
+  or a difflib ratio of 0.6, both ignoring `GENERIC_WORDS`), ranked most similar then closest;
+  each must be the other's best, a tie between different rows matches nothing and alike rows
+  (same date, merchant and text) pair off. `flag_duplicates` runs it after the exact rule
+  against the account's Plaid rows (window padded by 3 days), so the review shows "Already
+  synced from Plaid". `transactions.services.merge_duplicate(actor, synced, imported)` keeps
+  the imported row (it takes the Plaid ID, date, pending flag and bank text, becomes source
+  plaid and leaves its batch, so undo keeps it) unless only the synced row has the user's
+  category, notes or a transfer link. Merging accounts (`banking/merge.py`,
+  `AccountMerge` at `/banking/accounts/<pk>/merge/`, a button on manual accounts that have a
+  same-currency Plaid account): `merge_into_plaid` moves transactions
+  (`move_transactions`, unlinking transfers between the two), import batches and balances
+  (dropping one on a date the Plaid account has), merges matched imported rows, archives the
+  manual account, all in one transaction; refused while files wait for review.
   Tests: `apps/imports/tests/` (fake files for every layout in `fixtures/`). The pipeline is: detect bank and layout,
   keep only transaction rows (date, description, amount) and drop headers and summaries before
   anything else, strip identifiers, clean the merchant, categorize, dedupe, then save `ImportRow`s.
@@ -551,7 +571,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   (`Categorizer.exact`/`inexact`). A posted row whose `pending_transaction_id` is stored updates
   that row in place (`update_synced_transaction`: ID, pending, date, amount, description), keeping
   the user's merchant, category and notes; modified rows do the same; removed rows go through
-  `delete_imported_transaction`. A moved transfer half is unlinked. Transfers: a new row is
+  `delete_imported_transaction`. A moved transfer half is unlinked. After added and modified
+  rows, each new row that `dedupe.matches` pairs with an imported row in its account (every
+  synced row in the window takes part, so an older synced duplicate blocks it) is merged into
+  it (`merge_duplicate`; counted as merged, not added). Transfers: a new row is
   linked (`mark_transfer(..., source=rule)`) to an unpaired opposite amount in another account
   within 5 days only when one of the two looks like a transfer (Plaid's TRANSFER_IN/OUT or
   credit card payment, or a transfer category), neither is settled, and each is the other's one

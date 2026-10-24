@@ -293,6 +293,62 @@ def update_synced_transaction(
     return services.update(actor, transaction, **fields)
 
 
+@db_transaction.atomic
+def merge_duplicate(actor, synced, imported):
+    """One movement read from both Plaid and a statement becomes one row (see dedupe.py).
+    The imported row usually stays and takes over the synced row's Plaid ID, date, pending
+    flag and bank text, so Plaid's later changes reach it; it becomes a Plaid row that undoing
+    its import no longer removes. Only when the synced row alone carries something the user
+    gave it (their category, notes or a transfer link) does it stay instead. Returns the row
+    kept."""
+    synced = Transaction.objects.get(pk=synced.pk)
+    imported = Transaction.objects.get(pk=imported.pk)
+    services.check_can_write(actor, imported.user)
+    if _has_user_input(synced) and not _has_user_input(imported):
+        delete_imported_transaction(actor, imported)
+        return synced
+    fields = {
+        "plaid_transaction_id": synced.plaid_transaction_id,
+        "date": synced.date,
+        "pending": synced.pending,
+        "raw_description": synced.raw_description,
+        "description_hash": synced.description_hash,
+        "source": TransactionSource.PLAID,
+        "import_batch": None,
+    }
+    # The Plaid ID is unique per account, so the synced row goes first.
+    delete_imported_transaction(actor, synced)
+    return services.update(actor, imported, **fields)
+
+
+def _has_user_input(transaction):
+    return bool(
+        transaction.category_source == CategorySource.USER
+        or transaction.notes
+        or transaction.transfer_pair_id
+    )
+
+
+@db_transaction.atomic
+def move_transactions(actor, source, target):
+    """Moves every transaction from account `source` to `target` (merging a manual account into
+    a Plaid one). A transfer whose two halves would end up in the same account is unlinked.
+    Returns the moved transactions."""
+    services.check_can_write(actor, source.user)
+    services.check_can_write(actor, target.user)
+    moved = list(Transaction.objects.filter(account=source))
+    for transaction in moved:
+        pair_account = (
+            Transaction.objects.filter(pk=transaction.transfer_pair_id)
+            .values_list("account", flat=True)
+            .first()
+        )
+        if pair_account == target.pk:
+            _unlink(actor, transaction)
+        services.update(actor, transaction, account=target)
+    return moved
+
+
 def description_hash(raw_description):
     """Blind index of the stripped bank text, for dedupe and e-transfer labels."""
     if not raw_description:

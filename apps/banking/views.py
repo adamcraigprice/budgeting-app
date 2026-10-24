@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.shortcuts import redirect
+from django.template.defaultfilters import pluralize
 from django.utils import timezone
 from django.views.generic import DeleteView, DetailView, FormView, ListView, UpdateView
 from django.views.generic.detail import SingleObjectMixin
@@ -10,8 +11,8 @@ from django.views.generic.detail import SingleObjectMixin
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 
-from . import services
-from .forms import AccountForm, BalanceForm, NewAccountForm
+from . import merge, services
+from .forms import AccountForm, BalanceForm, MergeForm, NewAccountForm
 from .models import (
     INVESTMENT_GROUPS,
     Account,
@@ -77,6 +78,7 @@ class AccountDetail(OwnedObjectMixin, DetailView):
         context["balances"] = account.balances.all()
         context["balance_form"] = BalanceForm()
         context["is_investment"] = account.group in INVESTMENT_GROUPS
+        context["can_merge"] = not account.archived and merge.merge_targets(account).exists()
         context.update(holdings_summary(account))
         context["investment_transactions"] = account.investment_transactions.select_related(
             "security"
@@ -144,6 +146,36 @@ class AccountArchive(OwnedObjectMixin, DetailView):
         verb = "Archived" if account.archived else "Restored"
         messages.success(request, f"{verb} {account.name}.")
         return redirect("account_list") if account.archived else redirect(account)
+
+
+class AccountMerge(OwnedObjectMixin, SingleObjectMixin, FormView):
+    """GET explains and picks the Plaid account, POST merges this manual account into it."""
+
+    model = Account
+    form_class = MergeForm
+    template_name = "banking/account_merge.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "targets": merge.merge_targets(self.object)}
+
+    def form_valid(self, form):
+        target = form.cleaned_data["target"]
+        try:
+            result = merge.merge_into_plaid(Actor.for_user(self.request.user), self.object, target)
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(
+            self.request,
+            f"Moved {result.moved} transaction{pluralize(result.moved)} into {target.name}"
+            f" ({result.merged} matched rows Plaid had synced and became one)."
+            f" {self.object.name} is archived.",
+        )
+        return redirect(target)
 
 
 class BalanceCreate(OwnedObjectMixin, SingleObjectMixin, FormView):
