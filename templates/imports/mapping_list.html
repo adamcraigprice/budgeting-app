@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Column mappings · Budget{% endblock %}
+
+{% block content %}
+  <p><a href="{% url 'import_list' %}">All imports</a></p>
+  <h1>Column mappings</h1>
+  <p>How files in layouts we don't recognise are read. One is saved when you map a file's columns on upload, and later files in that layout are read the same way.</p>
+
+  {% if object_list %}
+    <table>
+      <thead>
+        <tr><th>Columns</th><th>Date</th><th>Description</th><th>Amounts</th><th>Saved</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for mapping in object_list %}
+          <tr>
+            <td>{{ mapping }}{% if not mapping.has_header %} <small>(no header row)</small>{% endif %}</td>
+            <td>{{ mapping.column_name_of_date }} ({{ mapping.get_date_format_display }})</td>
+            <td>{{ mapping.column_name_of_description }}</td>
+            <td>{{ mapping.amount_summary }}</td>
+            <td>{{ mapping.created_at|date:"Y-m-d" }}</td>
+            <td><a href="{% url 'column_mapping_update' mapping.pk %}">Edit</a> · <a href="{% url 'column_mapping_delete' mapping.pk %}">Delete</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>No column mappings yet.</p>
+  {% endif %}
+{% endblock %}

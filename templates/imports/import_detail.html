@@ -11,6 +11,10 @@
     · {{ batch.get_status_display }}
   </p>
 
+  {% if batch.mapping %}
+    <p>Read with <a href="{{ batch.mapping.get_absolute_url }}">your column mapping</a>.</p>
+  {% endif %}
+
   {% if earlier_imports %}
     <div role="alert">
       <p>You've uploaded this exact file before:</p>

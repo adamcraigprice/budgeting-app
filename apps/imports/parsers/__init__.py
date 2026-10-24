@@ -3,7 +3,8 @@
 Lines before the header (BMO's "valid as of" line) and lines that aren't transactions (blank
 lines, summaries, totals, investment trades) are dropped here, before anything else sees them.
 Layouts with a header row are found by that header; headerless ones (CIBC) by the shape of the
-file's first line.
+file's first line. The user's own column mappings (mapped.py) are tried after the built-in
+layouts, and a file nothing recognises raises UnknownLayout with a preview to map it from.
 """
 
 import csv
@@ -15,6 +16,7 @@ from django.core.exceptions import ValidationError
 from .base import CSVLayout, DebitCreditLayout, ParsedRow
 from .bmo import BMO_BANK, BMO_CREDIT_CARD
 from .cibc import CIBC_BANK, CIBC_CREDIT_CARD
+from .mapped import MappedLayout, preview
 from .wealthsimple import WEALTHSIMPLE_CASH, WEALTHSIMPLE_INVESTMENT
 
 LAYOUTS = [
@@ -28,6 +30,9 @@ LAYOUTS = [
 BY_NAME = {layout.name: layout for layout in LAYOUTS}
 
 SUPPORTED = "BMO, CIBC and Wealthsimple CSV exports"
+UNRECOGNISED = (
+    f"This file isn't a statement layout we recognise yet. Supported so far: {SUPPORTED}."
+)
 
 # The header has to appear within this many lines.
 HEADER_SEARCH_LINES = 20
@@ -35,9 +40,25 @@ HEADER_SEARCH_LINES = 20
 MAX_ROWS = 3000
 
 
+class UnknownLayout(ValidationError):
+    """No layout recognises the file, but it can be mapped: `preview` has its columns."""
+
+    def __init__(self, preview):
+        super().__init__(
+            "This file isn't a statement layout we recognise yet. Tell us which column is which "
+            "and it will be read that way from now on."
+        )
+        self.preview = preview
+
+
+class NoRows(ValidationError):
+    def __init__(self):
+        super().__init__("This file has no transactions in it.")
+
+
 @dataclass
 class ParseResult:
-    layout: CSVLayout | DebitCreditLayout
+    layout: CSVLayout | DebitCreditLayout | MappedLayout
     rows: list[ParsedRow]
     skipped: int  # lines after the header that weren't transactions
 
@@ -49,18 +70,26 @@ def decode(data):
         return data.decode("cp1252", errors="replace")
 
 
-def parse(data):
-    """Detects the layout and returns its rows; raises ValidationError when it can't."""
+def lines(data):
+    return csv.reader(io.StringIO(decode(data)))
+
+
+def parse(data, mappings=(), layouts=None):
+    """Detects the layout and returns its rows; raises ValidationError when it can't (an
+    UnknownLayout when the file could be mapped). `mappings` are the user's ColumnMappings, tried
+    after the built-in layouts; `layouts` replaces both (reading a file with a new mapping)."""
+    if layouts is None:
+        layouts = LAYOUTS + [MappedLayout.from_mapping(mapping) for mapping in mappings]
     layout, rows, skipped, first_line = None, [], 0, True
     try:
-        for line_number, cells in enumerate(csv.reader(io.StringIO(decode(data)))):
+        for line_number, cells in enumerate(lines(data)):
             blank = not any(cell.strip() for cell in cells)
             if layout is None:
                 if line_number >= HEADER_SEARCH_LINES:
                     break
                 if blank:
                     continue
-                layout = detect(cells, first_line)
+                layout = detect(cells, first_line, layouts)
                 first_line = False
                 if layout is None or layout.has_header:
                     continue
@@ -77,20 +106,26 @@ def parse(data):
                     "Export a shorter date range and import it in parts."
                 )
     except csv.Error:
-        layout = None
+        raise ValidationError(UNRECOGNISED) from None
     if layout is None:
-        raise ValidationError(
-            f"This file isn't a statement layout we recognise yet. Supported so far: {SUPPORTED}."
-        )
+        raise UnknownLayout(preview_of(data))
     if not rows:
-        raise ValidationError("This file has no transactions in it.")
+        raise NoRows()
     return ParseResult(layout=layout, rows=rows, skipped=skipped)
 
 
-def detect(cells, first_line):
+def preview_of(data):
+    """The Preview a mapping is made from; a ValidationError when the file can't be mapped."""
+    try:
+        return preview(lines(data))
+    except csv.Error:
+        raise ValidationError(UNRECOGNISED) from None
+
+
+def detect(cells, first_line, layouts=LAYOUTS):
     """The layout whose header this line is, or, for the file's first line only, the headerless
     layout it's a row of."""
-    for layout in LAYOUTS:
+    for layout in layouts:
         if (layout.has_header or first_line) and layout.matches(cells):
             return layout
     return None
