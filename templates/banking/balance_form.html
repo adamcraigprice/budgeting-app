@@ -3,11 +3,18 @@
 {% block title %}Update balance · Budget{% endblock %}
 
 {% block content %}
-  <h1>Update the balance of {{ account.name }}</h1>
-  <form method="post">
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{{ account.get_absolute_url }}">← {{ account.name }}</a></p>
+      <h1>Update the balance of {{ account.name }}</h1>
+    </div>
+  </header>
+  <form method="post" class="card">
     {% csrf_token %}
     {{ form.as_div }}
-    <button type="submit">Save balance</button>
+    <div class="form-actions">
+      <button type="submit" class="primary">Save balance</button>
+      <a href="{{ account.get_absolute_url }}">Cancel</a>
+    </div>
   </form>
-  <p><a href="{{ account.get_absolute_url }}">Cancel</a></p>
 {% endblock %}

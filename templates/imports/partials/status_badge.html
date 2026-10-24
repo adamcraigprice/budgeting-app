@@ -1,0 +1,1 @@
+<span class="badge{% if batch.status == "committed" %} success{% elif batch.status == "parsed" %} warning{% endif %}">{{ batch.get_status_display }}</span>

@@ -4,10 +4,24 @@
 {% block title %}{{ transaction.merchant_name }} · Budget{% endblock %}
 
 {% block content %}
-  <p><a href="{% url 'transaction_list' %}">All transactions</a></p>
-  <h1>{{ transaction.merchant_name }}</h1>
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'transaction_list' %}">← All transactions</a></p>
+      <h1>{{ transaction.merchant_name }}</h1>
+    </div>
+    <div class="actions">
+      <a class="button" href="{% url 'transaction_update' transaction.pk %}">Edit</a>
+      {% if transaction.kind == "transfer" %}
+        <a class="button" href="{% url 'transaction_transfer' transaction.pk %}">{% if transaction.transfer_pair_id %}Change linked half{% else %}Link its other half{% endif %}</a>
+        <a class="button" href="{% url 'transaction_unmark_transfer' transaction.pk %}">Not a transfer</a>
+      {% else %}
+        <a class="button" href="{% url 'transaction_transfer' transaction.pk %}">Mark as a transfer</a>
+      {% endif %}
+      {% if transaction.is_editable_in_full %}<a class="button" href="{% url 'transaction_delete' transaction.pk %}">Delete</a>{% endif %}
+    </div>
+  </header>
 
-  <dl>
+  <dl class="details">
     <dt>Date</dt><dd>{{ transaction.date }}</dd>
     <dt>Amount</dt><dd>{{ transaction.amount|money }} {{ transaction.currency }} ({% if transaction.amount < 0 %}money out{% else %}money in{% endif %})</dd>
     <dt>Account</dt><dd><a href="{{ transaction.account.get_absolute_url }}">{{ transaction.account }}</a></dd>
@@ -17,7 +31,7 @@
       {% if transaction.category_source == "user" %}<small>(set by you)</small>
       {% elif transaction.category_source == "learned" %}<small>(from your earlier choice for this merchant)</small>
       {% elif transaction.category_source %}<small>({{ transaction.get_category_source_display }})</small>{% endif %}
-      <a href="{% url 'transaction_recategorize' transaction.pk %}">Change</a>
+      · <a href="{% url 'transaction_recategorize' transaction.pk %}">Change</a>
     </dd>
     <dt>Counts as</dt><dd>{{ transaction.get_kind_display }}</dd>
     {% if transaction.transfer_pair %}
@@ -30,17 +44,6 @@
   </dl>
 
   {% if similar_count %}
-    <p><a href="{% url 'transaction_apply_category' transaction.pk %}">Move {{ similar_count }} other transaction{{ similar_count|pluralize }} from {{ transaction.merchant_name }} to {{ transaction.category }}</a></p>
+    <p><a class="button" href="{% url 'transaction_apply_category' transaction.pk %}">Move {{ similar_count }} other transaction{{ similar_count|pluralize }} from {{ transaction.merchant_name }} to {{ transaction.category }}</a></p>
   {% endif %}
-
-  <p>
-    <a href="{% url 'transaction_update' transaction.pk %}">Edit</a>
-    {% if transaction.kind == "transfer" %}
-      <a href="{% url 'transaction_transfer' transaction.pk %}">{% if transaction.transfer_pair_id %}Change linked half{% else %}Link its other half{% endif %}</a>
-      <a href="{% url 'transaction_unmark_transfer' transaction.pk %}">Not a transfer</a>
-    {% else %}
-      <a href="{% url 'transaction_transfer' transaction.pk %}">Mark as a transfer</a>
-    {% endif %}
-    {% if transaction.is_editable_in_full %}<a href="{% url 'transaction_delete' transaction.pk %}">Delete</a>{% endif %}
-  </p>
 {% endblock %}

@@ -2,10 +2,12 @@ import hmac
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
-from django.http import HttpResponse, JsonResponse
-from django.views.decorators.http import require_GET
+from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.shortcuts import redirect
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_GET, require_POST
 
-from . import cron
+from . import cron, navigation
 from .forms import OwnedModelForm
 from .timebudget import TimeBudget
 
@@ -28,6 +30,33 @@ def cron_daily(request):
         return HttpResponse(status=401)
     result = cron.run_daily(TimeBudget(settings.CRON_TIME_BUDGET_SECONDS))
     return JsonResponse(result.as_dict())
+
+
+@require_POST
+def set_theme(request):
+    """The account menu's System/Light/Dark buttons. The choice lives in a cookie, so base.html
+    sets `data-theme` before anything draws (no flash, no inline script), and it works without JS.
+    "system" deletes the cookie. Goes back to `next` when it's one of our own URLs."""
+    theme = request.POST.get("theme")
+    if theme not in navigation.THEMES:
+        return HttpResponseBadRequest()
+    next_url = request.POST.get("next", "")
+    safe = url_has_allowed_host_and_scheme(
+        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    )
+    response = redirect(next_url if safe else "home")
+    if theme == "system":
+        response.delete_cookie(navigation.THEME_COOKIE, samesite="Lax")
+    else:
+        response.set_cookie(
+            navigation.THEME_COOKIE,
+            theme,
+            max_age=60 * 60 * 24 * 365,
+            secure=settings.SESSION_COOKIE_SECURE,
+            httponly=True,
+            samesite="Lax",
+        )
+    return response
 
 
 class OwnedObjectMixin:

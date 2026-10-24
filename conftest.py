@@ -20,3 +20,14 @@ def alice(db):
 @pytest.fixture
 def bob(db):
     return User.objects.create_user("bob@example.com", "x-password-123")
+
+
+@pytest.fixture(autouse=True)
+def _no_plaid_network(monkeypatch):
+    """No test reaches Plaid. Tests that need answers fake `client.validate`/`remove_item`
+    (apps/plaid_sync/tests/conftest.py) or `client._api` itself (test_client.py)."""
+
+    def refuse(environment):
+        raise AssertionError("A test tried to reach Plaid.")
+
+    monkeypatch.setattr("apps.plaid_sync.client._api", refuse)

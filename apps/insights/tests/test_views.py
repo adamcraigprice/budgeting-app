@@ -48,7 +48,7 @@ class TestDashboard:
         html = response.content.decode()
         assert "October 2026" in html
         assert "Spent $30.00 in October 2026." in html
-        assert "<td>$2,000.00</td>" in html  # income table
+        assert '<td class="num">$2,000.00</td>' in html  # income table
         assert 'src="/static/js/charts.js"' in html
         assert f'data-url="{reverse("chart_category_breakdown")}?month=2026-10"' in html
         assert "?month=2026-09" in html and "?month=2026-11" in html
@@ -69,7 +69,7 @@ class TestDashboard:
     def test_net_below_zero_shows_a_minus(self, signed_in, category, txn):
         txn("-80.00", category("Dining"))
         html = signed_in.get(reverse("home"), {"month": "2026-10"}).content.decode()
-        assert "<td>−$80.00</td>" in html
+        assert '<td class="num">−$80.00</td>' in html
 
     def test_usd_rows_are_named(self, signed_in, category, txn, usd):
         txn("-30.00", category("Dining"), account=usd)

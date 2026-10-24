@@ -8,6 +8,7 @@ from apps.users import views as user_views
 urlpatterns = [
     path("", insight_views.Dashboard.as_view(), name="home"),
     path("cron/daily/", core_views.cron_daily, name="cron_daily"),
+    path("theme/", core_views.set_theme, name="set_theme"),
     path("invite/<str:code>/", user_views.accept_invite, name="accept_invite"),
     path("accounts/", include("allauth.urls")),
     path("banking/", include("apps.banking.urls")),
@@ -15,5 +16,6 @@ urlpatterns = [
     path("imports/", include("apps.imports.urls")),
     path("budgets/", include("apps.budgets.urls")),
     path("insights/", include("apps.insights.urls")),
+    path("plaid/", include("apps.plaid_sync.urls")),
     path("admin/", admin.site.urls),
 ]

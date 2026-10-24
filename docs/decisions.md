@@ -630,3 +630,49 @@ before Milestone 2 means the Plaid, net worth and later pages are built in the n
 of being restyled afterwards.
 Alternatives: at the end of Milestone 1 (already finished); with the Milestone 6 deploy (every
 page built before then would need restyling).
+
+## 2026-10-24: Own stylesheet, sidebar navigation and a theme cookie (refines "UI design pass before Plaid")
+Decision: The app has one hand-written stylesheet, `static/css/app.css`, with no CSS framework
+and system fonts. Colours are `light-dark()` tokens, so the device's setting picks light or dark,
+and the account menu's System/Light/Dark buttons save a `theme` cookie that base.html turns into
+`<html data-theme>`. Navigation is a left sidebar with group headings (Overview, Money, Planning),
+defined once in `core.navigation.NAV`. It collapses behind a Menu button under 900px, and the
+account menu sits at the bottom of the sidebar. A test checks every colour pair for WCAG AA
+contrast in both themes and fails on inline styles or scripts in any template.
+Why: Your approval of the plan. The templates were already semantic, so a mostly classless
+stylesheet styles them with little markup change, and a vendored base (Pico, ~80 KB) would bring
+its own nav, dropdown and theme conventions to override and one more pin to maintain. A cookie
+read by the server sets the theme before the first paint without an inline script (the CSP
+forbids one) and works without JS. A sidebar leaves room for the pages Milestones 2-5 add (net
+worth, Plaid, AI chat, goals) without crowding.
+Alternatives: vendoring Pico CSS or simple.css; following the device's theme only; a theme saved
+in localStorage (needs an inline script to avoid a flash); a top bar with one dropdown per group.
+
+## 2026-10-24: Plaid credentials behaviour (refines "Plaid: bring-your-own keys" and "Rotating Plaid keys")
+Decision: Each user saves at most one set of keys per environment (Sandbox, Production) on a Bank
+connections page under Money. Plaid checks keys with /institutions/get before anything is stored,
+and keys it rejects are never saved. `sandbox_only` means Production keys that Plaid answered with
+`UNAUTHORIZED_ENVIRONMENT` (the team has no Production access yet): they're saved with a warning,
+and "Check again" switches them to connected once Plaid grants access. When revoking an item on a
+rotation or delete, a Plaid refusal (the item is already gone, or the keys were revoked in the
+dashboard) deletes the item here and the audit event records Plaid's error code; when Plaid can't
+be reached the action stops with "try again", and items already revoked stay deleted. A minimal
+`PlaidItem` (credentials, item_id, encrypted access token, institution, status) exists now so
+rotation and delete revoke real rows; the Link task extends it. Neither key is ever rendered
+back into a page, not even after a rejected save, and only the last 4 characters are shown.
+Why: Your approval of the plan. Storing keys Plaid rejects would only fail later, at Link time.
+Keeping Production keys that wait for access saves re-entering them. A refusal from Plaid leaves
+nothing to revoke from here, while an outage might, so only the outage blocks.
+Alternatives: storing invalid keys with a status; refusing Production keys without access;
+blocking delete until every revoke succeeds; building PlaidItem only in the Link task (rotation
+and delete would have had nothing to revoke or test).
+
+## 2026-10-24: plaid-python 45.0.0
+Decision: Plaid calls go through plaid-python, pinned at 45.0.0, wrapped in
+`plaid_sync/client.py` (10 s timeout, one retry). The client passes the standard
+`HTTPS_PROXY`/`NO_PROXY` variables to plaid-python, which otherwise ignores them.
+Why: The official SDK, already named in the architecture. 46.0.0 was 5 days old, so this pins the
+release before it. Honouring the proxy variables lets cloud sessions reach Plaid's Sandbox, and
+they're unset on Vercel.
+Alternatives: calling Plaid's JSON API directly with urllib (less code to pin, but we'd maintain
+the request and error types ourselves).

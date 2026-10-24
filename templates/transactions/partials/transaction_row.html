@@ -5,7 +5,7 @@
     {% if transaction.kind == "transfer" %}<small>(transfer{% if transaction.transfer_pair_id %}, linked{% endif %})</small>{% endif %}
   </td>
   <td>{{ transaction.account }}</td>
-  <td>{{ transaction.amount|money }} {{ transaction.currency }}</td>
+  <td class="num{% if transaction.amount > 0 %} positive{% endif %}">{{ transaction.amount|money }} {{ transaction.currency }}</td>
   <td>
     <form method="post" action="{% url 'transaction_recategorize' transaction.pk %}"
           hx-post="{% url 'transaction_recategorize' transaction.pk %}" hx-trigger="change"
@@ -21,13 +21,13 @@
           <option value="{{ category.pk }}"{% if category.pk == transaction.category_id %} selected{% endif %}>{{ category }}</option>
         {% endfor %}
       </select>
-      <noscript><button type="submit">Save</button></noscript>
+      <noscript><button type="submit" class="small">Save</button></noscript>
     </form>
     {% if others %}
       <form method="post" action="{% url 'transaction_apply_category' transaction.pk %}">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">
-        <button type="submit">Also move {{ others }} other{{ others|pluralize }} from {{ transaction.merchant_name }}</button>
+        <button type="submit" class="small">Also move {{ others }} other{{ others|pluralize }} from {{ transaction.merchant_name }}</button>
       </form>
     {% endif %}
   </td>

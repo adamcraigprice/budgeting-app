@@ -6,80 +6,98 @@
 {% block alpine_components %}<script src="{% static 'js/charts.js' %}" defer></script>{% endblock %}
 
 {% block content %}
-  <h1>Dashboard</h1>
+  <header class="page-header">
+    <div>
+      <h1>Dashboard</h1>
+      <p class="muted">Amounts are in CAD.{% if income.usd_left_out %} {{ income.usd_left_out }} USD transaction{{ income.usd_left_out|pluralize }} in these 12 months {{ income.usd_left_out|pluralize:"is,are" }} left out until currency conversion arrives.{% endif %}</p>
+    </div>
+  </header>
 
-  <h2>{{ span.label }}{% if is_this_month %} <small>(this month)</small>{% endif %}</h2>
-  <p>
-    <a href="{{ previous_url }}" rel="prev">Previous month</a>
-    {% if not is_this_month %}<a href="{{ this_month_url }}">Back to this month</a>{% endif %}
-    <a href="{{ next_url }}" rel="next">Next month</a>
-  </p>
-  <p><small>Amounts are in CAD.{% if income.usd_left_out %} {{ income.usd_left_out }} USD transaction{{ income.usd_left_out|pluralize }} in these 12 months {{ income.usd_left_out|pluralize:"is,are" }} left out until currency conversion arrives.{% endif %}</small></p>
+  <div class="toolbar">
+    <h2>{{ span.label }}{% if is_this_month %} <small>(this month)</small>{% endif %}</h2>
+    <p class="pager">
+      <a class="button small" href="{{ previous_url }}" rel="prev">Previous month</a>
+      {% if not is_this_month %}<a class="button small" href="{{ this_month_url }}">Back to this month</a>{% endif %}
+      <a class="button small" href="{{ next_url }}" rel="next">Next month</a>
+    </p>
+  </div>
 
-  <section x-data="categoryDonut" data-url="{% url 'chart_category_breakdown' %}{{ api_query }}">
+  <section class="card" x-data="categoryDonut" data-url="{% url 'chart_category_breakdown' %}{{ api_query }}">
     <h2>Spending by category</h2>
     {% if breakdown.slices %}
       <p>Spent ${{ breakdown.total|money }} in {{ span.label }}.</p>
-      <canvas x-ref="canvas" role="img" aria-label="Donut chart of spending by category in {{ span.label }}"></canvas>
+      <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Donut chart of spending by category in {{ span.label }}"></canvas></div>
       <details>
         <summary>Show as table</summary>
-        <table>
-          <thead><tr><th>Category</th><th>Spent</th><th>Share</th></tr></thead>
-          <tbody>
-            {% for slice in breakdown.slices %}
-              <tr><td><a href="{{ slice.url }}">{{ slice.name }}</a></td><td>${{ slice.amount|money }}</td><td>{{ slice.share }}%</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Category</th><th class="num">Spent</th><th class="num">Share</th></tr></thead>
+            <tbody>
+              {% for slice in breakdown.slices %}
+                <tr><td><a href="{{ slice.url }}">{{ slice.name }}</a></td><td class="num">${{ slice.amount|money }}</td><td class="num">{{ slice.share }}%</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
       </details>
     {% else %}
-      <p>No spending in {{ span.label }}.</p>
+      <div class="empty"><p>No spending in {{ span.label }}.</p></div>
     {% endif %}
   </section>
 
-  <section x-data="spendingOverTime" data-url="{% url 'chart_spending_over_time' %}{{ api_query }}">
-    <h2>Spending over time</h2>
-    {% if over_time.series %}
-      <p role="group" aria-label="Chart style">
-        <button type="button" x-on:click="showLine" x-bind:aria-pressed="isLine">Lines</button>
-        <button type="button" x-on:click="showStacked" x-bind:aria-pressed="isStacked">Stacked bars</button>
-      </p>
-      <canvas x-ref="canvas" role="img" aria-label="Monthly spending by category, {{ over_time.spans.0.label }} to {{ span.label }}"></canvas>
-      <details>
-        <summary>Show as table</summary>
-        <table>
-          <thead>
-            <tr><th>Month</th>{% for series in over_time.series %}<th>{{ series.name }}</th>{% endfor %}</tr>
-          </thead>
-          <tbody>
-            {% for month, amounts in over_time_rows %}
-              <tr><td>{{ month.label }}</td>{% for amount in amounts %}<td>${{ amount|money }}</td>{% endfor %}</tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </details>
-    {% else %}
-      <p>No spending in the 12 months to {{ span.label }}.</p>
-    {% endif %}
-  </section>
+  <div class="grid">
+    <section class="card" x-data="spendingOverTime" data-url="{% url 'chart_spending_over_time' %}{{ api_query }}">
+      <header class="card-header">
+        <h2>Spending over time</h2>
+        {% if over_time.series %}
+          <span class="segmented" role="group" aria-label="Chart style">
+            <button type="button" x-on:click="showLine" x-bind:aria-pressed="isLine">Lines</button>
+            <button type="button" x-on:click="showStacked" x-bind:aria-pressed="isStacked">Stacked bars</button>
+          </span>
+        {% endif %}
+      </header>
+      {% if over_time.series %}
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Monthly spending by category, {{ over_time.spans.0.label }} to {{ span.label }}"></canvas></div>
+        <details>
+          <summary>Show as table</summary>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr><th>Month</th>{% for series in over_time.series %}<th class="num">{{ series.name }}</th>{% endfor %}</tr>
+              </thead>
+              <tbody>
+                {% for month, amounts in over_time_rows %}
+                  <tr><td>{{ month.label }}</td>{% for amount in amounts %}<td class="num">${{ amount|money }}</td>{% endfor %}</tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% else %}
+        <div class="empty"><p>No spending in the 12 months to {{ span.label }}.</p></div>
+      {% endif %}
+    </section>
 
-  <section x-data="incomeExpenses" data-url="{% url 'chart_income_expenses' %}{{ api_query }}">
-    <h2>Income vs expenses</h2>
-    {% if income.has_data %}
-      <canvas x-ref="canvas" role="img" aria-label="Monthly income and expenses, {{ income.spans.0.label }} to {{ span.label }}"></canvas>
-      <details>
-        <summary>Show as table</summary>
-        <table>
-          <thead><tr><th>Month</th><th>Income</th><th>Expenses</th><th>Net</th></tr></thead>
-          <tbody>
-            {% for month, earned, spent, net in income_rows %}
-              <tr><td>{{ month.label }}</td><td>${{ earned|money }}</td><td>${{ spent|money }}</td><td>{% if net < 0 %}−${{ net|money|slice:"1:" }}{% else %}${{ net|money }}{% endif %}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </details>
-    {% else %}
-      <p>No income or spending in the 12 months to {{ span.label }}.</p>
-    {% endif %}
-  </section>
+    <section class="card" x-data="incomeExpenses" data-url="{% url 'chart_income_expenses' %}{{ api_query }}">
+      <h2>Income vs expenses</h2>
+      {% if income.has_data %}
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Monthly income and expenses, {{ income.spans.0.label }} to {{ span.label }}"></canvas></div>
+        <details>
+          <summary>Show as table</summary>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Net</th></tr></thead>
+              <tbody>
+                {% for month, earned, spent, net in income_rows %}
+                  <tr><td>{{ month.label }}</td><td class="num">${{ earned|money }}</td><td class="num">${{ spent|money }}</td><td class="num">{% if net < 0 %}−${{ net|money|slice:"1:" }}{% else %}${{ net|money }}{% endif %}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% else %}
+        <div class="empty"><p>No income or spending in the 12 months to {{ span.label }}.</p></div>
+      {% endif %}
+    </section>
+  </div>
 {% endblock %}

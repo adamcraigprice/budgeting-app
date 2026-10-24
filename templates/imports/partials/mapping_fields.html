@@ -3,7 +3,7 @@
   <legend>Which column is which</legend>
   <input type="hidden" name="mapping" value="1">
   {{ mapping_form.non_field_errors }}
-  <table>
+  <div class="table-scroll"><table>
     <thead>
       <tr><th>Column</th><th>Name</th>{% if mapping_form.has_samples %}<th>Examples from the file</th>{% endif %}</tr>
     </thead>
@@ -16,13 +16,13 @@
         </tr>
       {% endfor %}
     </tbody>
-  </table>
-  {% if not mapping_form.has_header %}<p><small>This file has no header row, so name its columns yourself.</small></p>{% endif %}
+  </table></div>
+  {% if not mapping_form.has_header %}<p class="note">This file has no header row, so name its columns yourself.</p>{% endif %}
   {% for field in mapping_form.value_fields %}
     <div>
       {{ field.errors }}
       {{ field.label_tag }} {{ field }}
-      {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
+      {% if field.help_text %}<small class="helptext">{{ field.help_text }}</small>{% endif %}
     </div>
   {% endfor %}
 </fieldset>

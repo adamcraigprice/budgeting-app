@@ -280,3 +280,40 @@ stylesheet, uncluttered layout, grouped navigation (Overview, Money, Planning, a
 mobile menu, light and dark themes, consistent components, accessibility. Logged in decisions.
 Files: docs/roadmap.md, docs/decisions.md
 Next: UI design pass (Milestone 2 task 1), then BYO Plaid credentials.
+
+## 2026-10-24: UI design pass
+Changed: Every page uses one hand-written stylesheet (static/css/app.css, light-dark() colour
+tokens, system fonts) and a new layout: a left sidebar grouped into Overview, Money and Planning
+(defined once in `core.navigation`, current section marked with aria-current), a Menu button under
+900px, an account menu (2FA, password, System/Light/Dark theme saved in a cookie, sign out), a
+skip link and focus rings. Pages got headers with action buttons, cards, number columns,
+scrollable tables, empty states with a call to action, danger buttons on deletes, stat tiles on
+budgets, and the dashboard charts follow the theme. allauth's sign-in pages are a centred card.
+New tests: no inline styles or scripts in any template, WCAG contrast of every token pair in both
+themes, navigation, and the theme view. 721 tests pass, ruff clean, preflight OK. Chromium
+opened 42 pages at desktop and mobile width in light and dark (168 loads) with no CSP violations,
+page errors or horizontal scroll, and the menu, the chart toggle, the theme switch and the skip
+link all worked.
+Files: static/css/app.css, static/js/layout.js, static/js/charts.js, templates/ (all pages,
+base.html, allauth/layouts/entrance.html, allauth/elements/button.html), apps/core/navigation.py,
+apps/core/context_processors.py, apps/core/views.py, config/urls.py, config/settings/base.py,
+tests/test_design.py, apps/core/tests/test_layout.py, tests/test_cross_user_access.py
+Next: BYO Plaid credentials (Milestone 2 task 2).
+
+
+## 2026-10-24: BYO Plaid credentials
+Changed: New `plaid_sync` app with plaid-python 45.0.0 behind a thin client. Each user saves their
+own Sandbox and Production keys (encrypted, only the last 4 shown, never shown back even after a
+rejected save) on a Bank connections page under Money. Plaid checks keys with /institutions/get
+before they're saved (connected, sandbox_only, or rejected and not stored). Keys can be re-checked,
+replaced (a new secret keeps items; another client ID needs a tick and revokes the old items with
+the old keys first) and deleted (revokes items). A minimal PlaidItem exists so revoking is real
+and tested. Added `seed_dev_credentials` (DEBUG only), a test that no app code or settings name
+the dev-only keys, a conftest guard so no test reaches Plaid, and cross-user cases. Your Sandbox
+keys passed through the app's own client. 791 tests pass, ruff clean, preflight OK. Chromium ran
+check again, a rejected replace, delete and connect against real Sandbox in light, dark and
+mobile with no CSP violations or page errors.
+Files: apps/plaid_sync/ (models, client, services, forms, views, urls, migration, command,
+tests), templates/plaid_sync/, apps/core/services.py, apps/core/navigation.py, config/,
+requirements.txt, conftest.py, tests/test_no_global_keys.py, tests/test_cross_user_access.py
+Next: Plaid Link flow (Milestone 2 task 3).

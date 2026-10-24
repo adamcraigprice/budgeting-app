@@ -4,40 +4,47 @@
 {% block title %}Accounts · Budget{% endblock %}
 
 {% block content %}
-  <h1>Accounts</h1>
-  <p><a href="{% url 'account_create' %}">Add an account</a></p>
+  <header class="page-header">
+    <h1>Accounts</h1>
+    <div class="actions"><a class="button primary" href="{% url 'account_create' %}">Add an account</a></div>
+  </header>
 
   {% for label, accounts in groups %}
-    <section>
+    <section class="card">
       <h2>{{ label }}</h2>
-      <table>
-        <thead>
-          <tr><th>Account</th><th>Type</th><th>Balance</th><th>As of</th></tr>
-        </thead>
-        <tbody>
-          {% for account in accounts %}
-            <tr>
-              <td>
-                <a href="{{ account.get_absolute_url }}">{{ account }}</a>
-                {% if account.institution_name %}<small>{{ account.institution_name }}</small>{% endif %}
-                {% if account.archived %}<small>(archived)</small>{% endif %}
-              </td>
-              <td>{{ account.get_type_display }}</td>
-              <td>
-                {% if account.latest_balance is not None %}
-                  {{ account.latest_balance|money }} {{ account.currency }}{% if account.is_debt %} owed{% endif %}
-                {% else %}
-                  No balance yet
-                {% endif %}
-              </td>
-              <td>{{ account.latest_balance_date|default:"" }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Account</th><th>Type</th><th class="num">Balance</th><th>As of</th></tr>
+          </thead>
+          <tbody>
+            {% for account in accounts %}
+              <tr>
+                <td>
+                  <a href="{{ account.get_absolute_url }}">{{ account }}</a>
+                  {% if account.archived %}<span class="badge">archived</span>{% endif %}
+                  {% if account.institution_name %}<small>{{ account.institution_name }}</small>{% endif %}
+                </td>
+                <td>{{ account.get_type_display }}</td>
+                <td class="num">
+                  {% if account.latest_balance is not None %}
+                    {{ account.latest_balance|money }} {{ account.currency }}{% if account.is_debt %} owed{% endif %}
+                  {% else %}
+                    <span class="muted">No balance yet</span>
+                  {% endif %}
+                </td>
+                <td>{{ account.latest_balance_date|default:"" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </section>
   {% empty %}
-    <p>{% if show_archived %}No accounts yet.{% else %}No active accounts yet. Add one to start tracking balances.{% endif %}</p>
+    <div class="empty">
+      <p>{% if show_archived %}No accounts yet.{% else %}No active accounts yet. Add one to start tracking balances.{% endif %}</p>
+      <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+    </div>
   {% endfor %}
 
   {% if show_archived %}
