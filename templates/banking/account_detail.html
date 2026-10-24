@@ -48,7 +48,7 @@
               {% for snapshot in balances %}
                 <tr>
                   <td>{{ snapshot.date }}</td>
-                  <td class="num">{{ snapshot.balance|money }} {{ snapshot.currency }}{% if account.is_debt %} owed{% endif %}</td>
+                  <td class="num">{{ snapshot.balance|money }} {{ snapshot.currency }}{% if account.is_debt %} owed{% endif %}{% if snapshot.balance_cad is not None %} <small>≈ {{ snapshot.balance_cad|money }} CAD</small>{% endif %}</td>
                   <td>{% if snapshot.source == "plaid" %}<span class="badge">Plaid</span>{% else %}Manual{% endif %}</td>
                   <td class="row-actions"><a href="{% url 'balance_delete' snapshot.pk %}">Delete</a></td>
                 </tr>
@@ -82,8 +82,8 @@
               {% endfor %}
             </tbody>
             <tfoot>
-              {% for currency, total in holdings_totals %}
-                <tr><th scope="row" colspan="4">Total {{ currency }}</th><td class="num">{{ total|money }} {{ currency }}</td></tr>
+              {% for currency, total, cad in holdings_totals %}
+                <tr><th scope="row" colspan="4">Total {{ currency }}</th><td class="num">{{ total|money }} {{ currency }}{% if cad is not None %} <small>≈ {{ cad|money }} CAD</small>{% endif %}</td></tr>
               {% endfor %}
             </tfoot>
           </table>

@@ -168,7 +168,8 @@ def add_security(user, plaid_security_id, ticker):
     )
 
 
-def test_investment_account_shows_its_latest_holdings(client, alice, tfsa):
+def test_investment_account_shows_its_latest_holdings(client, alice, tfsa, usd_rates, valet_down):
+    usd_rates({date(2026, 10, 1): "1.3755"})
     vfv = add_security(alice, "sec-1", "VFV.TO")
     xeqt = add_security(alice, "sec-2", "XEQT.TO")
     actor = Actor.system()
@@ -199,11 +200,12 @@ def test_investment_account_shows_its_latest_holdings(client, alice, tfsa):
     assert [row.security.ticker for row in holdings] == ["VFV.TO", "XEQT.TO", "SPY"]
     assert response.context["holdings_date"] == date(2026, 10, 2)
     assert response.context["holdings_totals"] == [
-        ("CAD", Decimal("150.15")),
-        ("USD", Decimal("20.00")),
+        ("CAD", Decimal("150.15"), None),
+        ("USD", Decimal("20.00"), Decimal("27.51")),  # at the 1 October rate
     ]
     page = response.content.decode()
     assert "150.15 CAD" in page and "2.5" in page and "10.125" in page
+    assert "≈ 27.51 CAD" in page
     assert "999" not in page
 
 
@@ -261,3 +263,34 @@ def test_plaid_balances_are_labelled(client, alice, account):
     client.force_login(alice)
     page = client.get(reverse("account_detail", args=[account.pk])).content.decode()
     assert '<span class="badge">Plaid</span>' in page
+
+
+def test_usd_balances_show_a_cad_equivalent_at_their_date(client, alice, usd_rates, valet_down):
+    usd_rates({date(2026, 10, 1): "1.40", date(2026, 10, 2): "1.30"})
+    usd = Account.objects.create(user=alice, name="US savings", type="savings", currency="USD")
+    cad = Account.objects.create(user=alice, name="Chequing", type="chequing")
+    actor = Actor.system()
+    services.record_balance(actor, usd, date(2026, 10, 1), Decimal("100.00"))
+    services.record_balance(actor, usd, date(2026, 10, 3), Decimal("200.00"))
+    services.record_balance(actor, cad, date(2026, 10, 3), Decimal("50.00"))
+    client.force_login(alice)
+
+    page = client.get(reverse("account_list")).content.decode()
+    assert page.count("≈") == 1  # the CAD account shows no equivalent
+    assert "260.00 CAD" in page  # the newest balance at Friday 2 October's rate
+
+    response = client.get(reverse("account_detail", args=[usd.pk]))
+    assert [(s.balance, s.balance_cad) for s in response.context["balances"]] == [
+        (Decimal("200.00"), Decimal("260.00")),
+        (Decimal("100.00"), Decimal("140.00")),
+    ]
+
+
+def test_usd_balances_without_a_rate_show_only_usd(client, alice, valet_down):
+    usd = Account.objects.create(user=alice, name="US savings", type="savings", currency="USD")
+    services.record_balance(Actor.system(), usd, date(2026, 10, 1), Decimal("100.00"))
+    client.force_login(alice)
+    page = client.get(reverse("account_list")).content.decode()
+    assert "100.00 USD" in page and "≈" not in page
+    response = client.get(reverse("account_detail", args=[usd.pk]))
+    assert response.context["balances"][0].balance_cad is None

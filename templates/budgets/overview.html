@@ -73,7 +73,7 @@
     </div>
   {% endif %}
 
-  {% if overview.usd_left_out %}
-    <p class="note">{{ overview.usd_left_out }} USD expense transaction{{ overview.usd_left_out|pluralize }} in this period {{ overview.usd_left_out|pluralize:"is,are" }} left out until currency conversion arrives.</p>
+  {% if overview.unconverted %}
+    <p class="note">{{ overview.unconverted }} USD expense transaction{{ overview.unconverted|pluralize }} in this period {{ overview.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ overview.unconverted|pluralize:"is,are" }} left out.</p>
   {% endif %}
 {% endblock %}

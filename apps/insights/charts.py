@@ -1,5 +1,5 @@
-"""The numbers behind the dashboard charts. CAD rows only until the FX task (Milestone 2); rows in
-another currency are counted so the page can say they were left out.
+"""The numbers behind the dashboard charts, in CAD: a USD row counts at the Bank of Canada rate on
+its date (`core.fx`), and one with no rate yet is left out and counted so the page can say so.
 
 Spending is counted as on the budgets page: expense-kind rows, money out minus refunds, with a
 subcategory rolled into its parent. Income is income-kind rows. Transfers and investment rows
@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 from django.urls import reverse
 
 from apps.budgets.periods import Period, Span
+from apps.core import fx
 from apps.core.money import Currency
 from apps.transactions.forms import UNCATEGORIZED
 from apps.transactions.models import Category, Transaction, TransactionKind
@@ -56,7 +57,7 @@ class CategoryBreakdown:
     span: Span
     slices: list = field(default_factory=list)
     total: Decimal = ZERO
-    usd_left_out: int = 0
+    unconverted: int = 0
 
 
 @dataclass
@@ -70,7 +71,7 @@ class Series:
 class SpendingOverTime:
     spans: list
     series: list = field(default_factory=list)
-    usd_left_out: int = 0
+    unconverted: int = 0
 
 
 @dataclass
@@ -78,7 +79,7 @@ class IncomeExpenses:
     spans: list
     income: list = field(default_factory=list)
     expenses: list = field(default_factory=list)
-    usd_left_out: int = 0
+    unconverted: int = 0
 
     @property
     def has_data(self):
@@ -169,18 +170,20 @@ def _groups(user):
 
 
 def _rows(user, kind, first, last, groups, result):
-    """(date, amount, Group) for the user's CAD rows of `kind` from `first` to `last` (spans),
-    counting other currencies in `result.usd_left_out`."""
-    rows = Transaction.objects.for_user(user).filter(
-        kind=kind, date__gte=first.start, date__lte=last.end
+    """(date, CAD amount, Group) for the user's rows of `kind` from `first` to `last` (spans),
+    counting rows with no exchange rate in `result.unconverted`."""
+    rows = list(
+        Transaction.objects.for_user(user)
+        .filter(kind=kind, date__gte=first.start, date__lte=last.end)
+        .values_list("date", "amount", "currency", "category_id")
     )
-    for day, amount, currency, category_id in rows.values_list(
-        "date", "amount", "currency", "category_id"
-    ):
-        if currency != Currency.CAD:
-            result.usd_left_out += 1
+    rates = fx.rates_for(day for day, _amount, currency, _id in rows if currency != Currency.CAD)
+    for day, amount, currency, category_id in rows:
+        cad = rates.to_cad(amount, currency, day)
+        if cad is None:
+            result.unconverted += 1
             continue
-        yield day, amount, groups.get(category_id, UNCATEGORIZED_GROUP)
+        yield day, cad, groups.get(category_id, UNCATEGORIZED_GROUP)
 
 
 def _transactions_url(group, span):

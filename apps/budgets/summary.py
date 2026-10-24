@@ -1,5 +1,6 @@
-"""Spending against budgets for one day, week or month. CAD rows only until the FX task
-(Milestone 2); USD expense rows are counted so the page can say they were left out.
+"""Spending against budgets for one day, week or month. Budgets are CAD: a USD row counts at the
+Bank of Canada rate on its date (`core.fx`), and one with no rate yet is left out and counted so
+the page can say so.
 
 Spending is net: expense-category rows in the period, money out minus refunds. A budget on a
 parent category also counts its subcategories. All sums are Decimal, in Python."""
@@ -10,6 +11,7 @@ from urllib.parse import urlencode
 
 from django.urls import reverse
 
+from apps.core import fx
 from apps.core.money import Currency
 from apps.transactions.models import Transaction, TransactionKind
 
@@ -60,7 +62,7 @@ class Overview:
     total_budgeted: Decimal = ZERO
     total_spent: Decimal = ZERO
     unbudgeted_spent: Decimal = ZERO
-    usd_left_out: int = 0
+    unconverted: int = 0  # USD rows left out for want of a rate
 
     @property
     def total_remaining(self):
@@ -86,13 +88,16 @@ def overview(user, span):
     )
     by_category = {}  # category id -> net spending (positive is money out)
     result = Overview(span)
-    for category_id, parent_id, amount, currency in expenses.values_list(
-        "category_id", "category__parent_id", "amount", "currency"
-    ):
-        if currency != Currency.CAD:
-            result.usd_left_out += 1
+    rows = list(
+        expenses.values_list("category_id", "category__parent_id", "amount", "currency", "date")
+    )
+    rates = fx.rates_for(day for *_, currency, day in rows if currency != Currency.CAD)
+    for category_id, parent_id, amount, currency, day in rows:
+        cad = rates.to_cad(amount, currency, day)
+        if cad is None:
+            result.unconverted += 1
             continue
-        spent = -amount
+        spent = -cad
         for key in {category_id, parent_id} - {None}:
             by_category[key] = by_category.get(key, ZERO) + spent
         if category_id in budgeted_ids or parent_id in budgeted_ids:
