@@ -417,3 +417,25 @@ static/js/plaid_link.js, tests/test_cross_user_access.py
 Next: Dedupe Plaid vs imported transactions (Milestone 2 task 8). Link update mode itself is
 untested end to end (cdn.plaid.com blocked here): try it once locally with a reset_login item.
 Revoked-item behaviour in update mode is unverified against Plaid's docs (blocked here).
+
+## 2026-10-24: Dedupe Plaid vs imported transactions
+Changed: `transactions/dedupe.py` matches a Plaid row and a statement row in the same account:
+same amount, at most 3 days apart, a similar merchant (same text or key, a shared distinctive
+word, or a close spelling, generic words like "payment" ignored), most similar then closest,
+each the other's best; a tie between different rows keeps both, alike rows (two coffees) pair
+off. Sync merges a new row into its imported match (`merge_duplicate`: the imported row takes
+the Plaid ID, date, pending flag and bank text, keeps merchant, category and notes, becomes a
+Plaid row undo no longer removes; summary says "N matched to imported transactions"). The import
+review flags rows Plaid already synced ("Already synced from Plaid", unticked). New "Merge into
+Plaid account" on manual accounts (`/banking/accounts/<pk>/merge/`, `banking/merge.py`): moves
+transactions, imported files and balances (Plaid's balance wins a shared date), unlinks
+transfers between the two, merges repeats, archives the manual account; refused with files
+waiting for review. Overlapping fixture: bmo_bank_plaid_overlap.csv against Plaid rows.
+1131 tests pass, ruff clean, preflight OK. Chromium: merge button, form, redirect message and
+the empty state (dark/mobile), no CSP violations or page errors.
+Files: apps/transactions/ (dedupe, services, tests), apps/plaid_sync/ (sync, tests/test_dedupe),
+apps/imports/ (intelligence, fixture), apps/banking/ (merge, forms, views, urls),
+templates/banking/ (account_merge, account_detail), templates/imports/import_group.html,
+tests/test_cross_user_access.py
+Next: FX (Milestone 2 task 9). Manual rows are never deduped against Plaid (only imported ones);
+merging is one request with no time budget, untested on years of history against Neon.

@@ -793,3 +793,25 @@ USER_PERMISSION_REVOKED (needs a new item, per Plaid's docs as remembered; unver
 so trying update mode first and explaining a refusal costs nothing.
 Alternatives: banner only on the dashboard; trusting Link's onSuccess alone; automatic
 remove-and-relink for revoked items; account selection on in update mode.
+
+## 2026-10-24: Plaid vs imported duplicates and merging accounts (refines "Import intelligence" and "Re-imported statement files")
+Decision: A Plaid row and an imported row in the same account are one movement when the amount
+is equal, the dates are at most 3 days apart and the merchants are similar (same bank text or
+merchant key, a shared distinctive word of 4+ letters, or a difflib ratio of 0.6 with generic
+words removed); the most similar, then closest, candidate wins and each must be the other's
+best. A tie between different rows keeps both; alike rows pair off. Sync merges without a
+review: the imported row takes over the Plaid ID (keeping the user's merchant, category and
+notes) and stops belonging to its import, unless only the synced row carries the user's input.
+Only imported rows are compared, never manual ones. Imports flag Plaid matches on the review
+(unticked). A manual account can be merged into a same-currency Plaid account: transactions,
+imported files and balances move (Plaid's balance wins a shared date), transfers between the two
+are unlinked, repeats are merged and the manual account is archived; refused while files wait
+for review. Row-level matching still never crosses accounts.
+Why: Your approval of the plan (merge action; keep both on ties). Plaid dates are posting dates
+and its merchant names are its own, so the exact import rule misses them; fuzzy matching
+(rejected for imports) is narrowed here by the amount, the window and the mutual-best rule.
+Milestone 1 statements live in manual accounts that Plaid can't recognise, so the user says
+which accounts are the same. A merged row must survive undo, or Plaid's ID would be lost.
+Alternatives: same-account dedupe only; flagging ties for review (new field and UI); keeping
+the synced row and copying the user's choices onto it; matching manual rows too; automatic
+account matching by last 4 digits.
