@@ -397,3 +397,23 @@ Files: apps/plaid_sync/ (webhooks, cron, client, models, sync, views, urls, apps
 0005, tests), apps/core/cron.py, requirements.txt, tests/test_cross_user_access.py
 Next: Reconnect banner (Milestone 2 task 7). Try one ngrok run with /sandbox/item/fire_webhook.
 Items linked over http have no webhook URL (/item/webhook/update isn't built).
+
+## 2026-10-24: Reconnect banner
+Changed: Items that are login_required, pending_expiration or revoked, or whose consent ends within
+7 days (or has ended), get a banner on every signed-in page linking to a new Reconnect page
+(/plaid/items/<pk>/reconnect/), which opens Link in update mode (same item, same access token,
+no Trial slot used, webhook URL set when https). Afterwards /accounts/get must answer before the
+item is ok again (consent expiry refreshed, new accounts added, sync requested). A revoked item
+Plaid won't reopen is told to Disconnect and link again; nothing is removed automatically. Bank
+connections shows the reason and a Reconnect button. refresh_accounts now shares its load/save
+helpers with finish_reconnect. 1105 tests pass, ruff clean, preflight OK; dropping the ok/sync
+update fails tests. Real Sandbox: update-mode tokens for a healthy item and one put into
+login_required by /sandbox/item/reset_login; finishing before Link answers ITEM_LOGIN_REQUIRED and
+keeps the status. Chromium: banner on dashboard, accounts and Bank connections and the Reconnect
+page in light and dark/mobile, no CSP violations or page errors (only cdn.plaid.com blocked).
+Files: apps/plaid_sync/ (client, models, services, views, urls, context_processors, tests),
+config/settings/base.py, templates/base.html, templates/plaid_sync/ (reconnect, connections),
+static/js/plaid_link.js, tests/test_cross_user_access.py
+Next: Dedupe Plaid vs imported transactions (Milestone 2 task 8). Link update mode itself is
+untested end to end (cdn.plaid.com blocked here): try it once locally with a reset_login item.
+Revoked-item behaviour in update mode is unverified against Plaid's docs (blocked here).

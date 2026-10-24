@@ -775,3 +775,21 @@ other day. Storing unverified webhooks would let anyone fill the database.
 Alternatives: verifying ES256 by hand with `cryptography`; storing unverified events with
 `verified=False`; webhooks that only flag items (no immediate sync); the cron reusing the 24-hour
 threshold.
+
+## 2026-10-24: Reconnecting items (refines "Plaid Trial plan limits")
+Decision: Items whose status is login_required, pending_expiration or revoked, or whose consent
+ends within 7 days (or already has), get a banner on every signed-in page and a Reconnect page
+that opens Link in update mode (the item's access token, no products, the webhook URL when
+https). Nothing is exchanged afterwards; the item goes back to ok only once `/accounts/get`
+answers with its keys, and is then asked to sync. `error` gets a Reconnect button on Bank
+connections but no banner. When Plaid refuses update mode for a revoked item, the page says only
+a new link can fix it and points to Disconnect + Link an institution; nothing is removed or
+relinked automatically. Update mode's account selection stays off for now.
+Why: Your approval of the plan. Update mode keeps the item, its history and its Trial slot.
+Checking `/accounts/get` means a closed or failed Link can't mark a broken item healthy. The
+7-day window matches Plaid's PENDING_EXPIRATION notice and covers items linked over http, which
+get no webhooks. Revoked covers both USER_ACCOUNT_REVOKED (fixable in update mode) and
+USER_PERMISSION_REVOKED (needs a new item, per Plaid's docs as remembered; unverified here),
+so trying update mode first and explaining a refusal costs nothing.
+Alternatives: banner only on the dashboard; trusting Link's onSuccess alone; automatic
+remove-and-relink for revoked items; account selection on in update mode.

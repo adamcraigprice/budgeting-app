@@ -286,6 +286,27 @@ def create_link_token(credentials, client_user_id, webhook=""):
     return _call(credentials.environment, "link_token_create", request)["link_token"]
 
 
+def create_update_link_token(credentials, client_user_id, access_token, webhook=""):
+    """A link token that opens Link in update mode for an existing item (a new bank login or
+    renewed consent). No products: the item keeps the ones it has, and its access token stays
+    the same, so there is nothing to exchange afterwards. A webhook URL here replaces the
+    item's."""
+    fields = {}
+    if webhook:
+        fields["webhook"] = webhook
+    request = LinkTokenCreateRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        client_name=CLIENT_NAME,
+        language="en",
+        country_codes=[CountryCode(code) for code in COUNTRY_CODES],
+        user=LinkTokenCreateRequestUser(client_user_id=client_user_id),
+        access_token=access_token,
+        **fields,
+    )
+    return _call(credentials.environment, "link_token_create", request)["link_token"]
+
+
 def exchange_public_token(credentials, public_token):
     """Swaps Link's one-time public token for the item's access token."""
     request = ItemPublicTokenExchangeRequest(

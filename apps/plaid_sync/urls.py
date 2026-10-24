@@ -20,6 +20,7 @@ urlpatterns = [
     ),
     path("keys/<uuid:pk>/link/", views.PlaidLink.as_view(), name="plaid_link"),
     path("items/<uuid:pk>/refresh/", views.ItemRefresh.as_view(), name="plaid_item_refresh"),
+    path("items/<uuid:pk>/reconnect/", views.PlaidReconnect.as_view(), name="plaid_reconnect"),
     path("items/<uuid:pk>/sync/", views.ItemSync.as_view(), name="plaid_item_sync"),
     path("sync/stale/", views.sync_stale, name="plaid_sync_stale"),
     path("webhook/", views.webhook, name="plaid_webhook"),
