@@ -485,3 +485,5 @@ Planned patterns get an example file path once they're built.
 - `write-migration`: migrate a change to an existing model (nullable field, RunPython backfill
   with historical models, a separate migration to make it required, drift check, backfill tried
   on a scratch SQLite DB), copying `apps/imports/migrations/0002-0003`.
+- `merge-task`: after each task's commit, re-run the gate, merge main in, push, open a PR into
+  main and merge it (merge commit), then fast-forward the branch to main.
