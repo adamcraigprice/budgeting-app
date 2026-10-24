@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Reconnect {{ object }} · Budget{% endblock %}
+
+{% block alpine_components %}
+  {# Plaid requires Link to load from its CDN; this page's CSP allows it (views.link_csp). #}
+  <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js" defer></script>
+  <script src="{% static 'js/plaid_link.js' %}" defer></script>
+{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'plaid_connections' %}">← Bank connections</a></p>
+      <h1>Reconnect {{ object }}</h1>
+      <p class="muted">Plaid opens this same connection again; your accounts, history and settings stay as they are.</p>
+    </div>
+  </header>
+
+  <section class="card">
+    {% with reason=object.reconnect_reason %}
+      {% if reason == "login_required" %}<p><span class="badge warning">Login required</span> Your bank needs you to sign in again (a changed password or an expired session) before Plaid can sync.</p>
+      {% elif reason == "expired" %}<p><span class="badge danger">Consent expired</span> Your consent for Plaid to read this bank ended on <time datetime="{{ object.consent_expires_at|date:'c' }}">{{ object.consent_expires_at|date:"N j, Y" }}</time>. Renew it to sync again.</p>
+      {% elif reason == "expiring" %}<p><span class="badge warning">Consent expiring</span> Your consent for Plaid to read this bank {% if object.consent_expires_at %}ends on <time datetime="{{ object.consent_expires_at|date:'c' }}">{{ object.consent_expires_at|date:"N j, Y" }}</time>{% else %}ends soon{% endif %}. Renew it to keep syncing.</p>
+      {% elif reason == "revoked" %}<p><span class="badge danger">Access revoked</span> Access to this bank was revoked, at your bank or in Plaid's portal. Reconnecting can restore access revoked at your bank; if Plaid can't, this page says so.</p>
+      {% elif object.status == "error" %}<p><span class="badge danger">Sync error</span> If Sync now keeps failing, signing in to your bank again may fix it.</p>
+      {% else %}<p>This connection is working. You can still reconnect it, for example after changing your bank password.</p>{% endif %}
+    {% endwith %}
+
+    {% if object.credentials.status == "connected" %}
+      <div x-data="plaidLink" data-finishing="Checking the connection and loading your accounts…">
+        <p>Plaid Link opens in a window over this page. Sign in to your bank there. Your bank password goes to Plaid, never to this app. This doesn't create a new connection, so it doesn't use up a place on Plaid's plan.</p>
+        <form method="post" x-ref="form" class="form-actions">
+          {% csrf_token %}
+          <button type="button" class="primary" hidden x-ref="open" x-bind:disabled="busy" x-on:click="open">Reconnect with Plaid</button>
+          <span role="status" x-text="status"></span>
+        </form>
+        <p role="alert" x-text="error"></p>
+        <noscript><p>Reconnecting needs JavaScript: Plaid Link runs in the browser.</p></noscript>
+      </div>
+    {% else %}
+      <p>Your {{ object.credentials }} aren't connected, so this bank can't reconnect yet. Check or replace them on Bank connections first.</p>
+      <p><a class="button" href="{% url 'plaid_connections' %}">Back to Bank connections</a></p>
+    {% endif %}
+  </section>
+{% endblock %}

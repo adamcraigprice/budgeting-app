@@ -71,6 +71,24 @@
       </header>
     {% endif %}
     <main id="main" tabindex="-1" class="{% block main_class %}page{% endblock %}">
+      {% if reconnect_items and request.resolver_match.url_name != "plaid_reconnect" %}
+        <section aria-label="Bank connections that need you">
+          <ul class="messages">
+            {% for item in reconnect_items %}
+              {% with reason=item.reconnect_reason %}
+                <li class="message {% if reason == 'revoked' or reason == 'expired' %}error{% else %}warning{% endif %}">
+                  {% if reason == "login_required" %}{{ item }} needs you to sign in again before it can sync.
+                  {% elif reason == "revoked" %}Access to {{ item }} was revoked, so it can't sync.
+                  {% elif reason == "expired" %}Your consent for {{ item }} has expired, so it can't sync.
+                  {% elif item.consent_expires_at %}Your consent for {{ item }} expires on {{ item.consent_expires_at|date:"N j" }}.
+                  {% else %}Your consent for {{ item }} expires soon.{% endif %}
+                  <a href="{% url 'plaid_reconnect' item.pk %}">Reconnect</a>
+                </li>
+              {% endwith %}
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
       {% if messages %}
         <ul class="messages" role="status">
           {% for message in messages %}<li class="message{% if message.tags %} {{ message.tags }}{% endif %}">{{ message }}</li>{% endfor %}

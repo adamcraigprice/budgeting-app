@@ -19,7 +19,8 @@ seed_dev_credentials), the Plaid Link flow (link page, token exchange, account m
 load accounts and disconnect), transactions sync (cursor sync, Sync now, sync-if-stale from the
 dashboard), balances and investments (Plaid balance snapshots, Security, HoldingSnapshot,
 InvestmentTransaction, holdings and investment activity on the account page), webhooks and the
-Plaid cron job (verified `/plaid/webhook/`, WebhookEvent, the `plaid_sync` daily job). Update each
+Plaid cron job (verified `/plaid/webhook/`, WebhookEvent, the `plaid_sync` daily job), the
+reconnect banner (Link update mode at `/plaid/items/<pk>/reconnect/`, a banner on every page). Update each
 section as roadmap tasks land.
 
 ## Stack
@@ -86,7 +87,8 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
                    purge, mappings), the `purge_stale_imports` cron job (cron.py), pages at
                    /imports/ and /imports/mappings/. Planned: PDF parsers
 apps/plaid_sync/   built: PlaidCredentials, PlaidItem, client (the plaid-python wrapper:
-                   validate, remove_item, create_link_token, exchange_public_token,
+                   validate, remove_item, create_link_token, create_update_link_token,
+                   exchange_public_token,
                    get_accounts with cached balances, sync_transactions, get_holdings,
                    get_investment_transactions, get_webhook_verification_key), mapping (Plaid account type/subtype to
                    ours), categories (Plaid's personal finance categories to the default
@@ -96,9 +98,10 @@ apps/plaid_sync/   built: PlaidCredentials, PlaidItem, client (the plaid-python 
                    `plaid_sync` daily job; named so it can't shadow the `plaid`
                    package), services (connect,
                    replace keys, check again, revoke items or one item, delete, link token,
-                   link item, refresh accounts), the Bank connections pages, Sync now and
-                   the Link page at /plaid/, the webhook at /plaid/webhook/,
-                   seed_dev_credentials
+                   link item, refresh accounts, reconnect token, finish reconnect), the
+                   Bank connections pages, Sync now, the Link and Reconnect pages at
+                   /plaid/, the webhook at /plaid/webhook/, context_processors (the
+                   reconnect banner), seed_dev_credentials
 apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday-to-Sunday week
                    or month holding a date, convert between period lengths), summary
                    (spending against budgets for a span), services, pages at /budgets/.
@@ -119,7 +122,7 @@ static/css/        app.css: the one stylesheet (tokens, layout, components)
 static/js/         our own scripts: Alpine components (layout.js: the sidebar's mobile Menu
                    button; imports.js: the multi-file upload picker and its per-file
                    column-mapping panels; charts.js: the dashboard charts; plaid_link.js:
-                   the Link page's token, Plaid Link and exchange steps)
+                   the Link and Reconnect pages' token, Plaid Link and exchange steps)
 tests/             cross-cutting tests: cross-user access matrix, design rules (no inline
                    styles or scripts in templates, WCAG contrast of every colour token),
                    no global keys (test_no_global_keys.py), LLM leak tests, import guards
@@ -378,7 +381,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **CSP:** Django's built-in `ContentSecurityPolicyMiddleware` with `SECURE_CSP` in `base.py`, so
   dev and tests enforce it too: everything `'self'`, images also `data:` (allauth's TOTP QR code),
   `object-src`, `base-uri` and `frame-ancestors` `'none'`, no `unsafe-inline` or `unsafe-eval`.
-  Only the Plaid Link page allows Plaid (`plaid_sync.views.link_csp`: Link's script and a
+  Only the Plaid Link and Reconnect pages allow Plaid (`plaid_sync.views.link_csp`: Link's script and a
   `frame-src` of `https://cdn.plaid.com/`, set on that response); `SECURE_CSP` never names it.
   No inline scripts or `style=` attributes
   (a test enforces it); styles come from `static/css/app.css`. Scripts may still set
@@ -559,8 +562,25 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `hx-post` to `/plaid/sync/stale/` on load (`sync_stale`, 60s, connected keys only), which syncs
   items not synced in 24 hours, asked for by a webhook (`sync_requested_at`), or still waiting
   for history and not tried in 10 minutes (`is_stale`; login_required items wait), and answers a notice with a Refresh link
-  (`plaid_sync/partials/sync_notice.html`) only when something changed or failed. Reconnecting
-  uses Link update mode, never remove-and-relink.
+  (`plaid_sync/partials/sync_notice.html`) only when something changed or failed.
+  Reconnecting (Link update mode, never remove-and-relink): `PlaidItem.reconnect_reason` is
+  login_required, revoked, expired (consent past) or expiring (pending_expiration, or consent
+  ending within `EXPIRY_WARNING`, 7 days, so items without webhooks are warned too); `error`
+  isn't one (Sync now usually clears it). `models.needs_reconnect()` is the same rule as a
+  filter, and `plaid_sync.context_processors.reconnect_banner` (one query) feeds base.html a
+  warning per item with a Reconnect link on every signed-in page but the Reconnect page itself.
+  `PlaidReconnect` (`/plaid/items/<pk>/reconnect/`, Link CSP, GET never calls Plaid) reuses
+  `plaid_link.js` (its root's `data-finishing` sets the last step's text): `step=token` calls
+  `services.reconnect_token` (`client.create_update_link_token`: the item's access token, no
+  products, the webhook URL when https, which also sets it on the item); Plaid refusing a
+  revoked item answers that only a new link can fix it (Disconnect, then Link an institution;
+  nothing is removed automatically). `step=exchange` needs Link's public token only as proof
+  Link finished (update mode keeps the access token, nothing is exchanged), then
+  `services.finish_reconnect` reads `/accounts/get` (`_get_accounts`/`_save_accounts`, shared
+  with `refresh_accounts`: consent expiry refreshed, newly shared accounts added) and only
+  when Plaid answers sets the item ok and `sync_requested_at`; otherwise the status stays.
+  Bank connections shows each item's reason and a Reconnect button (primary when needed)
+  while its keys are connected. Account selection in update mode is off.
   Balances and investments: `sync_item` first reads `/accounts/get` (Plaid's cached balances,
   not the billed `/accounts/balance/get`; the client reads it as Decimal JSON), updates the
   item's products and consent expiry, and `balances.record_balances` saves the day's
