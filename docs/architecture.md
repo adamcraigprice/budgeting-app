@@ -23,7 +23,8 @@ Plaid cron job (verified `/plaid/webhook/`, WebhookEvent, the `plaid_sync` daily
 reconnect banner (Link update mode at `/plaid/items/<pk>/reconnect/`, a banner on every page), Plaid vs
 imported dedupe (`transactions/dedupe.py`, merging a manual account into a Plaid one), FX
 (ExchangeRate, `core/fx.py`, the global `fx_rates` cron job, USD converted in budgets, charts
-and account pages). Update each
+and account pages), the net worth page (`banking/networth.py`, `/net-worth/`, net worth and
+allocation chart endpoints). Update each
 section as roadmap tasks land.
 
 ## Stack
@@ -73,8 +74,8 @@ apps/banking/      built: Account, BalanceSnapshot, Security, HoldingSnapshot,
                    InvestmentTransaction, services (accounts, balances, save_security,
                    replace_holdings, save_investment_transaction), account pages at /banking/
                    (holdings and investment activity on investment accounts), merge
-                   (a manual account into a Plaid account, `/banking/accounts/<pk>/merge/`).
-                   Planned: net worth, contribution room
+                   (a manual account into a Plaid account, `/banking/accounts/<pk>/merge/`),
+                   networth (summary, over_time, allocation in CAD). Planned: contribution room
 apps/transactions/ built: Category (+ defaults copied to every new user by a post_save signal,
                    `seed_default_categories` for older users), Transaction, MerchantRule (learned
                    from recategorizing), manual transfers, rules.py (Categorizer: learned
@@ -115,8 +116,8 @@ apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday
 apps/planning/     IncomePeriod, RecurringExpense, Term, net pay estimate (tax tables), runway,
                    goals, scenarios
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
-                   in Decimal), serializers, the dashboard at / and the chart endpoints at
-                   /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
+                   in Decimal), serializers, the dashboard at /, the net worth page at
+                   /net-worth/ and the chart endpoints at /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
 apps/ai/           gateway, providers/, redaction + scanner, tool schemas, AIProposal, chat,
                    usage caps, task-model routing, evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
@@ -345,6 +346,19 @@ Planned patterns get an example file path once they're built.
   in the dark theme). Text, grid, income, expense and net colours come from app.css's `--chart-*`
   tokens, read when a chart draws, and charts redraw when the device's theme changes. The chart objects live
   outside Alpine's reactive state (Chart.js breaks inside its proxies).
+- **Net worth:** `banking.networth` counts active accounts with `include_in_net_worth` (archived
+  ones count nowhere, past months included) at their newest balance on or before the day valued,
+  debt subtracted. USD balances convert at the rate for the day valued, not the balance's date;
+  with no rate they're left out and counted. `summary(user, day)` gives the total, assets, debt,
+  each group and each account; `over_time(user, spans, today)` values each month's last day
+  (today for the current month, later months dropped; null before any balance) with each group's
+  total (debt negative) for a stacked bar plus a net worth line; `allocation(user, day)` splits
+  included investment accounts by security type from each account's newest holdings snapshot
+  (CAD at its date; a cash equivalent counts as Cash), and an investment account with no
+  holdings is one "Balance only" slice at its balance. The page (`insights.views.NetWorth`, URL
+  name `net_worth`, Overview in the sidebar) shows today; `NetWorthView` and `AllocationView`
+  (`chart_net_worth`, `chart_allocation`) take `?month=` like the other charts and feed the
+  `netWorthOverTime` and `allocationDonut` components in charts.js.
 - **Account numbers:** free-text fields users type into (account name, institution, notes, merchant names, category names) carry
   `core.validators.no_account_numbers` (rejects 5+ digits in a row or a card number in groups of
   four); last 4 digits get their own encrypted field.

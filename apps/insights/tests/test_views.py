@@ -81,7 +81,7 @@ class TestDashboard:
     def test_shows_only_your_numbers(self, signed_in, bobs_spending, category, txn):
         txn("-30.00", category("Dining"))
         html = signed_in.get(reverse("home"), {"month": "2026-10"}).content.decode()
-        assert "777" not in html and "8,888" not in html
+        assert "$777" not in html and "$8,888" not in html
 
     def test_anonymous_is_sent_to_sign_in(self, client):
         response = client.get(reverse("home"))

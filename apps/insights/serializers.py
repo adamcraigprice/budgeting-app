@@ -57,3 +57,23 @@ class IncomeExpensesSerializer(MonthlySerializer):
     income = amounts()
     expenses = amounts()
     net = amounts()
+
+
+class NetWorthSerializer(MonthlySerializer):
+    # A month before the first balance has no net worth: null, so the line has a gap.
+    net_worth = serializers.ListField(child=amount())
+    series = SeriesSerializer(many=True)
+
+
+class PartSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    color = serializers.CharField()
+    amount = amount()
+    share = serializers.DecimalField(max_digits=4, decimal_places=1)
+
+
+class AllocationSerializer(serializers.Serializer):
+    day = serializers.DateField()
+    total = amount()
+    parts = PartSerializer(many=True)
+    unconverted = serializers.IntegerField()
