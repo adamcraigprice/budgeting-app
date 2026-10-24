@@ -1,0 +1,7 @@
+{% if results %}
+  <ul class="messages" role="status">
+    {% for result in results %}
+      <li class="message {% if result.error %}error{% else %}success{% endif %}">{{ result.summary }}{% if result.changed %} <a href="{{ request.htmx.current_url_abs_path|default:'/' }}">Refresh</a>{% endif %}</li>
+    {% endfor %}
+  </ul>
+{% endif %}

@@ -344,3 +344,20 @@ tests that parse answers into plaid-python's models, and a real Sandbox run on a
 the gotchas from the Link task (complete fake answers, Chromium's proxy flags, cdn.plaid.com).
 Files: .claude/skills/add-plaid-call/SKILL.md, docs/architecture.md
 Next: Transactions sync (Milestone 2 task 4).
+
+## 2026-10-24: Transactions sync
+Changed: Plaid transactions sync page by page with the cursor saved per page, so any trigger
+resumes; amounts come in as Decimal. Pending rows post in place keeping your edits; modified and
+removed rows follow Plaid. Synced rows get identifier stripping, merchant cleanup (e-transfer
+names hidden), your learned rules, then Plaid's category mapped to the defaults, then keyword
+rules. Transfers link only when a half looks like a transfer and the match is mutual. Sync now
+on Bank connections, and the dashboard syncs stale banks after it loads. Pending badge on
+transactions. Real Sandbox (dynamic user): 331 rows, 12 pending; a re-sync changed nothing.
+936 tests pass, ruff clean, preflight OK. Chromium: dashboard notice, Sync now, transactions
+and detail in light and dark/mobile with no CSP violations or page errors.
+Files: apps/plaid_sync/ (client, categories, sync, views, urls, migration 0003, tests),
+apps/transactions/ (models, rules, services, migration 0003), apps/insights/views.py,
+templates/ (plaid_sync, insights dashboard, transactions), tests/test_cross_user_access.py
+Next: Balances and investments (Milestone 2 task 5). Seen in Sandbox: merchant names from
+descriptions keep phone numbers (Milestone 3 cleanup v2), and payments into loan or credit
+accounts count as income until transfer dedupe/matching covers them.

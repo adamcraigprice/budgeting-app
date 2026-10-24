@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 
 import pytest
 from django.utils import timezone
@@ -39,6 +40,37 @@ def item_info(**fields):
     return client.ItemInfo(**(values | fields))
 
 
+def synced(transaction_id="txn-1", **fields):
+    """A transaction as client.sync_transactions returns it (Plaid's sign: positive is out)."""
+    values = {
+        "transaction_id": transaction_id,
+        "account_id": "acc-chq",
+        "date": date(2026, 10, 20),
+        "amount": Decimal("4.50"),
+        "currency": "CAD",
+        "pending": False,
+        "pending_transaction_id": "",
+        "description": "STARBUCKS #1234 TORONTO ON",
+        "merchant_name": "Starbucks",
+        "category_primary": "FOOD_AND_DRINK",
+        "category_detailed": "FOOD_AND_DRINK_COFFEE",
+        "category_confidence": "VERY_HIGH",
+    }
+    return client.SyncedTransaction(**(values | fields))
+
+
+def sync_page(added=(), modified=(), removed=(), next_cursor="cursor-1", has_more=False, **fields):
+    values = {"update_status": "HISTORICAL_UPDATE_COMPLETE"} | fields
+    return client.SyncPage(
+        added=list(added),
+        modified=list(modified),
+        removed=list(removed),
+        next_cursor=next_cursor,
+        has_more=has_more,
+        **values,
+    )
+
+
 @dataclass
 class FakePlaid:
     """Stands in for the client's functions. `status` is what validate answers (or an
@@ -56,6 +88,10 @@ class FakePlaid:
     link_tokens: list = field(default_factory=list)
     exchanged: list = field(default_factory=list)
     account_calls: list = field(default_factory=list)
+    # What sync_transactions answers, in order: a SyncPage or an exception to raise. Once
+    # they're used up, it answers an empty page that keeps the cursor.
+    sync_pages: list = field(default_factory=list)
+    sync_calls: list = field(default_factory=list)
 
     def _maybe_fail(self, name):
         if name in self.errors:
@@ -89,6 +125,15 @@ class FakePlaid:
         self.account_calls.append((credentials.client_id, access_token))
         return self.info, list(self.accounts)
 
+    def sync_transactions(self, credentials, access_token, cursor=""):
+        self.sync_calls.append((credentials.client_id, access_token, cursor))
+        if not self.sync_pages:
+            return sync_page(next_cursor=cursor or "cursor-0")
+        answer = self.sync_pages.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
 
 @pytest.fixture
 def fake_plaid(monkeypatch):
@@ -99,6 +144,7 @@ def fake_plaid(monkeypatch):
         "create_link_token",
         "exchange_public_token",
         "get_accounts",
+        "sync_transactions",
     ):
         monkeypatch.setattr(client, name, getattr(fake, name))
     return fake

@@ -712,3 +712,26 @@ investments among its products. CSV (and later PDF) import stays as the fallback
 Why: The check the earlier entry asked for found it. It's unproven with a real Wealthsimple
 login until Production access, so import stays supported.
 Alternatives: keeping Wealthsimple import-only.
+
+## 2026-10-24: Transactions sync (refines "Plaid sync triggers" and "Import intelligence")
+Decision: Each `/transactions/sync` page is applied and its cursor saved in one transaction, with
+rows matched by Plaid's transaction ID so applying a page twice is harmless. The run restarts
+once from where it began when Plaid reports a mutation during pagination. Amounts are read from
+Plaid's JSON as Decimal, not through plaid-python's float models. A posted transaction takes over
+its pending row in place, keeping the user's category, merchant and notes; modified rows keep
+them too. Categories come from an exact learned rule first, then Plaid's personal finance
+category mapped to a default category, then a learned rule for a similar name or a keyword rule.
+Plaid's "transfer" never categorizes an e-transfer or a transfer between people. With no review
+step, sync links a transfer itself (as rule, so the user can unmark it) only when one half looks
+like a transfer (Plaid says so, or it's in a transfer category), neither half was settled by the
+user in another category, and each half is the other's one closest match. Pending rows count in
+budgets and charts. Triggers so far: Sync now per institution (120s) and a sync-if-stale request
+from the dashboard (60s: older than 24 hours, or every 10 minutes while Plaid's history is still
+arriving). The cron job comes with webhooks.
+Why: Your approval of the plan. Saving per page keeps every trigger resumable inside Vercel's
+limit. Matching opposite amounts alone links a purchase and an unrelated refund, which imports
+can afford only because the review shows it first. Requiring a mutual match stops a tie on one
+side being broken from the other. Rent paid by e-transfer is spending, not a transfer. Money that
+has left the account is spent, even before it posts.
+Alternatives: linking any unique opposite amount as imports do; never linking synced transfers;
+keyword rules above Plaid's category; counting posted rows only; floats rounded to cents.

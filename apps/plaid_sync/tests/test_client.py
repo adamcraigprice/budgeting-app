@@ -1,10 +1,12 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 
 import plaid
 import pytest
 import urllib3
 from plaid.model.accounts_get_response import AccountsGetResponse
+from plaid.model.transactions_sync_response import TransactionsSyncResponse
 
 from apps.plaid_sync import client
 from apps.plaid_sync.models import PlaidCredentials, Status
@@ -39,6 +41,16 @@ class FakeApi:
 
     def accounts_get(self, request, **kwargs):
         return self._answer("accounts_get", request, **kwargs)
+
+    def transactions_sync(self, request, **kwargs):
+        return self._answer("transactions_sync", request, **kwargs)
+
+
+class RawAnswer:
+    """What plaid-python returns with `_preload_content=False`: the body, unparsed."""
+
+    def __init__(self, data):
+        self.data = json.dumps(data).encode()
 
 
 def plaid_response(model, data):
@@ -277,3 +289,168 @@ def test_get_accounts_reads_plaids_answer(api):
     name, request, _ = api.calls[0]
     assert name == "accounts_get"
     assert request.access_token == "access-sandbox-1"
+
+
+def plaid_transaction(transaction_id, **fields):
+    """A complete /transactions/sync transaction, as Plaid sends it."""
+    values = {
+        "account_id": "acc-1",
+        "account_owner": None,
+        "amount": 12.34,
+        "authorized_date": "2026-10-19",
+        "authorized_datetime": None,
+        "category": None,
+        "category_id": None,
+        "check_number": None,
+        "counterparties": [
+            {
+                "name": "Jane Example",
+                "type": "merchant",
+                "logo_url": None,
+                "website": None,
+                "entity_id": None,
+                "confidence_level": "LOW",
+            }
+        ],
+        "date": "2026-10-20",
+        "datetime": None,
+        "iso_currency_code": "CAD",
+        "location": {
+            "address": "1 Example St",
+            "city": "Toronto",
+            "region": "ON",
+            "postal_code": "M5V 1A1",
+            "country": "CA",
+            "lat": None,
+            "lon": None,
+            "store_number": "1234",
+        },
+        "logo_url": None,
+        "merchant_entity_id": None,
+        "merchant_name": "Starbucks",
+        "name": "Starbucks",
+        "original_description": "STARBUCKS #1234 TORONTO ON",
+        "payment_channel": "in store",
+        "payment_meta": {
+            "by_order_of": None,
+            "payee": "Jane Example",
+            "payer": None,
+            "payment_method": None,
+            "payment_processor": None,
+            "ppd_id": None,
+            "reason": None,
+            "reference_number": "REF123456789",
+        },
+        "pending": False,
+        "pending_transaction_id": None,
+        "personal_finance_category": {
+            "primary": "FOOD_AND_DRINK",
+            "detailed": "FOOD_AND_DRINK_COFFEE",
+            "confidence_level": "VERY_HIGH",
+        },
+        "personal_finance_category_icon_url": "https://plaid-category-icons.plaid.com/x.png",
+        "transaction_code": None,
+        "transaction_id": transaction_id,
+        "transaction_type": "place",
+        "unofficial_currency_code": None,
+        "website": None,
+    }
+    return values | fields
+
+
+SYNC_ANSWER = {
+    "accounts": [],
+    "added": [
+        plaid_transaction("txn-1", amount=0.1 + 0.2),
+        plaid_transaction(
+            "txn-2",
+            amount=-1500,
+            pending=True,
+            original_description=None,
+            name="Payroll",
+            merchant_name=None,
+            personal_finance_category=None,
+            iso_currency_code=None,
+            unofficial_currency_code="BTC",
+        ),
+    ],
+    "modified": [plaid_transaction("txn-3", amount=7.25, pending_transaction_id="txn-0")],
+    "removed": [{"transaction_id": "txn-9", "account_id": "acc-1"}],
+    "next_cursor": "cursor-next",
+    "has_more": True,
+    "transactions_update_status": "HISTORICAL_UPDATE_COMPLETE",
+    "request_id": "req-1",
+}
+
+
+def test_sync_answer_is_a_complete_plaid_answer():
+    # The fake answer parses into plaid-python's own model, so it has every required field.
+    plaid_response(TransactionsSyncResponse, SYNC_ANSWER)
+
+
+def test_sync_transactions_keeps_only_what_the_app_needs_with_decimal_amounts(api):
+    api.result = RawAnswer(SYNC_ANSWER)
+    page = client.sync_transactions(sandbox_credentials(), "access-sandbox-1", "cursor-1")
+    first, second = page.added
+    assert first == client.SyncedTransaction(
+        transaction_id="txn-1",
+        account_id="acc-1",
+        date=date(2026, 10, 20),
+        amount=Decimal("0.30000000000000004"),
+        currency="CAD",
+        pending=False,
+        pending_transaction_id="",
+        description="STARBUCKS #1234 TORONTO ON",
+        merchant_name="Starbucks",
+        category_primary="FOOD_AND_DRINK",
+        category_detailed="FOOD_AND_DRINK_COFFEE",
+        category_confidence="VERY_HIGH",
+    )
+    assert isinstance(first.amount, Decimal)
+    # Plaid's name stands in when it has no original description; another currency is "".
+    assert (second.description, second.merchant_name, second.currency) == ("Payroll", "", "")
+    assert (second.amount, second.pending, second.category_primary) == (Decimal(-1500), True, "")
+    assert page.modified[0].amount == Decimal("7.25")
+    assert page.modified[0].pending_transaction_id == "txn-0"
+    assert page.removed == ["txn-9"]
+    assert (page.next_cursor, page.has_more) == ("cursor-next", True)
+    assert page.update_status == "HISTORICAL_UPDATE_COMPLETE"
+    # Location, payment details and counterparties never leave the client.
+    kept = repr(page)
+    for secret in ("Jane Example", "REF123456789", "1 Example St", "M5V"):
+        assert secret not in kept
+
+
+def test_sync_transactions_request(api):
+    api.result = RawAnswer(SYNC_ANSWER)
+    client.sync_transactions(sandbox_credentials(), "access-sandbox-1", "cursor-1")
+    name, request, kwargs = api.calls[0]
+    assert name == "transactions_sync"
+    assert (request.client_id, request.secret) == (CLIENT_ID, SECRET)
+    assert request.access_token == "access-sandbox-1"
+    assert request.cursor == "cursor-1"
+    assert request.count == 500
+    assert request.options.include_original_description is True
+    assert request.options.include_personal_finance_category is True
+    assert kwargs["_request_timeout"] == client.TIMEOUT_SECONDS
+    assert kwargs["_preload_content"] is False
+
+
+def test_sync_transactions_from_the_start_sends_no_cursor(api):
+    api.result = RawAnswer(SYNC_ANSWER)
+    client.sync_transactions(sandbox_credentials(), "access-sandbox-1")
+    assert "cursor" not in api.calls[0][1]
+
+
+@pytest.mark.parametrize(
+    ("error", "raised"),
+    [
+        (plaid_error(400, "ITEM_ERROR", "ITEM_LOGIN_REQUIRED"), client.PlaidError),
+        (plaid_error(500, "API_ERROR", "INTERNAL_SERVER_ERROR"), client.Unreachable),
+        (TimeoutError(), client.Unreachable),
+    ],
+)
+def test_sync_transactions_errors(api, error, raised):
+    api.result = error
+    with pytest.raises(raised):
+        client.sync_transactions(sandbox_credentials(), "access-sandbox-1", "cursor-1")
