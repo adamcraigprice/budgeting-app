@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "apps.imports",
     "apps.budgets",
     "apps.insights",
+    "apps.plaid_sync",
     # Last, so its admin.py can unregister what the apps above put in the admin.
     "apps.users",
 ]
@@ -82,6 +83,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "apps.core.context_processors.layout",
             ],
         },
     },

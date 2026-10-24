@@ -3,15 +3,18 @@
 {% block title %}Not a transfer · Budget{% endblock %}
 
 {% block content %}
-  {% if transaction.kind == "transfer" %}
-    <h1>{{ transaction.merchant_name }} isn't a transfer?</h1>
-    <p>It becomes uncategorized and counts as {% if transaction.amount < 0 %}spending{% else %}income{% endif %} again{% if transaction.transfer_pair_id %}, and so does its linked other half{% endif %}.</p>
-    <form method="post">
-      {% csrf_token %}
-      <button type="submit">Not a transfer</button>
-    </form>
-  {% else %}
-    <h1>{{ transaction.merchant_name }} isn't marked as a transfer</h1>
-  {% endif %}
-  <p><a href="{{ transaction.get_absolute_url }}">Cancel</a></p>
+  <section class="card confirm">
+    {% if transaction.kind == "transfer" %}
+      <h1>{{ transaction.merchant_name }} isn't a transfer?</h1>
+      <p>It becomes uncategorized and counts as {% if transaction.amount < 0 %}spending{% else %}income{% endif %} again{% if transaction.transfer_pair_id %}, and so does its linked other half{% endif %}.</p>
+      <form method="post" class="form-actions">
+        {% csrf_token %}
+        <button type="submit" class="primary">Not a transfer</button>
+        <a href="{{ transaction.get_absolute_url }}">Cancel</a>
+      </form>
+    {% else %}
+      <h1>{{ transaction.merchant_name }} isn't marked as a transfer</h1>
+      <p><a href="{{ transaction.get_absolute_url }}">Cancel</a></p>
+    {% endif %}
+  </section>
 {% endblock %}

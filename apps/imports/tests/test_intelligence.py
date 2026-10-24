@@ -332,7 +332,7 @@ def test_review_page_shows_the_flags(client, alice, actor, chequing, mastercard)
     assert "suggested by a built-in rule" in page
 
     page = client.get(duplicate.group.get_absolute_url()).content.decode()
-    assert "Already imported:" in page
+    assert "Already imported" in page
     row = rows_of(duplicate)[0]
     checkbox = re.search(rf'<input[^>]*name="include_{row.pk}"[^>]*>', page).group()
     assert "checked" not in checkbox

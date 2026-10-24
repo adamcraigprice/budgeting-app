@@ -4,11 +4,13 @@
 {% block title %}Delete the {{ budget.category }} budget · Budget{% endblock %}
 
 {% block content %}
-  <h1>Delete the {{ budget.category }} budget?</h1>
-  <p>${{ budget.amount|money }} {{ budget.get_period_display|lower }}. Its transactions stay as they are.</p>
-  <form method="post">
-    {% csrf_token %}
-    <button type="submit">Delete</button>
-  </form>
-  <p><a href="{% url 'budget_list' %}">Cancel</a></p>
+  <section class="card confirm">
+    <h1>Delete the {{ budget.category }} budget?</h1>
+    <p>${{ budget.amount|money }} {{ budget.get_period_display|lower }}. Its transactions stay as they are.</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="danger">Delete</button>
+      <a href="{% url 'budget_list' %}">Cancel</a>
+    </form>
+  </section>
 {% endblock %}

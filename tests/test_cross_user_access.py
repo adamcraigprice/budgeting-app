@@ -119,6 +119,27 @@ def make_committed_batch(owner):
     return batch
 
 
+def make_plaid_credentials(owner):
+    from django.utils import timezone
+
+    from apps.plaid_sync.models import PlaidCredentials
+
+    return PlaidCredentials.objects.create(
+        user=owner,
+        environment="sandbox",
+        client_id="aaaaaaaaaaaaaaaaaaaa1234",
+        secret="ssssssssssssssssssssssssssabcd",
+        status="connected",
+        validated_at=timezone.now(),
+    )
+
+
+PLAID_KEYS_POST = {
+    "client_id": "bbbbbbbbbbbbbbbbbbbb5678",
+    "secret": "ttttttttttttttttttttttttttwxyz",
+    "disconnect": "on",
+}
+
 ACCOUNT_POST = {"name": "taken", "type": "savings", "currency": "CAD", "last4": "9999"}
 
 # Owned-data routes, by URL name. Each new view over user data adds a case here.
@@ -152,6 +173,9 @@ CASES: dict[str, Case] = {
         make_budget, post_data={"amount": "1", "period": "daily", "start_date": "2026-10-01"}
     ),
     "budget_delete": Case(make_budget),
+    "plaid_credentials_replace": Case(make_plaid_credentials, post_data=PLAID_KEYS_POST),
+    "plaid_credentials_check": Case(make_plaid_credentials),
+    "plaid_credentials_delete": Case(make_plaid_credentials),
 }
 
 # Routes with no owned object in the URL, and why.
@@ -161,6 +185,7 @@ EXEMPT_ROUTES = {
     "chart_spending_over_time": "request.user's numbers only (insights/tests/test_views.py)",
     "chart_income_expenses": "request.user's numbers only (insights/tests/test_views.py)",
     "accept_invite": "public; takes an invite code, not an owned object",
+    "set_theme": "sets the theme cookie on request.user's own browser; no owned object",
     "cron_daily": "CRON_SECRET only, no session or owned object (apps/core/tests/test_cron.py)",
     "account_list": "lists request.user's accounts only (apps/banking/tests/test_views.py)",
     "account_create": "creates an account for request.user; no owned object in the URL",
@@ -174,6 +199,8 @@ EXEMPT_ROUTES = {
     "column_mapping_list": "lists request.user's mappings only (imports/tests/test_mappings.py)",
     "budget_list": "shows request.user's budgets and spending only (budgets/tests/test_views.py)",
     "budget_create": "creates a budget for one of request.user's categories (test_views.py)",
+    "plaid_connections": "shows request.user's Plaid keys only (plaid_sync/tests/test_views.py)",
+    "plaid_credentials_create": "saves keys for request.user; the URL names an environment only",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

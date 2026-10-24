@@ -1,5 +1,5 @@
 {% load static %}<!doctype html>
-<html lang="en">
+<html lang="en"{% if theme != "system" %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,44 +7,78 @@
   <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false}'>
   <title>{% block title %}Budget{% endblock %}</title>
   <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
   {# Alpine components register on alpine:init, so their scripts load before Alpine. #}
+  <script src="{% static 'js/layout.js' %}" defer></script>
   {% block alpine_components %}{% endblock %}
   <script src="{% static 'vendor/alpine-csp.min.js' %}" defer></script>
   <script src="{% static 'vendor/chart.umd.min.js' %}" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
-  <header>
-    <nav>
-      <a href="{% url 'home' %}">Budget</a>
-      {% if user.is_authenticated %}
-        <a href="{% url 'home' %}">Dashboard</a>
-        <a href="{% url 'account_list' %}">Accounts</a>
-        <a href="{% url 'transaction_list' %}">Transactions</a>
-        <a href="{% url 'category_list' %}">Categories</a>
-        <a href="{% url 'budget_list' %}">Budgets</a>
-        <a href="{% url 'import_list' %}">Import</a>
-        <span>{{ user.email }}</span>
-        <a href="{% url 'mfa_index' %}">Two-factor authentication</a>
-        <a href="{% url 'account_change_password' %}">Change password</a>
-        <form method="post" action="{% url 'account_logout' %}">
-          {% csrf_token %}
-          <button type="submit">Sign out</button>
-        </form>
-      {% else %}
-        <a href="{% url 'account_login' %}">Sign in</a>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app{% if not user.is_authenticated %} signed-out{% endif %}">
+    {% if user.is_authenticated %}
+      <aside class="sidebar" x-data="navMenu" x-bind:class="classes" x-on:keydown.escape="close">
+        <div class="sidebar-top">
+          <a class="brand" href="{% url 'home' %}">Budget</a>
+          <button type="button" class="menu-toggle" hidden x-ref="toggle" aria-controls="sidebar-body"
+                  x-bind:aria-expanded="expanded" x-on:click="toggle">Menu</button>
+        </div>
+        <div class="sidebar-body" id="sidebar-body">
+          <nav class="site-nav" aria-label="Main">
+            {% for group in nav %}
+              <p class="nav-heading" id="nav-group-{{ forloop.counter }}">{{ group.label }}</p>
+              <ul aria-labelledby="nav-group-{{ forloop.counter }}">
+                {% for item in group.items %}
+                  <li><a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}>{{ item.label }}</a></li>
+                {% endfor %}
+              </ul>
+            {% endfor %}
+          </nav>
+          <details class="account-menu">
+            <summary><span class="account-email">{{ user.email }}</span></summary>
+            <ul>
+              <li><a href="{% url 'mfa_index' %}">Two-factor authentication</a></li>
+              <li><a href="{% url 'account_change_password' %}">Change password</a></li>
+              <li>
+                <form method="post" action="{% url 'set_theme' %}" class="theme-switch">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <span class="theme-label" id="theme-label">Theme</span>
+                  <span class="segmented" role="group" aria-labelledby="theme-label">
+                    {% for choice in themes %}
+                      <button type="submit" name="theme" value="{{ choice }}" aria-pressed="{% if choice == theme %}true{% else %}false{% endif %}">{{ choice|capfirst }}</button>
+                    {% endfor %}
+                  </span>
+                </form>
+              </li>
+              <li>
+                <form method="post" action="{% url 'account_logout' %}">
+                  {% csrf_token %}
+                  <button type="submit" class="link">Sign out</button>
+                </form>
+              </li>
+            </ul>
+          </details>
+        </div>
+      </aside>
+    {% else %}
+      <header class="topbar">
+        <a class="brand" href="{% url 'home' %}">Budget</a>
+        {% if request.resolver_match.url_name != "account_login" %}<a href="{% url 'account_login' %}">Sign in</a>{% endif %}
+      </header>
+    {% endif %}
+    <main id="main" tabindex="-1" class="{% block main_class %}page{% endblock %}">
+      {% if messages %}
+        <ul class="messages" role="status">
+          {% for message in messages %}<li class="message{% if message.tags %} {{ message.tags }}{% endif %}">{{ message }}</li>{% endfor %}
+        </ul>
       {% endif %}
-    </nav>
-  </header>
-  {% if messages %}
-    <ul class="messages">
-      {% for message in messages %}<li>{{ message }}</li>{% endfor %}
-    </ul>
-  {% endif %}
-  <main>
-    {% block content %}{% endblock %}
-  </main>
+      {% block content %}{% endblock %}
+    </main>
+  </div>
   {% block body_end %}{% endblock %}
 </body>
 </html>

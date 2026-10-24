@@ -3,12 +3,19 @@
 {% block title %}Edit column mapping · Budget{% endblock %}
 
 {% block content %}
-  <h1>Edit column mapping</h1>
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'column_mapping_list' %}">← Column mappings</a></p>
+      <h1>Edit column mapping</h1>
+    </div>
+  </header>
   <p>Changes apply to files you import from now on. Transactions already imported stay as they are; undo an import and upload it again to re-read it.</p>
-  <form method="post">
+  <form method="post" class="card wide">
     {% csrf_token %}
     {% with mapping_form=form %}{% include "imports/partials/mapping_fields.html" %}{% endwith %}
-    <button type="submit">Save</button>
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% url 'column_mapping_list' %}">Cancel</a>
+    </div>
   </form>
-  <p><a href="{% url 'column_mapping_list' %}">Cancel</a></p>
 {% endblock %}

@@ -4,11 +4,13 @@
 {% block title %}Delete balance · Budget{% endblock %}
 
 {% block content %}
-  <h1>Delete the {{ object.date }} balance of {{ object.account.name }}?</h1>
-  <p>{{ object.balance|money }} {{ object.currency }}</p>
-  <form method="post">
-    {% csrf_token %}
-    <button type="submit">Delete</button>
-  </form>
-  <p><a href="{{ object.account.get_absolute_url }}">Cancel</a></p>
+  <section class="card confirm">
+    <h1>Delete the {{ object.date }} balance of {{ object.account.name }}?</h1>
+    <p>{{ object.balance|money }} {{ object.currency }}</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="danger">Delete</button>
+      <a href="{{ object.account.get_absolute_url }}">Cancel</a>
+    </form>
+  </section>
 {% endblock %}

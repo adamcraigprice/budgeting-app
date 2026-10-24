@@ -4,12 +4,17 @@
 {% block title %}Import · Budget{% endblock %}
 
 {% block content %}
-  <p><a href="{% url 'import_list' %}">All imports</a> · <a href="{{ batch.group.get_absolute_url }}">Files uploaded with this one</a></p>
-  <h1>{{ batch.get_parser_display }} into {{ batch.account }}</h1>
-  <p>
-    {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} transaction{{ batch.row_count|pluralize }} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
-    · {{ batch.get_status_display }}
-  </p>
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'import_list' %}">← All imports</a> · <a href="{{ batch.group.get_absolute_url }}">Files uploaded with this one</a></p>
+      <h1>{{ batch.get_parser_display }} into {{ batch.account }}</h1>
+      <p class="muted">
+        {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} transaction{{ batch.row_count|pluralize }} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
+        · {% include "imports/partials/status_badge.html" %}
+      </p>
+    </div>
+    {% if batch.status == "committed" %}<div class="actions"><a class="button" href="{% url 'import_undo' batch.pk %}">Undo this import</a></div>{% endif %}
+  </header>
 
   {% if batch.mapping %}
     <p>Read with <a href="{{ batch.mapping.get_absolute_url }}">your column mapping</a>.</p>
@@ -29,27 +34,27 @@
   {% if batch.status == "committed" %}
     <p>{{ batch.committed_count }} transaction{{ batch.committed_count|pluralize }} imported {{ batch.committed_at|date:"Y-m-d H:i" }}.</p>
     {% if transactions %}
-      <table>
-        <thead>
-          <tr><th>Date</th><th>Merchant</th><th>Amount</th><th>Category</th></tr>
-        </thead>
-        <tbody>
-          {% for transaction in transactions %}
-            <tr>
-              <td>{{ transaction.date }}</td>
-              <td><a href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a></td>
-              <td>{{ transaction.amount|money }} {{ transaction.currency }}</td>
-              <td>{{ transaction.category|default:"Uncategorized" }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Merchant</th><th class="num">Amount</th><th>Category</th></tr>
+          </thead>
+          <tbody>
+            {% for transaction in transactions %}
+              <tr>
+                <td>{{ transaction.date }}</td>
+                <td><a href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a></td>
+                <td class="num{% if transaction.amount > 0 %} positive{% endif %}">{{ transaction.amount|money }} {{ transaction.currency }}</td>
+                <td>{{ transaction.category|default:"Uncategorized" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     {% endif %}
-    <p><a href="{% url 'import_undo' batch.pk %}">Undo this import</a></p>
-
   {% elif batch.status == "undone" %}
-    <p>Undone {{ batch.undone_at|date:"Y-m-d H:i" }}: its transactions were removed.</p>
+    <div class="empty"><p>Undone {{ batch.undone_at|date:"Y-m-d H:i" }}: its transactions were removed.</p></div>
   {% else %}
-    <p>Discarded: nothing from this file was added.</p>
+    <div class="empty"><p>Discarded: nothing from this file was added.</p></div>
   {% endif %}
 {% endblock %}

@@ -3,11 +3,18 @@
 {% block title %}{% if object %}Edit {{ object.name }}{% else %}Add a category{% endif %} · Budget{% endblock %}
 
 {% block content %}
-  <h1>{% if object %}Edit {{ object.name }}{% else %}Add a category{% endif %}</h1>
-  <form method="post">
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'category_list' %}">← All categories</a></p>
+      <h1>{% if object %}Edit {{ object.name }}{% else %}Add a category{% endif %}</h1>
+    </div>
+  </header>
+  <form method="post" class="card">
     {% csrf_token %}
     {{ form.as_div }}
-    <button type="submit">Save</button>
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% url 'category_list' %}">Cancel</a>
+    </div>
   </form>
-  <p><a href="{% url 'category_list' %}">Cancel</a></p>
 {% endblock %}

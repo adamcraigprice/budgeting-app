@@ -4,46 +4,69 @@
 {% block title %}Transactions · Budget{% endblock %}
 
 {% block content %}
-  <h1>Transactions</h1>
+  <header class="page-header">
+    <div>
+      <h1>Transactions</h1>
+      {% if totals %}
+        <p class="muted">
+          {% for row in totals %}
+            {{ row.count }} transaction{{ row.count|pluralize }} in {{ row.currency }}, net {{ row.total|money }} {{ row.currency }}{% if not forloop.last %};{% endif %}
+          {% endfor %}
+        </p>
+      {% endif %}
+    </div>
+    {% if has_accounts %}
+      <div class="actions"><a class="button primary" href="{% url 'transaction_create' %}">Add a transaction</a></div>
+    {% endif %}
+  </header>
+
   {% if has_accounts %}
-    <p><a href="{% url 'transaction_create' %}">Add a transaction</a></p>
-  {% else %}
-    <p><a href="{% url 'account_create' %}">Add an account</a> first, then add its transactions.</p>
-  {% endif %}
-
-  <form method="get">
-    {{ filter_form.as_div }}
-    <button type="submit">Filter</button>
-    <a href="{% url 'transaction_list' %}">Clear</a>
-  </form>
-
-  {% if totals %}
-    <p>
-      {% for row in totals %}
-        {{ row.count }} transaction{{ row.count|pluralize }} in {{ row.currency }}, net {{ row.total|money }} {{ row.currency }}{% if not forloop.last %};{% endif %}
-      {% endfor %}
-    </p>
+    <form method="get" class="filters" aria-label="Filter transactions">
+      {{ filter_form.as_div }}
+      <div class="form-actions">
+        <button type="submit">Filter</button>
+        <a href="{% url 'transaction_list' %}">Clear</a>
+      </div>
+    </form>
   {% endif %}
 
   {% if object_list %}
-    <table>
-      <thead>
-        <tr><th>Date</th><th>Merchant</th><th>Account</th><th>Amount</th><th>Category</th></tr>
-      </thead>
-      <tbody>
-        {% for transaction in object_list %}
-          {% include "transactions/partials/transaction_row.html" %}
-        {% endfor %}
-      </tbody>
-    </table>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Merchant</th><th>Account</th><th class="num">Amount</th><th>Category</th></tr>
+        </thead>
+        <tbody>
+          {% for transaction in object_list %}
+            {% include "transactions/partials/transaction_row.html" %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
     {% if is_paginated %}
-      <p>
-        {% if page_obj.has_previous %}<a href="{% querystring page=page_obj.previous_page_number %}">Newer</a>{% endif %}
-        Page {{ page_obj.number }} of {{ paginator.num_pages }}
-        {% if page_obj.has_next %}<a href="{% querystring page=page_obj.next_page_number %}">Older</a>{% endif %}
+      <p class="pager">
+        {% if page_obj.has_previous %}<a class="button small" href="{% querystring page=page_obj.previous_page_number %}">Newer</a>{% endif %}
+        <span class="muted">Page {{ page_obj.number }} of {{ paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a class="button small" href="{% querystring page=page_obj.next_page_number %}">Older</a>{% endif %}
       </p>
     {% endif %}
+  {% elif not has_accounts %}
+    <div class="empty">
+      <p>Add an account first, then add its transactions.</p>
+      <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+    </div>
   {% else %}
-    <p>{% if filter_form.has_changed %}No transactions match these filters.{% else %}No transactions yet.{% endif %}</p>
+    <div class="empty">
+      {% if filter_form.has_changed %}
+        <p>No transactions match these filters.</p>
+        <a class="button" href="{% url 'transaction_list' %}">Clear the filters</a>
+      {% else %}
+        <p>No transactions yet. Add one, or import a statement.</p>
+        <p class="actions">
+          <a class="button primary" href="{% url 'transaction_create' %}">Add a transaction</a>
+          <a class="button" href="{% url 'import_upload' %}">Import a statement</a>
+        </p>
+      {% endif %}
+    </div>
   {% endif %}
 {% endblock %}
