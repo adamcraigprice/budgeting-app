@@ -54,8 +54,9 @@ class ReviewForm(forms.Form):
         self.categories = {str(category.pk): category for category in categories}
         choices = [("", "Uncategorized")] + [(pk, str(c)) for pk, c in self.categories.items()]
         for row in rows:
+            # Likely duplicates start unticked.
             self.fields[f"include_{row.pk}"] = forms.BooleanField(
-                required=False, initial=True, label="Import"
+                required=False, initial=not row.is_duplicate, label="Import"
             )
             self.fields[f"category_{row.pk}"] = forms.ChoiceField(
                 choices=choices,

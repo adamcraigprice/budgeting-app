@@ -8,7 +8,8 @@
   <h1>Review import</h1>
 
   {% if form %}
-    <p>Untick rows you don't want, and change categories if you like. A category you pick here is remembered for that merchant.</p>
+    <p>Untick rows you don't want, and change categories if you like. A category you pick here, or a suggestion marked "check" that you keep, is remembered for that merchant.</p>
+    <p>Rows that look already imported start unticked. Rows that look like a transfer between your accounts start in the transfer category and are linked to their other half when you import them; pick another category to leave them unlinked.</p>
     <p><a href="{% url 'import_upload' %}?group={{ group.pk }}">Add more files to this review</a></p>
     <form method="post">
       {% csrf_token %}
@@ -46,9 +47,25 @@
                 <tr>
                   <td>{{ include }}</td>
                   <td>{{ row.date }}</td>
-                  <td>{{ row.merchant_name }}{% if row.raw_description and row.raw_description != row.merchant_name %}<br><small>{{ row.raw_description }}</small>{% endif %}</td>
+                  <td>
+                    {{ row.merchant_name }}{% if row.raw_description and row.raw_description != row.merchant_name %}<br><small>{{ row.raw_description }}</small>{% endif %}
+                    {% if row.duplicate_of %}
+                      <br><strong>Already imported:</strong> <a href="{{ row.duplicate_of.get_absolute_url }}">{{ row.duplicate_of.date }} {{ row.duplicate_of.merchant_name }}</a>
+                    {% elif row.duplicate_of_row_id %}
+                      <br><strong>Also in another file waiting for review</strong> into this account
+                    {% endif %}
+                  </td>
                   <td>{{ row.amount|money }} {{ batch.account.currency }}</td>
-                  <td>{{ category.errors }}{{ category }}</td>
+                  <td>
+                    {{ category.errors }}{{ category }}
+                    {% if row.transfer_match %}
+                      <br><small>Transfer with {{ row.transfer_match.account }} on {{ row.transfer_match.date }}</small>
+                    {% elif row.transfer_match_row %}
+                      <br><small>Transfer with {{ row.transfer_match_row.batch.account }} on {{ row.transfer_match_row.date }} (in this review)</small>
+                    {% elif row.is_low_confidence %}
+                      <br><small><strong>Check:</strong> {% if row.category_source == "rule" %}suggested by a built-in rule{% else %}from a rule for a similar merchant{% endif %}</small>
+                    {% endif %}
+                  </td>
                 </tr>
               {% endfor %}
             </tbody>
