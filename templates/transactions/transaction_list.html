@@ -16,9 +16,13 @@
       {% endif %}
     </div>
     {% if has_accounts %}
-      <div class="actions"><a class="button primary" href="{% url 'transaction_create' %}">Add a transaction</a></div>
+      <div class="actions">
+        {% if ai_suggestion_count %}<a class="button" href="{% url 'ai_suggestions' %}">AI suggestions ({{ ai_suggestion_count }})</a>{% endif %}
+        <a class="button primary" href="{% url 'transaction_create' %}">Add a transaction</a>
+      </div>
     {% endif %}
   </header>
+  {% if ai_queued %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
 
   {% if has_accounts %}
     <form method="get" class="filters" aria-label="Filter transactions">

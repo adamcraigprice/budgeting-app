@@ -9,6 +9,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import DeleteView, DetailView, FormView, ListView, UpdateView
 from django.views.generic.detail import SingleObjectMixin
 
+from apps.ai import suggestions
 from apps.banking.models import Account
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
@@ -166,6 +167,11 @@ class TransactionList(ListView):
         context["categories"] = list(category_choices(self.request.user))
         context["next"] = self.request.get_full_path()
         context["has_accounts"] = Account.objects.for_user(self.request.user).exists()
+        user = self.request.user
+        context["ai_suggestion_count"] = suggestions.pending(user).count()
+        context["ai_queued"] = (
+            suggestions.is_ready(user) and suggestions.queued_transactions(user).exists()
+        )
         return context
 
 

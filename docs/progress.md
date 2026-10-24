@@ -596,3 +596,26 @@ budgets, income/expenses and holdings to `prompt_data` with `BUILDER_CASES` entr
 gateway callers and the user's typed messages. Known gaps the scanner can't see: a person's
 name in a non-transfer merchant (e.g. a PayPal handle like "PAYPAL *JQUINLAN") and user-typed
 labels or category names. Next task: AI suggestions (Milestone 3 task 7).
+
+## 2026-10-24: AI suggestions
+Changed: Your processor decision first: `prompt_data.transaction` sends only "PayPal", "Venmo",
+"Cash App", "Wise" (and Zelle, Apple Cash, Revolut) for those rows (`cleaning.p2p_processor`),
+the app still shows the merchant, and such rows never get a tidier name; leak fixtures now carry
+"PAYPAL *JQUINLAN" and three more handles. New `ai/suggestions.py`: queued rows (uncategorized or
+low-confidence rule/Plaid, never user/learned rules or transfers) go in batches of 20 to the
+small model (`categorize`, `merchant_names`, strict JSON) from htmx runs on the review, the new
+AI suggestions page and the transactions list, and a daily cron job; 429s leave them queued.
+The review starts on the AI's category (marked AI) with a ticked "Rename to …"; saved rows get
+Accept/Dismiss/Accept all. Accepting teaches an AI rule (never over a learned one) and a name
+becomes a `MerchantAlias` for later imports and syncs. Live Groq run found two bugs, fixed: a
+typed postal-code-shaped merchant blocked a whole batch, and answers were misaligned when a row
+was skipped. 1694 tests pass, ruff clean, preflight OK. Chromium (light, dark/mobile): review,
+suggestions, accept, accept all, transactions, live Groq answers, no CSP or page errors. Built
+under auto-continue; choices in decisions.md.
+Files: apps/ai/ (suggestions, cron, models, views, urls, prompt_data, migration 0003, tests),
+apps/imports/ (cleaning, models, forms, views, services, migration 0007), apps/transactions/
+(aliases, models, services, views, migration 0005), apps/plaid_sync/sync.py, templates/ai/,
+templates/imports/import_group.html, templates/transactions/transaction_list.html,
+static/css/app.css, tests/leak/, tests/test_cross_user_access.py
+Next: Read-only chat Q&A (Milestone 3 task 8): its builders and gateway callers need leak
+cases. Processor detection is pattern-based on fake wording; tune against real statements.

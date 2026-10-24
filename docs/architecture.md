@@ -30,8 +30,9 @@ the Labels page under /labels/, the `backfill_merchants` command), the redaction
 (`ai/scanner.py`), the AI settings page (AISettings, LLMCredential, `ai/keycheck.py`,
 `ai/routing.py`, `ai/data_rules.py`, pages under /ai/), the LLM gateway (`ai/gateway.py`,
 `ai/providers/`, `ai/schema.py`, LLMCallLog, AIUsage, the AI activity page at /ai/activity/,
-`check_ai_models`), the leak tests (`tests/leak/`, `ai/prompt_data.py`). Update each
-section as roadmap tasks land.
+`check_ai_models`), the leak tests (`tests/leak/`, `ai/prompt_data.py`), AI suggestions
+(`ai/suggestions.py`, Suggestion, MerchantAlias, the AI suggestions page at /ai/suggestions/,
+the `ai_suggestions` cron job). Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -88,7 +89,7 @@ apps/transactions/ built: Category (+ defaults copied to every new user by a pos
                    from recategorizing), manual transfers, rules.py (Categorizer: learned
                    rules, partial matches and built-in keyword rules with a confidence),
                    MerchantLabel + labels.py (counterparty_hash, LabelBook) and label
-                   services, the `backfill_merchants` command, the Labels pages at /labels/,
+                   services, MerchantAlias + aliases.py (AliasBook: accepted AI names), the `backfill_merchants` command, the Labels pages at /labels/,
                    dedupe.py (Plaid vs imported duplicates), pages
                    at /categories/ and /transactions/ (htmx row recategorize). Planned:
                    recurring detection
@@ -142,7 +143,10 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    AIUsage, the AI activity page and monthly limit at /ai/activity/,
                    check_ai_models (DEBUG: routing IDs vs live lists), prompt_data (the
                    AI's view of stored rows: `transaction`, `account`; every prompt builder
-                   reads rows through it). Planned: tool schemas, AIProposal, chat, evals/
+                   reads rows through it), suggestions (the AI suggestions queue, run,
+                   accept/dismiss), Suggestion, cron (the `ai_suggestions` daily job), the
+                   AI suggestions pages at /ai/suggestions/. Planned: tool schemas,
+                   AIProposal, chat, evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout,
                    allauth/layouts/entrance.html makes sign-in pages a centred card and
@@ -236,7 +240,10 @@ out. Every amount carries a currency code (CAD or USD).
   `InvestmentTransaction.is_contribution`; one for imported or manual rows arrives with the
   contribution room task.
   `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
-  learned rules are stored: built-in keyword rules live in code, `transactions/rules.py`). `MerchantLabel` (built: the
+  learned rules and accepted AI suggestions (source ai, never over a learned one) are stored:
+  built-in keyword rules live in code, `transactions/rules.py`). `MerchantAlias` (built: an
+  accepted AI merchant name: merchant_key of the cleaned name, unique per user, and the name
+  shown instead; applied to later imported and synced rows before the rules). `MerchantLabel` (built: the
   user's label for an e-transfer counterparty, e.g. "Rent" (plaintext, 100 characters, no account
   numbers), and counterparty_hash, the same blind index as `Transaction.counterparty_hash`, unique
   per user; the person's name is never stored).
@@ -249,7 +256,9 @@ out. Every amount carries a currency code (CAD or USD).
   description_hash (same blind index as Transaction's), cleaned merchant, suggested category with
   its category_source and confidence, duplicate_of (Transaction) or duplicate_of_row (a pending
   row in the same account), transfer_match (Transaction) or transfer_match_row (a row of another
-  file in the same review; both rows point at each other), all nullable with set null; rows are
+  file in the same review; both rows point at each other), all nullable with set null;
+  ai_checked (the AI looked at it), ai_category (nullable, set null) and ai_merchant_name, the
+  AI's suggestion beside the rule's; rows are
   deleted on confirm or discard, and the daily cron discards batches left waiting for review for
   7 days, deleting their rows).
   `ColumnMapping` (built: has_header, header_hash (blind index of the normalised header, empty
@@ -298,7 +307,11 @@ out. Every amount carries a currency code (CAD or USD).
   `LLMCallLog` (built: provider, model, task, status ok|blocked|over_cap|rate_limited|error,
   blocked_kinds (scanner kinds, comma-separated), error code, redacted payload and response
   (enc; empty for blocked calls), tokens in/out, latency_ms; written only by the gateway).
-  `AIUsage` (built: month (first day), tokens in and out, requests; unique per user and month). `FinancialProfile` (user, compact context text, built_at).
+  `AIUsage` (built: month (first day), tokens in and out, requests; unique per user and month).
+  `Suggestion` (built: the AI's suggestion for a saved transaction, one-to-one, cascade;
+  category (nullable, set null), merchant_name, status pending|accepted|dismissed|empty; a
+  transaction without one is still queued; written by the system, not audited; accepting is).
+  `FinancialProfile` (user, compact context text, built_at).
 
 ## Key patterns
 <!-- How things are done here: e.g. how routes are structured, how state is managed,
@@ -514,7 +527,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   Jobs: `fx_rates` (global, `apps/core/fx.py`: from a week before the newest stored rate to
   today, two years back on the first run; Valet down counts as a failure), `purge_stale_imports` (`apps/imports/cron.py`) and `plaid_sync` (`apps/plaid_sync/cron.py`,
   `atomic=False`: `sync_stale` with a 12-hour threshold, since Vercel's cron drifts within its
-  hour, then purges webhook events older than 90 days). When the budget runs out, the remaining
+  hour, then purges webhook events older than 90 days) and `ai_suggestions` (`apps/ai/cron.py`,
+  `atomic=False`, at most 60s per user). When the budget runs out, the remaining
   users wait for the next run, so jobs are idempotent and write through services as
   `Actor.system()`. Tests: `apps/core/tests/test_cron.py`.
 - **Statement import:** one file per request (4 MB max, under Vercel's 4.5 MB body limit) with only
@@ -817,7 +831,35 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   messages the user types in chat. Merchant text is treated as untrusted input. Builders read
   stored rows only through `ai/prompt_data.py` (`transaction(row)` for a Transaction or
   ImportRow: date, merchant, amount, currency, category name; `account(account)`: type,
-  currency, latest balance), never a model's fields directly.
+  currency, latest balance), never a model's fields directly. A person-to-person processor's
+  row (PayPal, Venmo, Cash App, Wise, Zelle, Apple Cash, Revolut: `cleaning.p2p_processor` on
+  the bank text and merchant) goes out with only the processor's name as its merchant, since
+  its text can carry a person's handle; the app still shows the cleaned merchant.
+- **AI suggestions:** `ai/suggestions.py`. Queued: import rows waiting for review with
+  `ai_checked` false and saved transactions with no `Suggestion`, when uncategorized or only
+  holding a rule/Plaid category below `LOW_CONFIDENCE`; never duplicates, transfer matches,
+  linked transfers, or user, learned or AI categories. `run(user, budget, group=, saved=)`
+  takes `BATCH_SIZE` (20) rows at a time while at least 10s of the budget are left: rows whose
+  merchant now has an exact learned rule, or whose `prompt_data` the scanner flags, are marked
+  looked at without asking; the rest go to `categorize` (prompt_data rows plus the user's
+  expense/income category names, strict `{"suggestions": [{"id", "category"}]}`) and
+  `merchant_names` (merchant only, `wants_name`: not processor rows, transfers between people
+  or "Unknown"; `{"names": [{"id", "name"}]}`, `tidy_name` checks each). Results are keyed by
+  row. RateLimited/ProviderFailed stop with the batch still queued (`retry`), InvalidOutput or
+  Blocked mark the batch looked at, other gateway errors stop with their message. Triggers:
+  htmx `hx-post` to `/ai/suggestions/run/` on load of the review (`group`), the suggestions page
+  and the transactions list (25s, `ai/partials/suggestion_notice.html` re-triggers while a run
+  makes progress), and the `ai_suggestions` cron job. Import rows: the review starts on
+  `ai_category` (AI badge, the rule's pick named) and offers `rename_<row>` ticked;
+  `confirm_batch(..., categories, renames)` makes a kept AI pick source ai with an AI rule, and
+  a kept name the merchant plus a `MerchantAlias`. Saved rows: `/ai/suggestions/` lists
+  `pending(user)` with Accept, Dismiss (GET confirm pages) and Accept all; `accept` renames
+  (alias), then sets the category (`transactions.services.apply_ai_category`, source ai) unless
+  the user picked one since, and learns an AI rule (`learn_rule(..., RuleSource.AI)` never
+  replaces a learned rule). Aliases are listed there with "Stop renaming". `AliasBook` applies
+  aliases in `imports.services.create_batch` and the Plaid sync. Tests:
+  `apps/ai/tests/test_suggestions.py` (a fake provider answering from the prompt),
+  `test_suggestion_views.py`.
 - **Leak tests:** `tests/leak/test_leaks.py` imports salted fake statements (the CSVs in
   `tests/leak/fixtures/`, the import tests' fixtures and a PDF drawn by
   `apps/imports/tests/pdfs.py`, header with name, address, account number, email, phone and
@@ -829,7 +871,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   wire, and that an echoed identifier is redacted in the call log. Coverage guards: every
   public function in `prompt_data` needs a `BUILDER_CASES` entry, and every function under
   `apps/` that calls `ai.gateway.call` (found from the syntax tree, any import style) needs a
-  `GATEWAY_CALLER_CASES` entry that runs it against the planted data. A chat message
+  `GATEWAY_CALLER_CASES` entry that runs it against the planted data (today: the suggestions'
+  `_categorize` and `_names` over every planted row; a test checks processor handles never
+  reach the wire). A chat message
   the scanner flags is blocked, not redacted. The approved allowed and never lists
   (decisions.md, "AI data rules wording") live in `apps/ai/data_rules.py` and are shown word for
   word on the AI settings page; `apps/ai/tests/test_views.py` checks both match decisions.md.
