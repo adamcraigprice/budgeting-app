@@ -26,7 +26,9 @@ imported dedupe (`transactions/dedupe.py`, merging a manual account into a Plaid
 and account pages), the net worth page (`banking/networth.py`, `/net-worth/`, net worth and
 allocation chart endpoints), PDF statements (`imports/parsers/pdf.py`, the `pdf_layout`
 command), merchant cleanup v2 and e-transfer labels (MerchantLabel, `transactions/labels.py`,
-the Labels page under /labels/, the `backfill_merchants` command). Update each
+the Labels page under /labels/, the `backfill_merchants` command), the redaction scanner
+(`ai/scanner.py`), the AI settings page (AISettings, LLMCredential, `ai/keycheck.py`,
+`ai/routing.py`, `ai/data_rules.py`, pages under /ai/). Update each
 section as roadmap tasks land.
 
 ## Stack
@@ -125,9 +127,13 @@ apps/planning/     IncomePeriod, RecurringExpense, Term, net pay estimate (tax t
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
                    in Decimal), serializers, the dashboard at /, the net worth page at
                    /net-worth/ and the chart endpoints at /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
-apps/ai/           built: scanner (redaction scanner, pure Python, no models yet). Planned:
-                   gateway, providers/, tool schemas, AIProposal, chat, usage caps,
-                   task-model routing, evals/
+apps/ai/           built: scanner (redaction scanner, pure Python), AISettings and
+                   LLMCredential, keycheck (checks a user's key by listing the provider's
+                   models, standard library only), routing (tasks, offered models and
+                   defaults per provider, resolve), data_rules (the allowed/never lists and
+                   the no-training rule, word for word), services (keys, toggle, models),
+                   the AI settings pages at /ai/. Planned: gateway, providers/, tool
+                   schemas, AIProposal, chat, usage caps, evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout,
                    allauth/layouts/entrance.html makes sign-in pages a centred card and
@@ -148,7 +154,8 @@ scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, instal
                    vendor_assets.sh (pins and vendors htmx/Alpine/Chart.js from npm)
 conftest.py        clears the cache around every test (allauth rate limits live there),
                    blocks Plaid calls (plaid_sync.client._api raises) and Bank of Canada
-                   calls (core.fx._get raises); `valet_down` and `usd_rates` fixtures
+                   calls (core.fx._get raises) and LLM key checks (ai.keycheck._get raises);
+                   `valet_down` and `usd_rates` fixtures
 manage.py          defaults to config.settings.local
 pyproject.toml     pytest and ruff settings
 docs/              project memory
@@ -169,8 +176,8 @@ out. Every amount carries a currency code (CAD or USD).
   with no audit trail; business days only).
 - **users**: `User` (built: custom, UUID primary key, unique email stored lowercase, no username;
   `apps/users/models.py`). `UserSettings` (timezone
-  America/Toronto, week start Monday, term_mode, ai_enabled default false, AI provider and per-task
-  model overrides, AI monthly token cap, last check-in and summary dates). `Invite` (built: UUID,
+  America/Toronto, week start Monday, term_mode, AI monthly token cap, last check-in and summary
+  dates; the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
   SHA-256 `code_hash` unique, created_by, created_at, expires_at, used_by one-to-one, used_at).
   allauth adds `EmailAddress` and `Authenticator` (MFA data encrypted by our adapter), axes adds
   `AccessAttempt`/`AccessLog`.
@@ -266,8 +273,13 @@ out. Every amount carries a currency code (CAD or USD).
 - **insights**: `InsightCard` (user, kind, computed data JSON, text, period, read_at).
   `CheckIn` (user, weekly|monthly, period, computed numbers JSON, text, written_by
   template|ai).
-- **ai**: `LLMCredential` (user, provider groq|cloudflare|anthropic, api key (enc), Cloudflare
-  account id (enc), last-4, status, validated_at). `Conversation` and `ChatMessage` (role, content
+- **ai**: `LLMCredential` (built: provider groq|cloudflare|anthropic, unique per user, api_key
+  (enc), account_id (enc, Cloudflare only, required there), `api_key_hint`/`account_id_hint`
+  (last 4, computed), status connected|invalid (invalid is set later by the gateway; a key the
+  provider rejects is never saved), validated_at). `AISettings` (built: one per user, created on
+  the first save; enabled (default false), provider (the default provider, groq), task_models
+  JSON `{task: "provider:model id"}`, only picks that differ from the default;
+  `model_for(task)`). `Conversation` and `ChatMessage` (role, content
   (enc), token usage). `AIProposal` (user, conversation, tool name, validated args JSON, preview
   JSON, status pending|confirmed|rejected|expired|failed, decided_at, applied object refs).
   `LLMCallLog` (user, provider, model, task, redacted payload sent (enc), response (enc), tokens,
@@ -765,11 +777,23 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   space-joined groups of 3+ digits totalling 12+). Passes: ISO dates, decimal amounts, short
   numbers, UUIDs, URL paths. Tests: `apps/ai/tests/test_scanner.py`.
 - **AI data:** prompts are built only from cleaned fields: date, cleaned merchant, amount,
-  category, aggregate totals, budgets, and the `FinancialProfile` (goals, income periods,
-  preferences). Merchant text is treated as untrusted input. The allowed and never lists from
-  decisions.md are shown word for word on the AI settings page. The allowed list doesn't yet name
-  chat messages, the profile or account types, so its extended wording needs approval before the
-  Milestone 3 settings page.
+  category, aggregate totals, budgets, account type, currency and balance (never names or
+  numbers), the `FinancialProfile` (goals, income periods, planned expenses, preferences) and the
+  messages the user types in chat. Merchant text is treated as untrusted input. A chat message
+  the scanner flags is blocked, not redacted. The approved allowed and never lists
+  (decisions.md, "AI data rules wording") live in `apps/ai/data_rules.py` and are shown word for
+  word on the AI settings page; `apps/ai/tests/test_views.py` checks both match decisions.md.
+- **AI settings and keys:** `/ai/` (account menu) shows the toggle, the lists, the no-training
+  rule, one card per provider (last 4 only, Replace, Delete, a setup guide from
+  `templates/ai/partials/guide_<provider>.html`) and the model per task. `ai.services`:
+  `connect_key`/`replace_key` call `keycheck.validate(provider, key, account_id)` first (a
+  rejected or unchecked key is never stored; the old key stays on a failed replace),
+  `delete_key` drops that provider's task picks and turns AI off when it was the default
+  provider, `set_enabled(True)` needs a working key for the default provider, `set_models` takes
+  only providers with a working key. `settings_for(user)` returns unsaved defaults when there's
+  no row. Keys use `KeyForm` (password inputs, never echoed). Tests: `apps/ai/tests/` (the
+  `fake_keycheck` fixture stands in for `keycheck.validate`; the root conftest makes
+  `keycheck._get` raise).
 - **AI proposals:** read tools return Python-computed aggregates. Propose tools (strict schemas,
   e.g. `add_income_period`, `add_recurring_expense`, `set_category_budget`) produce a pending
   `AIProposal` with a Python-computed preview. Invalid or incomplete calls are rejected with a clear
@@ -798,7 +822,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   in `apps/<app>/tests/`, e.g. `apps/banking/tests/test_views.py`; the root `conftest.py` has the
   `alice` and `bob` user fixtures). Ruff skips generated migrations. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
   client modules that tests replace with fakes, so no test touches the network except the opt-in
-  AI eval. The root `conftest.py` makes `plaid_sync.client._api` and `core.fx._get` raise in every test
+  AI eval. The root `conftest.py` makes `plaid_sync.client._api`, `core.fx._get` and `ai.keycheck._get` raise in every test
   (`valet_down` makes Valet unreachable, `usd_rates({date: rate})` stores rates;
   `apps/core/tests/test_fx.py` answers from a saved real Valet response);
   `apps/plaid_sync/tests/conftest.py` has the `fake_plaid` fixture (stands in for every client
@@ -821,7 +845,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - Plaid: each user's own keys. Read-only products, Sandbox first. The Trial plan for new US/CA
   developer teams gives real data for up to 10 Items, and removing an Item doesn't free a slot.
 - LLM providers, each user's own key: Groq (default, free tier with per-organization rate
-  limits), Cloudflare Workers AI (10,000 free neurons/day), Anthropic (optional, paid).
+  limits), Cloudflare Workers AI (10,000 free neurons/day), Anthropic (optional, paid). Keys are
+  checked by listing models (`ai/keycheck.py`, standard library `urllib`).
 - Bank of Canada Valet API: daily USD/CAD rate (series FXUSDCAD, business days, published
   around 16:30 Eastern, history from 2017-01-03), no key needed; read with the standard
   library's `urllib` from `core.fx`
