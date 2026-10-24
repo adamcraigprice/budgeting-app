@@ -33,16 +33,49 @@ def client(api_key):
     )
 
 
+def wire_messages(messages):
+    """Gateway messages in Messages API form: the system prompt goes separately, an assistant's
+    tool calls become tool_use blocks, and the tools' answers become tool_result blocks in one
+    user turn (consecutive answers share it, as the API requires)."""
+    wired = []
+    for message in messages:
+        role = message["role"]
+        if role == "system":
+            continue
+        if role == "tool":
+            block = {
+                "type": "tool_result",
+                "tool_use_id": message["tool_call_id"],
+                "content": message["content"],
+            }
+            last = wired[-1] if wired else None
+            if last and last["role"] == "user" and isinstance(last["content"], list):
+                last["content"].append(block)
+            else:
+                wired.append({"role": "user", "content": [block]})
+        elif message.get("tool_calls"):
+            blocks = [{"type": "text", "text": message["content"]}] if message["content"] else []
+            blocks += [
+                {
+                    "type": "tool_use",
+                    "id": call["id"],
+                    "name": call["name"],
+                    "input": call["arguments"],
+                }
+                for call in message["tool_calls"]
+            ]
+            wired.append({"role": "assistant", "content": blocks})
+        else:
+            wired.append({"role": role, "content": message["content"]})
+    return wired
+
+
 def build_kwargs(request):
     system = "\n\n".join(m["content"] for m in request.messages if m["role"] == "system")
     kwargs = {
         "model": request.model,
         "max_tokens": request.max_tokens,
-        "messages": [
-            {"role": m["role"], "content": m["content"]}
-            for m in request.messages
-            if m["role"] != "system"
-        ],
+        "messages": wire_messages(request.messages),
     }
     if system:
         kwargs["system"] = system

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Ask AI · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Ask AI</h1>
+      <p class="muted">Questions about your own money, answered from numbers the app computes. The AI can only read: it can't change anything or move money.</p>
+    </div>
+    <div class="actions">
+      {% if conversation %}<a class="button" href="{% url 'ai_chat' %}">New chat</a>{% endif %}
+      <a href="{% url 'ai_activity' %}">AI activity</a>
+    </div>
+  </header>
+
+  <p class="callout" role="note">{{ investment_note }}</p>
+
+  <div class="chat-layout">
+    <section class="card chat-card" aria-labelledby="chat-heading">
+      <h2 id="chat-heading" class="visually-hidden">{% if conversation %}{{ conversation.title }}{% else %}New chat{% endif %}</h2>
+      {% if not ai_enabled %}
+        <div class="empty">
+          <p>AI is off. Turn it on with your own key in <a href="{% url 'ai_settings' %}">AI settings</a> to ask questions.</p>
+        </div>
+      {% else %}
+        {% include "ai/partials/chat_panel.html" %}
+      {% endif %}
+    </section>
+
+    <aside class="card chat-list" aria-labelledby="chats-heading">
+      <h2 id="chats-heading">Your chats</h2>
+      {% if conversations %}
+        <ul>
+          {% for item in conversations %}
+            <li{% if item.pk == conversation.pk %} class="current"{% endif %}>
+              <a href="{{ item.get_absolute_url }}"{% if item.pk == conversation.pk %} aria-current="page"{% endif %}>{{ item.title }}</a>
+              <small class="muted">{{ item.updated_at|date:"M j" }} · <a href="{% url 'ai_chat_delete' item.pk %}" aria-label="Delete the chat {{ item.title }}">Delete</a></small>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">No chats yet.</p>
+      {% endif %}
+      <p class="note">Chats are kept, encrypted, until you delete them. Every request to the AI is listed on <a href="{% url 'ai_activity' %}">AI activity</a>.</p>
+    </aside>
+  </div>
+{% endblock %}

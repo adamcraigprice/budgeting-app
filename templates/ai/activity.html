@@ -23,7 +23,15 @@
   </section>
 
   <section class="card" aria-labelledby="ai-calls">
-    <h2 id="ai-calls">Recent requests</h2>
+    <div class="card-header">
+      <h2 id="ai-calls">Recent requests</h2>
+      <nav class="segmented" aria-label="Show requests for">
+        {% for key, label, url in filters %}
+          {% if key == task %}<strong aria-current="page">{{ label }}</strong>{% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}
+        {% endfor %}
+      </nav>
+    </div>
+    <p class="muted">A chat answer can take a few requests: one more each time the AI looks something up with a read-only tool. <a href="{% url 'ai_chat' %}">Open the chat</a></p>
     {% if calls %}
       <p class="muted">A blocked request was never sent. Only the kind of thing that was found is recorded, never the text itself.</p>
       <div class="table-scroll">
