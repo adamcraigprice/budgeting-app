@@ -867,3 +867,42 @@ Alternatives: building only the masking command and waiting for its output; fake
 from you first; camelot or tabula (Java, or heavier dependencies); pdfplumber's own table
 finder (needs ruling lines, which many statements don't have).
 
+
+## 2026-10-24: E-transfer labels (refines "E-transfer names never stored in plaintext")
+Decision: Your decision. A label is set from an e-transfer's transaction page with a "Label
+this person" form (one text field, e.g. "Rent", with the note "Don't type the person's name;
+labels are stored in plain text."); the server extracts the counterparty from the encrypted raw
+description and stores only its blind index plus the label (`MerchantLabel`). The label
+replaces the merchant (just "Rent") on that person's past rows and on future imports and Plaid
+syncs. No separate category picker: the label is the merchant, so setting a category once
+teaches the merchant rule as today. One label covers money sent to and received from the same
+person, Wealthsimple's "Transfer (sent/received)" rows included. A Labels page under Planning
+renames or deletes labels and shows how many transactions each covers, never the name.
+Deleting a label puts its rows back to "E-transfer (sent/received)" or the matching transfer
+wording.
+Why: Your answers to the open product questions. Names stay out of plaintext while the user
+still gets a readable merchant and learned categories.
+Alternatives: a category picker on the label form; per-direction labels; showing a masked name
+on the Labels page.
+
+## 2026-10-24: Merchant cleanup v2 and the backfill (refines "Import intelligence")
+Decision: Every transaction stores `counterparty_hash` (blind index of the casefolded
+counterparty name, purpose `transaction.counterparty`), so labels match and count rows without
+decrypting; older rows get it from `backfill_merchants`, and setting a label first fills rows
+still on the default wording, so labels work before the backfill runs. No data migration
+decrypts rows. A label replaces only the default wording (or the label it renames): a merchant
+the user typed stays. Renaming a label copies its learned rule to the new name. Cleanup v2
+strips reference/confirmation codes, payee account numbers, masked numbers, phone numbers and
+long digit strings from merchant names, drops "BILL PAYMENT" and city codes like TOR; the stored
+bank text additionally loses digit groups of 5+ digits split by spaces or dashes (dates kept),
+so payee account numbers like "12-3456" aren't stored. The backfill (`manage.py
+backfill_merchants`, run from a terminal) compares each merchant with the frozen cleanup v1
+(`imports/legacy_cleaning.py`) applied to the stored bank text and rewrites only exact matches;
+Plaid-named and user-edited merchants never match, so they stay. It also re-strips stored bank
+text, copies learned rules to the new names and prints counts only. Counterparty extraction is
+built on fake fixture wording.
+Why: Storing the hash per row is the same exposure as `description_hash` and keeps the Labels
+counts one query. Decrypting in a migration would tie the production build to the encryption
+keys. Comparing against v1 output is the only safe sign a merchant was never edited.
+Alternatives: scanning and decrypting every e-transfer whenever a label changes; a RunPython
+backfill in the migration; rewriting every row's merchant regardless of edits.

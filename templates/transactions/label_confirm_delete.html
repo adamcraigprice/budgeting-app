@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ object.label }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Delete {{ object.label }}?</h1>
+    {% if transaction_count %}
+      <p>Its {{ transaction_count }} transaction{{ transaction_count|pluralize }} go back to "E-transfer (sent)", "E-transfer (received)" or the matching transfer wording.</p>
+    {% else %}
+      <p>No transactions show this label.</p>
+    {% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-actions">
+        <button type="submit" class="danger">Delete</button>
+        <a href="{% url 'label_list' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

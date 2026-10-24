@@ -106,7 +106,7 @@ def test_sync_merges_rows_the_statement_already_has(fake_plaid, actor, item, che
         "plaid",
     )
     assert pizza.import_batch is None
-    assert by_id["p-rogers"].merchant_name == "Bill Payment Rogers, Acct"
+    assert by_id["p-rogers"].merchant_name == "Rogers"
     assert {"p-coffee-1", "p-coffee-2", "p-shell", "p-new"} <= by_id.keys()
     tims = [row for row in saved if row.merchant_name == "Tim Hortons"]
     assert len(tims) == 1 and tims[0].source == "import" and tims[0].import_batch == batch
@@ -226,7 +226,7 @@ def test_the_review_flags_rows_plaid_already_synced(
     flagged = {row.merchant_name: row.duplicate_of for row in batch.rows.all() if row.duplicate_of}
     assert len([row for row in batch.rows.all() if row.duplicate_of_id]) == REPEATED
     assert flagged["Pizza Nova"].plaid_transaction_id == "p-pizza"
-    assert flagged["Bill Payment Rogers, Acct"].plaid_transaction_id == "p-rogers"
+    assert flagged["Rogers"].plaid_transaction_id == "p-rogers"
     assert not batch.rows.get(merchant_name="Tim Hortons").duplicate_of_id
 
     client.force_login(alice)
