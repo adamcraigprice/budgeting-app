@@ -273,3 +273,10 @@ exemptions, tests and a browser check, copying the dashboard's three charts, wit
 from that task (Alpine proxies, cached templates, date-dependent tests, "Other").
 Files: .claude/skills/add-chart/SKILL.md, docs/architecture.md
 Next: Milestone 2 task 1 (BYO Plaid credentials).
+
+## 2026-10-24: UI design pass added to the roadmap
+Changed: Added a UI design pass as Milestone 2's first task, at your request: a self-hosted
+stylesheet, uncluttered layout, grouped navigation (Overview, Money, Planning, account menu),
+mobile menu, light and dark themes, consistent components, accessibility. Logged in decisions.
+Files: docs/roadmap.md, docs/decisions.md
+Next: UI design pass (Milestone 2 task 1), then BYO Plaid credentials.
