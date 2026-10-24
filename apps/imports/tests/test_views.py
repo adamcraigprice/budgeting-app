@@ -40,7 +40,7 @@ def test_upload_goes_to_the_review(client_alice, chequing, bmo_bank_csv):
     response = upload(client_alice, chequing, bmo_bank_csv)
     batch = ImportBatch.objects.get()
     assert response.status_code == 302
-    assert response.url == batch.get_absolute_url()
+    assert response.url == batch.group.get_absolute_url()
     page = client_alice.get(response.url)
     assert page.status_code == 200
     assert b"PIZZA NOVA" in page.content
@@ -91,7 +91,7 @@ def test_confirm_with_choices(client_alice, alice, batch):
     data = review_data(batch, **{f"category_{loblaws.pk}": str(groceries.pk)})
     del data[f"include_{payroll.pk}"]
 
-    response = client_alice.post(batch.get_absolute_url(), data)
+    response = client_alice.post(batch.group.get_absolute_url(), data)
 
     assert response.status_code == 302
     batch.refresh_from_db()
@@ -108,7 +108,8 @@ def test_confirm_rejects_another_users_category(client_alice, bob, batch):
     )
     row = batch.rows.first()
     response = client_alice.post(
-        batch.get_absolute_url(), review_data(batch, **{f"category_{row.pk}": str(theirs.pk)})
+        batch.group.get_absolute_url(),
+        review_data(batch, **{f"category_{row.pk}": str(theirs.pk)}),
     )
     assert response.status_code == 200
     assert response.context["form"].errors
@@ -118,14 +119,15 @@ def test_confirm_rejects_another_users_category(client_alice, bob, batch):
 def test_confirming_a_committed_batch_does_nothing(client_alice, alice, batch):
     data = review_data(batch)
     services.confirm_batch(Actor.for_user(alice), batch)
-    response = client_alice.post(batch.get_absolute_url(), data)
-    assert response.status_code == 302
+    response = client_alice.post(batch.group.get_absolute_url(), data, follow=True)
+    assert b"Nothing in this import is waiting for review" in response.content
     assert Transaction.objects.count() == 6
 
 
 def test_same_file_warning(client_alice, alice, batch, chequing, bmo_bank_csv):
     again = services.create_batch(Actor.for_user(alice), chequing, bmo_bank_csv)
-    response = client_alice.get(again.get_absolute_url())
+    response = client_alice.get(again.get_absolute_url(), follow=True)
+    assert response.redirect_chain == [(again.group.get_absolute_url(), 302)]
     assert b"uploaded this exact file before" in response.content
 
 
@@ -167,3 +169,124 @@ def test_imported_transaction_links_to_its_import(client_alice, alice, batch):
     transaction = Transaction.objects.first()
     response = client_alice.get(transaction.get_absolute_url())
     assert batch.get_absolute_url().encode() in response.content
+
+
+# --- several files in one review ---
+
+
+def upload_file(client, account, data, group="", name="statement.csv"):
+    return client.post(
+        reverse("import_upload_file"),
+        {
+            "account": account.pk,
+            "group": group,
+            "file": SimpleUploadedFile(name, data, "text/csv"),
+        },
+    )
+
+
+def test_upload_file_answers_in_json(
+    client_alice, chequing, mastercard, bmo_bank_csv, cibc_credit_card_csv
+):
+    first = upload_file(client_alice, chequing, bmo_bank_csv).json()
+    second = upload_file(client_alice, mastercard, cibc_credit_card_csv, first["group"]).json()
+    assert first["rows"] == 6 and first["layout"] == "BMO bank account CSV"
+    assert second["group"] == first["group"]
+    group = ImportBatch.objects.first().group
+    assert second["review_url"] == group.get_absolute_url()
+    assert group.batches.count() == 2
+
+
+def test_upload_file_errors_in_json(client_alice, chequing):
+    response = upload_file(client_alice, chequing, b"Date,Amount\n2026-10-01,1\n")
+    assert response.status_code == 400
+    assert "recognise" in response.json()["errors"][0]
+    assert not ImportBatch.objects.exists()
+
+
+def test_upload_file_is_post_only(client_alice):
+    assert client_alice.get(reverse("import_upload_file")).status_code == 405
+
+
+def test_upload_file_into_another_users_group_is_refused(client, bob, batch, cibc_bank_csv):
+    from apps.banking import services as banking
+
+    bobs = banking.create_account(Actor.for_user(bob), name="Bob's", type="chequing")
+    client.force_login(bob)
+    response = upload_file(client, bobs, cibc_bank_csv, str(batch.group.pk))
+    assert response.status_code == 400
+    assert batch.group.batches.count() == 1
+    assert not ImportBatch.objects.filter(user=bob).exists()
+
+
+def test_upload_page_can_add_to_an_earlier_review(
+    client_alice, batch, mastercard, cibc_credit_card_csv
+):
+    url = reverse("import_upload") + f"?group={batch.group.pk}"
+    page = client_alice.get(url)
+    assert page.context["form"].initial == {"group": batch.group.pk}
+    response = client_alice.post(
+        url,
+        {
+            "account": mastercard.pk,
+            "group": batch.group.pk,
+            "file": SimpleUploadedFile("card.csv", cibc_credit_card_csv, "text/csv"),
+        },
+    )
+    assert response.url == batch.group.get_absolute_url()
+    assert batch.group.batches.count() == 2
+
+
+def test_upload_page_with_another_users_group_is_a_404(client, bob, batch):
+    client.force_login(bob)
+    url = reverse("import_upload") + f"?group={batch.group.pk}"
+    assert client.get(url).status_code == 404
+
+
+def test_upload_page_has_the_multi_file_picker(client_alice, chequing):
+    page = client_alice.get(reverse("import_upload"))
+    assert b'x-data="importUpload"' in page.content
+    assert b"js/imports.js" in page.content
+    assert b'id="import-accounts"' in page.content
+    assert page.context["accounts"] == [{"id": str(chequing.pk), "name": "Chequing"}]
+
+
+@pytest.fixture
+def card_batch(alice, mastercard, batch, cibc_credit_card_csv):
+    return services.create_batch(
+        Actor.for_user(alice), mastercard, cibc_credit_card_csv, group=batch.group
+    )
+
+
+def test_group_review_shows_every_file(client_alice, batch, card_batch):
+    page = client_alice.get(batch.group.get_absolute_url())
+    assert b"BMO bank account CSV into Chequing" in page.content
+    assert b"CIBC credit card CSV into Mastercard" in page.content
+    assert b"4500********1234" not in page.content
+    assert len(page.context["form"].batches()) == 2
+
+
+def test_group_review_confirms_every_file(client_alice, batch, card_batch):
+    data = {**review_data(batch), **review_data(card_batch)}
+    response = client_alice.post(batch.group.get_absolute_url(), data, follow=True)
+    assert b"Imported 10 transactions" in response.content
+    assert Transaction.objects.count() == 10
+    assert set(ImportBatch.objects.values_list("status", flat=True)) == {BatchStatus.COMMITTED}
+
+
+def test_discarding_one_file_returns_to_the_review(client_alice, batch, card_batch):
+    response = client_alice.post(reverse("import_discard", kwargs={"pk": card_batch.pk}))
+    assert response.url == batch.group.get_absolute_url()
+    response = client_alice.post(reverse("import_discard", kwargs={"pk": batch.pk}))
+    assert response.url == batch.get_absolute_url()
+
+
+def test_review_warns_when_the_bank_doesnt_match_the_account(client_alice, alice, cibc_bank_csv):
+    from apps.banking import services as banking
+
+    account = banking.create_account(
+        Actor.for_user(alice), name="Everyday", type="chequing", institution_name="BMO"
+    )
+    batch = services.create_batch(Actor.for_user(alice), account, cibc_bank_csv)
+    page = client_alice.get(batch.group.get_absolute_url())
+    assert b"This looks like a CIBC file, but Everyday is at BMO" in page.content

@@ -57,12 +57,26 @@ def make_transaction(owner):
     )
 
 
+def make_group(owner):
+    from apps.imports.models import ImportGroup
+
+    return ImportGroup.objects.create(user=owner)
+
+
 def make_batch(owner):
     from apps.imports.models import ImportBatch
 
     return ImportBatch.objects.create(
-        user=owner, account=make_account(owner), parser="bmo_bank", file_sha256="0" * 64
+        user=owner,
+        group=make_group(owner),
+        account=make_account(owner),
+        parser="bmo_bank",
+        file_sha256="0" * 64,
     )
+
+
+def make_group_with_batch(owner):
+    return make_batch(owner).group
 
 
 def make_committed_batch(owner):
@@ -95,7 +109,8 @@ CASES: dict[str, Case] = {
     "transaction_transfer": Case(make_transaction),
     "transaction_unmark_transfer": Case(make_transaction),
     # apps/imports/tests/test_services.py also checks B can't confirm, discard or undo.
-    "import_detail": Case(make_batch),
+    "import_group": Case(make_group_with_batch),
+    "import_detail": Case(make_committed_batch),
     "import_discard": Case(make_batch),
     "import_undo": Case(make_committed_batch),
 }
@@ -113,6 +128,7 @@ EXEMPT_ROUTES = {
     "transaction_create": "creates a transaction in one of request.user's accounts (test_views.py)",
     "import_list": "lists request.user's imports only (apps/imports/tests/test_views.py)",
     "import_upload": "imports into one of request.user's accounts (imports/tests/test_views.py)",
+    "import_upload_file": "the same, in JSON; the group must be request.user's (test_views.py)",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

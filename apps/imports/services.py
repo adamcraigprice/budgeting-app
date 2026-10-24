@@ -12,25 +12,40 @@ from apps.transactions import services as transactions
 from apps.transactions.models import CategorySource, MerchantRule, merchant_key
 
 from . import cleaning, parsers
-from .models import BatchStatus, ImportBatch, ImportRow
+from .models import BatchStatus, ImportBatch, ImportGroup, ImportRow
 
 # Vercel caps request bodies at 4.5 MB.
 MAX_FILE_BYTES = 4 * 1024 * 1024
 
 
 @db_transaction.atomic
-def create_batch(actor, account, data):
+def create_batch(actor, account, data, group=None):
     """Parses the file's bytes (never written anywhere) and saves its rows for review, with
-    identifiers stripped and categories suggested by the user's merchant rules."""
+    identifiers stripped and categories suggested by the user's merchant rules. The batch joins
+    `group` (files reviewed together), or a new group of its own."""
     services.check_can_write(actor, account.user)
+    if group is not None and group.user_id != account.user_id:
+        raise ValidationError("Add files to your own imports only.")
     if len(data) > MAX_FILE_BYTES:
         raise ValidationError("Statement files can be at most 4 MB.")
     result = parsers.parse(data)
+    check_currency(result.rows, account)
+    if group is None:
+        group = services.create(actor, ImportGroup, user=account.user)
+    else:
+        group = ImportGroup.objects.select_for_update().get(pk=group.pk)
+        pending = ImportRow.objects.filter(batch__in=group.pending_batches()).count()
+        if pending + len(result.rows) > parsers.MAX_ROWS:
+            raise ValidationError(
+                f"This review already has {pending:,} rows, and one review can hold at most "
+                f"{parsers.MAX_ROWS:,}. Import it first, then upload this file on its own."
+            )
     dates = [row.date for row in result.rows]
     batch = services.create(
         actor,
         ImportBatch,
         user=account.user,
+        group=group,
         account=account,
         parser=result.layout.name,
         file_sha256=hashlib.sha256(data).hexdigest(),
@@ -63,6 +78,27 @@ def create_batch(actor, account, data):
     # Pending rows are short-lived and purged, so they aren't audited one by one; the batch is.
     ImportRow.objects.bulk_create(rows)
     return batch
+
+
+def check_currency(rows, account):
+    """Refuses a file whose rows say they're in another currency than the account."""
+    others = sorted({row.currency for row in rows if row.currency} - {account.currency})
+    if others:
+        raise ValidationError(
+            f"This file has {', '.join(others)} rows, but {account} is a {account.currency} "
+            "account. Pick the matching account."
+        )
+
+
+@db_transaction.atomic
+def confirm_group(actor, group, excluded=(), categories=None):
+    """Confirms every batch in the group still waiting for review, all or nothing (see
+    confirm_batch for `excluded` and `categories`). Returns the confirmed batches."""
+    services.check_can_write(actor, group.user)
+    batches = list(group.pending_batches())
+    if not batches:
+        raise ValidationError("Nothing in this import is waiting for review.")
+    return [confirm_batch(actor, batch, excluded, categories) for batch in batches]
 
 
 @db_transaction.atomic

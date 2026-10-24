@@ -1,15 +1,58 @@
 {% extends "base.html" %}
+{% load static %}
 
-{% block title %}Import a statement · Budget{% endblock %}
+{% block title %}Import statements · Budget{% endblock %}
+
+{% block alpine_components %}<script src="{% static 'js/imports.js' %}" defer></script>{% endblock %}
 
 {% block content %}
-  <h1>Import a statement</h1>
+  <h1>Import statements</h1>
   {% if form.fields.account.queryset.exists %}
-    <p>Supported so far: BMO bank account and BMO credit card CSV exports. You'll review the rows before anything is added.</p>
-    <form method="post" enctype="multipart/form-data">
+    <p>Supported so far: {{ supported }}. Pick one or more files; you'll review every row before anything is added.</p>
+    {% if form.initial.group %}<p>These files join <a href="{% url 'import_group' form.initial.group %}">your earlier upload's review</a>.</p>{% endif %}
+    {{ accounts|json_script:"import-accounts" }}
+    <form method="post" enctype="multipart/form-data" x-data="importUpload" x-on:submit.prevent="upload" data-file-url="{% url 'import_upload_file' %}">
       {% csrf_token %}
-      {{ form.as_div }}
-      <button type="submit">Upload and review</button>
+      {{ form.non_field_errors }}
+      {{ form.group }}
+      <div x-show="single">
+        {{ form.account.errors }}
+        {{ form.account.label_tag }} {{ form.account }}
+        <small>{{ form.account.help_text }}</small>
+      </div>
+      <div>
+        {{ form.file.errors }}
+        {{ form.file.label_tag }} {{ form.file }}
+        <small>{{ form.file.help_text }}</small>
+      </div>
+      <template x-if="several">
+        <table>
+          <thead>
+            <tr><th>File</th><th>Account</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            <template x-for="item in files" x-bind:key="item.key">
+              <tr>
+                <td x-text="item.name"></td>
+                <td>
+                  <select x-model="item.account" x-bind:disabled="item.done" aria-label="Account">
+                    <option value="">Pick an account</option>
+                    <template x-for="account in accounts" x-bind:key="account.id">
+                      <option x-bind:value="account.id" x-text="account.name"></option>
+                    </template>
+                  </select>
+                </td>
+                <td x-text="item.status"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </template>
+      <p role="alert" x-show="error" x-text="error"></p>
+      <template x-if="reviewUrl">
+        <p><a x-bind:href="reviewUrl">Review the files that uploaded</a></p>
+      </template>
+      <button type="submit" x-bind:disabled="uploading">Upload and review</button>
     </form>
   {% else %}
     <p><a href="{% url 'account_create' %}">Add an account</a> first, then import its statements.</p>

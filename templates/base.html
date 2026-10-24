@@ -8,6 +8,8 @@
   <title>{% block title %}Budget{% endblock %}</title>
   <link rel="icon" href="data:,">
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
+  {# Alpine components register on alpine:init, so their scripts load before Alpine. #}
+  {% block alpine_components %}{% endblock %}
   <script src="{% static 'vendor/alpine-csp.min.js' %}" defer></script>
   <script src="{% static 'vendor/chart.umd.min.js' %}" defer></script>
   {% block head %}{% endblock %}

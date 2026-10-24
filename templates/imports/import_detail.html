@@ -4,7 +4,7 @@
 {% block title %}Import · Budget{% endblock %}
 
 {% block content %}
-  <p><a href="{% url 'import_list' %}">All imports</a></p>
+  <p><a href="{% url 'import_list' %}">All imports</a> · <a href="{{ batch.group.get_absolute_url }}">Files uploaded with this one</a></p>
   <h1>{{ batch.get_parser_display }} into {{ batch.account }}</h1>
   <p>
     {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} transaction{{ batch.row_count|pluralize }} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
@@ -19,36 +19,10 @@
           <li><a href="{{ earlier.get_absolute_url }}">{{ earlier.created_at|date:"Y-m-d H:i" }} into {{ earlier.account }}</a> ({{ earlier.get_status_display|lower }})</li>
         {% endfor %}
       </ul>
-      {% if batch.status == "parsed" %}<p>Importing it again would add the same transactions twice.</p>{% endif %}
     </div>
   {% endif %}
 
-  {% if batch.status == "parsed" %}
-    <p>Untick rows you don't want, and change categories if you like. A category you pick here is remembered for that merchant.</p>
-    <form method="post">
-      {% csrf_token %}
-      {{ form.non_field_errors }}
-      <table>
-        <thead>
-          <tr><th>Import</th><th>Date</th><th>Merchant</th><th>Amount</th><th>Category</th></tr>
-        </thead>
-        <tbody>
-          {% for row, include, category in form.row_fields %}
-            <tr>
-              <td>{{ include }}</td>
-              <td>{{ row.date }}</td>
-              <td>{{ row.merchant_name }}{% if row.raw_description and row.raw_description != row.merchant_name %}<br><small>{{ row.raw_description }}</small>{% endif %}</td>
-              <td>{{ row.amount|money }} {{ batch.account.currency }}</td>
-              <td>{{ category.errors }}{{ category }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      <button type="submit">Import ticked rows</button>
-    </form>
-    <p><a href="{% url 'import_discard' batch.pk %}">Discard this import</a></p>
-
-  {% elif batch.status == "committed" %}
+  {% if batch.status == "committed" %}
     <p>{{ batch.committed_count }} transaction{{ batch.committed_count|pluralize }} imported {{ batch.committed_at|date:"Y-m-d H:i" }}.</p>
     {% if transactions %}
       <table>

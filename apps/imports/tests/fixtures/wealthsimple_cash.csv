@@ -1,0 +1,6 @@
+date,transaction,description,amount,balance
+2026-10-01,SPEND,Pizza Nova,-45.67,1954.33
+2026-10-02,E_TRFOUT,Interac e-Transfer to Jane Example,-1500.00,454.33
+2026-10-03,AFT_IN,Direct deposit from ACME CORP,2345.10,2799.43
+2026-10-04,P2P_RECEIVED,Received from John Sample,25.00,2824.43
+2026-10-31,INT,Interest earned,1.23,2825.66
