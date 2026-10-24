@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from apps.core.fields import EncryptedTextField
@@ -71,6 +72,14 @@ class AISettings(OwnedModel):
     provider = models.CharField(max_length=12, choices=Provider.choices, default=Provider.GROQ)
     # {task key: "provider:model id"} (routing.choice_value); a missing task uses the default.
     task_models = models.JSONField(default=dict, blank=True)
+    # Tokens (in + out) the gateway may spend for this user in a calendar month.
+    monthly_token_cap = models.PositiveIntegerField(
+        default=routing.DEFAULT_MONTHLY_TOKEN_CAP,
+        validators=[
+            MinValueValidator(routing.MIN_MONTHLY_TOKEN_CAP),
+            MaxValueValidator(routing.MAX_MONTHLY_TOKEN_CAP),
+        ],
+    )
 
     class Meta:
         verbose_name = "AI settings"
@@ -90,3 +99,67 @@ class AISettings(OwnedModel):
         for task_key, value in self.task_models.items():
             if task_key not in routing.TASKS_BY_KEY or routing.parse_choice(str(value)) is None:
                 raise ValidationError({"task_models": f"Unknown task or model: {task_key}."})
+
+
+class CallStatus(models.TextChoices):
+    OK = "ok", "Answered"
+    BLOCKED = "blocked", "Blocked"
+    OVER_CAP = "over_cap", "Monthly limit reached"
+    RATE_LIMITED = "rate_limited", "Provider busy"
+    ERROR = "error", "Failed"
+
+
+class LLMCallLog(OwnedModel):
+    """One gateway call, sent or not. `payload` and `response` hold redacted copies (the
+    scanner's `[REDACTED:<kind>]`), encrypted; a blocked call keeps only the pattern types
+    (`blocked_kinds`), never the matched text or the payload. Written by the gateway only."""
+
+    provider = models.CharField(max_length=12, choices=Provider.choices)
+    model = models.CharField(max_length=100)
+    task = models.CharField(max_length=32)
+    status = models.CharField(max_length=12, choices=CallStatus.choices)
+    # Comma-separated scanner kinds (scanner.LABELS keys), for blocked calls.
+    blocked_kinds = models.CharField(max_length=200, blank=True)
+    # A short code for a failure ("key_rejected", "http_500", "invalid_tool_call", ...).
+    error = models.CharField(max_length=40, blank=True)
+    payload = EncryptedTextField(blank=True)
+    response = EncryptedTextField(blank=True)
+    tokens_in = models.PositiveIntegerField(default=0)
+    tokens_out = models.PositiveIntegerField(default=0)
+    latency_ms = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "LLM call log"
+        indexes = [models.Index(fields=["user", "-created_at"])]
+
+    def __str__(self):
+        return f"{self.task} via {self.provider} ({self.status})"
+
+    @property
+    def blocked_kind_list(self):
+        return [kind for kind in self.blocked_kinds.split(",") if kind]
+
+
+class AIUsage(OwnedModel):
+    """A user's gateway usage in one calendar month (`month` is its first day)."""
+
+    month = models.DateField()
+    tokens_in = models.PositiveBigIntegerField(default=0)
+    tokens_out = models.PositiveBigIntegerField(default=0)
+    requests = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-month"]
+        verbose_name = "AI usage"
+        verbose_name_plural = "AI usage"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "month"], name="one_ai_usage_per_month")
+        ]
+
+    def __str__(self):
+        return f"AI usage {self.month:%Y-%m}"
+
+    @property
+    def tokens(self):
+        return self.tokens_in + self.tokens_out

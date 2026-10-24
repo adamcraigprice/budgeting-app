@@ -7,6 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.core import services
+from apps.core.audit import Actor
 
 from . import keycheck, routing
 from .models import AISettings, CredentialStatus, LLMCredential, Provider
@@ -147,3 +148,18 @@ def set_models(actor, provider, task_models, *, user=None):
         if parsed != (provider, routing.default_model(provider, task_key)):
             picks[task_key] = value
     return _save_settings(actor, owner, provider=provider, task_models=picks)
+
+
+def mark_invalid(credential):
+    """The provider refused a saved key during a call (the gateway): the key stays, shown as
+    invalid until the user replaces it, and nothing more is sent with it."""
+    if credential.status == CredentialStatus.INVALID:
+        return credential
+    return services.update(Actor.system(), credential, status=CredentialStatus.INVALID)
+
+
+def set_token_cap(actor, cap, *, user=None):
+    """Saves the user's monthly token limit for AI calls."""
+    owner = user or actor.user
+    services.check_can_write(actor, owner)
+    return _save_settings(actor, owner, monthly_token_cap=cap)

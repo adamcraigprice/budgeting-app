@@ -9,9 +9,9 @@ from django.views.generic.detail import SingleObjectMixin
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 
-from . import data_rules, routing, services
-from .forms import KeyForm, ModelsForm
-from .models import CredentialStatus, LLMCredential, Provider
+from . import data_rules, gateway, routing, scanner, services
+from .forms import KeyForm, ModelsForm, TokenCapForm
+from .models import CredentialStatus, LLMCallLog, LLMCredential, Provider
 
 
 def _provider_context(provider):
@@ -192,3 +192,56 @@ class KeyDelete(OwnedObjectMixin, DeleteView):
             text += " AI is off until you turn it on with another provider's key."
         messages.success(self.request, text)
         return redirect("ai_settings")
+
+
+ACTIVITY_ROWS = 50
+
+
+class AIActivity(TemplateView):
+    """This month's token use against the user's limit, the limit form, and the user's recent
+    AI calls: task, provider, model, status, tokens, and for blocked calls the pattern types
+    only (never what matched, and never the payload)."""
+
+    template_name = "ai/activity.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        current = services.settings_for(user)
+        logs = LLMCallLog.objects.for_user(user)[:ACTIVITY_ROWS]
+        used = gateway.tokens_this_month(user)
+        context.update(
+            settings=current,
+            used=used,
+            used_display=f"{used:,}",
+            cap=current.monthly_token_cap,
+            cap_display=f"{current.monthly_token_cap:,}",
+            cap_form=kwargs.get("cap_form")
+            or TokenCapForm(initial={"monthly_token_cap": current.monthly_token_cap}),
+            calls=[
+                {
+                    "log": log,
+                    "task_label": getattr(routing.TASKS_BY_KEY.get(log.task), "label", log.task),
+                    "model_label": routing.model_label(log.provider, log.model),
+                    "blocked": [scanner.LABELS.get(k, k) for k in log.blocked_kind_list],
+                    "tokens": f"{log.tokens_in + log.tokens_out:,}",
+                }
+                for log in logs
+            ],
+        )
+        return context
+
+
+class AITokenCap(View):
+    """POST a new monthly token limit for request.user."""
+
+    def post(self, request):
+        form = TokenCapForm(request.POST)
+        if form.is_valid():
+            services.set_token_cap(
+                Actor.for_user(request.user), form.cleaned_data["monthly_token_cap"]
+            )
+            messages.success(request, "Saved your monthly AI limit.")
+            return redirect("ai_activity")
+        page = AIActivity(request=request, kwargs={})
+        return page.render_to_response(page.get_context_data(cap_form=form))

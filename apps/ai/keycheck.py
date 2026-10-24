@@ -76,3 +76,37 @@ def validate(provider, api_key, account_id=""):
             raise Unreachable from None
         if success is False:
             raise Rejected
+
+
+def _ids(provider, body):
+    data = json.loads(body or b"{}")
+    if provider == routing.CLOUDFLARE:
+        return [model.get("name", "") for model in data.get("result") or []]
+    return [model.get("id", "") for model in data.get("data") or []]
+
+
+def list_models(provider, api_key, account_id=""):
+    """The model IDs the provider offers this key right now (for `check_ai_models`); raises
+    Rejected or Unreachable like `validate`."""
+    url, headers = _request(provider, api_key, account_id)
+    headers = {**headers, "Accept": "application/json", "User-Agent": "budget-app"}
+    if provider == routing.ANTHROPIC:
+        url = url.replace("?limit=1", "?limit=1000")
+    pages = range(1, 11) if provider == routing.CLOUDFLARE else range(1, 2)
+    rejected = WORKERS_AI_REJECTED_STATUSES if provider == routing.CLOUDFLARE else REJECTED_STATUSES
+    found = set()
+    for page in pages:
+        page_url = url.replace("?per_page=1", f"?per_page=100&page={page}")
+        status, body = _get(page_url, headers)
+        if status in rejected:
+            raise Rejected
+        if status != 200:
+            raise Unreachable
+        try:
+            ids = _ids(provider, body)
+        except (ValueError, AttributeError):
+            raise Unreachable from None
+        found.update(i for i in ids if i)
+        if len(ids) < 100:
+            break
+    return found

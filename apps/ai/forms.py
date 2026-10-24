@@ -72,3 +72,13 @@ class ModelsForm(forms.Form):
 
     def task_models(self):
         return {task.key: self.cleaned_data.get(f"task_{task.key}", "") for task in routing.TASKS}
+
+
+class TokenCapForm(forms.Form):
+    monthly_token_cap = forms.IntegerField(
+        label="Monthly token limit",
+        min_value=routing.MIN_MONTHLY_TOKEN_CAP,
+        max_value=routing.MAX_MONTHLY_TOKEN_CAP,
+        help_text="Tokens sent and received per calendar month, across every AI feature. "
+        "When it's reached, AI waits until next month or until you raise it.",
+    )

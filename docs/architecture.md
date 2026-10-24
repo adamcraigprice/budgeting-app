@@ -28,7 +28,9 @@ allocation chart endpoints), PDF statements (`imports/parsers/pdf.py`, the `pdf_
 command), merchant cleanup v2 and e-transfer labels (MerchantLabel, `transactions/labels.py`,
 the Labels page under /labels/, the `backfill_merchants` command), the redaction scanner
 (`ai/scanner.py`), the AI settings page (AISettings, LLMCredential, `ai/keycheck.py`,
-`ai/routing.py`, `ai/data_rules.py`, pages under /ai/). Update each
+`ai/routing.py`, `ai/data_rules.py`, pages under /ai/), the LLM gateway (`ai/gateway.py`,
+`ai/providers/`, `ai/schema.py`, LLMCallLog, AIUsage, the AI activity page at /ai/activity/,
+`check_ai_models`). Update each
 section as roadmap tasks land.
 
 ## Stack
@@ -51,8 +53,9 @@ section as roadmap tasks land.
 - Bank data: plaid-python 45.0 behind `apps/plaid_sync/client.py`, read-only products
   (Transactions, Balance, Investments). Sandbox first.
 - Statements: per-bank CSV parsers + a generic pdfplumber 0.11 PDF reader, in memory only
-- AI: provider-agnostic gateway. Groq (default) and Cloudflare Workers AI through the `openai` SDK's
-  OpenAI-compatible API; Anthropic (optional, paid) through the official `anthropic` SDK.
+- AI: provider-agnostic gateway (`apps/ai/gateway.py`). Groq (default) and Cloudflare Workers AI
+  through the `openai` 3.37 SDK's OpenAI-compatible API; Anthropic (optional, paid) through the
+  official `anthropic` 2.3 SDK. Only `apps/ai/providers/` imports them.
 - Tests and lint: pytest + pytest-django, ruff (both configured in `pyproject.toml`)
 - Dependencies: pinned in `requirements.txt` (runtime, installed by Vercel) and
   `requirements-dev.txt` (tests and lint)
@@ -132,8 +135,13 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    models, standard library only), routing (tasks, offered models and
                    defaults per provider, resolve), data_rules (the allowed/never lists and
                    the no-training rule, word for word), services (keys, toggle, models),
-                   the AI settings pages at /ai/. Planned: gateway, providers/, tool
-                   schemas, AIProposal, chat, usage caps, evals/
+                   the AI settings pages at /ai/, gateway (call: route, caps, scanner,
+                   429 backoff, schema checks, call log, usage), providers/ (adapters:
+                   openai_compatible for Groq and Cloudflare, anthropic_messages; the only
+                   SDK imports), schema (strict JSON Schema subset checker), LLMCallLog,
+                   AIUsage, the AI activity page and monthly limit at /ai/activity/,
+                   check_ai_models (DEBUG: routing IDs vs live lists). Planned: tool
+                   schemas, AIProposal, chat, evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout,
                    allauth/layouts/entrance.html makes sign-in pages a centred card and
@@ -146,7 +154,8 @@ static/js/         our own scripts: Alpine components (layout.js: the sidebar's 
                    the Link and Reconnect pages' token, Plaid Link and exchange steps)
 tests/             cross-cutting tests: cross-user access matrix, design rules (no inline
                    styles or scripts in templates, WCAG contrast of every colour token),
-                   no global keys (test_no_global_keys.py), LLM leak tests, import guards
+                   no global keys (test_no_global_keys.py), import guards
+                   (test_import_guards.py: only apps/ai/providers/ imports an LLM SDK), LLM leak tests
                    (app-level tests live in apps/<app>/tests/)
 tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exercises apps/core;
                    no migrations, so the test database creates its tables directly
@@ -154,7 +163,8 @@ scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, instal
                    vendor_assets.sh (pins and vendors htmx/Alpine/Chart.js from npm)
 conftest.py        clears the cache around every test (allauth rate limits live there),
                    blocks Plaid calls (plaid_sync.client._api raises) and Bank of Canada
-                   calls (core.fx._get raises) and LLM key checks (ai.keycheck._get raises);
+                   calls (core.fx._get raises), LLM key checks (ai.keycheck._get raises) and
+                   LLM calls (ai.providers._http_client raises);
                    `valet_down` and `usd_rates` fixtures
 manage.py          defaults to config.settings.local
 pyproject.toml     pytest and ruff settings
@@ -279,12 +289,13 @@ out. Every amount carries a currency code (CAD or USD).
   provider rejects is never saved), validated_at). `AISettings` (built: one per user, created on
   the first save; enabled (default false), provider (the default provider, groq), task_models
   JSON `{task: "provider:model id"}`, only picks that differ from the default;
-  `model_for(task)`). `Conversation` and `ChatMessage` (role, content
+  monthly_token_cap (default 1,000,000); `model_for(task)`). `Conversation` and `ChatMessage` (role, content
   (enc), token usage). `AIProposal` (user, conversation, tool name, validated args JSON, preview
   JSON, status pending|confirmed|rejected|expired|failed, decided_at, applied object refs).
-  `LLMCallLog` (user, provider, model, task, redacted payload sent (enc), response (enc), tokens,
-  latency, status ok|blocked|rate_limited|error, blocked pattern type). `AIUsage` (user, month,
-  tokens in and out, requests). `FinancialProfile` (user, compact context text, built_at).
+  `LLMCallLog` (built: provider, model, task, status ok|blocked|over_cap|rate_limited|error,
+  blocked_kinds (scanner kinds, comma-separated), error code, redacted payload and response
+  (enc; empty for blocked calls), tokens in/out, latency_ms; written only by the gateway).
+  `AIUsage` (built: month (first day), tokens in and out, requests; unique per user and month). `FinancialProfile` (user, compact context text, built_at).
 
 ## Key patterns
 <!-- How things are done here: e.g. how routes are structured, how state is managed,
@@ -757,13 +768,31 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   fire one with `/sandbox/item/fire_webhook` (e.g. SYNC_UPDATES_AVAILABLE) and watch for a
   `WebhookEvent`; a new ngrok URL means relinking (or `/item/webhook/update`, not built yet).
   Tests: `apps/plaid_sync/tests/test_webhooks.py` signs tokens with a throwaway P-256 key.
-- **AI gateway:** `ai.gateway.call(user, task, messages, tools)` is the only path to an LLM, and a
-  test fails if any other module imports a provider SDK. Steps: check AI is on, resolve
-  provider/model (`apps/ai/routing.py` defaults, then per-user overrides), load the user's key,
-  check monthly cap and per-request `max_tokens`, run the redaction scanner on the whole outbound
-  payload (a match blocks the call and logs it with the pattern type only, never the matched text,
-  shown on the user's AI activity page), call the provider with backoff on 429s, validate tool calls
-  against strict JSON Schemas, log the redacted payload, return a normalized result.
+- **AI gateway:** `ai.gateway.call(user, task, messages, tools=, max_tokens=, json_output=,
+  response_schema=, deadline=)` is the only path to an LLM; `tests/test_import_guards.py` fails if
+  anything outside `apps/ai/providers/` imports an LLM SDK. Messages are
+  `{"role": system|user|assistant, "content": str}`, tools `{"name", "description", "parameters"}`.
+  Steps: AI on (else `AIOff`), route (`AISettings.model_for`; a pick whose provider has no working
+  key falls back to the default provider; no key: `NoKey`), `routing.max_tokens(task, asked)`
+  (never above the task's cap), monthly cap (used + estimated input + max_tokens; `OverCap`),
+  scanner on messages and tools (`Blocked(kinds)`: an `LLMCallLog` with the kinds only, no
+  payload, and one warning line with user ID, task and kinds), then the adapter
+  (`providers.adapter_for(provider)(provider, key, account_id, ProviderRequest)` returning a
+  `ProviderReply`). 429s retry twice (Retry-After or 1s/2s, never over 20s or past the caller's
+  `TimeBudget` minus 5s; `_sleep` is patched in tests), then `RateLimited`. A refused key is
+  marked invalid (`services.mark_invalid`, system actor) and raises `KeyRejected`; other failures
+  `ProviderFailed`. Tool-call arguments and JSON answers go through `ai/schema.py`
+  (`InvalidOutput`). Every call logs an `LLMCallLog` (redacted payload/response) and counts in
+  `AIUsage`. Errors carry a `message` fit to show. Returns `Result(text, provider, model,
+  tokens_in, tokens_out, log_id, tool_calls=[ToolCall(id, name, arguments dict)], data)`.
+  Adapters pass the user's key and an explicit base URL (SDK environment fallbacks never apply),
+  turn SDK retries off and map SDK errors to `providers.RateLimited/KeyRejected/Unreachable/
+  ProviderError`. The AI activity page (`/ai/activity/`, linked from AI settings) shows this
+  month's tokens against the limit (editable there) and the last 50 calls, with blocked ones
+  as "Looked like: card number, …" (`scanner.LABELS`), never payloads. Tests:
+  `apps/ai/tests/test_gateway.py` (`fake_llm` fixture: scripted replies or provider errors per
+  call, `ai_user` fixture), `test_providers.py` (the real SDKs over an `httpx2.MockTransport`).
+  Not yet: multi-turn tool results (role "tool"), which the chat task adds.
 - **Redaction scanner:** `ai.scanner.scan(payload)` walks strings, numbers and dict keys in
   nested dicts/lists and returns `Finding(kind, start, end, path)`s, never the matched text;
   `kinds()` gives the pattern types to log, `redact_payload()` a copy with each match replaced
@@ -812,17 +841,19 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   runs `check --deploy --fail-level WARNING` with production settings. `config/wsgi.py` defaults to production settings, `manage.py` to local. Email uses Django
   6.1's `MAILERS` setting (console locally, SMTP built from `EMAIL_URL` in production;
   `EMAIL_BACKEND` is deprecated). Dev-only Plaid and LLM keys in `.env` are read only by
-  `scripts/preflight.sh` and `manage.py seed_dev_credentials --email <dev user>` (built for Plaid;
-  refuses to run unless DEBUG), which stores them as that user's own encrypted keys through
-  `plaid_sync.services`, so Plaid checks them; LLM keys join it in Milestone 3. The AI eval (DEBUG
-  only) runs through the gateway as that user. `tests/test_no_global_keys.py` fails if any other
-  file under `apps/` or `config/` (tests aside) names `PLAID_*`, `GROQ_API_KEY`, `CLOUDFLARE_*`
-  or `ANTHROPIC_API_KEY`.
+  `scripts/preflight.sh` and `manage.py seed_dev_credentials --email <dev user>` (refuses to run
+  unless DEBUG), which stores each provider whose variables are set as that user's own encrypted
+  keys through `plaid_sync.services` and `ai.services`, so the provider checks them first. The AI
+  eval (DEBUG only) runs through the gateway as that user. `tests/test_no_global_keys.py` fails if
+  any other file under `apps/` or `config/` (tests aside) names `PLAID_*`, `GROQ_API_KEY`,
+  `CLOUDFLARE_*`, `ANTHROPIC_API_KEY/AUTH_TOKEN/BASE_URL` or `OPENAI_API_KEY/BASE_URL/ORG_ID/
+  PROJECT_ID` (the SDKs' fallbacks), or if any module under `apps/` but that command reads the
+  environment at all.
 - **Testing:** pytest-django (`pyproject.toml` points it at `config.settings.test`; app tests live
   in `apps/<app>/tests/`, e.g. `apps/banking/tests/test_views.py`; the root `conftest.py` has the
   `alice` and `bob` user fixtures). Ruff skips generated migrations. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
   client modules that tests replace with fakes, so no test touches the network except the opt-in
-  AI eval. The root `conftest.py` makes `plaid_sync.client._api`, `core.fx._get` and `ai.keycheck._get` raise in every test
+  AI eval. The root `conftest.py` makes `plaid_sync.client._api`, `core.fx._get`, `ai.keycheck._get` and `ai.providers._http_client` raise in every test
   (`valet_down` makes Valet unreachable, `usd_rates({date: rate})` stores rates;
   `apps/core/tests/test_fx.py` answers from a saved real Valet response);
   `apps/plaid_sync/tests/conftest.py` has the `fake_plaid` fixture (stands in for every client
@@ -846,7 +877,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   developer teams gives real data for up to 10 Items, and removing an Item doesn't free a slot.
 - LLM providers, each user's own key: Groq (default, free tier with per-organization rate
   limits), Cloudflare Workers AI (10,000 free neurons/day), Anthropic (optional, paid). Keys are
-  checked by listing models (`ai/keycheck.py`, standard library `urllib`).
+  checked by listing models (`ai/keycheck.py`, standard library `urllib`, which also lists every
+  model for `check_ai_models`). Calls: Groq `https://api.groq.com/openai/v1`, Cloudflare
+  `https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1` (both chat completions), Anthropic
+  `https://api.anthropic.com` Messages API.
 - Bank of Canada Valet API: daily USD/CAD rate (series FXUSDCAD, business days, published
   around 16:30 Eastern, history from 2017-01-03), no key needed; read with the standard
   library's `urllib` from `core.fx`
@@ -874,7 +908,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`: dev only, for the preflight check and seeding
   your own Sandbox credentials
 - `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `ANTHROPIC_API_KEY`: dev only,
-  for preflight checks and seeding your own keys (which the AI eval then uses)
+  for preflight checks and `seed_dev_credentials` (your own keys, which the AI eval then uses)
 - `VERCEL_ENV`: set by Vercel, so migrations run only for production builds
 
 ## Project skills

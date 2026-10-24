@@ -77,3 +77,15 @@ def _no_llm_network(monkeypatch):
         raise AssertionError("A test tried to reach an LLM provider.")
 
     monkeypatch.setattr("apps.ai.keycheck._get", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_llm_calls(monkeypatch):
+    """No test reaches an LLM through the gateway either: building any provider client fails.
+    Gateway tests fake `providers.adapter_for` (apps/ai/tests/conftest.py has `fake_llm`), and
+    adapter tests hand the SDKs a mock transport (apps/ai/tests/test_providers.py)."""
+
+    def refuse():
+        raise AssertionError("A test tried to reach an LLM provider.")
+
+    monkeypatch.setattr("apps.ai.providers._http_client", refuse)

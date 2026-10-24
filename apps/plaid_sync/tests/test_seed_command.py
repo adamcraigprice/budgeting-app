@@ -16,6 +16,14 @@ def dev_env(monkeypatch, settings):
     monkeypatch.setenv("PLAID_ENV", "sandbox")
     monkeypatch.setenv("PLAID_CLIENT_ID", CLIENT_ID)
     monkeypatch.setenv("PLAID_SECRET", SECRET)
+    # LLM keys have their own tests (apps/ai/tests/test_seed_command.py).
+    for name in (
+        "GROQ_API_KEY",
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_API_TOKEN",
+        "ANTHROPIC_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 def seed(*args):
@@ -61,7 +69,14 @@ def test_rejected_keys_fail(alice, dev_env, fake_plaid):
 @pytest.mark.parametrize("missing", ["PLAID_CLIENT_ID", "PLAID_SECRET"])
 def test_missing_keys_fail(alice, dev_env, monkeypatch, missing):
     monkeypatch.delenv(missing)
-    with pytest.raises(CommandError, match="Set PLAID_CLIENT_ID and PLAID_SECRET"):
+    with pytest.raises(CommandError, match="Set both PLAID_CLIENT_ID and PLAID_SECRET"):
+        seed("--email", alice.email)
+
+
+def test_nothing_to_seed_fails(alice, dev_env, monkeypatch):
+    monkeypatch.delenv("PLAID_CLIENT_ID")
+    monkeypatch.delenv("PLAID_SECRET")
+    with pytest.raises(CommandError, match="Nothing to seed"):
         seed("--email", alice.email)
 
 
