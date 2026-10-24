@@ -457,3 +457,21 @@ Why: Your approval of the plan (debt sign and no delete). A stored negative for 
 with Plaid's balances and every statement. Catching account numbers at entry keeps them out of the
 database, where the Milestone 3 scanner can't reach. Changing currency would mislabel old balances.
 Alternatives: negative debt balances; hard delete of accounts; letting "other" form a fifth group.
+
+## 2026-10-23: Categories, merchant rules and manual transfers
+Decision: Every new user gets 22 default categories (17 expense, 4 income, Transfer) from a
+`post_save` signal on User, audited as the system; `seed_default_categories` fills users with no
+categories. Subcategories go one level deep with their parent's kind. A transaction's kind follows
+its category, or its sign when uncategorized. Manual entry takes a positive amount plus
+spent/received. A refund can sit in an expense category (it reduces that category's spending) or in
+Refunds. Merchant rules match the exact merchant_key (casefolded, spaces collapsed); a category the
+user picks is never overwritten by a rule, and "apply to others" only moves rows the user didn't
+set. Deleting a category moves its transactions and rules to a chosen category or leaves them
+uncategorized; a category's kind locks once it has transactions. Manual transfers link two
+unpaired rows (opposite amount, same currency, another account, within 5 days) through a one-to-one
+self link on both halves. Imported and synced rows keep their date, amount and account.
+Why: Your approval of the plan. A signal covers invite signups, `createsuperuser` and the shell
+alike. Fuzzy and default rules belong to the import intelligence task. Editing an imported amount
+would break dedupe and undo.
+Alternatives: seeding in the allauth adapter only (misses other user creation); a signed amount
+field; fuzzy merchant matching now; reassigning on delete being mandatory.
