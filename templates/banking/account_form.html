@@ -3,11 +3,18 @@
 {% block title %}{% if object %}Edit {{ object.name }}{% else %}Add an account{% endif %} · Budget{% endblock %}
 
 {% block content %}
-  <h1>{% if object %}Edit {{ object.name }}{% else %}Add an account{% endif %}</h1>
-  <form method="post">
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'account_list' %}{% endif %}">← {% if object %}{{ object.name }}{% else %}All accounts{% endif %}</a></p>
+      <h1>{% if object %}Edit {{ object.name }}{% else %}Add an account{% endif %}</h1>
+    </div>
+  </header>
+  <form method="post" class="card">
     {% csrf_token %}
     {{ form.as_div }}
-    <button type="submit">Save</button>
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'account_list' %}{% endif %}">Cancel</a>
+    </div>
   </form>
-  <p><a href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'account_list' %}{% endif %}">Cancel</a></p>
 {% endblock %}

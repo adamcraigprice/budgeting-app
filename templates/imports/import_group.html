@@ -4,22 +4,28 @@
 {% block title %}Review import · Budget{% endblock %}
 
 {% block content %}
-  <p><a href="{% url 'import_list' %}">All imports</a></p>
-  <h1>Review import</h1>
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'import_list' %}">← All imports</a></p>
+      <h1>Review import</h1>
+    </div>
+    {% if form %}<div class="actions"><a class="button" href="{% url 'import_upload' %}?group={{ group.pk }}">Add more files to this review</a></div>{% endif %}
+  </header>
 
   {% if form %}
     <p>Untick rows you don't want, and change categories if you like. A category you pick here, or a suggestion marked "check" that you keep, is remembered for that merchant.</p>
     <p>Rows that look already imported start unticked. Rows that look like a transfer between your accounts start in the transfer category and are linked to their other half when you import them; pick another category to leave them unlinked.</p>
-    <p><a href="{% url 'import_upload' %}?group={{ group.pk }}">Add more files to this review</a></p>
     <form method="post">
       {% csrf_token %}
       {{ form.non_field_errors }}
       {% for batch, rows in form.batches %}
-        <section>
-          <h2>{{ batch.get_parser_display }} into {{ batch.account }}</h2>
-          <p>
+        <section class="card">
+          <header class="card-header">
+            <h2>{{ batch.get_parser_display }} into {{ batch.account }}</h2>
+            <a class="button small" href="{% url 'import_discard' batch.pk %}">Discard this file</a>
+          </header>
+          <p class="muted">
             {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} transaction{{ batch.row_count|pluralize }} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
-            · <a href="{% url 'import_discard' batch.pk %}">Discard this file</a>
           </p>
           {% if batch.mapping %}
             <p>Read with <a href="{{ batch.mapping.get_absolute_url }}">your column mapping</a>. If the dates or amounts look wrong, discard this file, fix the mapping and upload it again.</p>
@@ -38,52 +44,56 @@
               <p>Importing it again would add the same transactions twice.</p>
             </div>
           {% endif %}
-          <table>
-            <thead>
-              <tr><th>Import</th><th>Date</th><th>Merchant</th><th>Amount</th><th>Category</th></tr>
-            </thead>
-            <tbody>
-              {% for row, include, category in rows %}
-                <tr>
-                  <td>{{ include }}</td>
-                  <td>{{ row.date }}</td>
-                  <td>
-                    {{ row.merchant_name }}{% if row.raw_description and row.raw_description != row.merchant_name %}<br><small>{{ row.raw_description }}</small>{% endif %}
-                    {% if row.duplicate_of %}
-                      <br><strong>Already imported:</strong> <a href="{{ row.duplicate_of.get_absolute_url }}">{{ row.duplicate_of.date }} {{ row.duplicate_of.merchant_name }}</a>
-                    {% elif row.duplicate_of_row_id %}
-                      <br><strong>Also in another file waiting for review</strong> into this account
-                    {% endif %}
-                  </td>
-                  <td>{{ row.amount|money }} {{ batch.account.currency }}</td>
-                  <td>
-                    {{ category.errors }}{{ category }}
-                    {% if row.transfer_match %}
-                      <br><small>Transfer with {{ row.transfer_match.account }} on {{ row.transfer_match.date }}</small>
-                    {% elif row.transfer_match_row %}
-                      <br><small>Transfer with {{ row.transfer_match_row.batch.account }} on {{ row.transfer_match_row.date }} (in this review)</small>
-                    {% elif row.is_low_confidence %}
-                      <br><small><strong>Check:</strong> {% if row.category_source == "rule" %}suggested by a built-in rule{% else %}from a rule for a similar merchant{% endif %}</small>
-                    {% endif %}
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr><th>Import</th><th>Date</th><th>Merchant</th><th class="num">Amount</th><th>Category</th></tr>
+              </thead>
+              <tbody>
+                {% for row, include, category in rows %}
+                  <tr>
+                    <td>{{ include }}</td>
+                    <td>{{ row.date }}</td>
+                    <td>
+                      {{ row.merchant_name }}{% if row.raw_description and row.raw_description != row.merchant_name %}<small>{{ row.raw_description }}</small>{% endif %}
+                      {% if row.duplicate_of %}
+                        <span class="badge warning">Already imported</span> <a href="{{ row.duplicate_of.get_absolute_url }}">{{ row.duplicate_of.date }} {{ row.duplicate_of.merchant_name }}</a>
+                      {% elif row.duplicate_of_row_id %}
+                        <span class="badge warning">Also in another file waiting for review</span> <small>into this account</small>
+                      {% endif %}
+                    </td>
+                    <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ batch.account.currency }}</td>
+                    <td>
+                      {{ category.errors }}{{ category }}
+                      {% if row.transfer_match %}
+                        <small>Transfer with {{ row.transfer_match.account }} on {{ row.transfer_match.date }}</small>
+                      {% elif row.transfer_match_row %}
+                        <small>Transfer with {{ row.transfer_match_row.batch.account }} on {{ row.transfer_match_row.date }} (in this review)</small>
+                      {% elif row.is_low_confidence %}
+                        <small><strong>Check:</strong> {% if row.category_source == "rule" %}suggested by a built-in rule{% else %}from a rule for a similar merchant{% endif %}</small>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
         </section>
       {% endfor %}
-      <button type="submit">Import ticked rows</button>
+      <div class="form-actions"><button type="submit" class="primary">Import ticked rows</button></div>
     </form>
   {% else %}
-    <p>Nothing here is waiting for review.</p>
+    <div class="empty"><p>Nothing here is waiting for review.</p></div>
   {% endif %}
 
   {% if batches %}
-    <h2>Files in this import</h2>
-    <ul>
-      {% for batch in batches %}
-        <li><a href="{{ batch.get_absolute_url }}">{{ batch.get_parser_display }} into {{ batch.account }}</a>, {{ batch.first_date }} to {{ batch.last_date }}: {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} transaction{{ batch.committed_count|pluralize }}){% endif %}</li>
-      {% endfor %}
-    </ul>
+    <section class="card">
+      <h2>Files in this import</h2>
+      <ul>
+        {% for batch in batches %}
+          <li><a href="{{ batch.get_absolute_url }}">{{ batch.get_parser_display }} into {{ batch.account }}</a>, {{ batch.first_date }} to {{ batch.last_date }}: {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} transaction{{ batch.committed_count|pluralize }}){% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
   {% endif %}
 {% endblock %}

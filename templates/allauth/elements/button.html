@@ -1,0 +1,10 @@
+{% load allauth %}{% comment %} allauth's button with our classes: its "prominent"/"primary" tags make the main action, "link" a text button, "outline"/"secondary" a plain button. {% endcomment %}<{% if attrs.href %}a href="{{ attrs.href }}"{% else %}button{% endif %}
+{% if attrs.form %}form="{{ attrs.form }}"{% endif %}
+{% if attrs.id %}id="{{ attrs.id }}"{% endif %}
+{% if attrs.name %}name="{{ attrs.name }}"{% endif %}
+{% if attrs.value %}value="{{ attrs.value }}"{% endif %}
+{% if attrs.type %}type="{{ attrs.type }}"{% endif %}
+class="{% if attrs.href %}button{% endif %}{% if "link" in attrs.tags %} link{% elif "outline" in attrs.tags or "secondary" in attrs.tags %}{% elif "prominent" in attrs.tags or "primary" in attrs.tags %} primary{% elif "danger" in attrs.tags or "delete" in attrs.tags %} danger{% endif %}">
+{% slot %}
+{% endslot %}
+</{% if attrs.href %}a{% else %}button{% endif %}>

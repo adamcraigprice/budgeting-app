@@ -1,0 +1,1187 @@
+/* The app's one stylesheet (CSP: served from 'self', no inline styles anywhere).
+ *
+ * Templates stay semantic, so most of this styles plain elements (Django's `as_div` forms,
+ * tables, <meter>, <details>, <dl>). A few classes cover the rest: page-header, actions, button
+ * (primary, danger, link), segmented, card, stats, table-scroll, num, empty, badge, muted.
+ *
+ * Colours are tokens written as light-dark(light, dark): the device's setting picks one, and the
+ * account menu's theme cookie pins it through <html data-theme>. tests/test_design.py checks
+ * every token pair below for WCAG contrast, so keep each one a single
+ * `--name: light-dark(#rrggbb, #rrggbb);` line. static/js/charts.js reads the --chart-* tokens.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#f5f6f8, #0e131a);
+  --surface: light-dark(#ffffff, #161c25);
+  --surface-2: light-dark(#eef1f5, #1e2632);
+  --border: light-dark(#dde2e9, #2a3441);
+  --border-strong: light-dark(#7c8696, #6c7889);
+  --text: light-dark(#18202b, #e5e9ef);
+  --text-muted: light-dark(#586374, #a2acba);
+  --accent: light-dark(#2d58c8, #8ab0ff);
+  --accent-hover: light-dark(#2349ab, #a8c3ff);
+  --accent-contrast: light-dark(#ffffff, #0b1530);
+  --accent-soft: light-dark(#e8eefc, #1c2a47);
+  --danger: light-dark(#b3261e, #ff9b91);
+  --danger-contrast: light-dark(#ffffff, #2a0b08);
+  --danger-soft: light-dark(#fdecea, #3a1b19);
+  --success: light-dark(#17663f, #6fd3a0);
+  --success-soft: light-dark(#e6f4ec, #14301f);
+  --warning: light-dark(#8a5300, #f2c068);
+  --warning-soft: light-dark(#fdf3e1, #33270f);
+  --focus: light-dark(#2d58c8, #8ab0ff);
+
+  --chart-text: light-dark(#586374, #a2acba);
+  --chart-grid: light-dark(#e3e7ed, #26303c);
+  --chart-income: light-dark(#16a34a, #4ade80);
+  --chart-expenses: light-dark(#dc2626, #f87171);
+  --chart-net: light-dark(#334155, #e2e8f0);
+
+  --radius: 0.5rem;
+  --radius-lg: 0.75rem;
+  --space: 1rem;
+  --sidebar-width: 15rem;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 1px 3px rgb(0 0 0 / 0.08);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* ---------- Base ---------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  margin: 0 0 0.75rem;
+}
+
+h1 {
+  font-size: 1.75rem;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: 1.2rem;
+  margin-top: 1.75rem;
+}
+
+h3 {
+  font-size: 1.05rem;
+}
+
+h1 small,
+h2 small {
+  color: var(--text-muted);
+  font-size: 0.8em;
+  font-weight: 500;
+}
+
+p,
+ul,
+ol,
+dl {
+  margin: 0 0 1rem;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  color: var(--accent-hover);
+}
+
+small,
+.muted {
+  color: var(--text-muted);
+}
+
+small {
+  font-size: 0.875rem;
+}
+
+strong {
+  font-weight: 650;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 1.5rem 0;
+}
+
+code {
+  font-size: 0.9em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+main:focus {
+  outline: none;
+}
+
+.skip-link {
+  position: absolute;
+  left: 0.5rem;
+  top: -4rem;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.skip-link:focus {
+  top: 0.5rem;
+}
+
+[hidden],
+[x-cloak] {
+  display: none !important;
+}
+
+/* ---------- Layout: sidebar + main ---------- */
+
+.app {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.app.signed-out {
+  display: block;
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 1.1rem 1rem 0.5rem 1.25rem;
+}
+
+.brand {
+  color: var(--text);
+  font-size: 1.15rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.brand:hover {
+  color: var(--accent);
+}
+
+.sidebar-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 0.75rem 1rem;
+}
+
+.nav-heading {
+  margin: 1.1rem 0.6rem 0.3rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.site-nav ul,
+.account-menu ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.site-nav a {
+  display: block;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.site-nav a:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.site-nav a[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.account-menu {
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+}
+
+.account-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.account-menu summary:hover {
+  background: var(--surface-2);
+}
+
+.account-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu li {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.9rem;
+}
+
+.account-menu a {
+  color: var(--text);
+}
+
+.theme-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.theme-label {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.menu-toggle {
+  display: none;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem clamp(1rem, 4vw, 2.5rem);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+main.page {
+  width: 100%;
+  max-width: 76rem;
+  padding: 2rem clamp(1rem, 4vw, 3rem) 4rem;
+}
+
+main.entrance {
+  width: auto;
+  max-width: 28rem;
+  margin: clamp(1.5rem, 8vh, 4rem) auto;
+  padding: 2rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+main.entrance form > p,
+main.entrance form > div {
+  max-width: none;
+}
+
+main.entrance input:not([type="checkbox"], [type="radio"]) {
+  width: 100%;
+}
+
+@media (max-width: 899px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .sidebar {
+    position: sticky;
+    z-index: 10;
+    height: auto;
+    max-height: 100vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar-top {
+    padding: 0.6rem 1rem;
+  }
+
+  .sidebar.has-menu .menu-toggle {
+    display: inline-flex;
+  }
+
+  .sidebar.has-menu:not(.is-open) .sidebar-body {
+    display: none;
+  }
+
+  .sidebar-body {
+    padding-bottom: 0.75rem;
+  }
+
+  main.page {
+    padding-top: 1.25rem;
+  }
+
+  main.entrance {
+    margin: 1rem;
+    padding: 1.5rem 1.25rem;
+  }
+}
+
+/* ---------- Page header, actions, cards ---------- */
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.page-header h1 {
+  margin: 0;
+}
+
+.page-header p {
+  margin: 0.35rem 0 0;
+}
+
+.crumb {
+  margin: 0 0 0.35rem;
+  font-size: 0.875rem;
+}
+
+.crumb a {
+  text-decoration: none;
+}
+
+.crumb a:hover {
+  text-decoration: underline;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.page-header .actions {
+  margin: 0;
+}
+
+.card {
+  margin: 0 0 1.25rem;
+  padding: 1.25rem 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.card > h2:first-child,
+.card > header:first-child h2 {
+  margin-top: 0;
+}
+
+.card .table-scroll {
+  margin-left: -0.25rem;
+  margin-right: -0.25rem;
+}
+
+.card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.card-header h2 {
+  margin: 0;
+}
+
+.grid {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  margin-bottom: 1.25rem;
+}
+
+.grid > .card {
+  margin: 0;
+  min-width: 0;
+}
+
+.stats {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  margin: 0 0 1.25rem;
+}
+
+.stat {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.stat dt {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.stat dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.stat dd.over {
+  color: var(--danger);
+}
+
+/* Chart.js fills this box (maintainAspectRatio: false), so it needs a height of its own. */
+.chart {
+  position: relative;
+  height: 18rem;
+  margin: 0 0 0.75rem;
+}
+
+.note {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin: 0 0 1.25rem;
+}
+
+.toolbar h2 {
+  margin: 0;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* ---------- Buttons ---------- */
+
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.95rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+button:hover,
+.button:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+button.primary,
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+button.primary:hover,
+.button.primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--accent-contrast);
+}
+
+button.danger,
+.button.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-contrast);
+}
+
+button.danger:hover,
+.button.danger:hover {
+  filter: brightness(1.08);
+  color: var(--danger-contrast);
+}
+
+button.link {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+button.link:hover {
+  background: none;
+  color: var(--accent-hover);
+}
+
+button.small,
+.button.small {
+  min-height: 2rem;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* A row of options where one is on: chart style, budget period, theme. */
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 0.2rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  gap: 0.15rem;
+}
+
+.segmented > a,
+.segmented > strong,
+.segmented > button {
+  min-height: 2rem;
+  padding: 0.3rem 0.8rem;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius) - 0.15rem);
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.segmented > a:hover,
+.segmented > button:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.segmented > [aria-current],
+.segmented > [aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+
+.theme-switch .segmented > button {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+/* ---------- Forms ---------- */
+
+form {
+  margin: 0 0 1rem;
+}
+
+form > div,
+fieldset > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-width: 34rem;
+  margin: 0 0 1rem;
+}
+
+/* allauth's fields come as <p> */
+form > p:has(> input, > select, > textarea) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-width: 34rem;
+}
+
+label,
+legend {
+  font-weight: 600;
+}
+
+fieldset {
+  margin: 0 0 1.25rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  min-width: 0;
+}
+
+legend {
+  padding: 0 0.4rem;
+}
+
+input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"]),
+select,
+textarea {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text);
+  font: inherit;
+}
+
+textarea {
+  min-height: 6rem;
+}
+
+input[type="file"] {
+  max-width: 100%;
+  font: inherit;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Django puts a checkbox after its label: show it first, on one line. */
+form > div:has(> input[type="checkbox"]),
+fieldset > div:has(> input[type="checkbox"]) {
+  flex-flow: row wrap;
+  align-items: center;
+  column-gap: 0.55rem;
+}
+
+form > div:has(> input[type="checkbox"]) > input[type="checkbox"],
+fieldset > div:has(> input[type="checkbox"]) > input[type="checkbox"] {
+  order: -1;
+}
+
+form > div:has(> input[type="checkbox"]) > .helptext,
+form > div:has(> input[type="checkbox"]) > .errorlist {
+  flex-basis: 100%;
+}
+
+/* Radio and checkbox lists (Django's RadioSelect) */
+form div > div:has(> label > input[type="radio"]),
+form div > div:has(> label > input[type="checkbox"]) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+label:has(> input[type="radio"]),
+label:has(> input[type="checkbox"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 400;
+}
+
+.helptext,
+form small {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.helptext ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.errorlist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--danger);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.errorlist.nonfield,
+form > .errorlist:first-of-type {
+  margin: 0 0 1rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--danger-soft);
+  border-radius: var(--radius);
+}
+
+[aria-invalid="true"] {
+  border-color: var(--danger) !important;
+}
+
+/* Also a <div> in a form, so it undoes the field layout above. */
+.form-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: none;
+  gap: 0.75rem;
+  margin: 1.25rem 0 0;
+}
+
+/* The transaction list's filters: fields side by side. */
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  align-items: end;
+  gap: 0.75rem 1rem;
+  margin: 0 0 1.25rem;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.filters > div {
+  margin: 0;
+}
+
+.filters .form-actions {
+  margin: 0;
+}
+
+/* ---------- Tables ---------- */
+
+/* Positioned, so a visually-hidden header inside stays inside the scroll box. */
+.table-scroll {
+  position: relative;
+  margin: 0 0 1rem;
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.card .table-scroll {
+  border: 0;
+  border-radius: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.94rem;
+}
+
+th,
+td {
+  padding: 0.6rem 0.85rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.card th {
+  background: transparent;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+tbody tr:hover {
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+
+td small {
+  display: block;
+}
+
+td select {
+  min-width: 10rem;
+}
+
+td form {
+  margin: 0;
+}
+
+td form + form {
+  margin-top: 0.4rem;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.positive {
+  color: var(--success);
+}
+
+.row-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.row-actions a + a {
+  margin-left: 0.75rem;
+}
+
+/* ---------- Lists, details, meters ---------- */
+
+dl.details {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) 1fr;
+  gap: 0.6rem 1.5rem;
+  margin: 0 0 1.25rem;
+  padding: 1.25rem 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+dl.details dt {
+  color: var(--text-muted);
+}
+
+dl.details dd {
+  margin: 0;
+}
+
+@media (max-width: 599px) {
+  dl.details {
+    grid-template-columns: 1fr;
+    gap: 0.1rem;
+  }
+
+  dl.details dd {
+    margin-bottom: 0.6rem;
+  }
+}
+
+details > summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.card details > summary {
+  margin: 0.5rem 0;
+}
+
+.card details[open] > summary {
+  margin-bottom: 0.75rem;
+}
+
+.account-menu > summary {
+  color: var(--text);
+  font-weight: 500;
+}
+
+meter {
+  display: block;
+  width: 100%;
+  min-width: 8rem;
+  height: 0.65rem;
+  margin-top: 0.4rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+meter::-webkit-meter-bar {
+  height: 0.65rem;
+  background: var(--surface-2);
+  border: 0;
+  border-radius: 999px;
+}
+
+meter::-webkit-meter-optimum-value {
+  background: var(--success);
+  border-radius: 999px;
+}
+
+meter::-webkit-meter-suboptimum-value {
+  background: var(--warning);
+  border-radius: 999px;
+}
+
+meter::-webkit-meter-even-less-good-value {
+  background: var(--danger);
+  border-radius: 999px;
+}
+
+meter::-moz-meter-bar {
+  background: var(--success);
+  border-radius: 999px;
+}
+
+meter:-moz-meter-sub-optimum::-moz-meter-bar {
+  background: var(--warning);
+}
+
+meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
+  background: var(--danger);
+}
+
+.over {
+  color: var(--danger);
+}
+
+/* ---------- Messages, callouts, badges, empty states ---------- */
+
+.messages {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.message {
+  padding: 0.75rem 1rem;
+  background: var(--accent-soft);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.message.success {
+  background: var(--success-soft);
+  border-left-color: var(--success);
+}
+
+.message.warning {
+  background: var(--warning-soft);
+  border-left-color: var(--warning);
+}
+
+.message.error {
+  background: var(--danger-soft);
+  border-left-color: var(--danger);
+}
+
+main [role="alert"]:not(:empty) {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--warning-soft);
+  border-left: 4px solid var(--warning);
+  border-radius: var(--radius);
+}
+
+main [role="alert"] > :last-child {
+  margin-bottom: 0;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+  vertical-align: 0.1em;
+  white-space: nowrap;
+}
+
+.badge.success {
+  background: var(--success-soft);
+  border-color: transparent;
+  color: var(--success);
+}
+
+.badge.warning {
+  background: var(--warning-soft);
+  border-color: transparent;
+  color: var(--warning);
+}
+
+.badge.danger {
+  background: var(--danger-soft);
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.empty {
+  margin: 0 0 1.25rem;
+  padding: 2.5rem 1.5rem;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.empty p {
+  margin: 0 0 1rem;
+}
+
+.empty > :last-child {
+  margin-bottom: 0;
+}
+
+.card .empty {
+  border: 0;
+  padding: 1.5rem 0.5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .button,
+  .site-nav a {
+    transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  }
+}
+
+@media print {
+  .sidebar,
+  .skip-link,
+  .actions,
+  button {
+    display: none !important;
+  }
+
+  .app {
+    display: block;
+  }
+}
+
+/* ---------- Helpers ---------- */
+
+.confirm {
+  max-width: 40rem;
+}
+
+.confirm h1 {
+  font-size: 1.4rem;
+}
+
+form.card {
+  max-width: 40rem;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A category's colour (transactions.models.Color), matching the charts' lead shade. */
+.swatch {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--border-strong);
+  vertical-align: -0.05em;
+}
+
+.swatch.slate { background: #64748b; }
+.swatch.red { background: #dc2626; }
+.swatch.orange { background: #ea580c; }
+.swatch.amber { background: #d97706; }
+.swatch.green { background: #16a34a; }
+.swatch.teal { background: #0d9488; }
+.swatch.blue { background: #2563eb; }
+.swatch.indigo { background: #4f46e5; }
+.swatch.purple { background: #9333ea; }
+.swatch.pink { background: #db2777; }
+
+form.card.upload,
+form.card.wide {
+  max-width: none;
+}

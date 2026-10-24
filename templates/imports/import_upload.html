@@ -6,24 +6,30 @@
 {% block alpine_components %}<script src="{% static 'js/imports.js' %}" defer></script>{% endblock %}
 
 {% block content %}
-  <h1>Import statements</h1>
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'import_list' %}">← All imports</a></p>
+      <h1>Import statements</h1>
+    </div>
+    <div class="actions"><a class="button" href="{% url 'column_mapping_list' %}">Your column mappings</a></div>
+  </header>
   {% if form.fields.account.queryset.exists %}
     <p>Supported so far: {{ supported }}. Pick one or more files; you'll review every row before anything is added.</p>
     {% if form.initial.group %}<p>These files join <a href="{% url 'import_group' form.initial.group %}">your earlier upload's review</a>.</p>{% endif %}
     {{ accounts|json_script:"import-accounts" }}
-    <form method="post" enctype="multipart/form-data" x-data="importUpload" x-on:submit.prevent="upload" data-file-url="{% url 'import_upload_file' %}">
+    <form method="post" enctype="multipart/form-data" class="card upload" x-data="importUpload" x-on:submit.prevent="upload" data-file-url="{% url 'import_upload_file' %}">
       {% csrf_token %}
       {{ form.non_field_errors }}
       {{ form.group }}
       <div x-show="single">
         {{ form.account.errors }}
         {{ form.account.label_tag }} {{ form.account }}
-        <small>{{ form.account.help_text }}</small>
+        <small class="helptext">{{ form.account.help_text }}</small>
       </div>
       <div>
         {{ form.file.errors }}
         {{ form.file.label_tag }} {{ form.file }}
-        <small>{{ form.file.help_text }}</small>
+        <small class="helptext">{{ form.file.help_text }}</small>
       </div>
       {% if mapping_form %}
         <section>
@@ -33,7 +39,7 @@
         </section>
       {% endif %}
       <template x-if="several">
-        <table>
+        <div class="table-scroll"><table>
           <thead>
             <tr><th>File</th><th>Account</th><th>Status</th></tr>
           </thead>
@@ -53,7 +59,7 @@
               </tr>
             </template>
           </tbody>
-        </table>
+        </table></div>
       </template>
       <template x-if="several">
         <div>
@@ -70,10 +76,15 @@
       <template x-if="reviewUrl">
         <p><a x-bind:href="reviewUrl">Review the files that uploaded</a></p>
       </template>
-      <button type="submit" x-bind:disabled="uploading">Upload and review</button>
+      <div class="form-actions">
+        <button type="submit" class="primary" x-bind:disabled="uploading">Upload and review</button>
+        <a href="{% url 'import_list' %}">Cancel</a>
+      </div>
     </form>
   {% else %}
-    <p><a href="{% url 'account_create' %}">Add an account</a> first, then import its statements.</p>
+    <div class="empty">
+      <p>Add an account first, then import its statements.</p>
+      <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+    </div>
   {% endif %}
-  <p><a href="{% url 'column_mapping_list' %}">Your column mappings</a> · <a href="{% url 'import_list' %}">Cancel</a></p>
 {% endblock %}

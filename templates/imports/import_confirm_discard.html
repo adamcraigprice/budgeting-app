@@ -3,16 +3,19 @@
 {% block title %}Discard file · Budget{% endblock %}
 
 {% block content %}
-  <h1>Discard this file?</h1>
-  <p>{{ batch.get_parser_display }} into {{ batch.account }}, {{ batch.first_date }} to {{ batch.last_date }}.</p>
-  {% if batch.status == "parsed" %}
-    <p>None of its {{ batch.row_count }} row{{ batch.row_count|pluralize }} will be added, and they're deleted now.</p>
-    <form method="post">
-      {% csrf_token %}
-      <button type="submit">Discard</button>
-    </form>
-  {% else %}
-    <p>Only an import waiting for review can be discarded.</p>
-  {% endif %}
-  <p><a href="{{ batch.group.get_absolute_url }}">Cancel</a></p>
+  <section class="card confirm">
+    <h1>Discard this file?</h1>
+    <p>{{ batch.get_parser_display }} into {{ batch.account }}, {{ batch.first_date }} to {{ batch.last_date }}.</p>
+    {% if batch.status == "parsed" %}
+      <p>None of its {{ batch.row_count }} row{{ batch.row_count|pluralize }} will be added, and they're deleted now.</p>
+      <form method="post" class="form-actions">
+        {% csrf_token %}
+        <button type="submit" class="danger">Discard</button>
+        <a href="{{ batch.group.get_absolute_url }}">Cancel</a>
+      </form>
+    {% else %}
+      <p>Only an import waiting for review can be discarded.</p>
+      <p><a href="{{ batch.group.get_absolute_url }}">Cancel</a></p>
+    {% endif %}
+  </section>
 {% endblock %}
