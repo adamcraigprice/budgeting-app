@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% load money l10n %}
+
+{% block title %}Budgets · Budget{% endblock %}
+
+{% block content %}
+  <h1>Budgets</h1>
+  <p><a href="{% url 'budget_create' %}">Add a budget</a></p>
+
+  <nav aria-label="Budget period">
+    {% for value, label, url in views %}
+      {% if value == span.period %}<strong aria-current="page">{{ label }}</strong>{% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}
+    {% endfor %}
+  </nav>
+
+  <h2>{{ span.label }}{% if span.relative_name %} <small>({{ span.relative_name }})</small>{% endif %}</h2>
+  <p>
+    <a href="{{ previous_url }}" rel="prev">Previous</a>
+    {% if current_url %}<a href="{{ current_url }}">Back to {{ current_name }}</a>{% endif %}
+    <a href="{{ next_url }}" rel="next">Next</a>
+  </p>
+
+  {% if overview.rows %}
+    <p>
+      Budgeted ${{ overview.total_budgeted|money }}, spent ${{ overview.total_spent|money }},
+      {% if overview.total_remaining < 0 %}over by ${{ overview.total_over|money }}{% else %}${{ overview.total_remaining|money }} left{% endif %}.
+      {% if overview.unbudgeted_spent %}Spending outside your budgets: ${{ overview.unbudgeted_spent|money }}.{% endif %}
+      Amounts are in CAD.
+    </p>
+    <table>
+      <thead>
+        <tr><th>Category</th><th>Spent</th><th>Progress</th><th>Left</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for row in overview.rows %}
+          <tr>
+            <td>
+              <a href="{{ row.transactions_url }}">{{ row.budget.category }}</a>
+              {% if row.budget.category.archived %}<small>(archived)</small>{% endif %}
+              {% if row.approximate %}<small>{{ row.budget.amount|money }} {{ row.budget.get_period_display|lower }}</small>{% endif %}
+            </td>
+            <td>${{ row.spent|money }} of {% if row.approximate %}≈{% endif %}${{ row.amount|money }}</td>
+            <td>
+              {% localize off %}<meter min="0" max="{{ row.amount }}" low="{{ row.meter_low }}" high="{{ row.meter_high }}" optimum="0" value="{{ row.meter_value }}">{% endlocalize %}{{ row.spent|money }} of {{ row.amount|money }}</meter>
+            </td>
+            <td>{% if row.over %}<strong>Over by ${{ row.over_by|money }}</strong>{% else %}${{ row.remaining|money }} left{% endif %}</td>
+            <td><a href="{% url 'budget_update' row.budget.pk %}">Edit</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% elif has_budgets %}
+    <p>None of your budgets cover this period.</p>
+  {% else %}
+    <p>No budgets yet. Add one to see how your spending compares.</p>
+  {% endif %}
+
+  {% if overview.usd_left_out %}
+    <p><small>{{ overview.usd_left_out }} USD expense transaction{{ overview.usd_left_out|pluralize }} in this period {{ overview.usd_left_out|pluralize:"is,are" }} left out until currency conversion arrives.</small></p>
+  {% endif %}
+{% endblock %}

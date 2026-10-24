@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}{% if object %}Edit the {{ object.category }} budget{% else %}Add a budget{% endif %} · Budget{% endblock %}
+
+{% block content %}
+  <h1>{% if object %}Edit the {{ object.category }} budget{% else %}Add a budget{% endif %}</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <button type="submit">Save</button>
+  </form>
+  {% if object %}<p><a href="{% url 'budget_delete' object.pk %}">Delete this budget</a></p>{% endif %}
+  <p><a href="{% url 'budget_list' %}">Cancel</a></p>
+{% endblock %}

@@ -25,7 +25,7 @@ and undo, categorize spending, set budgets and see basic charts. All data is enc
 - [x] CIBC and Wealthsimple CSV parsers (chequing, credit card, investment activity), bank detection, multi-file upload into one review (needs sample headers from me)
 - [x] Column-mapping screen for unrecognized CSV layouts, saved per header signature
 - [x] Import intelligence: basic merchant normalization (e-transfers become "E-transfer (sent/received)", never a plaintext name), rules + learned categories, low-confidence flags, duplicates across overlapping statements and accounts (a file already imported to any account is flagged by its SHA-256), automatic transfer matching
-- [ ] Budgets: per-category budgets (daily/weekly/monthly), progress bars ("$180 of $250 dining this week"), daily/weekly/monthly views; CAD rows only until FX lands in Milestone 2
+- [x] Budgets: per-category budgets (daily/weekly/monthly), progress bars ("$180 of $250 dining this week"), daily/weekly/monthly views; CAD rows only until FX lands in Milestone 2
 - [ ] Basic charts dashboard: category donut, spending over time by category (line + stacked bar), income vs expenses; CAD rows only until FX lands in Milestone 2
 
 ## Milestone 2: Plaid (BYO keys, Sandbox) and net worth

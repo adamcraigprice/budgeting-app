@@ -222,3 +222,22 @@ tests/test_intelligence.py), apps/transactions/ (rules.py, services, tests/test_
 templates/imports/import_group.html
 Next: Budgets (Milestone 1 task 12). Still open: check the BMO, CIBC and Wealthsimple layouts
 against real export header rows.
+
+## 2026-10-23: Budgets
+Changed: New budgets app: one CAD budget per expense category (daily, weekly or monthly, start
+and optional end date), created, edited and deleted at /budgets/. The overview has Daily, Weekly
+and Monthly tabs with previous/next, and each row says "$180.00 of $250.00" with a `<meter>` bar,
+the amount left or "Over by", and a link to that category's transactions for the period. Other
+period lengths are converted by a daily rate (marked ≈; changed from the plan's × 12 ÷ 52, see
+decisions). Spending is net of refunds, includes subcategories, CAD only with USD rows counted in
+a note. Totals and spending outside budgets are shown. Deleting a category deletes its budget; a
+budgeted category's kind is locked. Migration budgets 0001. 535 tests pass, ruff clean, preflight
+OK, Chromium ran create, all three views, previous/next, edit, delete and the category delete page
+with no CSP, console or page errors.
+Files: apps/budgets/ (models, periods, summary, services, forms, views, urls, migration 0001,
+tests/), templates/budgets/, apps/transactions/services.py,
+templates/transactions/category_confirm_delete.html, templates/base.html, config/,
+tests/test_cross_user_access.py
+Next: Basic charts dashboard (Milestone 1 task 13). Still open: check the BMO, CIBC and
+Wealthsimple layouts against real export header rows.
+
