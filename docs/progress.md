@@ -249,3 +249,19 @@ it needs revisiting once Vercel deploys from main.
 Files: .claude/skills/merge-task/SKILL.md, CLAUDE.md, docs/architecture.md, docs/decisions.md
 Next: Basic charts dashboard (Milestone 1 task 13).
 
+
+## 2026-10-24: Basic charts dashboard
+Changed: The home page is now a dashboard for one month (this month by default, with previous and
+next). It has a donut of spending by top-level category, monthly spending by category for 12
+months (lines or stacked bars, with a toggle; top 8 plus "Everything else"), and income vs
+expenses with a net line. Every chart has a "Show as table" with the same numbers and a CAD-only
+note that counts USD rows. New insights app: aggregations in Python and Decimal, and three
+read-only DRF endpoints under /insights/api/ (DRF 3.18.3, session auth, JSON only, amounts as
+strings). `OwnedViewSetMixin` is put off until the first model viewset (see decisions). 585 tests
+pass, ruff clean, preflight OK. Chromium drew all three charts, the toggle, previous/next and
+an empty month with no CSP, console or page errors.
+Files: apps/insights/ (charts, serializers, views, urls, tests/), templates/insights/dashboard.html,
+static/js/charts.js, config/settings/base.py, config/urls.py, requirements.txt,
+templates/base.html, apps/core/views.py, tests/test_cross_user_access.py
+Next: Milestone 2 task 1 (BYO Plaid credentials). Still open: check the BMO, CIBC and
+Wealthsimple layouts against real export header rows.

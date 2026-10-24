@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "whitenoise.runserver_nostatic",
     "django.contrib.staticfiles",
     "django_htmx",
+    "rest_framework",
     "allauth",
     "allauth.account",
     "allauth.mfa",
@@ -45,6 +46,7 @@ INSTALLED_APPS = [
     "apps.transactions",
     "apps.imports",
     "apps.budgets",
+    "apps.insights",
     # Last, so its admin.py can unregister what the apps above put in the admin.
     "apps.users",
 ]
@@ -169,6 +171,15 @@ SECURE_CSP = {
     "frame-ancestors": [CSP.NONE],
 }
 X_FRAME_OPTIONS = "DENY"
+
+# --- DRF: JSON endpoints for charts (apps/insights), signed-in session users only ---
+# JSON only: the browsable API's page would need inline scripts the CSP blocks.
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+}
 
 # Django 6.1 mailers (replaces EMAIL_BACKEND). Console until production SMTP via EMAIL_URL lands
 # in Milestone 6; the test runner swaps in the locmem backend on its own.
