@@ -1,0 +1,130 @@
+from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.shortcuts import redirect
+from django.views.generic import DeleteView, DetailView, FormView, ListView, UpdateView
+from django.views.generic.detail import SingleObjectMixin
+
+from apps.core.audit import Actor
+from apps.core.views import OwnedObjectMixin
+
+from . import services
+from .forms import AccountForm, BalanceForm, NewAccountForm
+from .models import Account, AccountGroup, BalanceSnapshot
+
+
+class AccountList(ListView):
+    template_name = "banking/account_list.html"
+
+    def get_queryset(self):
+        accounts = Account.objects.for_user(self.request.user).with_latest_balance()
+        if not self.show_archived:
+            accounts = accounts.filter(archived=False)
+        return accounts
+
+    @property
+    def show_archived(self):
+        return self.request.GET.get("archived") == "1"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        # Names are encrypted, so they sort here rather than in the database.
+        accounts = sorted(context["object_list"], key=lambda a: a.name.casefold())
+        context["groups"] = [
+            (label, [a for a in accounts if a.group == group])
+            for group, label in AccountGroup.choices
+            if any(a.group == group for a in accounts)
+        ]
+        context["show_archived"] = self.show_archived
+        context["archived_count"] = (
+            Account.objects.for_user(self.request.user).filter(archived=True).count()
+        )
+        return context
+
+
+class AccountCreate(FormView):
+    form_class = NewAccountForm
+    template_name = "banking/account_form.html"
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "user": self.request.user}
+
+    def form_valid(self, form):
+        account = services.create_account(
+            Actor.for_user(self.request.user),
+            opening_balance=form.cleaned_data["opening_balance"],
+            balance_date=form.cleaned_data["balance_date"],
+            **form.model_data(),
+        )
+        messages.success(self.request, f"Added {account.name}.")
+        return redirect(account)
+
+
+class AccountDetail(OwnedObjectMixin, DetailView):
+    model = Account
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["balances"] = self.object.balances.all()
+        context["balance_form"] = BalanceForm()
+        return context
+
+
+class AccountUpdate(OwnedObjectMixin, UpdateView):
+    model = Account
+    form_class = AccountForm
+
+    def form_valid(self, form):
+        try:
+            services.update_account(
+                Actor.for_user(self.request.user), self.object, **form.model_data()
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(self.request, "Account saved.")
+        return redirect(self.object)
+
+
+class AccountArchive(OwnedObjectMixin, DetailView):
+    """GET confirms, POST toggles: archived accounts leave the list but keep their history."""
+
+    model = Account
+    template_name = "banking/account_confirm_archive.html"
+
+    def post(self, request, *args, **kwargs):
+        account = self.get_object()
+        services.set_archived(Actor.for_user(request.user), account, not account.archived)
+        verb = "Archived" if account.archived else "Restored"
+        messages.success(request, f"{verb} {account.name}.")
+        return redirect("account_list") if account.archived else redirect(account)
+
+
+class BalanceCreate(OwnedObjectMixin, SingleObjectMixin, FormView):
+    model = Account
+    form_class = BalanceForm
+    template_name = "banking/balance_form.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        return super().dispatch(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        services.record_balance(
+            Actor.for_user(self.request.user),
+            self.object,
+            form.cleaned_data["date"],
+            form.cleaned_data["balance"],
+        )
+        messages.success(self.request, "Balance saved.")
+        return redirect(self.object)
+
+
+class BalanceDelete(OwnedObjectMixin, DeleteView):
+    model = BalanceSnapshot
+    template_name = "banking/balance_confirm_delete.html"
+
+    def form_valid(self, form):
+        account = self.object.account
+        services.delete_balance(Actor.for_user(self.request.user), self.object)
+        messages.success(self.request, "Balance deleted.")
+        return redirect(account)

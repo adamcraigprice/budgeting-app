@@ -1,0 +1,175 @@
+"""Every URL is either checked against cross-user access or exempted with a reason.
+
+A new route with neither fails `test_every_route_has_a_case_or_an_exemption`. A case creates an
+object for user A, checks A can open the URL (so a 404 can't come from a broken route), then
+has user B read and post to it: B must get 404 or 403 (405 for a post to a read-only view) and
+A's object must be unchanged.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import pytest
+from django.forms.models import model_to_dict
+from django.urls import URLPattern, URLResolver, get_resolver, reverse
+
+from apps.users.models import User
+
+
+@dataclass
+class Case:
+    make: Callable  # (owner) -> the owned object the URL points at
+    kwargs: Callable = lambda obj: {"pk": obj.pk}  # noqa: E731
+    post_data: dict = field(default_factory=dict)  # a valid-looking write from user B
+
+
+def make_account(owner):
+    from apps.banking.models import Account
+
+    return Account.objects.create(user=owner, name="Chequing", type="chequing")
+
+
+def make_balance(owner):
+    from apps.banking.models import BalanceSnapshot
+
+    account = make_account(owner)
+    return BalanceSnapshot.objects.create(
+        user=owner, account=account, date="2026-10-01", balance="10.00"
+    )
+
+
+ACCOUNT_POST = {"name": "taken", "type": "savings", "currency": "CAD", "last4": "9999"}
+
+# Owned-data routes, by URL name. Each new view over user data adds a case here.
+CASES: dict[str, Case] = {
+    "account_detail": Case(make_account),
+    "account_update": Case(make_account, post_data=ACCOUNT_POST),
+    "account_archive": Case(make_account),
+    # apps/banking/tests/test_views.py also checks no balance was added.
+    "balance_create": Case(make_account, post_data={"date": "2026-10-02", "balance": "1"}),
+    "balance_delete": Case(make_balance),
+}
+
+# Routes with no owned object in the URL, and why.
+EXEMPT_ROUTES = {
+    "home": "renders a page with no user data",
+    "accept_invite": "public; takes an invite code, not an owned object",
+    "account_list": "lists request.user's accounts only (apps/banking/tests/test_views.py)",
+    "account_create": "creates an account for request.user; no owned object in the URL",
+}
+
+# Whole includes, by urlconf module (or app_name), and why.
+EXEMPT_INCLUDES = {
+    "allauth.urls": "allauth acts only on request.user's own login, email and MFA data",
+    "admin": "staff only, registers users and invites only (apps/users/tests/test_auth.py)",
+}
+
+
+def include_key(resolver):
+    return getattr(resolver.urlconf_name, "__name__", None) or resolver.app_name
+
+
+def walk(patterns, prefix=""):
+    """Yields (route, name) for every pattern outside the exempt includes."""
+    for pattern in patterns:
+        route = prefix + str(pattern.pattern)
+        if isinstance(pattern, URLResolver):
+            if include_key(pattern) not in EXEMPT_INCLUDES:
+                yield from walk(pattern.url_patterns, route)
+        elif isinstance(pattern, URLPattern):
+            yield route, pattern.name
+
+
+def uncovered(patterns, cases):
+    return [
+        f"{route} (name={name})"
+        for route, name in walk(patterns)
+        if name is None or (name not in cases and name not in EXEMPT_ROUTES)
+    ]
+
+
+def snapshot(obj):
+    obj = type(obj)._default_manager.filter(pk=obj.pk).first()
+    return obj and model_to_dict(obj, fields=[f.name for f in obj._meta.concrete_fields])
+
+
+def check_case(client, name, case):
+    owner = User.objects.create_user(f"owner-{name}@example.com", "x-password-123")
+    other = User.objects.create_user(f"other-{name}@example.com", "x-password-123")
+    obj = case.make(owner)
+    url = reverse(name, kwargs=case.kwargs(obj))
+    before = snapshot(obj)
+
+    client.force_login(owner)
+    assert client.get(url).status_code == 200, f"{name}: the owner can't open it"
+
+    client.force_login(other)
+    status = client.get(url).status_code
+    assert status in (403, 404), f"{name}: another user got {status} on get"
+    # 405 is fine for a write: the view doesn't take one, and the object is checked below.
+    status = client.post(url, case.post_data).status_code
+    assert status in (403, 404, 405), f"{name}: another user got {status} on post"
+    assert snapshot(obj) == before, f"{name}: another user changed the object"
+
+
+def test_every_route_has_a_case_or_an_exemption():
+    missing = uncovered(get_resolver().url_patterns, CASES)
+    assert not missing, "Add a cross-user case or an exemption for: " + ", ".join(missing)
+
+
+def test_no_stale_entries():
+    names = {name for _, name in walk(get_resolver().url_patterns)}
+    stale = (CASES.keys() | EXEMPT_ROUTES.keys()) - names
+    assert not stale, f"Entries for routes that no longer exist: {sorted(stale)}"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_another_user_cannot_read_or_write(client, name):
+    check_case(client, name, CASES[name])
+
+
+# --- The checker itself, run on the owned views in tests/testapp ---
+
+
+def make_note(owner):
+    from tests.testapp.models import Note
+
+    return Note.objects.create(user=owner, title="mine", body="secret")
+
+
+TESTAPP_CASES = {
+    "note_detail": Case(make_note),
+    "note_update": Case(make_note, post_data={"title": "taken", "amount": "1"}),
+    "note_delete": Case(make_note),
+}
+
+
+def test_checker_flags_routes_without_a_case():
+    patterns = get_resolver("tests.testapp.urls").url_patterns
+    assert uncovered(patterns, {}) == [
+        "notes/<uuid:pk>/ (name=note_detail)",
+        "notes/<uuid:pk>/edit/ (name=note_update)",
+        "notes/<uuid:pk>/delete/ (name=note_delete)",
+    ]
+    assert uncovered(patterns, TESTAPP_CASES) == []
+
+
+@pytest.mark.django_db
+@pytest.mark.urls("tests.testapp.urls")
+@pytest.mark.parametrize("name", sorted(TESTAPP_CASES))
+def test_checker_passes_scoped_views(client, name):
+    check_case(client, name, TESTAPP_CASES[name])
+
+
+@pytest.mark.django_db
+@pytest.mark.urls("tests.testapp.urls")
+def test_checker_catches_an_unscoped_view(client, monkeypatch):
+    from apps.core.views import OwnedObjectMixin
+
+    # Simulate a view that forgot to scope its queryset.
+    monkeypatch.setattr(
+        OwnedObjectMixin, "get_queryset", lambda self: self.model._default_manager.all()
+    )
+    with pytest.raises(AssertionError, match="another user got 200"):
+        check_case(client, "note_detail", TESTAPP_CASES["note_detail"])

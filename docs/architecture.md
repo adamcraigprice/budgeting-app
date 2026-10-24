@@ -1,0 +1,355 @@
+# Architecture
+
+<!-- How the app is built right now. Keep it current: update sections in place when things change. -->
+Status: planned design. Built so far: preflight gate and venv setup (scripts/), project skeleton
+(settings split, custom User, base template, vendored frontend, pytest + ruff), auth (allauth,
+invites, TOTP, axes, idle timeout, CSP, production hardening), security foundation (encrypted
+field, blind index, key rotation, OwnedModel, scoped mixin and form, AuditEvent + core services,
+cross-user URL test), manual accounts (Account, BalanceSnapshot, pages under /banking/). Update
+each section as roadmap tasks land.
+
+## Stack
+<!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
+- Language: Python 3.13 (`.python-version`; Vercel supports 3.12-3.14, Django 6.1 needs 3.12+)
+- Web: Django 6.1 + Django REST Framework (JSON endpoints for charts and webhooks)
+- Frontend: server-rendered templates + HTMX 2 + Alpine.js (CSP build, `@alpinejs/csp`), Chart.js
+  for graphs, all vendored into `static/vendor/` at pinned versions (no CDNs) by
+  `scripts/vendor_assets.sh`. Django's built-in CSP.
+- Auth: django-allauth 65.20 (email login, mandatory verification, invite-only signup) + allauth
+  MFA (TOTP + recovery codes), django-axes 8.3 for lockouts (works on Django 6.1)
+- Database: SQLite locally and in cloud sessions. Neon Postgres (free) in production, selected by
+  `DATABASE_URL` through dj-database-url, with psycopg 3.
+- Config: django-environ reads environment variables (`.env` locally). `.env.example` is committed.
+- Encryption: `cryptography` (MultiFernet) through `apps/core/crypto.py`, with the in-house
+  `EncryptedTextField` and `BlindIndexField` in `apps/core/fields.py` on top of it
+- Hosting: Vercel Hobby, Python runtime (WSGI). WhiteNoise serves static files. One daily Vercel cron.
+- Background work: none. Work runs in requests, the daily cron and Plaid webhooks.
+- Bank data: plaid-python, read-only products (Transactions, Balance, Investments). Sandbox first.
+- Statements: per-bank CSV parsers + pdfplumber, in memory only
+- AI: provider-agnostic gateway. Groq (default) and Cloudflare Workers AI through the `openai` SDK's
+  OpenAI-compatible API; Anthropic (optional, paid) through the official `anthropic` SDK.
+- Tests and lint: pytest + pytest-django, ruff (both configured in `pyproject.toml`)
+- Dependencies: pinned in `requirements.txt` (runtime, installed by Vercel) and
+  `requirements-dev.txt` (tests and lint)
+
+## Folder layout
+<!-- The top-level folders and what lives in each. -->
+```
+config/            settings package (base, local, production, test), urls, wsgi
+apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (EncryptedTextField,
+                   BlindIndexField), OwnedModel + AuditEvent, audit (Actor, diffs), services
+                   (audited create/update/delete), OwnedObjectMixin, OwnedModelForm,
+                   rotate_encryption_keys, money (Currency, money_field, currency_field),
+                   validators (no_account_numbers), the `money` template filter. Planned: FX
+                   helpers, TimeBudget, cron job registry, the /cron/daily/ endpoint
+apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
+                   MFA, axes username/IP), create_invite command, admin, UserSettings, data
+                   export and delete
+apps/banking/      built: Account, BalanceSnapshot, services, account pages at /banking/.
+                   Planned: Security/HoldingSnapshot, net worth, contribution room
+apps/transactions/ Transaction, Category, MerchantRule, merchant cleanup, transfers, dedupe,
+                   recurring detection
+apps/imports/      statement upload, per-bank CSV/PDF parsers, column mapping, ImportBatch/ImportRow
+apps/plaid_sync/   BYO Plaid credentials, Link, cursor sync, webhooks (named so it can't shadow
+                   the `plaid` package)
+apps/budgets/      Budget, rollover, sinking funds, safe to spend, subscription audit
+apps/planning/     IncomePeriod, RecurringExpense, Term, net pay estimate (tax tables), runway,
+                   goals, scenarios
+apps/insights/     chart JSON endpoints, insight cards, weekly check-ins, monthly summaries
+apps/ai/           gateway, providers/, redaction + scanner, tool schemas, AIProposal, chat,
+                   usage caps, task-model routing, evals/
+templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
+                   allauth/layouts/base.html puts allauth's pages inside our layout
+static/vendor/     pinned htmx, alpine, chart.js
+tests/             cross-cutting tests: cross-user access matrix, LLM leak tests, import guards
+                   (app-level tests live in apps/<app>/tests/)
+tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exercises apps/core;
+                   no migrations, so the test database creates its tables directly
+scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, installs requirements),
+                   vendor_assets.sh (pins and vendors htmx/Alpine/Chart.js from npm)
+conftest.py        clears the cache around every test (allauth rate limits live there)
+manage.py          defaults to config.settings.local
+pyproject.toml     pytest and ruff settings
+docs/              project memory
+vercel.json        routes, daily cron, function settings (Milestone 6)
+```
+
+## Data model
+<!-- Main entities, their key fields, and how they relate. -->
+Every user-owned model extends `OwnedModel` (UUID primary key, `user` FK, created/updated).
+(enc) marks an encrypted field. Money is `Decimal` (14 digits, 2 places) and negative means money
+out. Every amount carries a currency code (CAD or USD).
+
+- **core**: `AuditEvent` (built, an `OwnedModel`: actor_type user|ai|system, action
+  create|update|delete or an app-specific verb, object_type `app.model`, object_id, `changes` JSON
+  `{field: {old, new}}` with encrypted and blind-index fields as `{changed: true}` only; the
+  proposal FK arrives in Milestone 4). `ExchangeRate` (date, USD to CAD
+  rate, source "boc"; global, not user-owned).
+- **users**: `User` (built: custom, UUID primary key, unique email stored lowercase, no username;
+  `apps/users/models.py`). `UserSettings` (timezone
+  America/Toronto, week start Monday, term_mode, ai_enabled default false, AI provider and per-task
+  model overrides, AI monthly token cap, last check-in and summary dates). `Invite` (built: UUID,
+  SHA-256 `code_hash` unique, created_by, created_at, expires_at, used_by one-to-one, used_at).
+  allauth adds `EmailAddress` and `Authenticator` (MFA data encrypted by our adapter), axes adds
+  `AccessAttempt`/`AccessLog`.
+- **banking**: `Account` (built: source manual|plaid, name (enc), last4 (enc, exactly 4 digits),
+  notes (enc), type chequing|savings|credit_card|line_of_credit|loan|tfsa|fhsa|rrsp|
+  non_registered|other, `group` property cash|registered|non_registered|debt derived from type
+  (other is cash), currency, institution_name, include_in_net_worth, archived; plaid_item FK and
+  plaid_account_id arrive in Milestone 2). `BalanceSnapshot` (built: account, date, balance,
+  currency copied from the account, source; unique per account per date). Debt balances are the
+  positive amount owed. `Account.objects.with_latest_balance()` annotates the newest snapshot. `Security` (ticker, name, type, currency).
+  `HoldingSnapshot` (account, date, security, quantity, value, currency). `ContributionRoom`
+  (user, tfsa|fhsa|rrsp, year, starting room from CRA, entered by the user).
+- **transactions**: `Category` (user, name, kind expense|income|transfer, parent, color; defaults
+  copied per user at signup). `Transaction` (account, date, amount, currency, raw_description (enc,
+  identifiers stripped before storing), description_hash (blind index), merchant_name (cleaned,
+  plaintext), category, category_source rule|plaid|learned|ai|user, confidence, kind
+  expense|income|transfer|investment, transfer_pair self FK, is_contribution, source
+  plaid|import|manual, plaid_transaction_id, import_batch FK, pending, notes (enc)).
+  `MerchantRule` (user, pattern on cleaned merchant, display name, category, learned from a user
+  correction, a default or an accepted AI suggestion). `MerchantLabel` (user's label for an
+  e-transfer counterparty, e.g. "Rent", matched by a blind index of the name, never the name itself).
+- **imports**: `ImportBatch` (user, account, upload group (one review covers a multi-file
+  upload), parser used, file SHA-256, status parsed|committed|undone|discarded, row counts).
+  `ImportRow` (batch, date, raw text (enc, purged on commit or discard; stale ones purged after 7
+  days), amount, cleaned merchant, suggested category, confidence, duplicate_of FK).
+  `ColumnMapping` (user, header signature, column map, date format, sign convention).
+- **plaid_sync**: `PlaidCredentials` (user, environment sandbox|production, client_id (enc),
+  secret (enc), last-4 hints, status connected|invalid|sandbox_only, validated_at). `PlaidItem`
+  (user, credentials FK, item_id, access_token (enc), institution, status
+  ok|login_required|pending_expiration|revoked|error, consent_expires_at, transactions cursor,
+  last_synced_at, sync_pending). `WebhookEvent` (item, type and code, verified, processed_at).
+- **budgets**: `Budget` (category, period daily|weekly|monthly, amount, rollover_mode
+  none|carry_forward|to_savings, start and end dates). `RolloverEntry` (budget, period start,
+  budgeted, spent, carried). `SinkingFund` (name, target amount and date, linked account, saved
+  so far).
+- **planning**: `IncomePeriod` (label, kind salary|coop|side|one_off|other, amount, basis
+  gross|net, frequency, start date, optional end date, source user|ai, term FK). `RecurringExpense`
+  (label, amount, frequency, start date, optional end date, category, merchant, is_subscription,
+  source detected|user|ai). `Term` (term mode only: kind coop|school, name, dates; a UI layer that
+  links income periods and expenses). `Goal` (name, target amount and date, linked fund or accounts).
+  Scenarios are computed on the fly, not stored.
+- **insights**: `InsightCard` (user, kind, computed data JSON, text, period, read_at).
+  `CheckIn` (user, weekly|monthly, period, computed numbers JSON, text, written_by
+  template|ai).
+- **ai**: `LLMCredential` (user, provider groq|cloudflare|anthropic, api key (enc), Cloudflare
+  account id (enc), last-4, status, validated_at). `Conversation` and `ChatMessage` (role, content
+  (enc), token usage). `AIProposal` (user, conversation, tool name, validated args JSON, preview
+  JSON, status pending|confirmed|rejected|expired|failed, decided_at, applied object refs).
+  `LLMCallLog` (user, provider, model, task, redacted payload sent (enc), response (enc), tokens,
+  latency, status ok|blocked|rate_limited|error, blocked pattern type). `AIUsage` (user, month,
+  tokens in and out, requests). `FinancialProfile` (user, compact context text, built_at).
+
+## Key patterns
+<!-- How things are done here: e.g. how routes are structured, how state is managed,
+     how errors are handled. Point at an example file for each. -->
+Planned patterns get an example file path once they're built.
+- **Dev environment:** `scripts/setup_venv.sh` creates `.venv` with `uv venv --python 3.13` if it's
+  missing, runs ensurepip, and installs `requirements.txt` and `requirements-dev.txt` (whichever
+  exist) through `.venv/bin/python -m pip` when their SHA-256 differs from `.venv/.requirements.sha256`.
+  The SessionStart hook in `.claude/settings.json` runs it every session, so cloud sessions get a
+  venv automatically. It always exits 0; preflight is what fails on a missing venv.
+- **Preflight gate:** `scripts/preflight.sh` (tests: `tests/test_preflight.py`) prints PASS/FAIL/SKIP
+  per check and exits non-zero on any FAIL. It never echoes secret values: secrets reach Python
+  through the environment and curl through a config on stdin, never through arguments. It parses
+  `.env` as `KEY=VALUE` lines (never sources it), and variables already in the environment win; Claude
+  never opens `.env`. Checks:
+  - Python 3.12+ (`.venv/bin/python` when present), and venv active or `.venv` present.
+  - `.env` present and gitignored. When `.env` is absent (cloud sessions, Vercel): SKIP if the
+    required variables are in the environment, FAIL naming the missing ones otherwise.
+  - `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY`, `BLIND_INDEX_KEY` and `DATABASE_URL` are set,
+    every key in `FIELD_ENCRYPTION_KEY` is a valid Fernet key (standard library check, no
+    dependency), and `BLIND_INDEX_KEY` has at least 32 characters.
+  - Postgres is reachable (TCP connect to the URL's host) if `DATABASE_URL` is postgres; SKIP for
+    SQLite.
+  - Plaid keys are valid via POST `https://{PLAID_ENV}.plaid.com/institutions/get` (sandbox by
+    default).
+  - LLM keys are valid: Groq via GET https://api.groq.com/openai/v1/models, Cloudflare via the
+    account's Workers AI models search endpoint, Anthropic via GET https://api.anthropic.com/v1/models.
+  - Each provider is SKIP when none of its variables are set and FAIL when only some are. An
+    unreachable host is SKIP "unreachable, key not tested", never reported as an invalid key; HTTP
+    400/401/403 is FAIL.
+  - Once `manage.py` exists: `manage.py check`, `makemigrations --check --dry-run`,
+    `migrate --check`.
+- **Auth:** `LoginRequiredMiddleware` makes every view private; a public view needs
+  `@login_not_required` (allauth's own views have it; example: `apps/users/views.py`). Signup is
+  open only when `request.session["invite_id"]` points at a usable invite
+  (`InviteOnlyAccountAdapter` in `apps/users/adapters.py`); `/invite/<code>/` sets it and
+  `services.redeem_invite` marks it used in the same transaction as the new user. Login is email +
+  password, then TOTP or a recovery code when 2FA is on. Axes (`AxesStandaloneBackend` first in
+  `AUTHENTICATION_BACKENDS`) locks an email + IP pair after 5 failures for 15 minutes; it takes the
+  username from allauth's `email` credential and the IP from allauth's resolver, so both honour
+  `ALLAUTH_TRUSTED_CLIENT_IP_HEADER` (`X-Real-IP` in production). allauth's failed-login limit is
+  per IP only. `authenticate()` needs the request (axes). Sessions expire after 30 idle minutes
+  (`SESSION_COOKIE_AGE` + `SESSION_SAVE_EVERY_REQUEST`), with no "remember me". The admin registers
+  User and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
+  through allauth (`secure_admin_login`), so 2FA and lockouts apply. Tests:
+  `apps/users/tests/test_auth.py`, `test_invites.py`.
+- **Account numbers:** free-text fields users type into (account name, institution, notes) carry
+  `core.validators.no_account_numbers` (rejects 5+ digits in a row or a card number in groups of
+  four); last 4 digits get their own encrypted field.
+- **User scoping:** every user-owned model extends `core.models.OwnedModel`; querysets start from
+  `Model.objects.for_user(request.user)` (anonymous or None gives an empty queryset). Class-based
+  HTML views put `core.views.OwnedObjectMixin` first, so another user's object is a 404 (example:
+  `tests/testapp/views.py`). Forms extend `core.forms.OwnedModelForm(user=...)`, which limits every
+  choice of an OwnedModel to the user's own rows (the mixin passes `user`). DRF views get an
+  `OwnedViewSetMixin` when DRF arrives with the charts task. `tests/test_cross_user_access.py` walks
+  every URL pattern: each needs a `CASES` entry (A opens it with 200; B's GET is 404/403, B's POST
+  404/403/405; A's object unchanged) or an `EXEMPT_ROUTES`/`EXEMPT_INCLUDES` reason, so a new
+  endpoint can't skip it. Unnamed routes fail too.
+- **Services and audit:** all writes go through `apps/<app>/services.py` functions that take an
+  `actor` (`core.audit.Actor.for_user(user)` or `Actor.system()`; the AI actor comes with
+  proposals) and wrap `core.services.create/update/delete`. Those validate (`full_clean`), save
+  and record an `AuditEvent` in one transaction; a user actor writing another user's row raises
+  `PermissionDenied`, and the owner can never change. `update` takes its "before" values and owner
+  from the stored row (locked), because a bound ModelForm has already changed the instance, and
+  records nothing when nothing changed. Views pass `form.model_data()` to the service and never call
+  `form.save()` (example: `NoteUpdate` in `tests/testapp/views.py`). Views, the AI apply step and
+  the cron never save models directly.
+- **Encryption:** `core.fields.EncryptedTextField` stores a Fernet token from `core.crypto`
+  (MultiFernet keys from `FIELD_ENCRYPTION_KEY`, split on commas: the first encrypts, the rest only
+  decrypt). Every lookup but `isnull` raises `FieldError`. For equality and dedupe, services store
+  `crypto.blind_index(normalised_value, purpose)` (HMAC-SHA256 under `BLIND_INDEX_KEY`, with a
+  per-field purpose) in a `core.fields.BlindIndexField` named `*_hash`. `BLIND_INDEX_KEY` is never
+  rotated, because some hashes (e-transfer labels) have no stored plaintext to rebuild from.
+  Rotation: put a new key first in `FIELD_ENCRYPTION_KEY`, deploy, run
+  `manage.py rotate_encryption_keys` (re-encrypts every EncryptedTextField plus allauth MFA
+  `secret`/`seed`/`migrated_codes`, in batches; `--dry-run` only checks; a value no key decrypts
+  stops that model without printing it), then drop the old key. The Django admin registers only
+  users and invites, never financial models.
+- **Money:** `Decimal` everywhere, never float. Amount columns use `core.money.money_field()` (14
+  digits, 2 places) beside a `currency_field()`; templates show amounts with `{% load money %}`
+  `{{ amount|money }}` (2 places, thousands separators; SQLite returns subquery decimals
+  unquantized, so never print a raw annotation). Debt balances are the positive amount owed and
+  net worth subtracts the debt group. `core.fx.to_cad(amount, currency, date)` converts
+  using the Bank of Canada rate on that date, or the nearest earlier one. Budgets are CAD, and USD
+  transactions count toward them at the transaction-date rate (until the FX task lands, budgets and
+  charts count CAD rows only). USD balances and holdings are shown in USD plus a CAD equivalent, and
+  totals are CAD. Registered contributions convert at the contribution-date rate.
+- **CSP:** Django's built-in `ContentSecurityPolicyMiddleware` with `SECURE_CSP` in `base.py`, so
+  dev and tests enforce it too: everything `'self'`, images also `data:` (allauth's TOTP QR code),
+  `object-src`, `base-uri` and `frame-ancestors` `'none'`, no `unsafe-inline` or `unsafe-eval`.
+  Plaid Link's `cdn.plaid.com` gets added in Milestone 2. No inline scripts or `style=` attributes.
+- **Frontend:** full pages extend `templates/base.html` (example: `templates/core/home.html`);
+  interactive parts are HTMX partials (`request.htmx` from django-htmx) and Alpine handles small
+  client state. Alpine is the CSP build, so attributes hold only simple expressions and any logic
+  lives in components registered with `Alpine.data(...)` in our own static JS. htmx runs with
+  `allowEval: false` (meta tag in `base.html`). The CSRF token rides on every htmx request through
+  `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/`.
+- **Vendored assets:** never edit `static/vendor/` by hand. Change a pin in
+  `scripts/vendor_assets.sh` and re-run it: it verifies each npm tarball's sha512, copies the file
+  (plus its source map if the file references one, or production collectstatic fails) and rewrites
+  `static/vendor/VERSIONS.md` with each file's SHA-256. `tests/test_smoke.py` runs collectstatic
+  with the production manifest storage.
+- **Serverless work (no workers):** anything slow runs inside a request with a
+  `core.timebudget.TimeBudget` (well under Vercel's 300s), and must be idempotent and resumable
+  (Plaid cursors, batch statuses, `due` dates). Triggers: user actions, an HTMX request fired on
+  page load (for example "sync if stale" after login), Plaid webhooks, and `/cron/daily/`. The cron
+  checks `Authorization: Bearer <CRON_SECRET>` with a constant-time compare (rejecting every request
+  when CRON_SECRET is unset), then runs the jobs registered in `core.cron` for each user while time
+  remains. Leftover users are picked up by the next trigger.
+- **Statement import:** one file per request (4 MB max, under Vercel's 4.5 MB body limit) with only
+  `MemoryFileUploadHandler`, so uploads never touch disk. The pipeline is: detect bank and layout,
+  keep only transaction rows (date, description, amount) and drop headers and summaries before
+  anything else, strip identifiers, clean the merchant, categorize, dedupe, then save `ImportRow`s.
+  E-transfers get "E-transfer (sent/received)" as the merchant, so the counterparty's name stays
+  only in the encrypted raw description. A file whose SHA-256 matches an earlier import (any
+  account) is flagged. The user reviews, then confirms (rows become Transactions) or discards. Undo
+  deletes a batch's transactions. Unknown layouts go to the column-mapping screen, never to an LLM.
+- **Plaid:** `plaid_sync.client.for_user(user)` builds a client from that user's encrypted
+  credentials; there is no global key. Link asks for Transactions (Investments optional), country
+  CA, `days_requested=730`, and our webhook URL. Sync uses `/transactions/sync` with the cursor
+  saved after every page, and synced rows go through the same identifier stripping, merchant
+  cleanup, rules and transfer matching as imports before they're saved. Reconnecting uses Link
+  update mode, never remove-and-relink. A new secret for the same client_id keeps the items;
+  switching to another client_id revokes the old items first. Webhooks are verified: ES256 JWT in
+  `Plaid-Verification`, key fetched by `kid` with the item owner's credentials and cached, recent
+  `iat`, and the body's SHA-256 must match.
+- **AI gateway:** `ai.gateway.call(user, task, messages, tools)` is the only path to an LLM, and a
+  test fails if any other module imports a provider SDK. Steps: check AI is on, resolve
+  provider/model (`apps/ai/routing.py` defaults, then per-user overrides), load the user's key,
+  check monthly cap and per-request `max_tokens`, run the redaction scanner on the whole outbound
+  payload (a match blocks the call and logs it with the pattern type only, never the matched text,
+  shown on the user's AI activity page), call the provider with backoff on 429s, validate tool calls
+  against strict JSON Schemas, log the redacted payload, return a normalized result.
+- **AI data:** prompts are built only from cleaned fields: date, cleaned merchant, amount,
+  category, aggregate totals, budgets, and the `FinancialProfile` (goals, income periods,
+  preferences). Merchant text is treated as untrusted input. The allowed and never lists from
+  decisions.md are shown word for word on the AI settings page. The allowed list doesn't yet name
+  chat messages, the profile or account types, so its extended wording needs approval before the
+  Milestone 3 settings page.
+- **AI proposals:** read tools return Python-computed aggregates. Propose tools (strict schemas,
+  e.g. `add_income_period`, `add_recurring_expense`, `set_category_budget`) produce a pending
+  `AIProposal` with a Python-computed preview. Invalid or incomplete calls are rejected with a clear
+  message, never filled in by guessing. Confirm applies the proposal through services in one
+  transaction, audited as actor=ai. No tool deletes data or moves money. All math is in Python.
+  AI category and merchant-name suggestions follow the same rule: they apply only when the user
+  accepts them, on the import review or one at a time or all at once for saved rows.
+- **Settings and secrets:** `config/settings/{base,local,production,test}.py`, with values only
+  from the environment. `base.py` reads `.env` if present (real environment variables win) and
+  requires `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY`, `BLIND_INDEX_KEY` and `DATABASE_URL`; `production.py` forces
+  DEBUG off, requires `DJANGO_ALLOWED_HOSTS`, `APP_BASE_URL` (also the only CSRF trusted origin),
+  `EMAIL_URL` and `DEFAULT_FROM_EMAIL`, and sets HTTPS redirect (trusting `X-Forwarded-Proto`),
+  secure + HttpOnly cookies, HSTS one year with subdomains and preload; `test.py` sets a throwaway
+  secret, Fernet key, blind-index key and in-memory SQLite, and installs `tests.testapp`, so tests
+  need no keys. `tests/test_production_settings.py`
+  runs `check --deploy --fail-level WARNING` with production settings. `config/wsgi.py` defaults to production settings, `manage.py` to local. Email uses Django
+  6.1's `MAILERS` setting (console locally, SMTP built from `EMAIL_URL` in production;
+  `EMAIL_BACKEND` is deprecated). Dev-only Plaid and LLM keys in `.env` are read only by
+  `scripts/preflight.sh` and the `seed_dev_credentials` command (refuses to run unless DEBUG), which
+  stores them as the dev user's own encrypted keys. The AI eval (DEBUG only) runs through the
+  gateway as that user. A test fails if any other code or settings read those variables.
+- **Testing:** pytest-django (`pyproject.toml` points it at `config.settings.test`; app tests live
+  in `apps/<app>/tests/`, e.g. `apps/banking/tests/test_views.py`; the root `conftest.py` has the
+  `alice` and `bob` user fixtures). Ruff skips generated migrations. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
+  client modules that tests replace with fakes, so no test touches the network except the opt-in
+  AI eval. Fixtures are realistic fake statements and Plaid payloads with no real data.
+
+## External services
+<!-- APIs, auth providers, storage, email, etc. -->
+- Vercel (Hobby): hosting. Functions get up to 300s, request and response bodies max 4.5 MB
+  (stream large responses such as exports), cron is daily only, runs on production deployments
+  only and isn't retried.
+- Neon (free): Postgres with 0.5 GB storage that scales to zero. The app uses the pooled
+  (`-pooler`, PgBouncer transaction mode) URL with `sslmode=require`, `CONN_MAX_AGE=0` and
+  `DISABLE_SERVER_SIDE_CURSORS=True`. Migrations use the direct URL.
+- Plaid: each user's own keys. Read-only products, Sandbox first. The Trial plan for new US/CA
+  developer teams gives real data for up to 10 Items, and removing an Item doesn't free a slot.
+- LLM providers, each user's own key: Groq (default, free tier with per-organization rate
+  limits), Cloudflare Workers AI (10,000 free neurons/day), Anthropic (optional, paid).
+- Bank of Canada Valet API: daily USD/CAD rate, no key needed
+- SMTP provider: production email (verification, password reset, invites), chosen in Milestone 6.
+  Dev uses the console backend.
+- ngrok (dev only): exposes the local webhook endpoint to Plaid
+
+## Environment variables
+<!-- Names and what they're for. Never the values. -->
+- `DJANGO_SETTINGS_MODULE`: `config.settings.local` by default, `config.settings.production`
+  on Vercel
+- `DJANGO_SECRET_KEY`: Django signing key
+- `DJANGO_DEBUG`: True only for local development
+- `FIELD_ENCRYPTION_KEY`: Fernet key(s), comma-separated; the first encrypts
+- `BLIND_INDEX_KEY`: HMAC key for blind indexes, 32+ characters, required everywhere, never rotated
+- `DATABASE_URL`: SQLite locally, Neon pooled URL in production
+- `DIRECT_DATABASE_URL`: production only, Neon direct URL used by migrations
+- `DJANGO_ALLOWED_HOSTS`: production host names
+- `APP_BASE_URL`: public base URL for invite links, Plaid webhook URLs, emails and CSRF origins
+  (ngrok URL in dev; required in production)
+- `CRON_SECRET`: production only; Vercel sends it as a Bearer token to `/cron/daily/`. When it's
+  unset (locally), the endpoint rejects every request
+- `EMAIL_URL`, `DEFAULT_FROM_EMAIL`: production SMTP (required there), e.g.
+  `smtp+tls://user:password@host:587`
+- `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`: dev only, for the preflight check and seeding
+  your own Sandbox credentials
+- `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `ANTHROPIC_API_KEY`: dev only,
+  for preflight checks and seeding your own keys (which the AI eval then uses)
+- `VERCEL_ENV`: set by Vercel, so migrations run only for production builds
+
+## Project skills
+<!-- Procedures saved as skills in .claude/skills/. Name and one line each. -->
+- `browser-check`: run the dev server, sign in a test user, drive changed pages in Chromium and
+  report CSP violations, console errors and page errors (for UI changes in /build step 4).
+- `add-owned-feature`: build a user-owned data feature (OwnedModel, audited services,
+  OwnedModelForm, scoped views with GET confirm pages, cross-user cases, tests, browser check),
+  copying `apps/banking/`.

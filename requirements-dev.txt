@@ -1,0 +1,4 @@
+# Tests and lint only; Vercel installs requirements.txt, never this file.
+pytest==9.1.1
+pytest-django==4.14.0
+ruff==0.17.1

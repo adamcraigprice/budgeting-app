@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+
+{% block title %}Too many attempts · Budget{% endblock %}
+
+{% block content %}
+  <h1>Too many failed sign-in attempts</h1>
+  <p>Sign-in for this account is paused from your network. Try again in 15 minutes, or reset your
+    password.</p>
+  <p><a href="{% url 'account_reset_password' %}">Reset password</a></p>
+{% endblock %}

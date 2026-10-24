@@ -1,0 +1,107 @@
+# Progress
+
+<!-- What happened each session. Newest at the bottom (the last 40 lines are
+     shown at the start of every session, so keep entries short).
+
+Entry format:
+
+## YYYY-MM-DD: task or summary
+Changed: what was done.
+Files: main files touched.
+Next: anything unfinished, or the next task.
+-->
+
+## 2026-10-22: Project planned
+Changed: Turned the brainstorm into vision, architecture, a 7-milestone roadmap and decisions, using
+the answers on hosting (Vercel + Neon, no worker), privacy, AI (BYO keys, Groq default), USD and
+investments. Filled in CLAUDE.md Rules and Commands. No application code yet.
+Files: docs/vision.md, docs/architecture.md, docs/roadmap.md, docs/decisions.md, CLAUDE.md
+Next: Milestone 1 task 1: preflight gate (scripts/preflight.sh + .env.example). CSV parsers need sample header rows (fake data) from BMO, CIBC and Wealthsimple exports.
+
+## 2026-10-22: Plan audit
+Changed: Checked every brainstorm item and Q1-Q5 answer against the docs; vision core features now
+cover all of them. Roadmap gained the privacy note, an admin test, provider spend-limit and
+zero-retention advice, model ID checks, no-global-key guard tests and notes on the keys and samples
+each milestone needs. The cron skeleton and its /ship test moved into Milestone 1, and runway now
+comes before term mode. Logged 13 assumptions in decisions.md. No application code.
+Files: docs/vision.md, docs/roadmap.md, docs/decisions.md, docs/architecture.md
+Next: Milestone 1 task 1 (preflight gate). Open: approve the extended AI allowed list before
+Milestone 3. CSV parsers need sample header rows (fake data) from BMO, CIBC and Wealthsimple exports.
+
+## 2026-10-22: Preflight gate and cloud venv setup
+Changed: Added scripts/preflight.sh (PASS/FAIL/SKIP, never prints secrets, reads .env or falls back
+to environment variables) with 12 tests, .env.example, and scripts/setup_venv.sh run by a new
+SessionStart hook plus a CLAUDE.md rule. Pinned pytest 9.1.1 and ruff 0.17.1. Plaid variables are
+now PLAID_ENV/PLAID_SECRET in the cloud environment (renamed by you); preflight passes with them.
+Files: scripts/preflight.sh, scripts/setup_venv.sh, tests/test_preflight.py, .env.example,
+requirements-dev.txt, .claude/settings.json, CLAUDE.md
+Next: Project skeleton (Milestone 1 task 2). Remove PLAID_USERNAME, PLAID_USERPASSWORD and
+GROQ_CLIENT_ID from the cloud environment if the app doesn't need them.
+
+## 2026-10-23: Project skeleton
+Changed: Pinned runtime requirements (Django 6.1.2, django-environ, dj-database-url, WhiteNoise,
+django-htmx, psycopg) and pytest-django. Settings split into base/local/production/test, custom
+User (UUID, lowercase unique email, no username) in the first migration, base template with htmx
+2.0.11, Alpine CSP 3.17.4 and Chart.js 4.5.1 vendored from npm by a new script, pytest + ruff
+config in pyproject.toml. Production collectstatic was failing on Chart.js's missing source map,
+now vendored and covered by a test. 30 tests pass, preflight's Django checks pass, the home page
+loads all three libraries in Chromium with no console errors.
+Files: requirements.txt, pyproject.toml, manage.py, config/, apps/users/, apps/core/,
+templates/, static/vendor/, scripts/vendor_assets.sh, tests/test_smoke.py
+Next: Auth (Milestone 1 task 3): allauth, invites, TOTP, axes on Django 6.1, idle timeout, admin
+limited to users and invites, production HTTPS/cookie/HSTS/CSP settings.
+
+## 2026-10-23: Auth
+Changed: allauth email login with mandatory verification, invite-only signup (`Invite` stores a
+code hash; `/invite/<code>/` opens signup for that session; `create_invite` prints a link), TOTP +
+recovery codes with secrets encrypted by a new `core.crypto` (MultiFernet), django-axes 8.3.1
+(works on Django 6.1: 5 failures per email + IP, 15-minute lockout) behind allauth's per-IP limit,
+30-minute idle timeout, login required by default, Django's CSP everywhere, admin limited to users
+and invites behind allauth's login, production HTTPS/cookie/HSTS and SMTP-from-EMAIL_URL settings.
+60 tests pass, `check --deploy` passes with no warnings, and Chromium ran invite to signup to
+email confirm to TOTP setup to TOTP sign-in plus the admin with no CSP violations.
+Files: requirements.txt, config/settings/, config/urls.py, apps/core/crypto.py, apps/users/
+(models, adapters, services, views, admin, create_invite), templates/, conftest.py, tests
+Next: Security foundation (Milestone 1 task 4). Production now requires APP_BASE_URL, EMAIL_URL
+and DEFAULT_FROM_EMAIL.
+
+## 2026-10-23: Project skill browser-check
+Changed: Added the browser-check project skill (dev server, seeded or invite-signed-up user,
+Playwright in Chromium, CSP/console/page-error report, cleanup), with the gotchas from the auth
+task's browser run. You approved it after the auth task.
+Files: .claude/skills/browser-check/SKILL.md, docs/architecture.md
+Next: Security foundation (Milestone 1 task 4).
+
+## 2026-10-23: Security foundation
+Changed: `EncryptedTextField` (only `isnull` lookups) and `BlindIndexField` + `crypto.blind_index`
+under a new required `BLIND_INDEX_KEY` (settings, preflight, .env.example). `rotate_encryption_keys`
+re-encrypts every encrypted field and allauth MFA data. `OwnedModel` with `for_user()`,
+`OwnedObjectMixin`, `OwnedModelForm` (scopes related choices), `AuditEvent` (core migration 0001)
+and audited `core.services` create/update/delete with `Actor`. `tests/test_cross_user_access.py`
+walks every URL: today's are exempt with reasons, and a test-only app proves the checker catches
+an unscoped view. 93 pass (1 placeholder skip until the first owned route), ruff clean, preflight
+passes with a throwaway key. The DRF mixin waits for the charts task, as agreed.
+Files: apps/core/ (crypto, fields, models, audit, services, views, forms, rotate_encryption_keys,
+migrations, tests), tests/test_cross_user_access.py, tests/testapp/, config/settings/, scripts/preflight.sh
+Next: Manual accounts (Milestone 1 task 5): first real `CASES` entries in the cross-user test.
+
+## 2026-10-23: Manual accounts
+Changed: New `apps/banking`: `Account` (name, last 4 and notes encrypted; 10 types with a derived
+group; CAD/USD; archived; include in net worth) and `BalanceSnapshot` (one per account per date,
+in the account's currency). Audited services create (with optional opening balance), edit,
+archive/restore, record a balance (same date replaces) and delete a balance. The currency locks once
+balances exist. Pages: list grouped by group with latest balance, add, detail with history and
+update-balance form, edit, archive confirm, delete-balance confirm. Free-text fields reject 5+ digit
+runs and grouped card numbers. Added `core.money` (Currency, money/currency fields), the `money`
+template filter and the first real cross-user `CASES`. 144 tests pass, preflight OK, Chromium checked
+every page with no CSP or page errors.
+Files: apps/banking/, apps/core/ (money, validators, templatetags/money), templates/banking/,
+templates/base.html, tests/test_cross_user_access.py, conftest.py (alice/bob fixtures moved here)
+Next: Categories and transactions (Milestone 1 task 6).
+
+## 2026-10-23: Project skill add-owned-feature
+Changed: Added the add-owned-feature project skill (app, OwnedModel, migration, services, forms,
+scoped views with GET confirm pages, templates, cross-user cases, tests, checks), copying
+`apps/banking/` with this task's gotchas. You approved it after the manual accounts task.
+Files: .claude/skills/add-owned-feature/SKILL.md, docs/architecture.md
+Next: Categories and transactions (Milestone 1 task 6).
