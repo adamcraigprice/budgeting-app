@@ -123,3 +123,22 @@ def test_transfer_candidates(alice, bob, chequing, visa):
     bobs = banking.create_account(Actor.for_user(bob), name="Bob", type="chequing")
     add(bob, bobs, "Bob's", "500.00", day=10)
     assert list(transfer_candidates(payment)) == [match]
+
+
+def test_a_plaid_transaction_id_is_saved_once_per_account(alice, chequing, visa):
+    fields = {
+        "user": alice,
+        "date": date(2026, 10, 1),
+        "amount": -5,
+        "currency": "CAD",
+        "merchant_name": "Coffee",
+        "kind": "expense",
+        "source": "plaid",
+    }
+    Transaction.objects.create(account=chequing, plaid_transaction_id="txn-1", **fields)
+    with pytest.raises(ValidationError, match="one_transaction_per_plaid_id"):
+        Transaction(account=chequing, plaid_transaction_id="txn-1", **fields).full_clean()
+    Transaction(account=visa, plaid_transaction_id="txn-1", **fields).full_clean()
+    # Rows without a Plaid ID never clash.
+    Transaction.objects.create(account=chequing, **fields)
+    Transaction(account=chequing, **fields).full_clean()

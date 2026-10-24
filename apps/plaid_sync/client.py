@@ -5,6 +5,8 @@ global key, and nothing here reads one from settings or the environment. Tests r
 import json
 import urllib.request
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 
 import plaid
 import urllib3
@@ -18,6 +20,8 @@ from plaid.model.link_token_create_request import LinkTokenCreateRequest
 from plaid.model.link_token_create_request_user import LinkTokenCreateRequestUser
 from plaid.model.link_token_transactions import LinkTokenTransactions
 from plaid.model.products import Products
+from plaid.model.transactions_sync_request import TransactionsSyncRequest
+from plaid.model.transactions_sync_request_options import TransactionsSyncRequestOptions
 
 from .models import Environment, Status
 
@@ -30,6 +34,8 @@ DAYS_REQUESTED = 730
 PRODUCTS = ["transactions"]
 # Added where the institution supports it; Link doesn't fail where it doesn't.
 OPTIONAL_PRODUCTS = ["investments"]
+# /transactions/sync's largest page.
+SYNC_PAGE_SIZE = 500
 
 HOSTS = {
     Environment.SANDBOX: plaid.Environment.Sandbox,
@@ -65,6 +71,39 @@ class PlaidAccount:
     currency: str
 
 
+@dataclass(frozen=True)
+class SyncedTransaction:
+    """The parts of a Plaid transaction the app keeps. `amount` is a Decimal in Plaid's sign
+    (positive is money out). `description` is the bank's own text when Plaid has it, else
+    Plaid's name; identifiers are stripped later, before anything is saved. Location, payment
+    details, counterparties and the account owner never leave this module."""
+
+    transaction_id: str
+    account_id: str
+    date: date
+    amount: Decimal
+    currency: str
+    pending: bool
+    pending_transaction_id: str
+    description: str
+    merchant_name: str
+    category_primary: str
+    category_detailed: str
+    category_confidence: str
+
+
+@dataclass(frozen=True)
+class SyncPage:
+    """One page of /transactions/sync. `removed` lists transaction IDs."""
+
+    added: list
+    modified: list
+    removed: list
+    next_cursor: str
+    has_more: bool
+    update_status: str
+
+
 class Unreachable(Exception):
     """Plaid couldn't be reached, timed out, rate limited us or failed on its side. Nothing
     changed there, so the caller can try again."""
@@ -90,9 +129,17 @@ def _api(environment):
     return plaid_api.PlaidApi(plaid.ApiClient(config))
 
 
-def _call(environment, operation, request):
+def _call(environment, operation, request, *, decimal_json=False):
+    """Calls Plaid. With `decimal_json`, returns the answer's JSON with every number that has a
+    fraction as a Decimal, since plaid-python's models would turn amounts into floats."""
     try:
-        return getattr(_api(environment), operation)(request, _request_timeout=TIMEOUT_SECONDS)
+        options = {"_preload_content": False} if decimal_json else {}
+        response = getattr(_api(environment), operation)(
+            request, _request_timeout=TIMEOUT_SECONDS, **options
+        )
+        if decimal_json:
+            return json.loads(response.data, parse_float=Decimal)
+        return response
     except plaid.ApiException as error:
         try:
             body = json.loads(error.body or "{}")
@@ -197,3 +244,46 @@ def get_accounts(credentials, access_token):
         for account in response["accounts"]
     ]
     return info, accounts
+
+
+def sync_transactions(credentials, access_token, cursor=""):
+    """One page of the item's changes since `cursor` (from the start when empty), from
+    /transactions/sync. Returns a SyncPage."""
+    fields = {"cursor": cursor} if cursor else {}
+    request = TransactionsSyncRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        access_token=access_token,
+        count=SYNC_PAGE_SIZE,
+        options=TransactionsSyncRequestOptions(
+            include_original_description=True, include_personal_finance_category=True
+        ),
+        **fields,
+    )
+    response = _call(credentials.environment, "transactions_sync", request, decimal_json=True)
+    return SyncPage(
+        added=[_synced(each) for each in response.get("added") or []],
+        modified=[_synced(each) for each in response.get("modified") or []],
+        removed=[each["transaction_id"] for each in response.get("removed") or []],
+        next_cursor=response["next_cursor"],
+        has_more=bool(response.get("has_more")),
+        update_status=response.get("transactions_update_status") or "",
+    )
+
+
+def _synced(transaction):
+    category = transaction.get("personal_finance_category") or {}
+    return SyncedTransaction(
+        transaction_id=transaction["transaction_id"],
+        account_id=transaction["account_id"],
+        date=date.fromisoformat(transaction["date"]),
+        amount=Decimal(transaction["amount"]),
+        currency=transaction.get("iso_currency_code") or "",
+        pending=bool(transaction.get("pending")),
+        pending_transaction_id=transaction.get("pending_transaction_id") or "",
+        description=transaction.get("original_description") or transaction.get("name") or "",
+        merchant_name=transaction.get("merchant_name") or "",
+        category_primary=category.get("primary") or "",
+        category_detailed=category.get("detailed") or "",
+        category_confidence=category.get("confidence_level") or "",
+    )

@@ -2,17 +2,19 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.http import Http404, JsonResponse
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
+from django.views.decorators.http import require_POST
 from django.views.generic import DeleteView, DetailView, FormView, TemplateView
 from django.views.generic.detail import SingleObjectMixin
 
 from apps.banking.models import Account
 from apps.core.audit import Actor
+from apps.core.timebudget import TimeBudget
 from apps.core.views import OwnedObjectMixin
 
-from . import services
+from . import services, sync
 from .forms import KeysForm, ReplaceKeysForm
 from .models import Environment, PlaidCredentials, PlaidItem, Status
 
@@ -205,6 +207,38 @@ class ItemRefresh(OwnedObjectMixin, DetailView):
         else:
             messages.success(request, _accounts_message(item, created, skipped))
         return redirect("plaid_connections")
+
+
+class ItemSync(OwnedObjectMixin, DetailView):
+    """GET confirms (the Connections page posts here directly), POST syncs the item's
+    transactions now, within SYNC_NOW_SECONDS; a sync that runs out of time resumes next time."""
+
+    model = PlaidItem
+    template_name = "plaid_sync/item_confirm_sync.html"
+
+    def post(self, request, *args, **kwargs):
+        item = self.get_object()
+        result = sync.sync_item(
+            Actor.for_user(request.user), item, TimeBudget(sync.SYNC_NOW_SECONDS)
+        )
+        if result.error:
+            messages.error(request, result.summary())
+        elif not result.caught_up:
+            messages.warning(request, result.summary())
+        else:
+            messages.success(request, result.summary())
+        return redirect("plaid_connections")
+
+
+@require_POST
+def sync_stale(request):
+    """The dashboard posts here (htmx, on load) to sync request.user's stale items. Answers a
+    short notice when something changed or failed, else nothing."""
+    results = sync.sync_stale(
+        Actor.for_user(request.user), request.user, TimeBudget(sync.STALE_SYNC_SECONDS)
+    )
+    shown = [result for result in results if result.changed or result.error]
+    return render(request, "plaid_sync/partials/sync_notice.html", {"results": shown})
 
 
 class ItemDisconnect(OwnedObjectMixin, DeleteView):

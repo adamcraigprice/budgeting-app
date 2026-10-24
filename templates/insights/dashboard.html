@@ -13,6 +13,8 @@
     </div>
   </header>
 
+  {% if has_plaid_items %}<div hx-post="{% url 'plaid_sync_stale' %}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
+
   <div class="toolbar">
     <h2>{{ span.label }}{% if is_this_month %} <small>(this month)</small>{% endif %}</h2>
     <p class="pager">
