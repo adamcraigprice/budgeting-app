@@ -14,6 +14,7 @@ place rather than appending notes at the bottom.
 - Add a dated entry to docs/progress.md using the entry format at the top of that file
 - If you made an architectural or library choice, log it in docs/decisions.md
 - Update docs/architecture.md if structure, data model or services changed
+- After committing, run the merge-task skill: push, open a PR into main and merge it
 
 ## Where knowledge goes
 - A fact about the app (stack, data model, a service we use) goes in docs/architecture.md

@@ -589,3 +589,14 @@ length of the month on screen. Per-period history belongs with rollover, which s
 budgeted each period.
 Alternatives: each view showing only budgets of that period; converting through a year
 (× 12 ÷ 52); counting gross spending without refunds; several budgets per category over time.
+
+## 2026-10-24: Every finished task merges into main
+Decision: After each task's commit, the merge-task skill re-runs tests, ruff and preflight,
+merges main into the branch, pushes, opens a PR into main and merges it with a merge commit,
+then fast-forwards the branch to main. It runs from CLAUDE.md's "After every task" list, because
+the framework /build skill can't be edited. Releases, tags and deploys stay with /ship.
+Why: You asked for every task completion to be pushed and merged automatically. Merge commits
+keep one commit per task, like the earlier merged PRs, and need no force-push.
+Alternatives: squash merges; merging only at /ship; one long-lived branch with PRs merged by hand.
+Note: there is no GitHub CI, so the local gate is the only check. Once Vercel deploys from main
+(Milestone 6), merging means deploying without /ship's review, so revisit this then.
