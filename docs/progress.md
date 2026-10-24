@@ -185,3 +185,24 @@ DB), copying the ImportGroup migrations. You approved it after the CIBC and Weal
 Files: .claude/skills/write-migration/SKILL.md, docs/architecture.md
 Next: Column-mapping screen (Milestone 1 task 10). Still open: check the BMO, CIBC and Wealthsimple
 layouts against real export header rows.
+
+## 2026-10-23: Column-mapping screen
+Changed: An unrecognised CSV now gets a mapping form (date column and format, description,
+one amount column or money out/in columns, optional currency) with up to 3 example values per
+column (identifiers stripped) and guessed columns. Files with no header row are mapped too, with
+column names you type. New `ColumnMapping` (header blind index, encrypted column names), used
+automatically for later files after the built-in layouts: header files by their header, files
+with no header row by their first line's shape. With JS each file gets its own mapping panel
+and is sent again with the mapping; without JS the file is picked again once. Mappings are saved
+only when they read rows, and can be listed, edited and deleted at /imports/mappings/. Migration
+0004 (new model, `ImportBatch.mapping`, parser choice `column_mapping`). The browser check found
+two bugs, both fixed: Alpine's CSP build has no `x-html` (the component inserts the HTML), and
+radio buttons from several panels were one group (now a dropdown). 428 tests pass, ruff clean,
+preflight OK, Chromium ran both upload paths, review, edit and delete with no CSP or page errors
+(only the expected 400s for the mapping answers).
+Files: apps/imports/ (parsers/mapped.py, parsers/__init__.py, models, migration 0004, services,
+forms, views, urls, tests/test_mappings.py), templates/imports/ (partials/mapping_fields.html,
+mapping_*.html, upload, review, detail, list), static/js/imports.js,
+tests/test_cross_user_access.py
+Next: Import intelligence (Milestone 1 task 11). Still open: check the BMO, CIBC and Wealthsimple
+layouts against real export header rows.

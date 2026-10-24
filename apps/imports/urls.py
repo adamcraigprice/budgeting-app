@@ -10,4 +10,11 @@ urlpatterns = [
     path("<uuid:pk>/", views.ImportDetail.as_view(), name="import_detail"),
     path("<uuid:pk>/discard/", views.ImportDiscard.as_view(), name="import_discard"),
     path("<uuid:pk>/undo/", views.ImportUndo.as_view(), name="import_undo"),
+    path("mappings/", views.ColumnMappingList.as_view(), name="column_mapping_list"),
+    path("mappings/<uuid:pk>/", views.ColumnMappingUpdate.as_view(), name="column_mapping_update"),
+    path(
+        "mappings/<uuid:pk>/delete/",
+        views.ColumnMappingDelete.as_view(),
+        name="column_mapping_delete",
+    ),
 ]

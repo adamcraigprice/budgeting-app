@@ -1,13 +1,17 @@
+import json
+
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
 
 from apps.banking.models import Account
-from apps.core.fields import EncryptedTextField
+from apps.core.fields import BlindIndexField, EncryptedTextField
 from apps.core.models import OwnedModel
 from apps.core.money import money_field
 from apps.core.validators import no_account_numbers
 from apps.transactions.models import Category
+
+from .parsers.mapped import DATE_FORMATS
 
 
 class Parser(models.TextChoices):
@@ -17,6 +21,7 @@ class Parser(models.TextChoices):
     CIBC_CREDIT_CARD = "cibc_credit_card", "CIBC credit card CSV"
     WEALTHSIMPLE_CASH = "wealthsimple_cash", "Wealthsimple Cash CSV"
     WEALTHSIMPLE_INVESTMENT = "wealthsimple_investment", "Wealthsimple investment activity CSV"
+    COLUMN_MAPPING = "column_mapping", "CSV read with your column mapping"
 
 
 class BatchStatus(models.TextChoices):
@@ -24,6 +29,122 @@ class BatchStatus(models.TextChoices):
     COMMITTED = "committed", "Imported"
     UNDONE = "undone", "Undone"
     DISCARDED = "discarded", "Discarded"
+
+
+class AmountStyle(models.TextChoices):
+    NEGATIVE_OUT = "negative_out", "One amount column, money out is negative"
+    POSITIVE_OUT = "positive_out", "One amount column, money out is positive"
+    DEBIT_CREDIT = "debit_credit", "Separate money out and money in columns"
+
+
+class ColumnMapping(OwnedModel):
+    """Which column is which in a CSV layout no built-in parser knows, so later files in that
+    layout import without asking again. Columns are 0-based indexes. A file with a header row is
+    matched by `header_hash`; one without is matched by its first line's shape, and the user
+    names its columns."""
+
+    has_header = models.BooleanField(default=True)
+    # Blind index of the normalised header row; empty when the file has none.
+    header_hash = BlindIndexField(blank=True)
+    # JSON list of column names: the file's header (identifiers stripped) or the user's names.
+    column_names = EncryptedTextField()
+    column_count = models.PositiveSmallIntegerField()
+    date_column = models.PositiveSmallIntegerField()
+    date_format = models.CharField(max_length=20, choices=DATE_FORMATS)
+    description_column = models.PositiveSmallIntegerField()
+    amount_style = models.CharField(max_length=20, choices=AmountStyle.choices)
+    amount_column = models.PositiveSmallIntegerField(null=True, blank=True)
+    debit_column = models.PositiveSmallIntegerField(null=True, blank=True)
+    credit_column = models.PositiveSmallIntegerField(null=True, blank=True)
+    currency_column = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    COLUMN_FIELDS = (
+        "date_column",
+        "description_column",
+        "amount_column",
+        "debit_column",
+        "credit_column",
+        "currency_column",
+    )
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "header_hash"],
+                condition=models.Q(has_header=True),
+                name="unique_column_mapping_per_header",
+            )
+        ]
+
+    def __str__(self):
+        return ", ".join(self.names)
+
+    def get_absolute_url(self):
+        return reverse("column_mapping_update", kwargs={"pk": self.pk})
+
+    @property
+    def names(self):
+        return json.loads(self.column_names) if self.column_names else []
+
+    @names.setter
+    def names(self, names):
+        self.column_names = json.dumps(list(names))
+
+    def column_name(self, index):
+        return self.names[index] if index is not None and index < len(self.names) else ""
+
+    @property
+    def column_name_of_date(self):
+        return self.column_name(self.date_column)
+
+    @property
+    def column_name_of_description(self):
+        return self.column_name(self.description_column)
+
+    @property
+    def amount_summary(self):
+        if self.amount_style == AmountStyle.DEBIT_CREDIT:
+            return (
+                f"Out: {self.column_name(self.debit_column)}, "
+                f"in: {self.column_name(self.credit_column)}"
+            )
+        sign = "negative" if self.amount_style == AmountStyle.NEGATIVE_OUT else "positive"
+        return f"{self.column_name(self.amount_column)} (money out is {sign})"
+
+    def clean(self):
+        errors = {}
+        names = self.names
+        if len(names) != self.column_count:
+            errors["column_names"] = "Name every column."
+        for name in names:
+            try:
+                no_account_numbers(name)
+            except ValidationError as error:
+                errors["column_names"] = error
+        if self.has_header != bool(self.header_hash):
+            errors["header_hash"] = "Only a file with a header row is matched by its header."
+        if self.amount_style == AmountStyle.DEBIT_CREDIT:
+            required, unused = ["debit_column", "credit_column"], ["amount_column"]
+        else:
+            required, unused = ["amount_column"], ["debit_column", "credit_column"]
+        for name in required:
+            if getattr(self, name) is None:
+                errors[name] = "Pick a column."
+        for name in unused:
+            setattr(self, name, None)
+        used = {}
+        for name in self.COLUMN_FIELDS:
+            index = getattr(self, name)
+            if index is None:
+                continue
+            if self.column_count is not None and index >= self.column_count:
+                errors[name] = "Pick one of the file's columns."
+            elif index in used:
+                errors[name] = "Each column can only be used once."
+            used[index] = name
+        if errors:
+            raise ValidationError(errors)
 
 
 class ImportGroup(OwnedModel):
@@ -50,6 +171,14 @@ class ImportBatch(OwnedModel):
     group = models.ForeignKey(ImportGroup, on_delete=models.CASCADE, related_name="batches")
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="import_batches")
     parser = models.CharField(max_length=30, choices=Parser.choices)
+    # The column mapping a `column_mapping` batch was read with (kept if it's deleted later).
+    mapping = models.ForeignKey(
+        ColumnMapping,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="batches",
+    )
     file_sha256 = models.CharField(max_length=64, db_index=True)
     status = models.CharField(
         max_length=10, choices=BatchStatus.choices, default=BatchStatus.PARSED
@@ -74,12 +203,15 @@ class ImportBatch(OwnedModel):
             raise ValidationError({"account": "Pick one of your own accounts."})
         if self.group_id and self.group.user_id != self.user_id:
             raise ValidationError({"group": "Add files to your own imports only."})
+        if self.mapping_id and self.mapping.user_id != self.user_id:
+            raise ValidationError({"mapping": "Use your own column mappings only."})
 
     @property
     def bank(self):
         from .parsers import BY_NAME
 
-        return BY_NAME[self.parser].bank
+        layout = BY_NAME.get(self.parser)
+        return layout.bank if layout else ""
 
     def bank_differs_from_account(self):
         """True when the account names an institution and this file's bank isn't it."""
