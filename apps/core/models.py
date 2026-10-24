@@ -50,3 +50,20 @@ class AuditEvent(OwnedModel):
 
     def __str__(self):
         return f"{self.actor_type} {self.action} {self.object_type} {self.object_id}"
+
+
+class ExchangeRate(models.Model):
+    """The Bank of Canada's daily USD to CAD rate (business days only). Global, not user data:
+    written only by `core.fx`, so it has no owner and no audit trail."""
+
+    date = models.DateField(unique=True)
+    rate = models.DecimalField(max_digits=10, decimal_places=6)  # CAD per USD
+    source = models.CharField(max_length=10, default="boc")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["date"]
+
+    def __str__(self):
+        return f"{self.date} {self.rate}"

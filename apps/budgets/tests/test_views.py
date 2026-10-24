@@ -43,14 +43,16 @@ def test_overview_defaults_to_this_month(client, alice):
     assert "No budgets yet" in response.content.decode()
 
 
-def test_overview_mentions_usd_rows(client, alice, dining, spend):
+def test_overview_mentions_usd_rows_without_a_rate(client, alice, dining, spend, valet_down):
     from apps.banking.models import Account
 
     usd = Account.objects.create(user=alice, name="US", type="chequing", currency="USD")
     spend(dining, "5", day=date(2026, 10, 2), account=usd)
     client.force_login(alice)
     page = client.get(reverse("budget_list") + "?date=2026-10-02").content.decode()
-    assert "1 USD expense transaction in this period is left out" in page
+    assert (
+        "1 USD expense transaction in this period has no exchange rate yet and is left out" in page
+    )
 
 
 def test_overview_requires_login(client):

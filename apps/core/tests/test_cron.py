@@ -22,9 +22,11 @@ class FakeClock:
 
 @pytest.fixture
 def calls(monkeypatch):
-    """Replaces the registered jobs with one that records the users it ran for."""
+    """Replaces the registered jobs with one that records the users it ran for (and no global
+    jobs)."""
     seen = []
     monkeypatch.setattr(cron, "_JOBS", {"record": lambda user, budget: seen.append(user.email)})
+    monkeypatch.setattr(cron, "_GLOBAL_JOBS", {})
     return seen
 
 
@@ -171,6 +173,7 @@ def test_a_failing_job_is_rolled_back_and_the_run_goes_on(alice, bob, caplog):
 @pytest.mark.django_db
 def test_a_failing_non_atomic_job_keeps_what_it_committed(alice, monkeypatch, caplog):
     monkeypatch.setattr(cron, "_JOBS", {})
+    monkeypatch.setattr(cron, "_GLOBAL_JOBS", {})
 
     @cron.register("steps", atomic=False)
     def steps(user, budget):
@@ -181,6 +184,75 @@ def test_a_failing_non_atomic_job_keeps_what_it_committed(alice, monkeypatch, ca
     assert result.failures == [("steps", alice.pk)]
     assert User.objects.get(pk=alice.pk).is_staff
     assert "later step failed" not in caplog.text
+
+
+# --- Global jobs ---
+
+
+@pytest.fixture
+def empty_registry(monkeypatch):
+    monkeypatch.setattr(cron, "_JOBS", {})
+    monkeypatch.setattr(cron, "_GLOBAL_JOBS", {})
+
+
+def test_a_name_is_taken_across_both_registries(empty_registry):
+    cron.register("job")(lambda user, budget: None)
+    with pytest.raises(ValueError):
+        cron.register_global("job")(lambda budget: None)
+    cron.register_global("shared")(lambda budget: None)
+    with pytest.raises(ValueError):
+        cron.register("shared")(lambda user, budget: None)
+    with pytest.raises(ValueError):
+        cron.register_global("shared")(lambda budget: None)
+
+
+@pytest.mark.django_db
+def test_global_jobs_run_once_before_the_users(alice, bob, empty_registry):
+    order = []
+    cron.register_global("rates")(lambda budget: order.append("rates"))
+    cron.register("per_user")(lambda user, budget: order.append(user.email))
+    result = cron.run_daily(TimeBudget(60))
+    assert order[0] == "rates" and order.count("rates") == 1
+    assert sorted(order[1:]) == ["alice@example.com", "bob@example.com"]
+    assert result.jobs == ["per_user", "rates"]
+    assert result.users_done == 2
+
+
+@pytest.mark.django_db
+def test_a_failing_global_job_is_rolled_back_and_the_users_still_run(alice, empty_registry, caplog):
+    seen = []
+
+    @cron.register_global("rates")
+    def rates(budget):
+        User.objects.filter(pk=alice.pk).update(is_staff=True)
+        raise RuntimeError("secret detail")
+
+    cron.register("per_user")(lambda user, budget: seen.append(user.pk))
+    result = cron.run_daily(TimeBudget(60))
+    assert result.failures == [("rates", None)]
+    assert result.as_dict()["failures"] == 1
+    assert seen == [alice.pk]
+    assert not User.objects.get(pk=alice.pk).is_staff
+    assert "secret detail" not in caplog.text
+
+
+@pytest.mark.django_db
+def test_an_expired_budget_runs_no_global_job(alice, empty_registry):
+    clock = FakeClock()
+    budget = TimeBudget(5, clock=clock)
+    clock.now += 5
+    ran = []
+    cron.register_global("rates")(lambda budget: ran.append(1))
+    cron.run_daily(budget)
+    assert ran == []
+
+
+@pytest.mark.django_db
+def test_passing_jobs_runs_only_those(alice, empty_registry):
+    ran = []
+    cron.register_global("rates")(lambda budget: ran.append("rates"))
+    cron.run_daily(TimeBudget(60), {"mine": lambda user, budget: ran.append("mine")})
+    assert ran == ["mine"]
 
 
 # --- TimeBudget ---

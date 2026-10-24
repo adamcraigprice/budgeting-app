@@ -334,7 +334,8 @@ def test_purge_leaves_recent_committed_and_other_users_batches(
     assert bobs.rows.count() == 6
 
 
-def test_purge_job_runs_from_the_daily_cron(alice, bob, chequing, bmo_bank_csv):
+def test_purge_job_runs_from_the_daily_cron(alice, bob, chequing, bmo_bank_csv, monkeypatch):
+    monkeypatch.setattr(cron, "_GLOBAL_JOBS", {})  # the fx job would reach the Bank of Canada
     stale = services.create_batch(Actor.for_user(alice), chequing, bmo_bank_csv)
     age(stale, 8)
     result = cron.run_daily(TimeBudget(60))

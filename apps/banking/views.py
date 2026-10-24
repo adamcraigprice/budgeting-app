@@ -8,7 +8,9 @@ from django.utils import timezone
 from django.views.generic import DeleteView, DetailView, FormView, ListView, UpdateView
 from django.views.generic.detail import SingleObjectMixin
 
+from apps.core import fx
 from apps.core.audit import Actor
+from apps.core.money import Currency
 from apps.core.views import OwnedObjectMixin
 
 from . import merge, services
@@ -39,6 +41,7 @@ class AccountList(ListView):
         context = super().get_context_data(**kwargs)
         # Names are encrypted, so they sort here rather than in the database.
         accounts = sorted(context["object_list"], key=lambda a: a.name.casefold())
+        add_cad(accounts, "latest_balance", "latest_balance_date")
         context["groups"] = [
             (label, [a for a in accounts if a.group == group])
             for group, label in AccountGroup.choices
@@ -75,7 +78,7 @@ class AccountDetail(OwnedObjectMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         account = self.object
-        context["balances"] = account.balances.all()
+        context["balances"] = add_cad(list(account.balances.all()), "balance", "date")
         context["balance_form"] = BalanceForm()
         context["is_investment"] = account.group in INVESTMENT_GROUPS
         context["can_merge"] = not account.archived and merge.merge_targets(account).exists()
@@ -103,11 +106,37 @@ def holdings_summary(account):
         if latest
         else HoldingSnapshot.objects.none()
     )
+    totals = totals_by_currency(rows, "value")
+    rates = fx.rates_for([latest] if any(c != Currency.CAD for c, _ in totals) else [])
     return {
         "holdings_date": latest,
         "holdings": rows,
-        "holdings_totals": totals_by_currency(rows, "value"),
+        # [(currency, total, CAD equivalent or None)]
+        "holdings_totals": [
+            (
+                currency,
+                total,
+                None if currency == Currency.CAD else rates.to_cad(total, currency, latest),
+            )
+            for currency, total in totals
+        ],
     }
+
+
+def add_cad(objects, amount_attr, date_attr):
+    """Sets `<amount_attr>_cad` on each object: the amount in CAD at the Bank of Canada rate for
+    its date when its currency isn't CAD, else None (also when there's no amount or no rate)."""
+
+    def needs_rate(obj):
+        return obj.currency != Currency.CAD and getattr(obj, amount_attr) is not None
+
+    rates = fx.rates_for(getattr(obj, date_attr) for obj in objects if needs_rate(obj))
+    for obj in objects:
+        cad = None
+        if needs_rate(obj):
+            cad = rates.to_cad(getattr(obj, amount_attr), obj.currency, getattr(obj, date_attr))
+        setattr(obj, f"{amount_attr}_cad", cad)
+    return objects
 
 
 def totals_by_currency(rows, field):

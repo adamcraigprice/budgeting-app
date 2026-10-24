@@ -30,6 +30,7 @@
                 <td class="num">
                   {% if account.latest_balance is not None %}
                     {{ account.latest_balance|money }} {{ account.currency }}{% if account.is_debt %} owed{% endif %}
+                    {% if account.latest_balance_cad is not None %}<small>≈ {{ account.latest_balance_cad|money }} CAD</small>{% endif %}
                   {% else %}
                     <span class="muted">No balance yet</span>
                   {% endif %}
