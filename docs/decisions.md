@@ -618,3 +618,15 @@ blocks. Floats never hold money, and the tables keep the numbers readable withou
 mixin would have no caller to test it against.
 Alternatives: a separate `/insights/` page next to a bare home page; embedding the JSON with
 `json_script` instead of API views; plain `JsonResponse` views without DRF; building the mixin now.
+
+## 2026-10-24: UI design pass before Plaid
+Decision: A UI design pass is the first task of Milestone 2: one self-hosted stylesheet, a clean
+layout with grouped navigation (Overview, Money, Planning, and an account menu), responsive with
+a mobile menu, light and dark themes, and consistent components on every page, allauth's
+included. Its plan picks between our own CSS and a vendored minimal base and logs the choice.
+Why: You asked for a pretty, uncluttered UI with organized navigation, and nothing on the roadmap
+covered it (the Milestone 6 hardening pass only reviews CSP, headers and error pages). Doing it
+before Milestone 2 means the Plaid, net worth and later pages are built in the new layout instead
+of being restyled afterwards.
+Alternatives: at the end of Milestone 1 (already finished); with the Milestone 6 deploy (every
+page built before then would need restyling).
