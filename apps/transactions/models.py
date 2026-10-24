@@ -144,6 +144,8 @@ class Transaction(OwnedModel):
     # The bank's text with identifiers stripped; imports and Plaid fill it, manual rows leave it.
     raw_description = EncryptedTextField(blank=True)
     description_hash = BlindIndexField(blank=True)
+    # Blind index of an e-transfer's counterparty (`cleaning.counterparty`), for labels.
+    counterparty_hash = BlindIndexField(blank=True)
     category = models.ForeignKey(
         Category, on_delete=models.SET_NULL, null=True, blank=True, related_name="transactions"
     )
@@ -240,6 +242,36 @@ class MerchantRule(OwnedModel):
     def clean(self):
         if self.category_id and self.category.user_id != self.user_id:
             raise ValidationError({"category": "Pick one of your own categories."})
+
+
+LABEL_HELP = "Don't type the person's name; labels are stored in plain text."
+
+
+class MerchantLabel(OwnedModel):
+    """The user's name for an e-transfer counterparty ("Rent"). The person's name is never
+    stored: only its blind index, which matches `Transaction.counterparty_hash`. A label
+    becomes the merchant of that person's transfers, sent and received."""
+
+    counterparty_hash = BlindIndexField()
+    label = models.CharField(max_length=100, validators=[no_account_numbers], help_text=LABEL_HELP)
+
+    class Meta:
+        ordering = ["label"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "counterparty_hash"], name="one_label_per_counterparty"
+            )
+        ]
+
+    def __str__(self):
+        return self.label
+
+    def clean(self):
+        if not self.counterparty_hash:
+            raise ValidationError("A label needs the person it's for.")
+
+    def get_absolute_url(self):
+        return reverse("label_update", kwargs={"pk": self.pk})
 
 
 def transfer_candidates(transaction, days=5):

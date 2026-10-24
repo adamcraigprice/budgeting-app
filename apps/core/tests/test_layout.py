@@ -66,6 +66,7 @@ class TestSidebar:
             "Bank connections",
             "Budgets",
             "Categories",
+            "Labels",
         ]
 
     def test_home_marks_dashboard(self, signed_in):
@@ -82,6 +83,7 @@ class TestSidebar:
             ("column_mapping_list", "Import", "true"),
             ("budget_create", "Budgets", "true"),
             ("category_list", "Categories", "page"),
+            ("label_list", "Labels", "page"),
         ],
     )
     def test_section_is_marked(self, signed_in, url_name, label, state):

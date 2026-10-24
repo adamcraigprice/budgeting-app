@@ -45,7 +45,7 @@ def test_create_batch_saves_cleaned_rows(batch, bmo_bank_csv):
         "Pizza Nova",
         "E-transfer (sent)",
         "Payroll Deposit Acme Corp",
-        "Bill Payment Rogers, Acct",
+        "Rogers",
         "E-transfer (received)",
         "Loblaws",
     ]
@@ -473,3 +473,31 @@ def test_bank_differs_from_account(alice, cibc_bank_csv, institution, differs):
     batch = services.create_batch(Actor.for_user(alice), account, cibc_bank_csv)
     assert batch.bank == "CIBC"
     assert batch.bank_differs_from_account() is differs
+
+
+# --- E-transfer labels ---
+
+
+def label_jane(alice, chequing, text="Rent"):
+    """Labels Jane Example from one of her e-transfers already saved."""
+    from apps.transactions.tests.test_labels import synced
+
+    row = synced(alice, chequing, "Interac e-Transfer to Jane Example", "-1500")
+    return transactions.set_label(Actor.for_user(alice), row, text)[0]
+
+
+def test_imported_e_transfers_take_the_persons_label_and_its_rule(alice, chequing, bmo_bank_csv):
+    label_jane(alice, chequing)
+    transactions.learn_rule(Actor.for_user(alice), alice, "Rent", category(alice, "Rent"))
+    batch = services.create_batch(Actor.for_user(alice), chequing, bmo_bank_csv)
+    rows = rows_by_merchant(batch)
+    assert "Rent" in rows and "E-transfer (received)" in rows  # John has no label
+    assert rows["Rent"].category == category(alice, "Rent")
+
+
+def test_a_label_set_during_review_applies_on_confirm(alice, chequing, batch):
+    label_jane(alice, chequing)
+    services.confirm_group(Actor.for_user(alice), batch.group)
+    imported = Transaction.objects.filter(import_batch=batch)
+    assert imported.filter(merchant_name="Rent").count() == 1
+    assert imported.get(merchant_name="Rent").counterparty_hash

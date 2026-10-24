@@ -33,7 +33,14 @@ NAV = (
             Item("Bank connections", "plaid_connections"),
         ),
     ),
-    Group("Planning", (Item("Budgets", "budget_list"), Item("Categories", "category_list"))),
+    Group(
+        "Planning",
+        (
+            Item("Budgets", "budget_list"),
+            Item("Categories", "category_list"),
+            Item("Labels", "label_list"),
+        ),
+    ),
 )
 
 

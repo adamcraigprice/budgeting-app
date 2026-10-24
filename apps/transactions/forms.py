@@ -4,8 +4,9 @@ from django.utils import timezone
 
 from apps.banking.models import Account
 from apps.core.forms import OwnedModelForm
+from apps.core.validators import no_account_numbers
 
-from .models import Category, Transaction, TransactionKind
+from .models import LABEL_HELP, Category, Transaction, TransactionKind
 
 
 def category_choices(user, current=None):
@@ -185,3 +186,14 @@ class TransactionFilterForm(forms.Form):
         if data["q"]:
             transactions = transactions.filter(merchant_name__icontains=data["q"].strip())
         return transactions
+
+
+class LabelForm(forms.Form):
+    """A label for an e-transfer counterparty, such as "Rent". Never the person's name."""
+
+    label = forms.CharField(
+        max_length=100,
+        validators=[no_account_numbers],
+        help_text=LABEL_HELP,
+        widget=forms.TextInput(attrs={"placeholder": "Rent", "autocomplete": "off"}),
+    )

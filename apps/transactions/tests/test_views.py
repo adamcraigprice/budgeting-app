@@ -338,3 +338,74 @@ def test_transfer_pair_must_be_a_candidate(signed_in, alice, bob, chequing):
     assert response.status_code == 200
     bob_half.refresh_from_db()
     assert bob_half.transfer_pair is None and bob_half.kind == "income"
+
+
+# --- E-transfer labels ---
+
+
+def e_transfer(user, account, raw="[CW] INTERAC E-TRANSFER SENT JANE EXAMPLE", amount="-1500"):
+    from .test_labels import synced
+
+    return synced(user, account, raw, amount)
+
+
+def test_detail_offers_label_this_person_on_e_transfers_only(signed_in, alice, chequing):
+    row = e_transfer(alice, chequing)
+    page = signed_in.get(reverse("transaction_detail", args=[row.pk])).content.decode()
+    assert "Label this person" in page
+    assert "Don't type the person's name; labels are stored in plain text." in page
+    other = add(alice, chequing)
+    page = signed_in.get(reverse("transaction_detail", args=[other.pk])).content.decode()
+    assert "Label this person" not in page
+
+
+def test_label_this_person(signed_in, alice, chequing):
+    row = e_transfer(alice, chequing)
+    received = e_transfer(alice, chequing, "Interac e-Transfer from Jane Example", "300")
+    response = signed_in.post(reverse("transaction_label", args=[row.pk]), {"label": "Rent"})
+    assert response.status_code == 302
+    assert set(Transaction.objects.values_list("merchant_name", flat=True)) == {"Rent"}
+    assert "Labelled 2 transactions as Rent" in signed_in.get(response.url).content.decode()
+    assert Transaction.objects.get(pk=received.pk).merchant_name == "Rent"
+
+
+def test_label_refuses_account_numbers_and_other_rows(signed_in, alice, chequing):
+    row = e_transfer(alice, chequing)
+    response = signed_in.post(
+        reverse("transaction_label", args=[row.pk]), {"label": "Rent 123456789"}
+    )
+    assert response.status_code == 200
+    other = add(alice, chequing)
+    page = signed_in.get(reverse("transaction_label", args=[other.pk])).content.decode()
+    assert "Only an e-transfer" in page
+    response = signed_in.post(reverse("transaction_label", args=[other.pk]), {"label": "Rent"})
+    assert response.status_code == 200
+    assert Transaction.objects.get(pk=other.pk).merchant_name == "Pizza Nova"
+
+
+def test_labels_page_shows_counts_never_names(signed_in, alice, bob, chequing):
+    row = e_transfer(alice, chequing)
+    e_transfer(alice, chequing, "Received from Jane Example", "25")
+    services.set_label(Actor.for_user(alice), row, "Rent")
+    bob_account = banking.create_account(Actor.for_user(bob), name="Bob's", type="chequing")
+    services.set_label(Actor.for_user(bob), e_transfer(bob, bob_account), "Bob's label")
+    page = signed_in.get(reverse("label_list")).content.decode()
+    assert "Rent" in page and ">2</a>" in page
+    assert "Bob&#x27;s label" not in page
+    assert "jane" not in page.casefold()
+    assert 'href="/labels/"' in page  # in the sidebar, under Planning
+
+
+def test_rename_and_delete_label(signed_in, alice, chequing):
+    row = e_transfer(alice, chequing)
+    label, _ = services.set_label(Actor.for_user(alice), row, "Rent")
+    assert signed_in.get(reverse("label_update", args=[label.pk])).status_code == 200
+    response = signed_in.post(reverse("label_update", args=[label.pk]), {"label": "Landlord"})
+    assert response.status_code == 302
+    assert Transaction.objects.get(pk=row.pk).merchant_name == "Landlord"
+    assert (
+        "Delete Landlord?"
+        in signed_in.get(reverse("label_delete", args=[label.pk])).content.decode()
+    )
+    signed_in.post(reverse("label_delete", args=[label.pk]))
+    assert Transaction.objects.get(pk=row.pk).merchant_name == "E-transfer (sent)"

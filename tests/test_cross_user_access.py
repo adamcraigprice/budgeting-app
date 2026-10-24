@@ -57,6 +57,32 @@ def make_transaction(owner):
     )
 
 
+def make_e_transfer(owner):
+    from apps.transactions.labels import counterparty_hash
+    from apps.transactions.models import Transaction
+
+    raw = "INTERAC E-TRANSFER SENT JANE EXAMPLE"
+    return Transaction.objects.create(
+        user=owner,
+        account=make_account(owner),
+        date="2026-10-01",
+        amount="-1500.00",
+        merchant_name="E-transfer (sent)",
+        raw_description=raw,
+        counterparty_hash=counterparty_hash(raw),
+        kind="expense",
+        source="import",
+    )
+
+
+def make_label(owner):
+    from apps.transactions.models import MerchantLabel
+
+    return MerchantLabel.objects.create(
+        user=owner, counterparty_hash=make_e_transfer(owner).counterparty_hash, label="Rent"
+    )
+
+
 def make_budget(owner):
     from apps.budgets.models import Budget
 
@@ -176,6 +202,9 @@ CASES: dict[str, Case] = {
     "transaction_apply_category": Case(make_transaction),
     "transaction_transfer": Case(make_transaction),
     "transaction_unmark_transfer": Case(make_transaction),
+    "transaction_label": Case(make_e_transfer, post_data={"label": "Taken"}),
+    "label_update": Case(make_label, post_data={"label": "Taken"}),
+    "label_delete": Case(make_label),
     # apps/imports/tests/test_services.py also checks B can't confirm, discard or undo.
     "import_group": Case(make_group_with_batch),
     "import_detail": Case(make_committed_batch),
@@ -219,6 +248,7 @@ EXEMPT_ROUTES = {
     "category_create": "creates a category for request.user; no owned object in the URL",
     "transaction_list": "lists request.user's transactions only (transactions/tests/test_views.py)",
     "transaction_create": "creates a transaction in one of request.user's accounts (test_views.py)",
+    "label_list": "lists request.user's labels only (apps/transactions/tests/test_views.py)",
     "import_list": "lists request.user's imports only (apps/imports/tests/test_views.py)",
     "import_upload": "imports into one of request.user's accounts (imports/tests/test_views.py)",
     "import_upload_file": "the same, in JSON; the group must be request.user's (test_views.py)",

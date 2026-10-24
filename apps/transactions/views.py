@@ -13,10 +13,11 @@ from apps.banking.models import Account
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 
-from . import services
+from . import labels, services
 from .forms import (
     CategoryDeleteForm,
     CategoryForm,
+    LabelForm,
     RecategorizeForm,
     SyncedTransactionForm,
     TransactionFilterForm,
@@ -24,7 +25,7 @@ from .forms import (
     TransferForm,
     category_choices,
 )
-from .models import Category, CategoryKind, Transaction, transfer_candidates
+from .models import Category, CategoryKind, MerchantLabel, Transaction, transfer_candidates
 
 
 def safe_next(request, default):
@@ -209,7 +210,24 @@ class TransactionDetail(OwnedObjectMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["similar_count"] = services.similar_transactions(self.object).count()
+        context.update(label_context(self.object))
         return context
+
+
+def label_context(transaction):
+    """Whether the transaction's counterparty can be labelled, their label if any, and the
+    form (filled with that label)."""
+    chash = labels.counterparty_hash(transaction.raw_description)
+    label = (
+        MerchantLabel.objects.filter(user=transaction.user_id, counterparty_hash=chash).first()
+        if chash
+        else None
+    )
+    return {
+        "can_label": bool(chash),
+        "person_label": label,
+        "label_form": LabelForm(initial={"label": label.label if label else ""}),
+    }
 
 
 class TransactionUpdate(OwnedObjectMixin, UpdateView):
@@ -342,3 +360,104 @@ class TransactionUnmarkTransfer(OwnedObjectMixin, DetailView):
         services.unmark_transfer(Actor.for_user(request.user), transaction)
         messages.success(request, "No longer a transfer. Pick a category for it.")
         return redirect(transaction)
+
+
+# --- E-transfer labels ---
+
+
+class TransactionLabel(OwnedObjectMixin, SingleObjectMixin, FormView):
+    """ "Label this person" on an e-transfer: the label replaces the merchant of every transfer
+    to or from them. GET shows the form on its own page (the detail page embeds it too)."""
+
+    model = Transaction
+    form_class = LabelForm
+    template_name = "transactions/transaction_label.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({k: v for k, v in label_context(self.object).items() if k != "label_form"})
+        return context
+
+    def get_initial(self):
+        label = label_context(self.object)["person_label"]
+        return {"label": label.label if label else ""}
+
+    def form_valid(self, form):
+        try:
+            label, count = services.set_label(
+                Actor.for_user(self.request.user), self.object, form.cleaned_data["label"]
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(
+            self.request,
+            f"Labelled {count} transaction{'s' if count != 1 else ''} as {label.label}. "
+            "Pick a category once and it's remembered for this label.",
+        )
+        return redirect(self.object)
+
+
+class LabelList(ListView):
+    template_name = "transactions/label_list.html"
+    context_object_name = "labels"
+
+    def get_queryset(self):
+        return MerchantLabel.objects.for_user(self.request.user).order_by("label")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["rows"] = [
+            (label, services.label_rows(label).count()) for label in context["labels"]
+        ]
+        return context
+
+
+class LabelUpdate(OwnedObjectMixin, SingleObjectMixin, FormView):
+    model = MerchantLabel
+    form_class = LabelForm
+    template_name = "transactions/label_form.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_initial(self):
+        return {"label": self.object.label}
+
+    def form_valid(self, form):
+        try:
+            count = services.rename_label(
+                Actor.for_user(self.request.user), self.object, form.cleaned_data["label"]
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(
+            self.request, f"Label saved. {count} transaction{'s' if count != 1 else ''} renamed."
+        )
+        return redirect("label_list")
+
+
+class LabelDelete(OwnedObjectMixin, DetailView):
+    model = MerchantLabel
+    template_name = "transactions/label_confirm_delete.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["transaction_count"] = services.label_rows(self.object).count()
+        return context
+
+    def post(self, request, *args, **kwargs):
+        label = self.get_object()
+        count = services.delete_label(Actor.for_user(request.user), label)
+        messages.success(
+            request,
+            f"Label deleted. {count} transaction{'s' if count != 1 else ''} went back to "
+            "the e-transfer wording.",
+        )
+        return redirect("label_list")
