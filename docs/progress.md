@@ -241,3 +241,11 @@ tests/test_cross_user_access.py
 Next: Basic charts dashboard (Milestone 1 task 13). Still open: check the BMO, CIBC and
 Wealthsimple layouts against real export header rows.
 
+## 2026-10-24: Project skill merge-task
+Changed: Added the merge-task project skill (re-run the gate, merge main in, push, open a PR into
+main, merge it with a merge commit, fast-forward the branch) at your request, and a CLAUDE.md
+"After every task" line so it runs after every task's commit. Logged the decision, including that
+it needs revisiting once Vercel deploys from main.
+Files: .claude/skills/merge-task/SKILL.md, CLAUDE.md, docs/architecture.md, docs/decisions.md
+Next: Basic charts dashboard (Milestone 1 task 13).
+
