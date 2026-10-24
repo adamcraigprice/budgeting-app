@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ object }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Delete your {{ object }}?</h1>
+    <p>The key is deleted here. To stop it working everywhere, revoke it at {{ object.get_provider_display }} too.</p>
+    {% if turns_ai_off %}<p>AI is using this provider, so it turns off until you turn it on with another provider's key.</p>{% endif %}
+    <p>Tasks set to one of its models go back to the default.</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="danger">Delete key</button>
+      <a href="{% url 'ai_settings' %}">Cancel</a>
+    </form>
+  </section>
+{% endblock %}

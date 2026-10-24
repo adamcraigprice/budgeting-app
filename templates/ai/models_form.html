@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Choose models · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'ai_settings' %}">← AI settings</a></p>
+      <h1>Choose models</h1>
+      <p class="muted">Only providers you've added a key for are offered.</p>
+    </div>
+  </header>
+  <form method="post" class="card">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% url 'ai_settings' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

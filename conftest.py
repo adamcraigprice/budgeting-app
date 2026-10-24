@@ -66,3 +66,14 @@ def usd_rates(db):
         fx.store_rates({day: Decimal(rate) for day, rate in rates.items()})
 
     return store
+
+
+@pytest.fixture(autouse=True)
+def _no_llm_network(monkeypatch):
+    """No test reaches an LLM provider. Key-check tests fake `ai.keycheck._get` themselves
+    (apps/ai/tests/conftest.py has `fake_keycheck`)."""
+
+    def refuse(url, headers):
+        raise AssertionError("A test tried to reach an LLM provider.")
+
+    monkeypatch.setattr("apps.ai.keycheck._get", refuse)

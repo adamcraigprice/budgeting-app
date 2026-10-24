@@ -925,3 +925,66 @@ Why: The scanner blocks the whole call, so false positives on amounts and dates 
 unusable, while everything the AI data rules forbid still has at least one pattern.
 Alternatives: blocking any 5+ digit run like the import stripper (would block ordinary amounts
 over $9,999); a third-party PII library (heavier, US-focused, doesn't know Canadian formats).
+
+## 2026-10-24: AI data rules wording (extends "AI data rules")
+Decision: Your decision: the AI settings page shows these lists word for word (`apps/ai/data_rules.py`,
+and a test checks they match this entry).
+
+The AI may see:
+- Transactions: date, cleaned merchant name, amount and category.
+- Totals and budgets: spending by category and period, budget progress, income and expenses.
+- Accounts: type (chequing, credit card, TFSA, …), currency and balance, but never names or numbers.
+- Your financial profile: goals, income periods, planned expenses and preferences you've entered.
+- The messages you type in the AI chat.
+
+The AI never sees:
+- Account, card, transit or institution numbers.
+- Names, addresses, emails or phone numbers. Don't type them in chat either; a message that contains one is blocked.
+- Plaid tokens or any API keys.
+- Statement files, or their headers and footers.
+
+Account balances are allowed. A chat message the redaction scanner flags is blocked, not silently
+redacted.
+Why: The original allowed list didn't name chat messages, the financial profile or account types,
+which the read-only chat and proposals need. You approved this wording before the settings page.
+Alternatives: redacting flagged chat text and sending the rest (the user wouldn't know what the AI
+saw).
+
+## 2026-10-24: AI settings page and keys (refines "AI: provider-agnostic gateway with your own keys" and "AI model routing per task")
+Decision: AI settings live in `apps/ai`: `AISettings` (one per user, made on the first save:
+enabled, default false; default provider, Groq; `task_models` picks as "provider:model id") and
+`LLMCredential` (one per user per provider: key and Cloudflare account ID encrypted, last 4 shown,
+status, validated_at), rather than in a `users.UserSettings` that doesn't exist yet. The page is
+`/ai/`, linked from the account menu. A key is checked by listing the provider's models with that
+key (Groq `GET /openai/v1/models`, Cloudflare `GET /accounts/<id>/ai/models/search`, Anthropic
+`GET /v1/models` with `anthropic-version: 2023-06-01`) through the standard library in
+`ai/keycheck.py`: no prompt, no tokens, no provider SDK, and not the gateway (it isn't an LLM
+call). 401/403 (and 400/404 for Cloudflare, a wrong account ID) mean rejected and nothing is
+saved; no answer, 429 or 5xx means "try again" and nothing is saved. Replacing checks the new key
+first and keeps the old one if it fails. AI turns on only with a working key for the default
+provider. Deleting that provider's key turns AI off (the app never moves your data to another
+provider on its own), and per-task picks of a deleted provider's models go back to the default.
+Models are offered only from providers with a working key. Offered models: Groq (checked
+against its live model list with your dev key on 2026-10-24) `openai/gpt-oss-120b`,
+`qwen/qwen3.8-27b` (large) and `openai/gpt-oss-20b` (small, the new default); Cloudflare and
+Anthropic from their documentation (Cloudflare's doc pages weren't reachable from this session;
+the gateway task checks both live): Cloudflare
+`@cf/openai/gpt-oss-120b`, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `@cf/openai/gpt-oss-20b`,
+`@cf/meta/llama-3.1-8b-instruct-fast` (the provisional small default); Anthropic
+`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`. Tasks: category suggestions and
+merchant names (small); chat, proposals, scenarios, check-ins and summaries (large). There's no
+"check again" yet: the gateway marks a key invalid when the provider refuses it, and Replace fixes it.
+Why: Keeps the AI pieces together and matches the Plaid keys pattern (rejected keys are never
+stored). A model list call proves the key without spending anything. Turning AI off on delete is
+the privacy-safe reading of "the user confirms".
+Alternatives: building `UserSettings` now (would also need timezone and week-start work); saving
+unchecked keys with a status; switching to another provider's key automatically on delete.
+
+## 2026-10-24: Groq models from the live list (replaces the Groq models in "AI model routing per task")
+Decision: Groq's large default stays `openai/gpt-oss-120b`; the small default becomes
+`openai/gpt-oss-20b`, and `qwen/qwen3.8-27b` is offered as a second large model.
+`llama-3.3-70b-versatile` and `llama-3.1-8b-instant` are dropped.
+Why: Groq's live model list (2026-10-24) no longer has either Llama model, so they'd fail. The
+routing decision said the IDs would be checked against each provider's list in Milestone 3.
+Flagged for you in this task's report; the AI eval can still compare candidates later.
+Alternatives: keeping the Llama IDs until the gateway task (every small-model call would fail).

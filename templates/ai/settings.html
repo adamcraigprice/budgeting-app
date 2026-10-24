@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+
+{% block title %}AI settings · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>AI settings</h1>
+      <p class="muted">AI is optional. It runs only with your own API key, it only suggests, and nothing changes until you confirm.</p>
+    </div>
+  </header>
+
+  <section class="card" aria-labelledby="ai-toggle">
+    <h2 id="ai-toggle">AI is {% if settings.enabled %}on{% else %}off{% endif %}</h2>
+    <p>{% if settings.enabled %}<span class="badge success">On</span> AI features use your {{ settings.get_provider_display }} key.{% else %}<span class="badge">Off</span> The app works fully without AI. Nothing is sent to an AI provider while it's off.{% endif %}</p>
+    {% if not settings.enabled and not default_has_key %}
+      <p>To turn it on, add a {{ settings.get_provider_display }} key below{% if has_key %} or choose a default provider you have a key for{% endif %}.</p>
+    {% endif %}
+    <form method="post" action="{% url 'ai_toggle' %}" class="form-actions">
+      {% csrf_token %}
+      {% if settings.enabled %}
+        <button type="submit" name="enabled" value="off">Turn AI off</button>
+      {% else %}
+        <button type="submit" name="enabled" value="on" class="primary"{% if not default_has_key %} disabled{% endif %}>Turn AI on</button>
+      {% endif %}
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="ai-data">
+    <h2 id="ai-data">What the AI sees</h2>
+    <div class="grid">
+      <div>
+        <h3>The AI may see:</h3>
+        <ul>
+          {% for line in allowed %}<li>{{ line }}</li>{% endfor %}
+        </ul>
+      </div>
+      <div>
+        <h3>The AI never sees:</h3>
+        <ul>
+          {% for line in never %}<li>{{ line }}</li>{% endfor %}
+        </ul>
+      </div>
+    </div>
+    <p>{{ no_training }}</p>
+  </section>
+
+  <section aria-labelledby="ai-keys">
+    <h2 id="ai-keys">Your keys</h2>
+    <p class="muted">Each provider checks a key before it's saved. Keys are encrypted and only their last 4 characters are shown, but the person running this app could technically read them, so use keys you can revoke.</p>
+    <div class="grid">
+      {% for p in providers %}
+        <section class="card" aria-labelledby="key-{{ p.provider }}">
+          <h3 id="key-{{ p.provider }}">{{ p.provider_label }}{% if p.provider == "groq" %} <small class="muted">(recommended, free)</small>{% elif p.provider == "cloudflare" %} <small class="muted">(optional, free)</small>{% else %} <small class="muted">(optional, paid)</small>{% endif %}</h3>
+          {% with credential=p.credential %}
+            {% if credential %}
+              <p>{% if credential.status == "connected" %}<span class="badge success">Connected</span>{% else %}<span class="badge danger">Invalid</span> {{ p.provider_label }} no longer accepts this key. Replace it.{% endif %}</p>
+              <dl class="details">
+                <dt>{% if p.provider == "cloudflare" %}API token{% else %}API key{% endif %}</dt><dd><code>{{ credential.api_key_hint }}</code></dd>
+                {% if credential.account_id %}<dt>Account ID</dt><dd><code>{{ credential.account_id_hint }}</code></dd>{% endif %}
+                <dt>Last checked</dt><dd>{{ credential.validated_at }}</dd>
+              </dl>
+              <div class="form-actions">
+                <a class="button" href="{% url 'ai_key_replace' credential.pk %}">Replace key</a>
+                <a class="button" href="{% url 'ai_key_delete' credential.pk %}">Delete</a>
+              </div>
+            {% else %}
+              <div class="form-actions">
+                <a class="button{% if p.provider == 'groq' %} primary{% endif %}" href="{% url 'ai_key_create' p.provider %}">Add {{ p.provider_label }} key</a>
+              </div>
+            {% endif %}
+          {% endwith %}
+          <details>
+            <summary>Setup guide</summary>
+            {% include p.guide_template %}
+          </details>
+        </section>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="ai-models">
+    <h2 id="ai-models">Models per task</h2>
+    <p class="muted">Small models handle quick jobs like categories; large models handle chat and planning. Default provider: {{ settings.get_provider_display }}.</p>
+    <table>
+      <thead><tr><th scope="col">Task</th><th scope="col">Model</th></tr></thead>
+      <tbody>
+        {% for task in tasks %}
+          <tr><td>{{ task.label }}</td><td>{{ task.model_label }} <small class="muted">({{ task.provider_label }}{% if not task.picked %}, default{% endif %})</small></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="form-actions">
+      {% if has_key %}<a class="button" href="{% url 'ai_models' %}">Choose models</a>{% else %}<p class="muted">Add a key to choose models.</p>{% endif %}
+    </div>
+  </section>
+{% endblock %}
