@@ -394,6 +394,16 @@ def test_login_required_marks_the_item_and_a_later_sync_clears_it(fake_plaid, it
     assert item.status == ItemStatus.OK
 
 
+@pytest.mark.parametrize("status", [ItemStatus.PENDING_EXPIRATION, ItemStatus.REVOKED])
+def test_a_working_sync_keeps_a_status_a_webhook_set(fake_plaid, item, chequing, status):
+    PlaidItem.objects.filter(pk=item.pk).update(status=status)
+    item.refresh_from_db()
+    fake_plaid.sync_pages = [sync_page(added=[synced()])]
+    run(item)
+    item.refresh_from_db()
+    assert item.status == status
+
+
 def test_other_item_errors_mark_the_item(fake_plaid, item, chequing):
     fake_plaid.sync_pages = [client.PlaidError("ITEM_ERROR", "ITEM_NOT_FOUND")]
     result = run(item)
@@ -581,6 +591,46 @@ def test_is_stale():
     assert sync.is_stale(item, now)
     item.status = ItemStatus.LOGIN_REQUIRED
     assert not sync.is_stale(item, now)
+
+
+def test_is_stale_after_a_webhook_or_a_shorter_wait():
+    now = timezone.now()
+    item = PlaidItem(status=ItemStatus.OK, sync_pending=False, last_synced_at=now)
+    assert not sync.is_stale(item, now)
+    item.sync_requested_at = now
+    assert sync.is_stale(item, now)
+    item.status = ItemStatus.LOGIN_REQUIRED
+    assert not sync.is_stale(item, now)
+    item.status, item.sync_requested_at = ItemStatus.OK, None
+    item.last_synced_at = now - timedelta(hours=12)
+    assert not sync.is_stale(item, now)
+    assert sync.is_stale(item, now, after=timedelta(hours=12))
+
+
+def test_a_caught_up_sync_clears_the_webhooks_request(fake_plaid, item, chequing):
+    PlaidItem.objects.filter(pk=item.pk).update(sync_requested_at=timezone.now())
+    item.refresh_from_db()
+    assert run(item).caught_up
+    item.refresh_from_db()
+    assert item.sync_requested_at is None
+
+
+def test_a_request_made_during_the_sync_stays(fake_plaid, item, chequing):
+    later = timezone.now() + timedelta(seconds=30)
+    PlaidItem.objects.filter(pk=item.pk).update(sync_requested_at=later)
+    item.refresh_from_db()
+    run(item)
+    item.refresh_from_db()
+    assert item.sync_requested_at == later
+
+
+def test_a_failed_sync_keeps_the_request(fake_plaid, item, chequing):
+    PlaidItem.objects.filter(pk=item.pk).update(sync_requested_at=timezone.now())
+    item.refresh_from_db()
+    fake_plaid.sync_pages = [client.Unreachable()]
+    run(item)
+    item.refresh_from_db()
+    assert item.sync_requested_at is not None
 
 
 def test_sync_stale_skips_fresh_items_and_keys_that_dont_work(fake_plaid, alice, bob):

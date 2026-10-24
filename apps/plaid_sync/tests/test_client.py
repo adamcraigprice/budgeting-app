@@ -11,6 +11,9 @@ from plaid.model.investments_transactions_get_response import (
     InvestmentsTransactionsGetResponse,
 )
 from plaid.model.transactions_sync_response import TransactionsSyncResponse
+from plaid.model.webhook_verification_key_get_response import (
+    WebhookVerificationKeyGetResponse,
+)
 
 from apps.plaid_sync import client
 from apps.plaid_sync.models import PlaidCredentials, Status
@@ -54,6 +57,9 @@ class FakeApi:
 
     def investments_transactions_get(self, request, **kwargs):
         return self._answer("investments_transactions_get", request, **kwargs)
+
+    def webhook_verification_key_get(self, request, **kwargs):
+        return self._answer("webhook_verification_key_get", request, **kwargs)
 
 
 class RawAnswer:
@@ -724,3 +730,52 @@ def test_sync_transactions_errors(api, error, raised):
     api.result = error
     with pytest.raises(raised):
         client.sync_transactions(sandbox_credentials(), "access-sandbox-1", "cursor-1")
+
+
+WEBHOOK_KEY = {
+    "alg": "ES256",
+    "created_at": 1560466150,
+    "crv": "P-256",
+    "expired_at": None,
+    "kid": "bfbd5111-8e33-4643-8ced-b2e642a72f3c",
+    "kty": "EC",
+    "use": "sig",
+    "x": "hKXLGIjWvCBv-cP5euCTxl8g9GLG9zHo_3pO5NN1DwQ",
+    "y": "shhexqPB7YffGn6fR6h2UhTSuCtPmfzQJ6ENVIoO4Ys",
+}
+
+
+def test_webhook_key_is_asked_for_with_the_owners_keys(api):
+    api.result = plaid_response(
+        WebhookVerificationKeyGetResponse, {"key": WEBHOOK_KEY, "request_id": "r"}
+    )
+    key = client.get_webhook_verification_key(sandbox_credentials(), WEBHOOK_KEY["kid"])
+    assert key == client.WebhookKey(
+        kid=WEBHOOK_KEY["kid"],
+        alg="ES256",
+        kty="EC",
+        crv="P-256",
+        x=WEBHOOK_KEY["x"],
+        y=WEBHOOK_KEY["y"],
+        expired_at=None,
+    )
+    name, request, kwargs = api.calls[0]
+    assert name == "webhook_verification_key_get"
+    assert (request.client_id, request.secret) == (CLIENT_ID, SECRET)
+    assert request.key_id == WEBHOOK_KEY["kid"]
+    assert kwargs["_request_timeout"] == client.TIMEOUT_SECONDS
+    assert api.environments == ["sandbox"]
+
+
+def test_webhook_key_keeps_a_retired_keys_expiry(api):
+    data = {"key": WEBHOOK_KEY | {"expired_at": 1700000000}, "request_id": "r"}
+    api.result = plaid_response(WebhookVerificationKeyGetResponse, data)
+    key = client.get_webhook_verification_key(sandbox_credentials(), WEBHOOK_KEY["kid"])
+    assert key.expired_at == 1700000000
+
+
+def test_webhook_key_unknown_kid(api):
+    api.result = plaid_error(400, "INVALID_INPUT", "INVALID_WEBHOOK_VERIFICATION_KEY_ID")
+    with pytest.raises(client.PlaidError) as raised:
+        client.get_webhook_verification_key(sandbox_credentials(), "nope")
+    assert raised.value.code == "INVALID_WEBHOOK_VERIFICATION_KEY_ID"

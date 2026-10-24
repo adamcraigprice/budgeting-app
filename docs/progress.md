@@ -379,3 +379,21 @@ templates/banking/account_detail.html, static/css/app.css
 Next: Webhooks + Plaid cron job (Milestone 2 task 6). Seen in Sandbox: a CAD RRSP holding USD
 securities, so its contributions total is in USD; totals in CAD wait for FX. Plaid "cancel"
 rows aren't netted against what they cancel yet.
+
+## 2026-10-24: Webhooks + Plaid cron job
+Changed: /plaid/webhook/ takes only Plaid-signed webhooks (PyJWT: ES256, key by kid with the item
+owner's keys and cached, iat within 5 minutes, body SHA-256); anything else gets a bare 400 and
+nothing is stored. Verified ones are recorded as WebhookEvents (codes only), new-data webhooks
+request a sync and try 6 seconds of it (the rest left to the dashboard or cron), and item
+webhooks set login_required, error, pending_expiration, revoked or ok. A working sync no longer
+clears pending_expiration or revoked. The `plaid_sync` daily job syncs items older than 12 hours
+or requested and purges events after 90 days; cron jobs can now register with atomic=False so a
+sync's saved pages survive. ngrok dev notes in architecture.md. 1059 tests pass, ruff clean,
+preflight OK; mutation check: disabling the body-hash, iat or key-expiry checks fails tests.
+Real Sandbox: /webhook_verification_key/get accepts the owner's keys (unknown kid answers
+INVALID_WEBHOOK_VERIFICATION_KEY_ID); no real webhook could reach this container, so end-to-end
+delivery is untested until an ngrok run.
+Files: apps/plaid_sync/ (webhooks, cron, client, models, sync, views, urls, apps, migration
+0005, tests), apps/core/cron.py, requirements.txt, tests/test_cross_user_access.py
+Next: Reconnect banner (Milestone 2 task 7). Try one ngrok run with /sandbox/item/fire_webhook.
+Items linked over http have no webhook URL (/item/webhook/update isn't built).
