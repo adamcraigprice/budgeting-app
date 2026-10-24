@@ -42,12 +42,13 @@
       {% if balances %}
         <div class="table-scroll">
           <table>
-            <thead><tr><th>Date</th><th class="num">Balance</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+            <thead><tr><th>Date</th><th class="num">Balance</th><th>Source</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
             <tbody>
               {% for snapshot in balances %}
                 <tr>
                   <td>{{ snapshot.date }}</td>
                   <td class="num">{{ snapshot.balance|money }} {{ snapshot.currency }}{% if account.is_debt %} owed{% endif %}</td>
+                  <td>{% if snapshot.source == "plaid" %}<span class="badge">Plaid</span>{% else %}Manual{% endif %}</td>
                   <td class="row-actions"><a href="{% url 'balance_delete' snapshot.pk %}">Delete</a></td>
                 </tr>
               {% endfor %}
@@ -59,4 +60,67 @@
       {% endif %}
     </section>
   </div>
+
+  {% if is_investment or holdings or investment_transactions %}
+    <section class="card">
+      <h2>Holdings</h2>
+      {% if holdings %}
+        <p>As of {{ holdings_date }}.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Security</th><th>Ticker</th><th class="num">Quantity</th><th class="num">Price</th><th class="num">Value</th></tr></thead>
+            <tbody>
+              {% for holding in holdings %}
+                <tr>
+                  <td>{{ holding.security.name|default:"Unnamed security" }}{% if holding.security.type == "cash" %} <span class="badge">Cash</span>{% endif %}</td>
+                  <td>{{ holding.security.ticker|default:"—" }}</td>
+                  <td class="num">{{ holding.quantity.normalize }}</td>
+                  <td class="num">{% if holding.price is not None %}{{ holding.price.normalize }}{% else %}—{% endif %}</td>
+                  <td class="num">{{ holding.value|money }} {{ holding.currency }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              {% for currency, total in holdings_totals %}
+                <tr><th scope="row" colspan="4">Total {{ currency }}</th><td class="num">{{ total|money }} {{ currency }}</td></tr>
+              {% endfor %}
+            </tfoot>
+          </table>
+        </div>
+      {% else %}
+        <div class="empty"><p>No holdings yet. {% if account.is_plaid %}They arrive when this account syncs, if the bank shares investments with Plaid.{% else %}Holdings come from Plaid-linked accounts.{% endif %}</p></div>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Investment activity</h2>
+      {% if account.group == "registered" %}
+        <p>Contributions in {{ contribution_year }}:
+          {% for currency, total in contributions %}{% if not forloop.first %}, {% endif %}<strong>{{ total|money }} {{ currency }}</strong>{% empty %}<strong>none yet</strong>{% endfor %}.
+        </p>
+      {% endif %}
+      {% if investment_transactions %}
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Date</th><th>Type</th><th>Security</th><th>Description</th><th class="num">Quantity</th><th class="num">Amount</th></tr></thead>
+            <tbody>
+              {% for row in investment_transactions %}
+                <tr>
+                  <td>{{ row.date }}</td>
+                  <td>{{ row.get_type_display }}{% if row.subtype and row.subtype != row.type %} ({{ row.subtype }}){% endif %}{% if row.is_contribution %} <span class="badge success">Contribution</span>{% endif %}</td>
+                  <td>{{ row.security|default:"—" }}</td>
+                  <td>{{ row.description }}</td>
+                  <td class="num">{% if row.moves_units and row.quantity %}{{ row.quantity.normalize }}{% else %}—{% endif %}</td>
+                  <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ row.currency }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p>The latest {{ investment_transactions|length }}, newest first. Investment activity never counts in budgets or charts.</p>
+      {% else %}
+        <div class="empty"><p>No investment activity yet.</p></div>
+      {% endif %}
+    </section>
+  {% endif %}
 {% endblock %}

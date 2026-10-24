@@ -735,3 +735,21 @@ side being broken from the other. Rent paid by e-transfer is spending, not a tra
 has left the account is spent, even before it posts.
 Alternatives: linking any unique opposite amount as imports do; never linking synced transfers;
 keyword rules above Plaid's category; counting posted rows only; floats rounded to cents.
+
+## 2026-10-24: Balances and investments (refines "Investments depth" and "Currency: CAD budgets, USD accounts converted")
+Decision: Balances come from Plaid's cached `/accounts/get` on every sync, not the billed
+real-time `/accounts/balance/get`: `current`, or `available` only for cash accounts (for debt it's
+available credit). Investment activity is its own `InvestmentTransaction` model, not
+`Transaction` rows, so buys, sells and contributions never touch the transactions list, budgets
+or charts. A contribution is a Plaid cash row of subtype contribution or deposit into a TFSA,
+FHSA or RRSP; transfers from another institution aren't. Securities are per user. Holdings keep
+their own currency (a CAD account can hold USD securities) and are snapshotted once per day,
+replaced by a later refresh that day. Investment transactions are read by date range: 730 days
+first, then from a week before the last full read, saved by Plaid's ID. Sync never adds new
+accounts; Load accounts does.
+Why: Your approval of the defaults. Cached balances are free with Transactions and fresh enough
+for daily net worth. Keeping investment activity apart avoids every budget and chart having to
+exclude it. Plaid's investments endpoint has no cursor, so idempotent saves plus a date that only
+advances after a full range keep it resumable.
+Alternatives: real-time balances; investment rows as `Transaction`s with `is_contribution`;
+shared securities across users; holdings only on change.

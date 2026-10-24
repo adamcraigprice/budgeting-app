@@ -59,6 +59,66 @@ def synced(transaction_id="txn-1", **fields):
     return client.SyncedTransaction(**(values | fields))
 
 
+def plaid_security(security_id="sec-vfv", **fields):
+    values = {
+        "security_id": security_id,
+        "name": "Vanguard S&P 500 Index ETF",
+        "ticker": "VFV.TO",
+        "type": "etf",
+        "is_cash_equivalent": False,
+    }
+    return client.PlaidSecurity(**(values | fields))
+
+
+def plaid_holding(account_id="acc-tfsa", security_id="sec-vfv", **fields):
+    values = {
+        "account_id": account_id,
+        "security_id": security_id,
+        "quantity": Decimal("10.5"),
+        "price": Decimal("150.25"),
+        "value": Decimal("1577.625"),
+        "currency": "CAD",
+    }
+    return client.PlaidHolding(**(values | fields))
+
+
+def holdings(account_ids=("acc-tfsa",), securities=None, rows=None):
+    return client.Holdings(
+        account_ids=list(account_ids),
+        securities=[plaid_security()] if securities is None else list(securities),
+        holdings=[plaid_holding()] if rows is None else list(rows),
+    )
+
+
+def plaid_investment(investment_transaction_id="inv-1", **fields):
+    """An investment transaction as the client returns it (Plaid's sign: positive is cash
+    out)."""
+    values = {
+        "investment_transaction_id": investment_transaction_id,
+        "account_id": "acc-tfsa",
+        "security_id": "sec-vfv",
+        "date": date(2026, 10, 1),
+        "name": "BUY VFV 10 @ 150.00",
+        "type": "buy",
+        "subtype": "buy",
+        "quantity": Decimal("10"),
+        "price": Decimal("150"),
+        "amount": Decimal("1504.99"),
+        "fees": Decimal("4.99"),
+        "currency": "CAD",
+    }
+    return client.PlaidInvestmentTransaction(**(values | fields))
+
+
+def investment_page(transactions=(), securities=None, total=None):
+    transactions = list(transactions)
+    return client.InvestmentTransactionsPage(
+        securities=[plaid_security()] if securities is None else list(securities),
+        transactions=transactions,
+        total=len(transactions) if total is None else total,
+    )
+
+
 def sync_page(added=(), modified=(), removed=(), next_cursor="cursor-1", has_more=False, **fields):
     values = {"update_status": "HISTORICAL_UPDATE_COMPLETE"} | fields
     return client.SyncPage(
@@ -92,6 +152,13 @@ class FakePlaid:
     # they're used up, it answers an empty page that keeps the cursor.
     sync_pages: list = field(default_factory=list)
     sync_calls: list = field(default_factory=list)
+    # What get_holdings answers (or an exception to raise); nothing held by default.
+    holdings: object = field(default_factory=lambda: holdings((), (), ()))
+    holdings_calls: list = field(default_factory=list)
+    # What get_investment_transactions answers, in order (pages or exceptions); an empty
+    # page once they're used up.
+    investment_pages: list = field(default_factory=list)
+    investment_calls: list = field(default_factory=list)
 
     def _maybe_fail(self, name):
         if name in self.errors:
@@ -134,6 +201,21 @@ class FakePlaid:
             raise answer
         return answer
 
+    def get_holdings(self, credentials, access_token):
+        self.holdings_calls.append((credentials.client_id, access_token))
+        if isinstance(self.holdings, Exception):
+            raise self.holdings
+        return self.holdings
+
+    def get_investment_transactions(self, credentials, access_token, start, end, offset=0):
+        self.investment_calls.append((credentials.client_id, access_token, start, end, offset))
+        if not self.investment_pages:
+            return investment_page()
+        answer = self.investment_pages.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
 
 @pytest.fixture
 def fake_plaid(monkeypatch):
@@ -145,6 +227,8 @@ def fake_plaid(monkeypatch):
         "exchange_public_token",
         "get_accounts",
         "sync_transactions",
+        "get_holdings",
+        "get_investment_transactions",
     ):
         monkeypatch.setattr(client, name, getattr(fake, name))
     return fake

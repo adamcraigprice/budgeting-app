@@ -17,7 +17,9 @@ design pass (static/css/app.css, grouped sidebar navigation, light/dark themes),
 credentials (PlaidCredentials, PlaidItem, the Bank connections page under /plaid/,
 seed_dev_credentials), the Plaid Link flow (link page, token exchange, account mapping, per-item
 load accounts and disconnect), transactions sync (cursor sync, Sync now, sync-if-stale from the
-dashboard). Update each section as roadmap tasks land.
+dashboard), balances and investments (Plaid balance snapshots, Security, HoldingSnapshot,
+InvestmentTransaction, holdings and investment activity on the account page). Update each
+section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -61,8 +63,11 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
 apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
                    MFA, axes username/IP), create_invite command, admin, UserSettings, data
                    export and delete
-apps/banking/      built: Account, BalanceSnapshot, services, account pages at /banking/.
-                   Planned: Security/HoldingSnapshot, net worth, contribution room
+apps/banking/      built: Account, BalanceSnapshot, Security, HoldingSnapshot,
+                   InvestmentTransaction, services (accounts, balances, save_security,
+                   replace_holdings, save_investment_transaction), account pages at /banking/
+                   (holdings and investment activity on investment accounts).
+                   Planned: net worth, contribution room
 apps/transactions/ built: Category (+ defaults copied to every new user by a post_save signal,
                    `seed_default_categories` for older users), Transaction, MerchantRule (learned
                    from recategorizing), manual transfers, rules.py (Categorizer: learned
@@ -81,9 +86,12 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
                    /imports/ and /imports/mappings/. Planned: PDF parsers
 apps/plaid_sync/   built: PlaidCredentials, PlaidItem, client (the plaid-python wrapper:
                    validate, remove_item, create_link_token, exchange_public_token,
-                   get_accounts, sync_transactions), mapping (Plaid account type/subtype to
+                   get_accounts with cached balances, sync_transactions, get_holdings,
+                   get_investment_transactions), mapping (Plaid account type/subtype to
                    ours), categories (Plaid's personal finance categories to the default
-                   categories), sync (sync_item, sync_stale, is_stale), services (connect,
+                   categories), sync (sync_item, sync_stale, is_stale), balances
+                   (record_balances), investments (holdings snapshot and investment
+                   transactions), services (connect,
                    replace keys, check again, revoke items or one item, delete, link token,
                    link item, refresh accounts), the Bank connections pages, Sync now and
                    the Link page at /plaid/, seed_dev_credentials. Planned: webhooks, the
@@ -150,8 +158,20 @@ out. Every amount carries a currency code (CAD or USD).
   (nullable FK, SET_NULL: a disconnected item leaves its accounts and history, unlinked) and
   plaid_account_id, unique per item; a Plaid account's currency can't be edited). `BalanceSnapshot` (built: account, date, balance,
   currency copied from the account, source; unique per account per date). Debt balances are the
-  positive amount owed. `Account.objects.with_latest_balance()` annotates the newest snapshot. `Security` (ticker, name, type, currency).
-  `HoldingSnapshot` (account, date, security, quantity, value, currency). `ContributionRoom`
+  positive amount owed. `Account.objects.with_latest_balance()` annotates the newest snapshot.
+  Plaid writes the day's snapshot with source plaid. `INVESTMENT_GROUPS` (registered,
+  non-registered) are the groups whose accounts show holdings and investment activity.
+  `Security` (built: owned per user, plaid_security_id unique per user, name and ticker with
+  identifiers stripped, type equity|etf|mutual_fund|fixed_income|cash|crypto|derivative|other,
+  is_cash_equivalent; never ISIN, CUSIP or SEDOL). `HoldingSnapshot` (built: account, date,
+  security, quantity and price (24 digits, 8 places; price nullable), value (money), currency of
+  the holding, which can differ from the account's; unique per account, date and security; a
+  refresh the same day replaces that day's rows). `InvestmentTransaction` (built: account,
+  plaid_investment_transaction_id unique per account, date, security (nullable, set null), type
+  buy|sell|cash|fee|transfer|cancel, Plaid's subtype, quantity, price, amount (cash effect,
+  negative is cash out: a buy), fees, currency, description (enc, identifiers stripped),
+  is_contribution: a cash contribution or deposit into a registered account; never counted in
+  budgets or charts). `ContributionRoom`
   (user, tfsa|fhsa|rrsp, year, starting room from CRA, entered by the user).
 - **transactions**: `Category` (built: name unique per user ignoring case, kind
   expense|income|transfer, optional parent one level deep with the same kind, color from a fixed
@@ -166,7 +186,9 @@ out. Every amount carries a currency code (CAD or USD).
   `import_batch` (built: FK, cascade, so undo and batch deletion remove imported rows),
   `plaid_transaction_id` (built: Plaid's ID for a synced row, unique per account when set; a
   pending row takes its posted ID) and `pending` (built: the bank hasn't posted it yet; pending
-  rows count in budgets and charts). `is_contribution` arrives with its task.
+  rows count in budgets and charts). Contributions from Plaid investment accounts are
+  `InvestmentTransaction.is_contribution`; one for imported or manual rows arrives with the
+  contribution room task.
   `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
   learned rules are stored: built-in keyword rules live in code, `transactions/rules.py`). `MerchantLabel` (user's label for an
   e-transfer counterparty, e.g. "Rent", matched by a blind index of the name, never the name itself).
@@ -195,7 +217,8 @@ out. Every amount carries a currency code (CAD or USD).
   status ok|login_required|pending_expiration|revoked|error, products (JSON list Plaid granted),
   consent_expires_at, transactions_cursor (saved after every page), pagination_cursor (where the
   current run of pages started, for Plaid's restart), last_synced_at, sync_pending (true from
-  linking until a sync ends with Plaid's full history); its accounts are `banking.Account`s with
+  linking until a sync ends with Plaid's full history), investments_synced_through (the end of
+  the last investment transactions range read in full); its accounts are `banking.Account`s with
   `plaid_item` set). `WebhookEvent`
   (item, type and code, verified, processed_at).
 - **budgets**: `Budget` (built: category (an expense category, cascade; one budget per
@@ -527,7 +550,24 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   items not synced in 24 hours, or still waiting for history and not tried in 10 minutes
   (`is_stale`; login_required items wait), and answers a notice with a Refresh link
   (`plaid_sync/partials/sync_notice.html`) only when something changed or failed. Reconnecting
-  uses Link update mode, never remove-and-relink. A new secret for the same client_id keeps the items;
+  uses Link update mode, never remove-and-relink.
+  Balances and investments: `sync_item` first reads `/accounts/get` (Plaid's cached balances,
+  not the billed `/accounts/balance/get`; the client reads it as Decimal JSON), updates the
+  item's products and consent expiry, and `balances.record_balances` saves the day's
+  `BalanceSnapshot` (source plaid) for each mapped account in its currency: `current` (the
+  amount owed for debt, the total value for investments), or `available` for a cash account
+  without one. Sync never adds accounts (Load accounts does, and records balances too). If that
+  call fails the sync stops there. After transactions catch up, items with the `investments`
+  product run `investments.sync_investments`: `/investments/holdings/get` becomes today's
+  `HoldingSnapshot` for each investment account (and any other account Plaid says holds
+  something), lots of one security added together, other currencies skipped; then
+  `/investments/transactions/get` reads from 730 days ago (first time) or a week before
+  `investments_synced_through`, 500 rows per offset page while the budget lasts, saving rows by
+  Plaid's ID with the sign flipped. The date moves on only after a whole range, so a cut-short
+  run repeats harmlessly. `PRODUCT_NOT_READY`, `NO_INVESTMENT_ACCOUNTS`,
+  `PRODUCTS_NOT_SUPPORTED` and `ADDITIONAL_CONSENT_REQUIRED` mean nothing to read yet; other
+  errors go through the same item status handling. The sync summary counts new investment
+  transactions (which make it "changed"), balances and holdings. A new secret for the same client_id keeps the items;
   switching to another client_id revokes the old items first. Webhooks are verified: ES256 JWT in
   `Plaid-Verification`, key fetched by `kid` with the item owner's credentials and cached, recent
   `iat`, and the body's SHA-256 must match.
@@ -575,8 +615,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   AI eval. The root `conftest.py` makes `plaid_sync.client._api` raise in every test;
   `apps/plaid_sync/tests/conftest.py` has the `fake_plaid` fixture (stands in for every client
   function: answers for `validate`, per-token errors for `remove_item`, link tokens, exchanges
-  and `get_accounts` with `plaid_account()`/`item_info()` data, `errors` per step, and records
-  each call; `sync_pages` lists `sync_transactions` answers (pages from `sync_page()` with
+  and `get_accounts` with `plaid_account()`/`item_info()` data (balances default to None),
+  `holdings` for `get_holdings` (`holdings()`, `plaid_holding()`, `plaid_security()`),
+  `investment_pages` for `get_investment_transactions` (`investment_page()`,
+  `plaid_investment()`), `errors` per step, and records each call; `sync_pages` lists `sync_transactions` answers (pages from `sync_page()` with
   `synced()` rows, or exceptions) in order); client tests parse answers into plaid-python's own
   models (`plaid_response`), and the raw-JSON sync answer is checked against its model too. Fixtures are realistic fake statements and Plaid payloads with no real data.
 
