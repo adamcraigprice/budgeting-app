@@ -38,7 +38,9 @@ def create_batch(actor, account, data, group=None, mapping=None):
         raise ValidationError("Statement files can be at most 4 MB.")
     column_mapping = None
     if mapping is None:
-        result = parsers.parse(data, mappings=ColumnMapping.objects.for_user(account.user))
+        result = parsers.parse(
+            data, mappings=ColumnMapping.objects.for_user(account.user), debt=account.is_debt
+        )
         if result.layout.name == parsers.mapped.NAME:
             column_mapping = ColumnMapping.objects.get(pk=result.layout.mapping_id)
     else:

@@ -22,7 +22,11 @@ class Parser(models.TextChoices):
     CIBC_CREDIT_CARD = "cibc_credit_card", "CIBC credit card CSV"
     WEALTHSIMPLE_CASH = "wealthsimple_cash", "Wealthsimple Cash CSV"
     WEALTHSIMPLE_INVESTMENT = "wealthsimple_investment", "Wealthsimple investment activity CSV"
-    COLUMN_MAPPING = "column_mapping", "CSV read with your column mapping"
+    BMO_PDF = "bmo_pdf", "BMO PDF statement"
+    CIBC_PDF = "cibc_pdf", "CIBC PDF statement"
+    WEALTHSIMPLE_PDF = "wealthsimple_pdf", "Wealthsimple PDF statement"
+    PDF_STATEMENT = "pdf_statement", "PDF statement"
+    COLUMN_MAPPING = "column_mapping", "Read with your column mapping"
 
 
 class BatchStatus(models.TextChoices):
@@ -39,10 +43,10 @@ class AmountStyle(models.TextChoices):
 
 
 class ColumnMapping(OwnedModel):
-    """Which column is which in a CSV layout no built-in parser knows, so later files in that
-    layout import without asking again. Columns are 0-based indexes. A file with a header row is
-    matched by `header_hash`; one without is matched by its first line's shape, and the user
-    names its columns."""
+    """Which column is which in a CSV or PDF statement layout no built-in parser knows, so later
+    files in that layout import without asking again. Columns are 0-based indexes. A file with a
+    header row is matched by `header_hash`; one without is matched by its first line's shape, and
+    the user names its columns."""
 
     has_header = models.BooleanField(default=True)
     # Blind index of the normalised header row; empty when the file has none.
@@ -209,10 +213,9 @@ class ImportBatch(OwnedModel):
 
     @property
     def bank(self):
-        from .parsers import BY_NAME
+        from .parsers import bank_for
 
-        layout = BY_NAME.get(self.parser)
-        return layout.bank if layout else ""
+        return bank_for(self.parser)
 
     def bank_differs_from_account(self):
         """True when the account names an institution and this file's bank isn't it."""
