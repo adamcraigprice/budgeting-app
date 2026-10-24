@@ -61,7 +61,9 @@ class AccountQuerySet(OwnedQuerySet):
 
 
 class Account(OwnedModel):
-    """A bank, card, loan or investment account. Plaid fields arrive in Milestone 2."""
+    """A bank, card, loan or investment account. A Plaid account (source plaid) points at its
+    item and Plaid's account_id; when the item is disconnected `plaid_item` becomes null and
+    the account and its history stay."""
 
     source = models.CharField(max_length=10, choices=Source.choices, default=Source.MANUAL)
     name = EncryptedTextField(validators=[no_account_numbers])
@@ -72,8 +74,25 @@ class Account(OwnedModel):
     institution_name = models.CharField(max_length=100, blank=True, validators=[no_account_numbers])
     include_in_net_worth = models.BooleanField(default=True)
     archived = models.BooleanField(default=False)
+    plaid_item = models.ForeignKey(
+        "plaid_sync.PlaidItem",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="accounts",
+    )
+    plaid_account_id = models.CharField(max_length=100, blank=True)
 
     objects = AccountQuerySet.as_manager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["plaid_item", "plaid_account_id"],
+                condition=models.Q(plaid_item__isnull=False),
+                name="one_account_per_plaid_account",
+            )
+        ]
 
     def __str__(self):
         return f"{self.name} ····{self.last4}" if self.last4 else self.name
@@ -81,6 +100,10 @@ class Account(OwnedModel):
     @property
     def group(self):
         return TYPE_GROUPS[self.type]
+
+    @property
+    def is_plaid(self):
+        return self.source == Source.PLAID
 
     def get_group_display(self):
         return self.group.label
@@ -92,6 +115,10 @@ class Account(OwnedModel):
 
     def get_absolute_url(self):
         return reverse("account_detail", kwargs={"pk": self.pk})
+
+    def clean(self):
+        if self.plaid_item_id and self.plaid_item.user_id != self.user_id:
+            raise ValidationError("An account belongs to its Plaid item's owner.")
 
 
 class BalanceSnapshot(OwnedModel):

@@ -62,7 +62,8 @@ class PlaidCredentials(OwnedModel):
 
 class PlaidItem(OwnedModel):
     """A linked institution (a Plaid Item) and its access token, made with `credentials`.
-    The Link task fills these in; rotating or deleting the credentials revokes them first."""
+    Rotating to another client ID or deleting the credentials revokes them first. Its accounts
+    are `banking.Account`s with `plaid_item` set; they outlive the item, unlinked."""
 
     # RESTRICT: credentials can't be deleted while items still hold live tokens (services revoke
     # them first), but deleting the user removes both.
@@ -71,8 +72,20 @@ class PlaidItem(OwnedModel):
     )
     item_id = models.CharField(max_length=100, unique=True)
     access_token = EncryptedTextField()
+    institution_id = models.CharField(max_length=50, blank=True)
     institution_name = models.CharField(max_length=100, blank=True)
     status = models.CharField(max_length=20, choices=ItemStatus.choices, default=ItemStatus.OK)
+    # The products Plaid granted, e.g. ["transactions", "investments"].
+    products = models.JSONField(default=list, blank=True)
+    consent_expires_at = models.DateTimeField(null=True, blank=True)
+    # /transactions/sync's cursor, saved after every page so a sync resumes where it stopped.
+    transactions_cursor = models.TextField(blank=True)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+    # True from linking until a sync finishes; the sync task picks these up first.
+    sync_pending = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["institution_name", "created_at"]
 
     def __str__(self):
         return self.institution_name or "Linked institution"

@@ -1,16 +1,25 @@
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
+from django.template.defaultfilters import pluralize
+from django.urls import reverse
 from django.views.generic import DeleteView, DetailView, FormView, TemplateView
 from django.views.generic.detail import SingleObjectMixin
 
+from apps.banking.models import Account
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 
 from . import services
 from .forms import KeysForm, ReplaceKeysForm
-from .models import Environment, PlaidCredentials, Status
+from .models import Environment, PlaidCredentials, PlaidItem, Status
+
+# Plaid Link has to load from Plaid's CDN, so only the Link page allows it (see link_csp).
+LINK_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
+LINK_FRAME = "https://cdn.plaid.com/"
+PUBLIC_TOKEN_MAX_LENGTH = 200
 
 STATUS_MESSAGES = {
     Status.CONNECTED: "Plaid accepted these keys.",
@@ -23,20 +32,24 @@ STATUS_MESSAGES = {
 
 class Connections(TemplateView):
     """One card per environment: the saved keys (last 4 only) and their status, or a button
-    to connect. The Link task adds linked institutions here."""
+    to connect, then the institutions linked with them and their accounts."""
 
     template_name = "plaid_sync/connections.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        user = self.request.user
         saved = {
             c.environment: c
-            for c in PlaidCredentials.objects.for_user(self.request.user).prefetch_related("items")
+            for c in PlaidCredentials.objects.for_user(user).prefetch_related("items__accounts")
         }
         context["environments"] = [
             {"value": value, "label": label, "credentials": saved.get(value)}
             for value, label in Environment.choices
         ]
+        context["disconnected_accounts"] = Account.objects.for_user(user).filter(
+            source="plaid", plaid_item__isnull=True, archived=False
+        )
         return context
 
 
@@ -134,6 +147,104 @@ class CredentialsDelete(OwnedObjectMixin, DeleteView):
             return redirect("plaid_connections")
         messages.success(self.request, f"Deleted your {self.object}.")
         return redirect("plaid_connections")
+
+
+class PlaidLink(OwnedObjectMixin, DetailView):
+    """The Link page for one set of keys. GET never calls Plaid. static/js/plaid_link.js posts
+    `step=token` for a link token, opens Plaid Link with it, then posts `step=exchange` with
+    Link's public token; both answer JSON."""
+
+    model = PlaidCredentials
+    template_name = "plaid_sync/link.html"
+
+    def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
+        response._csp_config = link_csp()
+        return response
+
+    def post(self, request, *args, **kwargs):
+        credentials = self.get_object()
+        actor = Actor.for_user(request.user)
+        step = request.POST.get("step")
+        try:
+            if step == "token":
+                return JsonResponse({"link_token": services.link_token(actor, credentials)})
+            if step == "exchange":
+                public_token = request.POST.get("public_token", "")
+                if not public_token or len(public_token) > PUBLIC_TOKEN_MAX_LENGTH:
+                    return _json_error("Plaid Link didn't send a token. Try linking again.")
+                result = services.link_item(actor, credentials, public_token)
+                _report_link(request, result)
+                return JsonResponse({"redirect": reverse("plaid_connections")})
+        except ValidationError as error:
+            return _json_error(" ".join(error.messages))
+        return _json_error("Unknown step.")
+
+
+def link_csp():
+    """The site's CSP plus Plaid Link's script and frame."""
+    policy = {directive: list(sources) for directive, sources in settings.SECURE_CSP.items()}
+    policy["script-src"].append(LINK_SCRIPT)
+    policy["frame-src"] = [LINK_FRAME]
+    return policy
+
+
+class ItemRefresh(OwnedObjectMixin, DetailView):
+    """GET confirms (the Connections page posts here directly), POST loads the item's accounts
+    again: for an item whose accounts couldn't be loaded right after linking."""
+
+    model = PlaidItem
+    template_name = "plaid_sync/item_confirm_refresh.html"
+
+    def post(self, request, *args, **kwargs):
+        item = self.get_object()
+        try:
+            created, skipped = services.refresh_accounts(Actor.for_user(request.user), item)
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        else:
+            messages.success(request, _accounts_message(item, created, skipped))
+        return redirect("plaid_connections")
+
+
+class ItemDisconnect(OwnedObjectMixin, DeleteView):
+    model = PlaidItem
+    template_name = "plaid_sync/item_confirm_disconnect.html"
+
+    def form_valid(self, form):
+        try:
+            services.revoke_item(Actor.for_user(self.request.user), self.object)
+        except ValidationError as error:
+            messages.error(self.request, " ".join(error.messages))
+            return redirect("plaid_connections")
+        messages.success(
+            self.request, f"Disconnected {self.object}. Its accounts and history stay here."
+        )
+        return redirect("plaid_connections")
+
+
+def _json_error(message):
+    return JsonResponse({"errors": [message]}, status=400)
+
+
+def _report_link(request, result):
+    if result.error:
+        messages.warning(
+            request,
+            f"Linked {result.item}, but its accounts didn't load: {result.error} "
+            "Use Load accounts to try again.",
+        )
+    else:
+        messages.success(request, _accounts_message(result.item, result.created, result.skipped))
+
+
+def _accounts_message(item, created, skipped):
+    text = f"{item}: {created} new account{pluralize(created)}."
+    if skipped:
+        text += (
+            f" Skipped {skipped} account{pluralize(skipped)} in a currency other than CAD or USD."
+        )
+    return text
 
 
 def _report(request, credentials):

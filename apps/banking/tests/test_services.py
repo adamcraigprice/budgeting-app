@@ -75,6 +75,15 @@ def test_currency_is_locked_once_there_are_balances(alice):
     assert Account.objects.get(pk=account.pk).currency == "USD"
 
 
+def test_a_plaid_accounts_currency_is_locked(alice):
+    account = Account.objects.create(user=alice, name="Linked", type="chequing", source="plaid")
+    with pytest.raises(ValidationError, match="Plaid sets"):
+        services.update_account(Actor.for_user(alice), account, currency="USD")
+    services.update_account(Actor.for_user(alice), account, name="Renamed", type="savings")
+    account.refresh_from_db()
+    assert (account.name, account.type, account.currency) == ("Renamed", "savings", "CAD")
+
+
 def test_archive_and_restore(alice):
     account = new_account(alice)
     services.set_archived(Actor.for_user(alice), account, True)

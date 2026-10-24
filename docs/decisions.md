@@ -676,3 +676,39 @@ release before it. Honouring the proxy variables lets cloud sessions reach Plaid
 they're unset on Vercel.
 Alternatives: calling Plaid's JSON API directly with urllib (less code to pin, but we'd maintain
 the request and error types ourselves).
+
+## 2026-10-24: Plaid Link flow (refines "Plaid: bring-your-own keys" and "Plaid credentials behaviour")
+Decision: Link runs from a page per set of connected keys. The link token asks for Transactions,
+with Investments as an optional product (added where the bank offers it; Link doesn't fail where
+it doesn't), country CA, 730 days, the user's UUID as `client_user_id`, and our webhook URL
+(`APP_BASE_URL` + `/plaid/webhook/`) only when the base URL is https. The page's GET never calls
+Plaid; its JS posts for the token and then the public token. The item is saved in its own
+transaction straight after the exchange, before its accounts are fetched, and "Load accounts"
+retries if `/accounts/get` fails. Every Plaid account in CAD or USD becomes an Account (source
+plaid) mapped from Plaid's type and subtype (RRIF/LIRA/LRSP/LIF and the like as RRSP; RESP, RDSP
+and other investment accounts as non-registered; HSA as savings), with identifiers stripped from
+names and only an exact 4-digit mask kept; other currencies are skipped and counted. Users can
+rename an account or change its type, never its currency. Disconnecting an item (a new per-item
+button, or deleting or rotating keys) keeps its accounts and history, unlinked (`SET_NULL`).
+No `redirect_uri` yet: desktop Link opens OAuth banks in a popup.
+Why: Your approval of the plan. Saving the item first means a later failure can't lose a token
+Plaid already counts against the Trial plan's 10 Items. Keeping history on disconnect means
+rotating keys or revoking never deletes transactions.
+Alternatives: Investments as a user tick or a required product (fails for banks without it);
+cascading account deletion on disconnect; trusting Link's client-side metadata for accounts.
+
+## 2026-10-24: Plaid Link's CSP on its own page only (refines "Vendored frontend assets and built-in CSP")
+Decision: Only the Link page's response allows Plaid: `script-src` adds
+`https://cdn.plaid.com/link/v2/stable/link-initialize.js` and `frame-src` is
+`https://cdn.plaid.com/`, built from `SECURE_CSP` at request time. `SECURE_CSP` itself never
+names Plaid, and a test checks other pages don't.
+Why: Narrower than allowing cdn.plaid.com site-wide, as first planned; no other page needs it.
+Alternatives: adding cdn.plaid.com to `SECURE_CSP` for every page.
+
+## 2026-10-24: Wealthsimple is on Plaid (replaces "Wealthsimple on Plaid unconfirmed")
+Decision: Wealthsimple can be linked through Plaid as well as imported. `/institutions/search`
+(CA) with your Sandbox keys lists "Wealthsimple (Canada)" (`ins_118273`) with transactions and
+investments among its products. CSV (and later PDF) import stays as the fallback.
+Why: The check the earlier entry asked for found it. It's unproven with a real Wealthsimple
+login until Production access, so import stays supported.
+Alternatives: keeping Wealthsimple import-only.

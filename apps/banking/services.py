@@ -20,6 +20,8 @@ def create_account(actor, *, opening_balance=None, balance_date=None, **fields):
 
 def update_account(actor, account, **fields):
     if "currency" in fields and fields["currency"] != _stored_currency(account):
+        if account.is_plaid:
+            raise ValidationError({"currency": "Plaid sets this account's currency."})
         if account.balances.exists():
             raise ValidationError(
                 {"currency": "This account has balances in its currency, so it can't change."}
