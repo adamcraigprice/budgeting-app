@@ -37,7 +37,7 @@ net worth in CAD (USD converted), including over time.
 - [x] Transactions sync: resumable cursor sync within a time budget, pending to posted, removals, Plaid category mapping, the same identifier stripping, merchant cleanup, rules and transfer matching as imports before saving, "Sync now" button, sync-if-stale (>24h) after login via HTMX
 - [x] Balances and investments: balance snapshots, holdings snapshot + securities, investment transactions and contributions
 - [x] Webhooks + Plaid cron job: verified Plaid webhooks (ES256 JWT, key by kid, iat, body hash), Plaid sync registered as a /cron/daily/ job within its time budget; ngrok dev notes
-- [ ] Reconnect banner: item error and consent-expiry states, Link update mode (never remove-and-relink)
+- [x] Reconnect banner: item error and consent-expiry states, Link update mode (never remove-and-relink)
 - [ ] Dedupe Plaid vs imported transactions (account, date window, amount, merchant similarity), with tests on overlapping fixtures
 - [ ] FX: ExchangeRate from the Bank of Canada Valet API (daily cron job + on demand), CAD conversion helper, USD accounts shown native + CAD, USD transactions counted in CAD budgets and charts at the transaction-date rate
 - [ ] Net worth dashboard: total, by account, by type (cash/registered/non-registered/debt), over-time graph, allocation from holdings

@@ -135,8 +135,8 @@ def sync_page(added=(), modified=(), removed=(), next_cursor="cursor-1", has_mor
 class FakePlaid:
     """Stands in for the client's functions. `status` is what validate answers (or an
     exception to raise); `remove_errors` maps an access token to an exception; `errors` maps a
-    function name (link_token, exchange, accounts) to an exception it raises; `accounts` is
-    what get_accounts lists."""
+    function name (link_token, update_token, exchange, accounts) to an exception it raises;
+    `accounts` is what get_accounts lists."""
 
     status: object = Status.CONNECTED
     remove_errors: dict = field(default_factory=dict)
@@ -146,6 +146,7 @@ class FakePlaid:
     validated: list = field(default_factory=list)
     removed: list = field(default_factory=list)
     link_tokens: list = field(default_factory=list)
+    update_tokens: list = field(default_factory=list)
     exchanged: list = field(default_factory=list)
     account_calls: list = field(default_factory=list)
     # What sync_transactions answers, in order: a SyncPage or an exception to raise. Once
@@ -184,6 +185,11 @@ class FakePlaid:
         self._maybe_fail("link_token")
         self.link_tokens.append((credentials.client_id, client_user_id, webhook))
         return "link-sandbox-fake"
+
+    def create_update_link_token(self, credentials, client_user_id, access_token, webhook=""):
+        self._maybe_fail("update_token")
+        self.update_tokens.append((credentials.client_id, client_user_id, access_token, webhook))
+        return "link-sandbox-update"
 
     def exchange_public_token(self, credentials, public_token):
         self._maybe_fail("exchange")
@@ -237,6 +243,7 @@ def fake_plaid(monkeypatch):
         "validate",
         "remove_item",
         "create_link_token",
+        "create_update_link_token",
         "exchange_public_token",
         "get_accounts",
         "sync_transactions",
