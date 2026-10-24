@@ -850,3 +850,20 @@ Alternatives: converting at the balance's own date (a stale rate for a stale bal
 archived accounts in past months (needs an archive date); allocation from holdings only, leaving
 manual investment accounts out.
 
+## 2026-10-24: PDF statements: one generic reader, tuned later from masked layouts
+Decision: PDF statements are read by one generic pdfplumber reader (`imports/parsers/pdf.py`,
+pdfplumber 0.11.10) that finds the transaction table by its header's column names, drops
+everything above it, splits lines into the header's columns by position and hands the lines to
+the same parse loop as CSVs, so a table it can't name goes to the existing column-mapping screen.
+No per-bank PDF layouts yet; the bank is named from the first page's text. A local
+`manage.py pdf_layout` command prints a statement's structure with contents masked, for tuning
+against real BMO, CIBC and Wealthsimple statements. A single amount column's sign comes from the
+account (flipped for debt accounts), and a missing year from the latest full date on page 1.
+Test statements are drawn with reportlab 5.1.0 (dev dependency) instead of committing PDFs.
+Why: Your choice. Banks don't publish PDF layouts, and a real statement can't be sent to the
+LLM (CLAUDE.md), so this mirrors how the CSV parsers were built and checked later. Reusing the
+CSV pipeline keeps one place for detection, mappings, caps and identifier stripping.
+Alternatives: building only the masking command and waiting for its output; fake sample PDFs
+from you first; camelot or tabula (Java, or heavier dependencies); pdfplumber's own table
+finder (needs ruling lines, which many statements don't have).
+
