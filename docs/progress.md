@@ -176,3 +176,12 @@ urls, tests), templates/imports/, templates/base.html, static/js/imports.js,
 tests/test_cross_user_access.py
 Next: Check the BMO, CIBC and Wealthsimple layouts against real export header rows (fake data).
 Then the column-mapping screen (Milestone 1 task 10).
+
+## 2026-10-23: Project skill write-migration
+Changed: Added the write-migration project skill (nullable field first, `makemigrations --noinput`,
+RunPython backfill with historical models, a hand-written second migration to make it required so
+Postgres doesn't fail on pending trigger events, drift check, backfill tried on a scratch SQLite
+DB), copying the ImportGroup migrations. You approved it after the CIBC and Wealthsimple task.
+Files: .claude/skills/write-migration/SKILL.md, docs/architecture.md
+Next: Column-mapping screen (Milestone 1 task 10). Still open: check the BMO, CIBC and Wealthsimple
+layouts against real export header rows.
