@@ -37,6 +37,14 @@ urlpatterns = [
         name="transaction_transfer",
     ),
     path(
+        "transactions/<uuid:pk>/label/",
+        views.TransactionLabel.as_view(),
+        name="transaction_label",
+    ),
+    path("labels/", views.LabelList.as_view(), name="label_list"),
+    path("labels/<uuid:pk>/edit/", views.LabelUpdate.as_view(), name="label_update"),
+    path("labels/<uuid:pk>/delete/", views.LabelDelete.as_view(), name="label_delete"),
+    path(
         "transactions/<uuid:pk>/transfer/unmark/",
         views.TransactionUnmarkTransfer.as_view(),
         name="transaction_unmark_transfer",

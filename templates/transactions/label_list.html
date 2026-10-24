@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}Labels · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <h1>Labels</h1>
+  </header>
+  <p>A label names the person behind your e-transfers, such as Rent, and replaces the merchant on every transfer to or from them. Add one from an e-transfer's page. The person's name is never stored, only a label you choose.</p>
+
+  {% if rows %}
+    <section class="card">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Label</th><th class="num">Transactions</th><th><span class="visually-hidden">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            {% for label, count in rows %}
+              <tr>
+                <td>{{ label.label }}</td>
+                <td class="num">{% if count %}<a href="{% url 'transaction_list' %}?q={{ label.label|urlencode }}">{{ count }}</a>{% else %}0{% endif %}</td>
+                <td class="row-actions">
+                  <a href="{% url 'label_update' label.pk %}">Rename</a>
+                  <a href="{% url 'label_delete' label.pk %}">Delete</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% else %}
+    <div class="empty">
+      <p>No labels yet. Open an e-transfer from your transactions and use "Label this person".</p>
+      <a class="button primary" href="{% url 'transaction_list' %}">Go to transactions</a>
+    </div>
+  {% endif %}
+{% endblock %}

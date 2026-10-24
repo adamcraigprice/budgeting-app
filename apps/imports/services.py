@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from apps.core import services
 from apps.transactions import services as transactions
+from apps.transactions.labels import LabelBook
 from apps.transactions.models import CategoryKind, CategorySource, Transaction
 from apps.transactions.rules import Categorizer
 
@@ -72,8 +73,10 @@ def create_batch(actor, account, data, group=None, mapping=None):
         last_date=max(dates),
     )
     rows = []
+    label_book = LabelBook(account.user)
     for position, parsed in enumerate(result.rows):
         raw_description = cleaning.strip_identifiers(parsed.description)
+        merchant = cleaning.clean_merchant(parsed.description, parsed.amount)
         rows.append(
             ImportRow(
                 user=account.user,
@@ -83,7 +86,7 @@ def create_batch(actor, account, data, group=None, mapping=None):
                 amount=parsed.amount,
                 raw_description=raw_description,
                 description_hash=transactions.description_hash(raw_description),
-                merchant_name=cleaning.clean_merchant(parsed.description, parsed.amount),
+                merchant_name=label_book.merchant(raw_description, merchant),
             )
         )
     intelligence.suggest_categories(rows, Categorizer(account.user))
