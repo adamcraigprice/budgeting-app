@@ -14,6 +14,7 @@ PRODUCTION_ENV = {
     # Long and random-looking, as check --deploy requires; used only by this test.
     "DJANGO_SECRET_KEY": "deploy-check-" + "x7Qp2LmZ9vR4tB8nW3kY6hJ1cF5dG0sA" * 2,
     "FIELD_ENCRYPTION_KEY": "A" * 43 + "=",
+    "BLIND_INDEX_KEY": "deploy-check-blind-index-key-only-for-this-test",
     "DATABASE_URL": "sqlite://:memory:",
     "DJANGO_ALLOWED_HOSTS": "budget.example.com",
     "APP_BASE_URL": "https://budget.example.com",

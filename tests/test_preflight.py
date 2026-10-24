@@ -36,6 +36,7 @@ def base_env(**extra) -> dict:
         "VIRTUAL_ENV": "/fake/venv",
         "DJANGO_SECRET_KEY": SECRET,
         "FIELD_ENCRYPTION_KEY": fernet_key(),
+        "BLIND_INDEX_KEY": "b" * 32,
         "DATABASE_URL": "sqlite:///db.sqlite3",
     }
     env.update(extra)
@@ -70,6 +71,13 @@ def test_missing_required_variable_fails(repo):
     assert result.returncode == 1
     assert "FAIL  .env absent and not set in the environment: DJANGO_SECRET_KEY" in result.stdout
     assert "FAIL  DJANGO_SECRET_KEY is not set" in result.stdout
+
+
+def test_short_blind_index_key_fails_without_printing_it(repo):
+    result = run(repo, base_env(BLIND_INDEX_KEY="short-" + "z" * 10))
+    assert result.returncode == 1
+    assert "FAIL  BLIND_INDEX_KEY: shorter than 32 characters" in result.stdout
+    assert "z" * 10 not in result.stdout + result.stderr
 
 
 def test_invalid_fernet_key_fails_without_printing_it(repo):

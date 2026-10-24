@@ -71,3 +71,16 @@ Playwright in Chromium, CSP/console/page-error report, cleanup), with the gotcha
 task's browser run. You approved it after the auth task.
 Files: .claude/skills/browser-check/SKILL.md, docs/architecture.md
 Next: Security foundation (Milestone 1 task 4).
+
+## 2026-10-23: Security foundation
+Changed: `EncryptedTextField` (only `isnull` lookups) and `BlindIndexField` + `crypto.blind_index`
+under a new required `BLIND_INDEX_KEY` (settings, preflight, .env.example). `rotate_encryption_keys`
+re-encrypts every encrypted field and allauth MFA data. `OwnedModel` with `for_user()`,
+`OwnedObjectMixin`, `OwnedModelForm` (scopes related choices), `AuditEvent` (core migration 0001)
+and audited `core.services` create/update/delete with `Actor`. `tests/test_cross_user_access.py`
+walks every URL: today's are exempt with reasons, and a test-only app proves the checker catches
+an unscoped view. 93 pass (1 placeholder skip until the first owned route), ruff clean, preflight
+passes with a throwaway key. The DRF mixin waits for the charts task, as agreed.
+Files: apps/core/ (crypto, fields, models, audit, services, views, forms, rotate_encryption_keys,
+migrations, tests), tests/test_cross_user_access.py, tests/testapp/, config/settings/, scripts/preflight.sh
+Next: Manual accounts (Milestone 1 task 5): first real `CASES` entries in the cross-user test.

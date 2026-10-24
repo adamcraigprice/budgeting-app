@@ -16,6 +16,9 @@ env.read_env(BASE_DIR / ".env", overwrite=False)
 SECRET_KEY = env.str("DJANGO_SECRET_KEY")
 # Fernet key(s) for data at rest, comma-separated; the first encrypts (apps/core/crypto.py).
 FIELD_ENCRYPTION_KEY = env.str("FIELD_ENCRYPTION_KEY")
+# HMAC key for blind indexes (lookups on encrypted data). Never rotated: hashes can't be rebuilt
+# where only the hash is stored.
+BLIND_INDEX_KEY = env.str("BLIND_INDEX_KEY")
 DEBUG = False
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 APP_BASE_URL = env.str("APP_BASE_URL", default="http://localhost:8000")
