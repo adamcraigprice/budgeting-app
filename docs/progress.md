@@ -468,3 +468,19 @@ Files: .claude/skills/build/SKILL.md, .claude/skills/auto-continue/SKILL.md,
 .claude/framework-settings.md, CLAUDE.md
 Next: Net worth dashboard (Milestone 2 task 10), the last task in Milestone 2, so a chain
 started there stops after it.
+
+## 2026-10-24: Net worth dashboard
+Changed: `banking/networth.py` (summary, over_time, allocation; Decimal, CAD, debt subtracted,
+archived and excluded accounts left out, USD at the valued day's rate, no-rate rows counted). New
+Net worth page in the sidebar's Overview (`/net-worth/`): totals, a stacked bar per account type
+with a net worth line over 12 month-ends, by-type table, allocation donut by security type
+("Balance only" for manual investment accounts), accounts by type, table fallbacks. Endpoints
+`chart_net_worth` and `chart_allocation`. Made the dashboard's "only your numbers" test look
+for "$777" (the CSRF token could contain 777). 1199 tests pass, ruff clean, preflight OK.
+Chromium (light, dark/mobile, empty, signed out): both charts draw, no CSP violations or page
+errors. Built under auto-continue without a plan stop; choices in decisions.md.
+Files: apps/banking/networth.py, apps/insights/ (views, serializers, urls, tests/test_net_worth,
+test_views), templates/insights/net_worth.html, static/js/charts.js, apps/core/navigation.py,
+config/urls.py, tests/test_cross_user_access.py
+Next: Milestone 2 is done. Milestone 3 task 1: PDF statements (likely needs sample PDF layouts from you).
+

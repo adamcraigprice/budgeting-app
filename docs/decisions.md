@@ -831,3 +831,22 @@ unconverted rows keeps totals honest when Valet is down.
 Alternatives: a per-user job that no-ops after the first user; `requests` or httpx; failing the
 page or using the latest rate for every date when a rate is missing; a fixed "current for 3
 days" window (tried: it hid rates Valet had already published).
+
+## 2026-10-24: Net worth valuation (refines "Currency: CAD budgets, USD accounts converted" and "Manual account details")
+Decision: Net worth on a day uses each included account's newest balance on or before it, and a
+USD balance converts at that day's rate (so today's net worth uses today's rate, while the account
+list keeps showing each balance at its own date's rate). Archived accounts and accounts not marked
+"include in net worth" count nowhere, history included. The over-time graph values the last day
+of each of the 12 months (today for this month); an account counts from its first balance, and a
+month before any balance is a gap. Allocation is by security type from each investment account's
+newest holdings, with manual (balance-only) investment accounts as one "Balance only" slice, so
+the donut covers every investment account. The numbers live in `banking/networth.py`; the page
+and chart endpoints in `insights`.
+Why: Auto-continue defaults that fit the docs (no open product question). Valuing on the day
+answers "what is it worth now" and matches how each month-end is valued. Archive means closed;
+carrying its last balance forward would count it forever, and we don't record when it was
+archived.
+Alternatives: converting at the balance's own date (a stale rate for a stale balance); keeping
+archived accounts in past months (needs an archive date); allocation from holdings only, leaving
+manual investment accounts out.
+

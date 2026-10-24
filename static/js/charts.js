@@ -1,4 +1,4 @@
-// The dashboard charts. Each component fetches its numbers from an insights API view (amounts
+// The dashboard and net worth charts. Each component fetches its numbers from an insights API view (amounts
 // arrive as strings, worked out in Python) and only draws them; the tables under each chart show
 // the same numbers without JS. Chart.js loads after Alpine, so drawing waits for the page load.
 document.addEventListener("alpine:init", () => {
@@ -213,6 +213,77 @@ document.addEventListener("alpine:init", () => {
             interaction: { mode: "index", intersect: false },
             plugins: { tooltip: money },
             scales: { y: { ...moneyAxis, beginAtZero: true } },
+          },
+        };
+      },
+    }),
+  );
+  // Net worth page: each account type as a stacked bar (debt below zero) and net worth as a line.
+  window.Alpine.data("netWorthOverTime", () =>
+    chartComponent({
+      config(data, colour) {
+        const backgrounds = colours(data.series.map((series) => series.color), colour.dark);
+        return {
+          type: "bar",
+          data: {
+            labels: data.labels,
+            datasets: [
+              {
+                label: "Net worth",
+                type: "line",
+                data: data.net_worth.map((value) => (value === null ? null : Number(value))),
+                borderColor: colour.net,
+                backgroundColor: colour.net,
+                order: 1,
+              },
+              ...data.series.map((series, index) => ({
+                label: series.name,
+                data: numbers(series.amounts),
+                backgroundColor: backgrounds[index],
+                stack: "types",
+                order: 2,
+              })),
+            ],
+          },
+          options: {
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: { tooltip: money },
+            scales: { x: { stacked: true }, y: { ...moneyAxis, stacked: true } },
+          },
+        };
+      },
+    }),
+  );
+
+  window.Alpine.data("allocationDonut", () =>
+    chartComponent({
+      config(data, colour) {
+        return {
+          type: "doughnut",
+          data: {
+            labels: data.parts.map((part) => part.name),
+            datasets: [
+              {
+                data: data.parts.map((part) => Number(part.amount)),
+                backgroundColor: colours(data.parts.map((part) => part.color), colour.dark),
+                borderColor: colour.surface,
+              },
+            ],
+          },
+          options: {
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: window.innerWidth < 600 ? "bottom" : "right" },
+              tooltip: {
+                callbacks: {
+                  label: (item) => {
+                    const part = data.parts[item.dataIndex];
+                    return `${part.name}: ${dollars(part.amount)} (${part.share}%)`;
+                  },
+                },
+              },
+            },
           },
         };
       },
