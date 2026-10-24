@@ -50,9 +50,11 @@ def update(actor, obj, **fields):
     return obj
 
 
-def delete(actor, obj):
+def delete(actor, obj, *, action="delete", changes=None):
+    """Deletes and audits. `action` and `changes` let an app say more (a Plaid item is "revoke"d,
+    or deleted with a note that Plaid refused to revoke it)."""
     with transaction.atomic():
         stored = type(obj)._default_manager.select_for_update().get(pk=obj.pk)
         check_can_write(actor, stored.user)
-        audit.record(actor, stored.user, "delete", stored)
+        audit.record(actor, stored.user, action, stored, changes)
         stored.delete()

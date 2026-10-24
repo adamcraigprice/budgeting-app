@@ -30,6 +30,7 @@ NAV = (
             Item("Accounts", "account_list", section="/banking/"),
             Item("Transactions", "transaction_list"),
             Item("Import", "import_list"),
+            Item("Bank connections", "plaid_connections"),
         ),
     ),
     Group("Planning", (Item("Budgets", "budget_list"), Item("Categories", "category_list"))),

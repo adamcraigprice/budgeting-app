@@ -62,6 +62,7 @@ class TestSidebar:
             "Accounts",
             "Transactions",
             "Import",
+            "Bank connections",
             "Budgets",
             "Categories",
         ]

@@ -647,3 +647,32 @@ forbids one) and works without JS. A sidebar leaves room for the pages Milestone
 worth, Plaid, AI chat, goals) without crowding.
 Alternatives: vendoring Pico CSS or simple.css; following the device's theme only; a theme saved
 in localStorage (needs an inline script to avoid a flash); a top bar with one dropdown per group.
+
+## 2026-10-24: Plaid credentials behaviour (refines "Plaid: bring-your-own keys" and "Rotating Plaid keys")
+Decision: Each user saves at most one set of keys per environment (Sandbox, Production) on a Bank
+connections page under Money. Plaid checks keys with /institutions/get before anything is stored,
+and keys it rejects are never saved. `sandbox_only` means Production keys that Plaid answered with
+`UNAUTHORIZED_ENVIRONMENT` (the team has no Production access yet): they're saved with a warning,
+and "Check again" switches them to connected once Plaid grants access. When revoking an item on a
+rotation or delete, a Plaid refusal (the item is already gone, or the keys were revoked in the
+dashboard) deletes the item here and the audit event records Plaid's error code; when Plaid can't
+be reached the action stops with "try again", and items already revoked stay deleted. A minimal
+`PlaidItem` (credentials, item_id, encrypted access token, institution, status) exists now so
+rotation and delete revoke real rows; the Link task extends it. Neither key is ever rendered
+back into a page, not even after a rejected save, and only the last 4 characters are shown.
+Why: Your approval of the plan. Storing keys Plaid rejects would only fail later, at Link time.
+Keeping Production keys that wait for access saves re-entering them. A refusal from Plaid leaves
+nothing to revoke from here, while an outage might, so only the outage blocks.
+Alternatives: storing invalid keys with a status; refusing Production keys without access;
+blocking delete until every revoke succeeds; building PlaidItem only in the Link task (rotation
+and delete would have had nothing to revoke or test).
+
+## 2026-10-24: plaid-python 45.0.0
+Decision: Plaid calls go through plaid-python, pinned at 45.0.0, wrapped in
+`plaid_sync/client.py` (10 s timeout, one retry). The client passes the standard
+`HTTPS_PROXY`/`NO_PROXY` variables to plaid-python, which otherwise ignores them.
+Why: The official SDK, already named in the architecture. 46.0.0 was 5 days old, so this pins the
+release before it. Honouring the proxy variables lets cloud sessions reach Plaid's Sandbox, and
+they're unset on Vercel.
+Alternatives: calling Plaid's JSON API directly with urllib (less code to pin, but we'd maintain
+the request and error types ourselves).

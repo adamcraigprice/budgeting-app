@@ -300,3 +300,20 @@ apps/core/context_processors.py, apps/core/views.py, config/urls.py, config/sett
 tests/test_design.py, apps/core/tests/test_layout.py, tests/test_cross_user_access.py
 Next: BYO Plaid credentials (Milestone 2 task 2).
 
+
+## 2026-10-24: BYO Plaid credentials
+Changed: New `plaid_sync` app with plaid-python 45.0.0 behind a thin client. Each user saves their
+own Sandbox and Production keys (encrypted, only the last 4 shown, never shown back even after a
+rejected save) on a Bank connections page under Money. Plaid checks keys with /institutions/get
+before they're saved (connected, sandbox_only, or rejected and not stored). Keys can be re-checked,
+replaced (a new secret keeps items; another client ID needs a tick and revokes the old items with
+the old keys first) and deleted (revokes items). A minimal PlaidItem exists so revoking is real
+and tested. Added `seed_dev_credentials` (DEBUG only), a test that no app code or settings name
+the dev-only keys, a conftest guard so no test reaches Plaid, and cross-user cases. Your Sandbox
+keys passed through the app's own client. 791 tests pass, ruff clean, preflight OK. Chromium ran
+check again, a rejected replace, delete and connect against real Sandbox in light, dark and
+mobile with no CSP violations or page errors.
+Files: apps/plaid_sync/ (models, client, services, forms, views, urls, migration, command,
+tests), templates/plaid_sync/, apps/core/services.py, apps/core/navigation.py, config/,
+requirements.txt, conftest.py, tests/test_no_global_keys.py, tests/test_cross_user_access.py
+Next: Plaid Link flow (Milestone 2 task 3).
