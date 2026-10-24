@@ -505,7 +505,7 @@ def test_upload_file_answers_with_the_mapping_form(client_alice, chequing):
         **form_data(HEADERLESS_MAPPING),
     )
     assert response.status_code == 200
-    assert response.json()["layout"] == "CSV read with your column mapping"
+    assert response.json()["layout"] == "Read with your column mapping"
     assert response.json()["rows"] == 2
 
 

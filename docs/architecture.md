@@ -24,7 +24,8 @@ reconnect banner (Link update mode at `/plaid/items/<pk>/reconnect/`, a banner o
 imported dedupe (`transactions/dedupe.py`, merging a manual account into a Plaid one), FX
 (ExchangeRate, `core/fx.py`, the global `fx_rates` cron job, USD converted in budgets, charts
 and account pages), the net worth page (`banking/networth.py`, `/net-worth/`, net worth and
-allocation chart endpoints). Update each
+allocation chart endpoints), PDF statements (`imports/parsers/pdf.py`, the `pdf_layout`
+command). Update each
 section as roadmap tasks land.
 
 ## Stack
@@ -46,7 +47,7 @@ section as roadmap tasks land.
 - Background work: none. Work runs in requests, the daily cron and Plaid webhooks.
 - Bank data: plaid-python 45.0 behind `apps/plaid_sync/client.py`, read-only products
   (Transactions, Balance, Investments). Sandbox first.
-- Statements: per-bank CSV parsers + pdfplumber, in memory only
+- Statements: per-bank CSV parsers + a generic pdfplumber 0.11 PDF reader, in memory only
 - AI: provider-agnostic gateway. Groq (default) and Cloudflare Workers AI through the `openai` SDK's
   OpenAI-compatible API; Anthropic (optional, paid) through the official `anthropic` SDK.
 - Tests and lint: pytest + pytest-django, ruff (both configured in `pyproject.toml`)
@@ -87,12 +88,14 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
                    a header: BMO bank and credit card, Wealthsimple Cash and investment activity;
                    DebitCreditLayout for headerless CIBC bank and credit card files;
                    mapped.py: MappedLayout from a user's ColumnMapping, Preview of an
-                   unknown file, header blind index), cleaning
+                   unknown file, header blind index; pdf.py: PDF statements as lines of
+                   cells, PDFLayout), the `pdf_layout` command (a statement's masked
+                   structure), cleaning
                    (identifier stripping, merchant cleanup, e-transfers and person-to-person
                    transfers), intelligence (category suggestions, duplicates, transfer
                    matches), services (create into a group, confirm group, discard, undo,
                    purge, mappings), the `purge_stale_imports` cron job (cron.py), pages at
-                   /imports/ and /imports/mappings/. Planned: PDF parsers
+                   /imports/ and /imports/mappings/
 apps/plaid_sync/   built: PlaidCredentials, PlaidItem, client (the plaid-python wrapper:
                    validate, remove_item, create_link_token, create_update_link_token,
                    exchange_public_token,
@@ -211,7 +214,7 @@ out. Every amount carries a currency code (CAD or USD).
 - **imports**: `ImportGroup` (built: the files uploaded together and reviewed on one page; owner
   and timestamps only). `ImportBatch` (built: group, account, parser
   bmo_bank|bmo_credit_card|cibc_bank|cibc_credit_card|wealthsimple_cash|wealthsimple_investment|
-  column_mapping, mapping (nullable FK, set null), file SHA-256, status parsed|committed|undone|discarded, row/skipped/committed counts, first and
+  bmo_pdf|cibc_pdf|wealthsimple_pdf|pdf_statement|column_mapping, mapping (nullable FK, set null), file SHA-256, status parsed|committed|undone|discarded, row/skipped/committed counts, first and
   last date, committed_at, undone_at).
   `ImportRow` (built: batch, position, date, amount, raw_description (enc, identifiers stripped),
   description_hash (same blind index as Transaction's), cleaned merchant, suggested category with
@@ -554,6 +557,32 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `imports.js` puts in the file's panel and posts back with the file. `create_batch(...,
   mapping=)` reads the file with the new mapping, refuses it if no rows come out, and saves or
   updates the mapping in the batch's transaction. Edit and delete at `/imports/mappings/`.
+  PDF statements (`parsers/pdf.py`, pdfplumber on the bytes in memory, at most 60 pages):
+  `parsers.parse` and `preview_of` sniff `%PDF-` and turn the file into lines of cells first
+  (`pdf.read` gives a `Table`), so detection, mappings, the row cap and the skipped count work
+  as for a CSV. The reader is generic, since no bank publishes its layout: words are grouped
+  into lines (tops within 3pt) and lines into cells (gaps over 1.6 median character widths).
+  A header is a line without dates or amounts that names a date column and an amount,
+  withdrawal or deposit column (or a date column and two more, with a dated line under it);
+  a two-line header's top words join the labels under them. On each page everything above
+  the header is dropped; a page without one reuses the last columns; with no header anywhere
+  only lines starting with a date are kept, split by gaps. Each line's cells go to the column
+  they overlap most, else the nearest. A line with one cell that starts where the line
+  above's cell in that column did, just under it, continues that description; footers start
+  elsewhere. Dates become ISO (a missing year is the one that puts it on or before the
+  latest full date on page 1, at most a year ahead, else today) and amounts plain signed
+  numbers ("12.00 CR", "12.00-", "(12.00)" are negative). `layout_for(table, debt)` builds a
+  `PDFLayout` (a `MappedLayout` with a name and bank, skipping "Opening balance"/"Total"-style
+  rows) from the labels: the transaction date over the posting date, a description column,
+  then one amount column (sign flipped for debt accounts, where purchases print positive) or
+  money out/in columns; balance columns are never read. No layout means the mapping screen,
+  matched next time by the header's blind index. The bank (`bmo_pdf`, `cibc_pdf`,
+  `wealthsimple_pdf`, else `pdf_statement`) comes from page 1's text; `parsers.bank_for`
+  gives a parser value's bank. Unreadable, password-protected, text-less (scanned) and
+  too-long PDFs are plain errors. `manage.py pdf_layout <file>` prints a statement's lines
+  with positions and every digit and letter masked except table words (`KEPT_WORDS`), plus
+  what the reader made of it, so real layouts can be checked without seeing their contents.
+  Test PDFs are drawn by reportlab (dev only) in `apps/imports/tests/pdfs.py`.
 - **Plaid:** `apps/plaid_sync/client.py` is the only module that imports plaid-python, and every
   call takes the owner's own keys (`validate(environment, client_id, secret)`,
   `remove_item(credentials, access_token)`); there is no global key. It raises `Unreachable`
