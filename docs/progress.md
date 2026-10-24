@@ -122,3 +122,22 @@ templates/banking/account_detail.html, config/, tests/test_cross_user_access.py,
 apps/core/tests/test_services.py, apps/banking/tests/test_services.py
 Next: Import pipeline with the BMO CSV parser (Milestone 1 task 7), which needs a BMO sample
 header row (fake data) from you.
+
+## 2026-10-23: Import pipeline with the BMO CSV parser
+Changed: New `apps/imports`: `ImportBatch` (account, parser, file SHA-256, status, counts, dates)
+and `ImportRow` (raw text encrypted, deleted on confirm or discard). Parsers detect BMO bank account
+and credit card CSVs by header (built from BMO's documented layouts, as you chose, since no sample
+was available; the credit card sign is flipped), keep only date, amount and description, and skip
+other lines; 4 MB and 3,000 rows max. `cleaning` strips 5+ digit runs and grouped card numbers,
+BMO codes and store numbers, and turns e-transfers into "E-transfer (sent/received)". Pages:
+imports list, upload, review (include tick + category per row; a changed pick teaches the rule),
+discard and undo confirms, plus a same-file warning (any account). `Transaction.import_batch`
+added; undo deletes the batch's transactions and unlinks transfer halves. Raised
+FILE_UPLOAD_MAX_MEMORY_SIZE to 5 MB (the memory-only handler drops anything bigger) and
+DATA_UPLOAD_MAX_NUMBER_FIELDS for long reviews. 300 tests pass, ruff clean, preflight OK, Chromium
+ran upload, review, confirm, duplicate warning, discard and undo with no CSP, console or page errors.
+Files: apps/imports/, templates/imports/, apps/transactions/ (import_batch, imported-transaction
+services), config/settings/base.py, config/urls.py, templates/base.html,
+tests/test_cross_user_access.py
+Next: Check the BMO layouts against a real export's header row (fake data) and adjust
+`apps/imports/parsers/bmo.py` if they differ. Then the daily cron skeleton (Milestone 1 task 8).

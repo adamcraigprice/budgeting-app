@@ -475,3 +475,23 @@ alike. Fuzzy and default rules belong to the import intelligence task. Editing a
 would break dedupe and undo.
 Alternatives: seeding in the allauth adapter only (misses other user creation); a signed amount
 field; fuzzy merchant matching now; reassigning on delete being mandatory.
+
+## 2026-10-23: Import pipeline details
+Decision: BMO parsers are built from BMO's documented CSV layouts (bank account: First Bank Card,
+Transaction Type, Date Posted, Transaction Amount, Description; credit card: Item #, Card #,
+Transaction Date, Posting Date, Transaction Amount, Description) until a real header is checked.
+Layouts are recognised by their header row within the first 20 lines; only the date, amount and
+description columns are read, and card columns are never kept. Credit card amounts are flipped
+(purchases positive in the file). Files are capped at 4 MB and 3,000 rows. Pending rows are
+bulk-created and not audited one by one; the batch is audited on create, confirm, discard and undo,
+and each transaction on create and delete. Rows are deleted on confirm or discard, which purges
+their raw text. On the review, a category that differs from the rule's suggestion counts as the
+user's and teaches the rule (clearing it forgets the rule). The same-file SHA-256 warning ships now,
+ahead of task 11. Undo deletes the batch's transactions even if edited, unlinks transfer halves
+outside the batch and keeps rules taught on the review.
+Why: Your approval of the plan, and your choice to use the known layouts rather than wait for a
+sample. Auditing staging rows would double the writes for data deleted within days. The row cap
+keeps a confirm well inside Vercel's 300s. The warning is a few lines and prevents importing the
+same file twice before duplicate detection lands.
+Alternatives: waiting for a sample header; auditing every pending row; a per-row htmx review
+(many requests) instead of one form; leaving the file warning to task 11.

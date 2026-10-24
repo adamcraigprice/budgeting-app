@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.banking",
     "apps.transactions",
+    "apps.imports",
     # Last, so its admin.py can unregister what the apps above put in the admin.
     "apps.users",
 ]
@@ -170,3 +171,8 @@ MAILERS = {"default": {"BACKEND": "django.core.mail.backends.console.EmailBacken
 
 # Uploads stay in memory; statements must never touch disk.
 FILE_UPLOAD_HANDLERS = ["django.core.files.uploadhandler.MemoryFileUploadHandler"]
+# The memory handler drops (rather than spools) a body over this size, so it sits above the 4 MB
+# statement limit (checked in apps/imports) plus multipart overhead.
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+# An import review posts a category per row, up to 3,000 rows (apps/imports/parsers).
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 6200

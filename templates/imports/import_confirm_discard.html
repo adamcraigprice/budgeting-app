@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Discard import · Budget{% endblock %}
+
+{% block content %}
+  <h1>Discard this import?</h1>
+  <p>{{ batch.get_parser_display }} into {{ batch.account }}, {{ batch.first_date }} to {{ batch.last_date }}.</p>
+  {% if batch.status == "parsed" %}
+    <p>None of its {{ batch.row_count }} row{{ batch.row_count|pluralize }} will be added, and they're deleted now.</p>
+    <form method="post">
+      {% csrf_token %}
+      <button type="submit">Discard</button>
+    </form>
+  {% else %}
+    <p>Only an import waiting for review can be discarded.</p>
+  {% endif %}
+  <p><a href="{{ batch.get_absolute_url }}">Cancel</a></p>
+{% endblock %}
