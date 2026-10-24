@@ -439,3 +439,20 @@ templates/banking/ (account_merge, account_detail), templates/imports/import_gro
 tests/test_cross_user_access.py
 Next: FX (Milestone 2 task 9). Manual rows are never deduped against Plaid (only imported ones);
 merging is one request with no time budget, untested on years of history against Neon.
+
+## 2026-10-24: FX (Bank of Canada rates)
+Changed: `core.ExchangeRate` and `core/fx.py`: Valet FXUSDCAD reads, `ensure_rates` fills only
+missing dates on demand (hourly retry limit, never raises), `RateTable`/`to_cad` (own date or
+nearest earlier, half-up per amount). New `cron.register_global`; the `fx_rates` job runs once
+per daily run. Budgets and charts count USD rows at the transaction-date rate; rows with no rate
+are left out and counted (`usd_left_out` became `unconverted`, also in the chart JSON). Account
+list, balance history and holdings totals show "≈ CAD" for USD. 1169 tests pass, ruff clean,
+preflight OK. Real Valet: 498 rates for two years. Chromium (light, dark/mobile): accounts,
+account detail, budgets and dashboard with live on-demand rates, no CSP violations or page
+errors; found and fixed a rule that skipped already-published rates.
+Files: apps/core/ (fx, cron, models, apps, migration 0002, tests/test_fx, test_cron, fixture),
+apps/budgets/summary.py, apps/insights/ (charts, serializers), apps/banking/views.py,
+templates/ (budgets/overview, insights/dashboard, banking/account_list, account_detail),
+conftest.py, tests in budgets, insights, banking, imports
+Next: Net worth dashboard (Milestone 2 task 10), which can use `fx.rates_for` for USD balances
+and holdings. The transactions list still shows USD rows in USD only.

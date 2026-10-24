@@ -15,7 +15,7 @@ def amounts():
 class MonthlySerializer(serializers.Serializer):
     months = serializers.SerializerMethodField()
     labels = serializers.SerializerMethodField()
-    usd_left_out = serializers.IntegerField()
+    unconverted = serializers.IntegerField()
 
     def get_months(self, obj):
         return [f"{span.start:%Y-%m}" for span in obj.spans]
@@ -37,7 +37,7 @@ class CategoryBreakdownSerializer(serializers.Serializer):
     label = serializers.CharField(source="span.label")
     total = amount()
     slices = SliceSerializer(many=True)
-    usd_left_out = serializers.IntegerField()
+    unconverted = serializers.IntegerField()
 
     def get_month(self, obj):
         return f"{obj.span.start:%Y-%m}"

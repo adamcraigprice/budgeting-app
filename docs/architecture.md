@@ -21,7 +21,9 @@ dashboard), balances and investments (Plaid balance snapshots, Security, Holding
 InvestmentTransaction, holdings and investment activity on the account page), webhooks and the
 Plaid cron job (verified `/plaid/webhook/`, WebhookEvent, the `plaid_sync` daily job), the
 reconnect banner (Link update mode at `/plaid/items/<pk>/reconnect/`, a banner on every page), Plaid vs
-imported dedupe (`transactions/dedupe.py`, merging a manual account into a Plaid one). Update each
+imported dedupe (`transactions/dedupe.py`, merging a manual account into a Plaid one), FX
+(ExchangeRate, `core/fx.py`, the global `fx_rates` cron job, USD converted in budgets, charts
+and account pages). Update each
 section as roadmap tasks land.
 
 ## Stack
@@ -61,8 +63,9 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
                    validators (no_account_numbers), the `money` template filter, TimeBudget
                    (timebudget), the cron job registry (cron) and the /cron/daily/ view,
                    navigation (the sidebar's groups, theme cookie), the `layout` context
-                   processor and the /theme/ view.
-                   Planned: FX helpers
+                   processor and the /theme/ view, fx (Bank of Canada USD/CAD rates from
+                   Valet: ensure_rates on demand, RateTable, to_cad, the global `fx_rates`
+                   cron job), ExchangeRate.
 apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
                    MFA, axes username/IP), create_invite command, admin, UserSettings, data
                    export and delete
@@ -134,8 +137,9 @@ tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exerc
                    no migrations, so the test database creates its tables directly
 scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, installs requirements),
                    vendor_assets.sh (pins and vendors htmx/Alpine/Chart.js from npm)
-conftest.py        clears the cache around every test (allauth rate limits live there) and
-                   blocks Plaid calls (plaid_sync.client._api raises)
+conftest.py        clears the cache around every test (allauth rate limits live there),
+                   blocks Plaid calls (plaid_sync.client._api raises) and Bank of Canada
+                   calls (core.fx._get raises); `valet_down` and `usd_rates` fixtures
 manage.py          defaults to config.settings.local
 pyproject.toml     pytest and ruff settings
 docs/              project memory
@@ -151,8 +155,9 @@ out. Every amount carries a currency code (CAD or USD).
 - **core**: `AuditEvent` (built, an `OwnedModel`: actor_type user|ai|system, action
   create|update|delete or an app-specific verb, object_type `app.model`, object_id, `changes` JSON
   `{field: {old, new}}` with encrypted and blind-index fields as `{changed: true}` only; the
-  proposal FK arrives in Milestone 4). `ExchangeRate` (date, USD to CAD
-  rate, source "boc"; global, not user-owned).
+  proposal FK arrives in Milestone 4). `ExchangeRate` (built: date unique, rate CAD per USD
+  (6 places), source "boc", created/updated; global, not user-owned, written only by `core.fx`
+  with no audit trail; business days only).
 - **users**: `User` (built: custom, UUID primary key, unique email stored lowercase, no username;
   `apps/users/models.py`). `UserSettings` (timezone
   America/Toronto, week start Monday, term_mode, ai_enabled default false, AI provider and per-task
@@ -314,16 +319,18 @@ Planned patterns get an example file path once they're built.
   makes its subcategories top-level, and deletes its budget. A category's kind locks once it has
   transactions or a budget.
 - **Budgets:** `budgets.summary.overview(user, span)` lists every budget active during the span
-  (`Span.containing(period, date)`), sorted in category tree order. Spending is net: CAD rows of
-  kind expense in the span (money out minus refunds), and a parent's budget counts its
-  subcategories. USD expense rows are counted and named on the page, not added. A budget for
+  (`Span.containing(period, date)`), sorted in category tree order. Spending is net: rows of
+  kind expense in the span (money out minus refunds), USD rows converted at their date's rate
+  (see Money), and a parent's budget counts its subcategories. A USD row with no rate is left
+  out and counted (`unconverted`), and the page says so. A budget for
   another period length is converted through its daily rate times the span's days (a month is
   12/365 of a year, so $300 a month is $69.04 a week and $5 a day is $155 in October) and shown
   with "≈". Totals count a subcategory's budget only when its parent has none, and each
   transaction once; spending in no budgeted category is shown separately. Progress bars are
   `<meter>` (amber from 80%, red once used up), so no inline styles.
 - **Charts:** `apps/insights/charts.py` computes everything in Python and Decimal, counting
-  spending as budgets do (net expense rows, CAD only, other currencies counted for a note) and
+  spending as budgets do (net expense rows in CAD, USD converted, rows with no rate counted in
+  `unconverted` for a note) and
   rolling subcategories into their parent (uncategorized rows are their own group, key `none`).
   `category_breakdown(user, span)` gives one month's slices (largest first, share to one decimal
   place, a link to the transactions; a group whose refunds outweigh its spending is left out).
@@ -377,11 +384,20 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   digits, 2 places) beside a `currency_field()`; templates show amounts with `{% load money %}`
   `{{ amount|money }}` (2 places, thousands separators; SQLite returns subquery decimals
   unquantized, so never print a raw annotation). Debt balances are the positive amount owed and
-  net worth subtracts the debt group. `core.fx.to_cad(amount, currency, date)` converts
-  using the Bank of Canada rate on that date, or the nearest earlier one. Budgets are CAD, and USD
-  transactions count toward them at the transaction-date rate (until the FX task lands, budgets and
-  charts count CAD rows only). USD balances and holdings are shown in USD plus a CAD equivalent, and
-  totals are CAD. Registered contributions convert at the contribution-date rate.
+  net worth subtracts the debt group. `core.fx` converts
+  at the Bank of Canada rate (Valet's FXUSDCAD series, no key) on the date, or the nearest earlier
+  one; each amount converts and rounds half up to the cent before summing. A page collects the
+  dates of its non-CAD amounts and calls `fx.rates_for(days)`: `ensure_rates` first fetches only
+  what the `ExchangeRate` table lacks (a rate on or before the first day, from a week earlier;
+  the days after the newest stored rate), with a 5-second timeout, each gap asked for at most
+  once an hour (a cache key, answered or not), never raising; then one query loads a
+  `RateTable` whose `to_cad(amount, currency, day)` gives None when no rate is known, and the
+  caller leaves that amount out and counts it. No non-CAD dates means no query and no fetch.
+  `fx.to_cad(amount, currency, day)` does the same for one amount. Budgets are CAD, and USD
+  transactions count toward them and in charts at the transaction-date rate. USD balances (account
+  list and history) and holdings totals show USD plus "≈ CAD" at their date's rate
+  (`banking.views.add_cad`); totals are CAD. Registered contributions convert at the
+  contribution-date rate (contribution room task).
 - **CSP:** Django's built-in `ContentSecurityPolicyMiddleware` with `SECURE_CSP` in `base.py`, so
   dev and tests enforce it too: everything `'self'`, images also `data:` (allauth's TOTP QR code),
   `object-src`, `base-uri` and `frame-ancestors` `'none'`, no `unsafe-inline` or `unsafe-eval`.
@@ -436,11 +452,15 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `TimeBudget(CRON_TIME_BUDGET_SECONDS)` (240s) and answers JSON counts only (jobs, users done,
   users left, failures). An app adds a job by decorating `job(user, budget)` with
   `@core.cron.register("name")` in its own `cron.py`, imported from its `AppConfig.ready()`
-  (example: `apps/imports/cron.py`). `run_daily` goes through active users by primary key and runs
+  (example: `apps/imports/cron.py`). Work that isn't per user registers `job(budget)` with
+  `@core.cron.register_global("name")` (names shared with per-user jobs): global jobs run once,
+  before the users, under the same transaction and logging rules, and a failure is recorded as
+  `(name, None)`. `run_daily` goes through active users by primary key and runs
   each job in its own transaction, unless it was registered with `atomic=False` (a job that commits
   its own steps, like the Plaid sync's pages); a job that raises is rolled back (or keeps what it
   committed) and logged by job name and user ID only (never the exception text), and the rest go on.
-  Jobs: `purge_stale_imports` (`apps/imports/cron.py`) and `plaid_sync` (`apps/plaid_sync/cron.py`,
+  Jobs: `fx_rates` (global, `apps/core/fx.py`: from a week before the newest stored rate to
+  today, two years back on the first run; Valet down counts as a failure), `purge_stale_imports` (`apps/imports/cron.py`) and `plaid_sync` (`apps/plaid_sync/cron.py`,
   `atomic=False`: `sync_stale` with a 12-hour threshold, since Vercel's cron drifts within its
   hour, then purges webhook events older than 90 days). When the budget runs out, the remaining
   users wait for the next run, so jobs are idempotent and write through services as
@@ -686,7 +706,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   in `apps/<app>/tests/`, e.g. `apps/banking/tests/test_views.py`; the root `conftest.py` has the
   `alice` and `bob` user fixtures). Ruff skips generated migrations. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
   client modules that tests replace with fakes, so no test touches the network except the opt-in
-  AI eval. The root `conftest.py` makes `plaid_sync.client._api` raise in every test;
+  AI eval. The root `conftest.py` makes `plaid_sync.client._api` and `core.fx._get` raise in every test
+  (`valet_down` makes Valet unreachable, `usd_rates({date: rate})` stores rates;
+  `apps/core/tests/test_fx.py` answers from a saved real Valet response);
   `apps/plaid_sync/tests/conftest.py` has the `fake_plaid` fixture (stands in for every client
   function: answers for `validate`, per-token errors for `remove_item`, link tokens, exchanges
   and `get_accounts` with `plaid_account()`/`item_info()` data (balances default to None),
@@ -708,7 +730,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   developer teams gives real data for up to 10 Items, and removing an Item doesn't free a slot.
 - LLM providers, each user's own key: Groq (default, free tier with per-organization rate
   limits), Cloudflare Workers AI (10,000 free neurons/day), Anthropic (optional, paid).
-- Bank of Canada Valet API: daily USD/CAD rate, no key needed
+- Bank of Canada Valet API: daily USD/CAD rate (series FXUSDCAD, business days, published
+  around 16:30 Eastern, history from 2017-01-03), no key needed; read with the standard
+  library's `urllib` from `core.fx`
 - SMTP provider: production email (verification, password reset, invites), chosen in Milestone 6.
   Dev uses the console backend.
 - ngrok (dev only): exposes the local webhook endpoint to Plaid

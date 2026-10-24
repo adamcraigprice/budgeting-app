@@ -71,10 +71,12 @@ class TestDashboard:
         html = signed_in.get(reverse("home"), {"month": "2026-10"}).content.decode()
         assert '<td class="num">−$80.00</td>' in html
 
-    def test_usd_rows_are_named(self, signed_in, category, txn, usd):
+    def test_usd_rows_without_a_rate_are_named(self, signed_in, category, txn, usd, valet_down):
         txn("-30.00", category("Dining"), account=usd)
         html = signed_in.get(reverse("home"), {"month": "2026-10"}).content.decode()
-        assert "1 USD transaction in these 12 months is left out" in html
+        assert (
+            "1 USD transaction in these 12 months has no exchange rate yet and is left out" in html
+        )
 
     def test_shows_only_your_numbers(self, signed_in, bobs_spending, category, txn):
         txn("-30.00", category("Dining"))
@@ -113,7 +115,7 @@ class TestChartAPI:
                     "url": data["slices"][1]["url"],
                 },
             ],
-            "usd_left_out": 0,
+            "unconverted": 0,
         }
         assert f"category={dining.pk}" in data["slices"][0]["url"]
 
@@ -125,7 +127,7 @@ class TestChartAPI:
         assert data["series"] == [
             {"name": "Dining", "color": "orange", "amounts": ["0.00"] * 11 + ["30.00"]}
         ]
-        assert data["usd_left_out"] == 0
+        assert data["unconverted"] == 0
 
     def test_income_expenses_json(self, signed_in, category, txn):
         txn("100.00", category("Pay"))
