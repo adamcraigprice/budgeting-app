@@ -1,4 +1,5 @@
-"""Transactions sync: /transactions/sync pages applied one at a time within a time budget.
+"""Plaid sync: balances, then /transactions/sync pages applied one at a time, then investments,
+all within a time budget.
 
 Each page is applied and its cursor saved in one transaction, so a sync cut short (time, an
 outage) resumes from the last saved page on the next trigger. Rows are matched by Plaid's
@@ -29,7 +30,7 @@ from apps.transactions.models import (
 )
 from apps.transactions.rules import Categorizer
 
-from . import categories, client
+from . import balances, categories, client, investments
 from .models import ItemStatus, PlaidItem, Status
 
 # Seconds each trigger may spend; well inside Vercel's 300.
@@ -60,6 +61,10 @@ class SyncResult:
     removed: int = 0
     skipped: int = 0
     transfers: int = 0
+    # Accounts given today's balance, and investment accounts given today's holdings.
+    balances: int = 0
+    holdings: int = 0
+    investments_added: int = 0
     # True once Plaid has nothing more to send for now.
     caught_up: bool = False
     error: str = ""
@@ -70,7 +75,9 @@ class SyncResult:
 
     @property
     def changed(self):
-        return bool(self.added or self.updated or self.removed)
+        """Something new to see. Balances and holdings are refreshed every time, so they
+        don't count."""
+        return bool(self.added or self.updated or self.removed or self.investments_added)
 
     def summary(self):
         if self.error:
@@ -82,6 +89,13 @@ class SyncResult:
             parts.append(f"{self.removed} removed")
         if self.transfers:
             parts.append(f"{self.transfers} transfer{pluralize(self.transfers)} linked")
+        if self.investments_added:
+            count = self.investments_added
+            parts.append(f"{count} new investment transaction{pluralize(count)}")
+        if self.balances:
+            parts.append(f"balances for {self.balances} account{pluralize(self.balances)}")
+        if self.holdings:
+            parts.append(f"holdings for {self.holdings} account{pluralize(self.holdings)}")
         text = f"{self.item}: {', '.join(parts)}."
         if self.skipped:
             text += (
@@ -93,10 +107,54 @@ class SyncResult:
 
 
 def sync_item(actor, item, budget):
-    """Applies pages until Plaid has nothing more, the budget runs out or Plaid fails.
-    Returns a SyncResult; Plaid's failures are in `error`, never raised."""
+    """Records today's balances, applies transaction pages until Plaid has nothing more, then
+    reads investments, stopping when the budget runs out or Plaid fails. Returns a
+    SyncResult; Plaid's failures are in `error`, never raised."""
     services.check_can_write(actor, item.user)
     result = SyncResult(item)
+    if not _sync_balances(actor, item, result):
+        return result
+    _sync_transactions(actor, item, budget, result)
+    if result.caught_up and not result.error:
+        _sync_investments(actor, item, budget, result)
+    return result
+
+
+def _sync_balances(actor, item, result):
+    """Today's balances from /accounts/get, and the item's products and consent expiry.
+    Returns False when Plaid failed (the error is in `result`)."""
+    try:
+        info, accounts = client.get_accounts(item.credentials, item.access_token)
+    except client.Unreachable:
+        result.error = UNREACHABLE
+        return False
+    except client.PlaidError as error:
+        result.error = _record_error(actor, item, error)
+        return False
+    with transaction.atomic():
+        services.update(
+            actor, item, products=info.products, consent_expires_at=info.consent_expires_at
+        )
+        result.balances = balances.record_balances(actor, item, accounts)
+    return True
+
+
+def _sync_investments(actor, item, budget, result):
+    try:
+        counts = investments.sync_investments(actor, item, budget)
+    except client.Unreachable:
+        result.error = UNREACHABLE
+        return
+    except client.PlaidError as error:
+        result.error = _record_error(actor, item, error)
+        return
+    result.holdings = counts.holdings
+    result.investments_added = counts.added
+    result.skipped += counts.skipped
+    result.caught_up = counts.caught_up
+
+
+def _sync_transactions(actor, item, budget, result):
     page_sync = _PageSync(actor, item)
     restarted = False
     while not budget.expired():
@@ -127,7 +185,6 @@ def sync_item(actor, item, budget):
         if not page.has_more:
             result.caught_up = True
             break
-    return result
 
 
 def _cursor_fields(item, page):
