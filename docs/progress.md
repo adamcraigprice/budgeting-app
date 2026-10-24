@@ -265,3 +265,11 @@ static/js/charts.js, config/settings/base.py, config/urls.py, requirements.txt,
 templates/base.html, apps/core/views.py, tests/test_cross_user_access.py
 Next: Milestone 2 task 1 (BYO Plaid credentials). Still open: check the BMO, CIBC and
 Wealthsimple layouts against real export header rows.
+
+## 2026-10-24: Project skill add-chart
+Changed: Added the add-chart project skill at your request: a Decimal aggregation, a string-amount
+serializer and read-only `ChartView`, a table fallback, a `charts.js` component, cross-user
+exemptions, tests and a browser check, copying the dashboard's three charts, with the gotchas
+from that task (Alpine proxies, cached templates, date-dependent tests, "Other").
+Files: .claude/skills/add-chart/SKILL.md, docs/architecture.md
+Next: Milestone 2 task 1 (BYO Plaid credentials).
