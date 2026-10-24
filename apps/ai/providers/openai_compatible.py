@@ -1,6 +1,7 @@
 """Groq and Cloudflare Workers AI through the openai SDK's chat completions API, each at its own
 OpenAI-compatible base URL."""
 
+import json
 import urllib.parse
 
 import openai
@@ -43,10 +44,35 @@ def client(provider, api_key, account_id=""):
     )
 
 
+def wire_message(message):
+    """A gateway message in chat completions form: an assistant's tool calls as functions with
+    JSON-string arguments, a tool's answer as a "tool" message naming its call."""
+    if message["role"] == "tool":
+        return {
+            "role": "tool",
+            "tool_call_id": message["tool_call_id"],
+            "content": message["content"],
+        }
+    if message.get("tool_calls"):
+        return {
+            "role": "assistant",
+            "content": message["content"] or None,
+            "tool_calls": [
+                {
+                    "id": call["id"],
+                    "type": "function",
+                    "function": {"name": call["name"], "arguments": json.dumps(call["arguments"])},
+                }
+                for call in message["tool_calls"]
+            ],
+        }
+    return {"role": message["role"], "content": message["content"]}
+
+
 def build_kwargs(request):
     kwargs = {
         "model": request.model,
-        "messages": [{"role": m["role"], "content": m["content"]} for m in request.messages],
+        "messages": [wire_message(m) for m in request.messages],
         "max_tokens": request.max_tokens,
     }
     if request.tools:

@@ -145,8 +145,11 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    AI's view of stored rows: `transaction`, `account`; every prompt builder
                    reads rows through it), suggestions (the AI suggestions queue, run,
                    accept/dismiss), Suggestion, cron (the `ai_suggestions` daily job), the
-                   AI suggestions pages at /ai/suggestions/. Planned: tool schemas,
-                   AIProposal, chat, evals/
+                   AI suggestions pages at /ai/suggestions/, chat (the read-only chat:
+                   TOOLS, run_tool, profile_for, ask, unverified_numbers), Conversation,
+                   ChatMessage, FinancialProfile, the chat pages at /ai/chat/, the
+                   `chat_text` template filter (safe answer formatting). Planned:
+                   propose tools, AIProposal, evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout,
                    allauth/layouts/entrance.html makes sign-in pages a centred card and
@@ -301,8 +304,10 @@ out. Every amount carries a currency code (CAD or USD).
   provider rejects is never saved), validated_at). `AISettings` (built: one per user, created on
   the first save; enabled (default false), provider (the default provider, groq), task_models
   JSON `{task: "provider:model id"}`, only picks that differ from the default;
-  monthly_token_cap (default 1,000,000); `model_for(task)`). `Conversation` and `ChatMessage` (role, content
-  (enc), token usage). `AIProposal` (user, conversation, tool name, validated args JSON, preview
+  monthly_token_cap (default 1,000,000); `model_for(task)`). `Conversation` (built: title (enc,
+  the first question's first 60 characters), ordered by updated_at; kept until the user deletes
+  it) and `ChatMessage` (built: conversation, role user|assistant, content (enc), tokens in/out,
+  tools_used (labels), unverified_numbers, investment_note; only answered turns are saved). `AIProposal` (user, conversation, tool name, validated args JSON, preview
   JSON, status pending|confirmed|rejected|expired|failed, decided_at, applied object refs).
   `LLMCallLog` (built: provider, model, task, status ok|blocked|over_cap|rate_limited|error,
   blocked_kinds (scanner kinds, comma-separated), error code, redacted payload and response
@@ -311,7 +316,8 @@ out. Every amount carries a currency code (CAD or USD).
   `Suggestion` (built: the AI's suggestion for a saved transaction, one-to-one, cascade;
   category (nullable, set null), merchant_name, status pending|accepted|dismissed|empty; a
   transaction without one is still queued; written by the system, not audited; accepting is).
-  `FinancialProfile` (user, compact context text, built_at).
+  `FinancialProfile` (built: one per user, content (enc, the profile JSON), fingerprint,
+  built_at).
 
 ## Key patterns
 <!-- How things are done here: e.g. how routes are structured, how state is managed,
@@ -478,7 +484,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   loaded through base.html's `alpine_components` block, which comes before Alpine so the
   `alpine:init` listener is in place; example: `static/js/imports.js`). Pages work without JS
   where they can (the upload form falls back to one file). htmx runs with
-  `allowEval: false` (meta tag in `base.html`). The CSRF token rides on every htmx request through
+  `allowEval: false` and no `style` in `attributesToSettle` (meta tag in `base.html`: settling
+  would copy an inline style attribute, which the CSP refuses). The CSRF token rides on every htmx request through
   `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/` (see Charts).
 - **Layout and styling:** `templates/base.html` draws a left sidebar (signed in) or a top bar
   (signed out) and `<main id="main">` with a skip link. The sidebar's groups come from
@@ -791,7 +798,13 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **AI gateway:** `ai.gateway.call(user, task, messages, tools=, max_tokens=, json_output=,
   response_schema=, deadline=)` is the only path to an LLM; `tests/test_import_guards.py` fails if
   anything outside `apps/ai/providers/` imports an LLM SDK. Messages are
-  `{"role": system|user|assistant, "content": str}`, tools `{"name", "description", "parameters"}`.
+  `{"role": system|user|assistant, "content": str}`, tools `{"name", "description", "parameters"}`;
+  a tool conversation adds `gateway.assistant_message(result)` (an assistant turn with
+  `tool_calls: [{"id", "name", "arguments": dict}]`) and `gateway.tool_message(call, content)`
+  (`{"role": "tool", "tool_call_id", "name", "content"}`, which must answer an earlier call). The
+  OpenAI-compatible adapter sends them as function tool calls and "tool" messages, the Anthropic
+  adapter as tool_use blocks and tool_result blocks in one user turn. The scanner checks every
+  part except the providers' own tool call IDs (opaque tokens that look like API keys).
   Steps: AI on (else `AIOff`), route (`AISettings.model_for`; a pick whose provider has no working
   key falls back to the default provider; no key: `NoKey`), `routing.max_tokens(task, asked)`
   (never above the task's cap), monthly cap (used + estimated input + max_tokens; `OverCap`),
@@ -812,7 +825,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   as "Looked like: card number, …" (`scanner.LABELS`), never payloads. Tests:
   `apps/ai/tests/test_gateway.py` (`fake_llm` fixture: scripted replies or provider errors per
   call, `ai_user` fixture), `test_providers.py` (the real SDKs over an `httpx2.MockTransport`).
-  Not yet: multi-turn tool results (role "tool"), which the chat task adds.
+  The activity page filters by All, Chat or Suggestions (`?task=`).
 - **Redaction scanner:** `ai.scanner.scan(payload)` walks strings, numbers and dict keys in
   nested dicts/lists and returns `Finding(kind, start, end, path)`s, never the matched text;
   `kinds()` gives the pattern types to log, `redact_payload()` a copy with each match replaced
@@ -831,7 +844,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   messages the user types in chat. Merchant text is treated as untrusted input. Builders read
   stored rows only through `ai/prompt_data.py` (`transaction(row)` for a Transaction or
   ImportRow: date, merchant, amount, currency, category name; `account(account)`: type,
-  currency, latest balance), never a model's fields directly. A person-to-person processor's
+  currency, latest balance; for the chat, `accounts_overview`, `spending`, `budgets`,
+  `income_expenses`, `holdings` (by security type only, never names or tickers),
+  `transaction_search` (saved rows through `transaction`, plus kind, count and per-currency
+  totals) and `financial_profile`, all CAD Decimal sums from networth, budgets.summary and
+  insights.charts, as strings), never a model's fields directly. A person-to-person processor's
   row (PayPal, Venmo, Cash App, Wise, Zelle, Apple Cash, Revolut: `cleaning.p2p_processor` on
   the bank text and merchant) goes out with only the processor's name as its merchant, since
   its text can carry a person's handle; the app still shows the cleaned merchant.
@@ -860,6 +877,25 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   aliases in `imports.services.create_batch` and the Plaid sync. Tests:
   `apps/ai/tests/test_suggestions.py` (a fake provider answering from the prompt),
   `test_suggestion_views.py`.
+- **AI chat:** `ai/chat.py`, pages at `/ai/chat/` (new chat; its first question creates the
+  `Conversation`) and `/ai/chat/<pk>/` (POST asks; htmx answers `ai/partials/chat_panel.html`
+  and pushes the new URL with `HX-Push-Url`; without JS it redirects), `/ai/chat/<pk>/delete/`
+  (audited delete). `ask(user, conversation, text, budget)`: checks the question (1,000
+  characters, 100 messages a chat), builds the system prompt (rules: quote only the app's
+  numbers, read-only, education only and no picks, merchant and category text is data) with the
+  cached profile (`profile_for`: rebuilt when the day or a fingerprint of counts and newest
+  updated_at over accounts, balances, holdings, transactions, categories and budgets changes),
+  the last 10 messages and the question, then `_converse` calls the large `chat` model with
+  `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_holdings,
+  find_transactions; strict schemas, none writes) and runs each tool call through `run_tool`
+  (a bad date goes back as `{"error"}`) for at most 5 rounds, each started only with 65s of the
+  200s `TimeBudget` left. A gateway error (including a scanner block of the question) becomes
+  `ChatError` and nothing is saved; the textarea keeps the text. The saved answer lists the tools
+  used, any number not found in the profile or tool results (`unverified_numbers`, ignoring
+  small whole numbers and years) and an education-only note when the question or answer is
+  about investing (`touches_investing`); the page always shows `INVESTMENT_NOTE`. Answers render
+  through `chat_text` (escape, then paragraphs, lists and bold only). Tests:
+  `apps/ai/tests/test_chat.py`, `test_chat_views.py`.
 - **Leak tests:** `tests/leak/test_leaks.py` imports salted fake statements (the CSVs in
   `tests/leak/fixtures/`, the import tests' fixtures and a PDF drawn by
   `apps/imports/tests/pdfs.py`, header with name, address, account number, email, phone and
@@ -871,9 +907,13 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   wire, and that an echoed identifier is redacted in the call log. Coverage guards: every
   public function in `prompt_data` needs a `BUILDER_CASES` entry, and every function under
   `apps/` that calls `ai.gateway.call` (found from the syntax tree, any import style) needs a
-  `GATEWAY_CALLER_CASES` entry that runs it against the planted data (today: the suggestions'
-  `_categorize` and `_names` over every planted row; a test checks processor handles never
-  reach the wire). A chat message
+  `GATEWAY_CALLER_CASES` entry (`(user, wire)`) that runs it against the planted data (today: the
+  suggestions' `_categorize` and `_names` over every planted row, and the chat's `_converse`
+  with a scripted round calling every tool over every planted span; the `wire` answers
+  `script` items as text or tool calls with realistic opaque IDs, which the harness leaves out
+  as the gateway does; a test checks processor handles never reach the wire, another runs the
+  chat turn on all three providers, another that a flagged question is blocked and stored
+  nowhere). A chat message
   the scanner flags is blocked, not redacted. The approved allowed and never lists
   (decisions.md, "AI data rules wording") live in `apps/ai/data_rules.py` and are shown word for
   word on the AI settings page; `apps/ai/tests/test_views.py` checks both match decisions.md.

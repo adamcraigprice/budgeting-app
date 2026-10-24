@@ -246,3 +246,102 @@ def test_retry_after_parsing():
 def test_the_root_conftest_blocks_real_clients():
     with pytest.raises(AssertionError, match="LLM provider"):
         openai_call()
+
+
+# --- Conversations with tool results going back to the model ---
+
+TOOL_TURN = [
+    {"role": "system", "content": "Be brief."},
+    {"role": "user", "content": "Dining and groceries this week?"},
+    {
+        "role": "assistant",
+        "content": "Looking.",
+        "tool_calls": [
+            {"id": "call_1", "name": "get_spending", "arguments": {"period": "weekly"}},
+            {"id": "call_2", "name": "get_budgets", "arguments": {}},
+        ],
+    },
+    {"role": "tool", "tool_call_id": "call_1", "name": "get_spending", "content": '{"a": 1}'},
+    {"role": "tool", "tool_call_id": "call_2", "name": "get_budgets", "content": '{"b": 2}'},
+]
+
+
+@pytest.mark.parametrize(
+    "provider, key, account", [("groq", GROQ_KEY, ""), ("cloudflare", CF_TOKEN, CF_ACCOUNT)]
+)
+def test_openai_compatible_tool_results_go_back(wire, provider, key, account):
+    wire.body = chat_completion({"role": "assistant", "content": "About $80."})
+    result = openai_compatible.complete(provider, key, account, request(messages=TOOL_TURN))
+    assert wire.sent["messages"] == [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "Dining and groceries this week?"},
+        {
+            "role": "assistant",
+            "content": "Looking.",
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "get_spending", "arguments": '{"period": "weekly"}'},
+                },
+                {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {"name": "get_budgets", "arguments": "{}"},
+                },
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_1", "content": '{"a": 1}'},
+        {"role": "tool", "tool_call_id": "call_2", "content": '{"b": 2}'},
+    ]
+    assert result.text == "About $80."
+
+
+def test_openai_compatible_tool_calls_without_text_send_null_content(wire):
+    wire.body = chat_completion({"role": "assistant", "content": "Done."})
+    messages = [*TOOL_TURN[:2], {**TOOL_TURN[2], "content": ""}, *TOOL_TURN[3:]]
+    openai_compatible.complete("groq", GROQ_KEY, "", request(messages=messages))
+    assert wire.sent["messages"][2]["content"] is None
+
+
+def test_anthropic_tool_results_go_back_in_one_user_turn(wire):
+    wire.body = anthropic_message([{"type": "text", "text": "About $80."}])
+    anthropic_messages.complete(
+        "anthropic", ANTHROPIC_KEY, "", request(model="claude-haiku-5-5", messages=TOOL_TURN)
+    )
+    assert wire.sent["system"] == "Be brief."
+    assert wire.sent["messages"] == [
+        {"role": "user", "content": "Dining and groceries this week?"},
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "text", "text": "Looking."},
+                {
+                    "type": "tool_use",
+                    "id": "call_1",
+                    "name": "get_spending",
+                    "input": {"period": "weekly"},
+                },
+                {"type": "tool_use", "id": "call_2", "name": "get_budgets", "input": {}},
+            ],
+        },
+        {
+            "role": "user",
+            "content": [
+                {"type": "tool_result", "tool_use_id": "call_1", "content": '{"a": 1}'},
+                {"type": "tool_result", "tool_use_id": "call_2", "content": '{"b": 2}'},
+            ],
+        },
+    ]
+
+
+def test_anthropic_tool_calls_without_text_have_no_empty_text_block(wire):
+    wire.body = anthropic_message([{"type": "text", "text": "Done."}])
+    messages = [*TOOL_TURN[:2], {**TOOL_TURN[2], "content": ""}, *TOOL_TURN[3:]]
+    anthropic_messages.complete(
+        "anthropic", ANTHROPIC_KEY, "", request(model="claude-haiku-5-5", messages=messages)
+    )
+    assert [block["type"] for block in wire.sent["messages"][1]["content"]] == [
+        "tool_use",
+        "tool_use",
+    ]

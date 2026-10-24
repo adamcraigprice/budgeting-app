@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
+from django.urls import reverse
 from django.views import View
 from django.views.decorators.http import require_POST
 from django.views.generic import DeleteView, DetailView, FormView, TemplateView
@@ -15,9 +16,16 @@ from apps.imports.models import ImportGroup
 from apps.transactions import services as transaction_services
 from apps.transactions.models import MerchantAlias
 
-from . import data_rules, gateway, routing, scanner, services, suggestions
+from . import chat, data_rules, gateway, routing, scanner, services, suggestions
 from .forms import KeyForm, ModelsForm, TokenCapForm
-from .models import CredentialStatus, LLMCallLog, LLMCredential, Provider, Suggestion
+from .models import (
+    Conversation,
+    CredentialStatus,
+    LLMCallLog,
+    LLMCredential,
+    Provider,
+    Suggestion,
+)
 
 
 def _provider_context(provider):
@@ -201,6 +209,12 @@ class KeyDelete(OwnedObjectMixin, DeleteView):
 
 
 ACTIVITY_ROWS = 50
+# The activity page's filters: key -> (label, tasks).
+ACTIVITY_FILTERS = {
+    "": ("All", ()),
+    "chat": ("Chat", ("chat",)),
+    "suggestions": ("Suggestions", ("categorize", "merchant_names")),
+}
 
 
 class AIActivity(TemplateView):
@@ -214,9 +228,21 @@ class AIActivity(TemplateView):
         context = super().get_context_data(**kwargs)
         user = self.request.user
         current = services.settings_for(user)
-        logs = LLMCallLog.objects.for_user(user)[:ACTIVITY_ROWS]
+        logs = LLMCallLog.objects.for_user(user)
+        task = self.request.GET.get("task", "")
+        if task and task in ACTIVITY_FILTERS:
+            logs = logs.filter(task__in=ACTIVITY_FILTERS[task][1])
+        else:
+            task = ""
+        logs = logs[:ACTIVITY_ROWS]
         used = gateway.tokens_this_month(user)
+        base = reverse("ai_activity")
         context.update(
+            task=task,
+            filters=[
+                (key, label, f"{base}?task={key}" if key else base)
+                for key, (label, _tasks) in ACTIVITY_FILTERS.items()
+            ],
             settings=current,
             used=used,
             used_display=f"{used:,}",
@@ -362,3 +388,93 @@ class AliasDelete(OwnedObjectMixin, DetailView):
         transaction_services.delete_alias(Actor.for_user(request.user), alias)
         messages.success(request, f"Later rows won't be renamed to {alias.name}.")
         return redirect("ai_suggestions")
+
+
+# --- Chat ---
+
+# Chats listed beside the conversation.
+CHAT_LIST = 30
+EXAMPLE_QUESTIONS = (
+    "How much did I spend on dining this month?",
+    "Am I over any budgets this week?",
+    "What's my net worth, and how is it split?",
+    "How do my income and expenses compare over the last 3 months?",
+)
+
+
+def _chat_context(request, conversation, text="", error=""):
+    user = request.user
+    current = services.settings_for(user)
+    action = (
+        reverse("ai_chat_conversation", kwargs={"pk": conversation.pk})
+        if conversation
+        else reverse("ai_chat")
+    )
+    return {
+        "conversation": conversation,
+        "chat_messages": list(conversation.messages.all()) if conversation else [],
+        "conversations": Conversation.objects.for_user(user)[:CHAT_LIST],
+        "action": action,
+        "text": text,
+        "error": error,
+        "ai_enabled": current.enabled,
+        "max_question": chat.MAX_QUESTION,
+        "examples": EXAMPLE_QUESTIONS,
+        "investment_note": chat.INVESTMENT_NOTE,
+    }
+
+
+class _ChatView(View):
+    """GET shows the chat; POST asks a question in it (htmx answers the chat panel only)."""
+
+    def get_conversation(self):
+        return None
+
+    def get(self, request, *args, **kwargs):
+        context = _chat_context(request, self.get_conversation())
+        return render(request, "ai/chat.html", context)
+
+    def post(self, request, *args, **kwargs):
+        conversation = self.get_conversation()
+        text = request.POST.get("message", "")
+        try:
+            turn = chat.ask(request.user, conversation, text, TimeBudget(chat.TURN_SECONDS))
+        except ValidationError as error:
+            context = _chat_context(request, conversation, text, " ".join(error.messages))
+        except chat.ChatError as error:
+            context = _chat_context(request, conversation, text, error.message)
+        else:
+            if not request.htmx:
+                return redirect(turn.conversation)
+            context = _chat_context(request, turn.conversation)
+        if not request.htmx:
+            return render(request, "ai/chat.html", context)
+        response = render(request, "ai/partials/chat_panel.html", context)
+        if conversation is None and context["conversation"] is not None:
+            response["HX-Push-Url"] = context["conversation"].get_absolute_url()
+        return response
+
+
+class ChatPage(_ChatView):
+    """A new chat; its first question creates the conversation."""
+
+
+class ChatConversation(OwnedObjectMixin, SingleObjectMixin, _ChatView):
+    """One of request.user's chats (404 for anyone else's)."""
+
+    model = Conversation
+
+    def get_conversation(self):
+        return self.get_object()
+
+
+class ChatDelete(OwnedObjectMixin, DetailView):
+    """GET confirms; POST deletes the chat and its messages."""
+
+    model = Conversation
+    template_name = "ai/chat_confirm_delete.html"
+
+    def post(self, request, *args, **kwargs):
+        chat.delete_conversation(Actor.for_user(request.user), self.get_object())
+        messages.success(request, "Deleted the chat.")
+        return redirect("ai_chat")

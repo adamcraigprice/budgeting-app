@@ -1100,3 +1100,34 @@ Alternatives: one combined call per batch (but the two tasks have separate model
 settings); overwriting the import row's category with the AI's; storing renames on
 `MerchantRule` (a rename with no category would need a nullable category); suggestions for
 partial learned matches.
+
+## 2026-10-24: Read-only chat (refines "AI only proposes, the user confirms", "AI data rules wording" and "LLM gateway")
+Decision: `apps/ai/chat.py` answers questions with the large `chat` model, read-only tools
+(`get_accounts`, `get_spending`, `get_budgets`, `get_income_expenses`, `get_holdings`,
+`find_transactions`; strict schemas, none writes) and a cached `FinancialProfile`. Every number the
+model sees is a Decimal sum computed in Python by a `prompt_data` builder, and the system prompt
+tells it to quote only those; any number in an answer not found in the profile or the tool
+results is shown under the answer as "check these in the app" (small whole numbers and years
+aside). The profile today holds net worth and accounts by type, this month's income, spending and
+top categories, the last three full months' averages and this month's budgets; goals, income
+periods and planned expenses join it in Milestones 4 and 5. It's rebuilt when the day changes or
+a fingerprint (row counts and newest update over accounts, balances, holdings, transactions,
+categories and budgets) does. Holdings reach the AI by security type only, never a name or
+ticker, which keeps them inside the approved "totals" wording and away from picks. Investing is
+education only: the page always shows the disclaimer, the prompt forbids recommending or
+predicting any security, and an answer whose question or text is about investing carries the note
+too. A question the scanner flags is blocked by the gateway and stored nowhere; only answered
+turns are saved (a failed turn leaves the text in the box). Chats (encrypted) are kept until the
+user deletes one (audited); the Milestone 6 export and delete will cover them. A turn runs in its
+request: at most 5 model calls, each started only with 65 of its 200 seconds left. The gateway
+now carries tool results back (`assistant_message`, `tool_message`) for all three adapters, and
+its scanner skips the providers' own tool call IDs: a live Groq run showed those opaque IDs
+blocked every second round as "API key". htmx no longer settles `style` attributes (the CSP
+refused the copy). The chat is "Ask AI" under Overview in the sidebar; the AI activity page gained
+an All/Chat/Suggestions filter instead of a second log.
+Why: The roadmap's chat with the AI rules as logged; nothing in the docs set chat retention, and
+keeping chats like the rest of the user's data, with delete, is the least surprising default.
+Checking numbers after the fact is the only way to hold an LLM's prose to "all math in Python".
+Alternatives: purging chats after N days (easy to add as a cron job if you prefer); not storing
+chats at all (no follow-up questions); sending security names (closer to picks, not in the
+approved list); trusting the prompt alone for numbers.
