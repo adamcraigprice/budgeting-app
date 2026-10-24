@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Merge {{ account.name }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Merge {{ account.name }} into a Plaid account?</h1>
+    {% if account.is_plaid %}
+      <p>This account is linked through Plaid. Only manual accounts can be merged into one.</p>
+      <p><a href="{{ account.get_absolute_url }}">Back to {{ account.name }}</a></p>
+    {% elif not form.fields.target.queryset.exists %}
+      <div class="empty">
+        <p>You have no Plaid account in {{ account.currency }} to merge it into.</p>
+        <a class="button" href="{% url 'plaid_connections' %}">Bank connections</a>
+      </div>
+    {% else %}
+      <p>Use this when you imported statements here before linking the same account through Plaid.</p>
+      <ul>
+        <li>Its transactions, imported statements and balance history move to the Plaid account.</li>
+        <li>Imported transactions Plaid also synced become one transaction each. They keep your merchant, category and notes. Undoing their import won't remove them any more.</li>
+        <li>A balance on a date the Plaid account already has is dropped.</li>
+        <li>{{ account.name }} is archived. This can't be undone.</li>
+      </ul>
+      <form method="post">
+        {% csrf_token %}
+        {{ form.as_div }}
+        <div class="form-actions">
+          <button type="submit" class="primary">Merge</button>
+          <a href="{{ account.get_absolute_url }}">Cancel</a>
+        </div>
+      </form>
+    {% endif %}
+  </section>
+{% endblock %}

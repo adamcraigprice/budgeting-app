@@ -13,6 +13,7 @@
       <a class="button" href="{% url 'transaction_list' %}?account={{ account.pk }}">Transactions</a>
       <a class="button" href="{% url 'transaction_create' %}?account={{ account.pk }}">Add a transaction</a>
       <a class="button" href="{% url 'account_update' account.pk %}">Edit</a>
+      {% if can_merge %}<a class="button" href="{% url 'account_merge' account.pk %}">Merge into Plaid account</a>{% endif %}
       <a class="button" href="{% url 'account_archive' account.pk %}">{% if account.archived %}Restore{% else %}Archive{% endif %}</a>
     </div>
   </header>

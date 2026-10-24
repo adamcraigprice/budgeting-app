@@ -7,6 +7,7 @@ transaction ID, so applying a page twice changes nothing. Synced rows get the sa
 stripping, merchant cleanup and rules as imports before they're saved.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
@@ -21,11 +22,13 @@ from apps.banking.models import Account
 from apps.core import services
 from apps.imports.cleaning import clean_merchant, collapse, strip_identifiers
 from apps.imports.intelligence import TRANSFER_DAYS, is_settled
+from apps.transactions import dedupe
 from apps.transactions import services as transaction_services
 from apps.transactions.models import (
     CategorySource,
     Transaction,
     TransactionKind,
+    TransactionSource,
     transfer_candidates,
 )
 from apps.transactions.rules import Categorizer
@@ -64,6 +67,8 @@ class SyncResult:
     removed: int = 0
     skipped: int = 0
     transfers: int = 0
+    # New rows that turned out to be imported rows already there (merged into them).
+    merged: int = 0
     # Accounts given today's balance, and investment accounts given today's holdings.
     balances: int = 0
     holdings: int = 0
@@ -73,14 +78,16 @@ class SyncResult:
     error: str = ""
 
     def add(self, counts):
-        for name in ("added", "updated", "removed", "skipped", "transfers"):
+        for name in ("added", "updated", "removed", "skipped", "transfers", "merged"):
             setattr(self, name, getattr(self, name) + getattr(counts, name))
 
     @property
     def changed(self):
         """Something new to see. Balances and holdings are refreshed every time, so they
         don't count."""
-        return bool(self.added or self.updated or self.removed or self.investments_added)
+        return bool(
+            self.added or self.updated or self.removed or self.merged or self.investments_added
+        )
 
     def summary(self):
         if self.error:
@@ -90,6 +97,8 @@ class SyncResult:
             parts.append(f"{self.updated} updated")
         if self.removed:
             parts.append(f"{self.removed} removed")
+        if self.merged:
+            parts.append(f"{self.merged} matched to imported transaction{pluralize(self.merged)}")
         if self.transfers:
             parts.append(f"{self.transfers} transfer{pluralize(self.transfers)} linked")
         if self.investments_added:
@@ -255,8 +264,8 @@ def _record_error(actor, item, error):
 
 
 class _PageSync:
-    """Applies pages for one item: added, then modified, then removed rows, then links the new
-    rows' transfers."""
+    """Applies pages for one item: added and modified rows, then merges new rows that repeat
+    imported ones, then removed rows, then links the new rows' transfers."""
 
     def __init__(self, actor, item):
         self.actor = actor
@@ -287,6 +296,7 @@ class _PageSync:
                 new_rows.append(row)
                 if categories.looks_like_transfer(synced):
                     transfer_like.add(row.pk)
+        new_rows = self._merge_duplicates(new_rows)
         for transaction_id in page.removed:
             row = self.known.pop(transaction_id, None)
             if row is not None:
@@ -338,6 +348,39 @@ class _PageSync:
         self.known[synced.transaction_id] = row
         self.result.added += 1
         return row
+
+    def _merge_duplicates(self, new_rows):
+        """Merges each new row that repeats an imported row in its account (dedupe.matches:
+        same amount, a few days apart, similar merchant, each the other's one best match) into
+        that row, which keeps the user's merchant, category and notes and takes the Plaid ID.
+        Every synced row in the window takes part in the matching, so an imported row an older
+        synced row matches as well is left alone. Returns the new rows still standing."""
+        by_account = defaultdict(list)
+        for row in new_rows:
+            by_account[row.account_id].append(row)
+        merged = set()
+        for account_id, rows in by_account.items():
+            window = (
+                min(row.date for row in rows) - timedelta(days=dedupe.DUPLICATE_DAYS),
+                max(row.date for row in rows) + timedelta(days=dedupe.DUPLICATE_DAYS),
+            )
+            in_window = Transaction.objects.filter(
+                user=self.item.user_id, account=account_id, date__range=window
+            ).order_by("date", "created_at")
+            synced = list(in_window.filter(source=TransactionSource.PLAID))
+            imported = list(
+                in_window.filter(source=TransactionSource.IMPORT, plaid_transaction_id="")
+            )
+            new_ids = {row.pk for row in rows}
+            for synced_row, imported_row in dedupe.matches(synced, imported):
+                if synced_row.pk not in new_ids:
+                    continue
+                kept = transaction_services.merge_duplicate(self.actor, synced_row, imported_row)
+                self.known[kept.plaid_transaction_id] = kept
+                merged.add(synced_row.pk)
+                self.result.added -= 1
+                self.result.merged += 1
+        return [row for row in new_rows if row.pk not in merged]
 
     def _link_transfers(self, new_rows, transfer_like):
         """Links each new row to the other half of its transfer when one of the two looks like
