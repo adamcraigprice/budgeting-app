@@ -12,12 +12,13 @@ CIBC and Wealthsimple CSV parsers, multi-file upload into one review, column map
 unknown layouts, import intelligence: merchant cleanup, built-in and learned rules with confidence,
 duplicates, transfer matching, pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
 import purge), budgets (Budget, daily/weekly/monthly views with progress bars, pages under
-/budgets/). Update each section as roadmap tasks land.
+/budgets/), the charts dashboard (home page, DRF chart endpoints under /insights/api/). Update
+each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
 - Language: Python 3.13 (`.python-version`; Vercel supports 3.12-3.14, Django 6.1 needs 3.12+)
-- Web: Django 6.1 + Django REST Framework (JSON endpoints for charts and webhooks)
+- Web: Django 6.1 + Django REST Framework 3.18 (JSON endpoints for charts, later webhooks)
 - Frontend: server-rendered templates + HTMX 2 + Alpine.js (CSP build, `@alpinejs/csp`), Chart.js
   for graphs, all vendored into `static/vendor/` at pinned versions (no CDNs) by
   `scripts/vendor_assets.sh`. Django's built-in CSP.
@@ -78,14 +79,16 @@ apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday
                    Planned: rollover, sinking funds, safe to spend, subscription audit
 apps/planning/     IncomePeriod, RecurringExpense, Term, net pay estimate (tax tables), runway,
                    goals, scenarios
-apps/insights/     chart JSON endpoints, insight cards, weekly check-ins, monthly summaries
+apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
+                   in Decimal), serializers, the dashboard at / and the chart endpoints at
+                   /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
 apps/ai/           gateway, providers/, redaction + scanner, tool schemas, AIProposal, chat,
                    usage caps, task-model routing, evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout
 static/vendor/     pinned htmx, alpine, chart.js
 static/js/         our own scripts: Alpine components (imports.js: the multi-file upload picker
-                   and its per-file column-mapping panels)
+                   and its per-file column-mapping panels; charts.js: the dashboard charts)
 tests/             cross-cutting tests: cross-user access matrix, LLM leak tests, import guards
                    (app-level tests live in apps/<app>/tests/)
 tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exercises apps/core;
@@ -252,6 +255,20 @@ Planned patterns get an example file path once they're built.
   with "≈". Totals count a subcategory's budget only when its parent has none, and each
   transaction once; spending in no budgeted category is shown separately. Progress bars are
   `<meter>` (amber from 80%, red once used up), so no inline styles.
+- **Charts:** `apps/insights/charts.py` computes everything in Python and Decimal, counting
+  spending as budgets do (net expense rows, CAD only, other currencies counted for a note) and
+  rolling subcategories into their parent (uncategorized rows are their own group, key `none`).
+  `category_breakdown(user, span)` gives one month's slices (largest first, share to one decimal
+  place, a link to the transactions; a group whose refunds outweigh its spending is left out).
+  `spending_over_time` and `income_vs_expenses` cover the 12 months ending with the span;
+  over time draws the top 8 groups and puts the rest in "Everything else". The dashboard
+  (`insights.views.Dashboard`, URL name `home`, `?month=YYYY-MM`) renders a table per chart, and
+  `static/js/charts.js` fetches the same numbers from `CategoryBreakdownView`,
+  `SpendingOverTimeView` and `IncomeExpensesView` (GET `?month=`, 400 for a bad month). Their
+  serializers send amounts as strings. DRF settings in `base.py`: session auth, `IsAuthenticated`,
+  JSON renderer and parser only (no browsable API). Charts use the category's palette name, which
+  charts.js maps to one of four shades so repeated colours stay distinct. The chart objects live
+  outside Alpine's reactive state (Chart.js breaks inside its proxies).
 - **Account numbers:** free-text fields users type into (account name, institution, notes, merchant names, category names) carry
   `core.validators.no_account_numbers` (rejects 5+ digits in a row or a card number in groups of
   four); last 4 digits get their own encrypted field.
@@ -260,7 +277,8 @@ Planned patterns get an example file path once they're built.
   HTML views put `core.views.OwnedObjectMixin` first, so another user's object is a 404 (example:
   `tests/testapp/views.py`). Forms extend `core.forms.OwnedModelForm(user=...)`, which limits every
   choice of an OwnedModel to the user's own rows (the mixin passes `user`). DRF views get an
-  `OwnedViewSetMixin` when DRF arrives with the charts task. `tests/test_cross_user_access.py` walks
+  `OwnedViewSetMixin` with the first DRF viewset over a model; the chart `APIView`s
+compute from `request.user` only and take no object ID. `tests/test_cross_user_access.py` walks
   every URL pattern: each needs a `CASES` entry (A opens it with 200; B's GET is 404/403, B's POST
   404/403/405; A's object unchanged) or an `EXEMPT_ROUTES`/`EXEMPT_INCLUDES` reason, so a new
   endpoint can't skip it. Unnamed routes fail too.
@@ -305,7 +323,7 @@ Planned patterns get an example file path once they're built.
   `alpine:init` listener is in place; example: `static/js/imports.js`). Pages work without JS
   where they can (the upload form falls back to one file). htmx runs with
   `allowEval: false` (meta tag in `base.html`). The CSRF token rides on every htmx request through
-  `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/`.
+  `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/` (see Charts).
 - **Vendored assets:** never edit `static/vendor/` by hand. Change a pin in
   `scripts/vendor_assets.sh` and re-run it: it verifies each npm tarball's sha512, copies the file
   (plus its source map if the file references one, or production collectstatic fails) and rewrites

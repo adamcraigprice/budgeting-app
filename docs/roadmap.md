@@ -26,7 +26,7 @@ and undo, categorize spending, set budgets and see basic charts. All data is enc
 - [x] Column-mapping screen for unrecognized CSV layouts, saved per header signature
 - [x] Import intelligence: basic merchant normalization (e-transfers become "E-transfer (sent/received)", never a plaintext name), rules + learned categories, low-confidence flags, duplicates across overlapping statements and accounts (a file already imported to any account is flagged by its SHA-256), automatic transfer matching
 - [x] Budgets: per-category budgets (daily/weekly/monthly), progress bars ("$180 of $250 dining this week"), daily/weekly/monthly views; CAD rows only until FX lands in Milestone 2
-- [ ] Basic charts dashboard: category donut, spending over time by category (line + stacked bar), income vs expenses; CAD rows only until FX lands in Milestone 2
+- [x] Basic charts dashboard: category donut, spending over time by category (line + stacked bar), income vs expenses; CAD rows only until FX lands in Milestone 2
 
 ## Milestone 2: Plaid (BYO keys, Sandbox) and net worth
 Goal: users connect their own Plaid keys, link accounts that stay in sync without a worker, and see

@@ -600,3 +600,21 @@ keep one commit per task, like the earlier merged PRs, and need no force-push.
 Alternatives: squash merges; merging only at /ship; one long-lived branch with PRs merged by hand.
 Note: there is no GitHub CI, so the local gate is the only check. Once Vercel deploys from main
 (Milestone 6), merging means deploying without /ship's review, so revisit this then.
+
+## 2026-10-24: Charts dashboard details (refines "Blind-index key and security foundation details")
+Decision: The dashboard replaces the home page at `/`. It shows one month (this month by default,
+with previous/next) as a donut of spending by top-level category, plus monthly spending by
+category (line or stacked bar, with a toggle) and income vs expenses for the 12 months ending with
+that month. The over-time chart draws the top 8 categories and groups the rest as "Everything
+else", because "Other" is a default category. Spending is counted as on the budgets page (net
+expense rows, subcategories rolled into their parent, CAD only). A category with more refunds
+than spending in the month is left out of the donut. The numbers come from three read-only DRF
+`APIView`s under `/insights/api/` (session auth, `IsAuthenticated`, JSON renderer only, amounts
+as strings), and each chart has a server-rendered table under it. DRF 3.18.3 is pinned.
+`OwnedViewSetMixin` waits for the first DRF viewset over a model, since these aggregate views
+have no model queryset to scope.
+Why: Your approval of the plan. The browsable API's page would need inline scripts that the CSP
+blocks. Floats never hold money, and the tables keep the numbers readable without JS. An unused
+mixin would have no caller to test it against.
+Alternatives: a separate `/insights/` page next to a bare home page; embedding the JSON with
+`json_script` instead of API views; plain `JsonResponse` views without DRF; building the mixin now.
