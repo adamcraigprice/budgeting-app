@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Link an institution · Budget{% endblock %}
+
+{% block alpine_components %}
+  {# Plaid requires Link to load from its CDN; this page's CSP allows it (views.link_csp). #}
+  <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js" defer></script>
+  <script src="{% static 'js/plaid_link.js' %}" defer></script>
+{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'plaid_connections' %}">← Bank connections</a></p>
+      <h1>Link an institution</h1>
+      <p class="muted">With your {{ object }}. Plaid is read-only here: nothing can move money.</p>
+    </div>
+  </header>
+
+  <section class="card">
+    {% if object.status == "connected" %}
+      <div x-data="plaidLink">
+        <p>Plaid Link opens in a window over this page. Pick your bank, sign in there and choose the accounts to share. Your bank password goes to Plaid, never to this app.</p>
+        <ul>
+          <li>Transactions from up to the last 2 years, and investments where your bank offers them.</li>
+          <li>Each account appears under Accounts. You can rename it or change its type afterwards.</li>
+          {% if object.environment == "sandbox" %}<li>Sandbox banks take the username <code>user_good</code> and password <code>pass_good</code>.</li>{% else %}<li>Plaid's Trial plan allows 10 linked institutions, and disconnecting one doesn't free its place.</li>{% endif %}
+        </ul>
+        <form method="post" x-ref="form" class="form-actions">
+          {% csrf_token %}
+          <button type="button" class="primary" hidden x-ref="open" x-bind:disabled="busy" x-on:click="open">Open Plaid Link</button>
+          <span role="status" x-text="status"></span>
+        </form>
+        <p role="alert" x-text="error"></p>
+        <noscript><p>Linking needs JavaScript: Plaid Link runs in the browser.</p></noscript>
+      </div>
+    {% else %}
+      <p>These keys aren't connected, so they can't link an institution yet.</p>
+      <p><a class="button" href="{% url 'plaid_connections' %}">Back to Bank connections</a></p>
+    {% endif %}
+  </section>
+{% endblock %}

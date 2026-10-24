@@ -6,14 +6,19 @@ transaction as soon as Plaid answers: a revoke cut short by an outage resumes on
 """
 
 import hmac
+from dataclasses import dataclass
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils import timezone
 
+from apps.banking import services as banking_services
+from apps.banking.models import Account, Source
 from apps.core import services
 
-from . import client
-from .models import Environment, PlaidCredentials, PlaidItem, Status
+from . import client, mapping
+from .models import Environment, ItemStatus, PlaidCredentials, PlaidItem, Status
 
 UNREACHABLE = "Couldn't reach Plaid to check these keys. Nothing was saved; try again shortly."
 REJECTED = (
@@ -25,6 +30,13 @@ REVOKE_UNREACHABLE = (
     "Couldn't reach Plaid to disconnect your linked institutions. Nothing else changed; "
     "try again shortly."
 )
+NOT_CONNECTED = "These keys aren't connected. Check them again or replace them first."
+LINK_UNREACHABLE = "Couldn't reach Plaid. Nothing was linked; try again shortly."
+LINK_FAILED = "Plaid couldn't finish linking ({code}). Nothing was linked; try linking again."
+ACCOUNTS_UNREACHABLE = "Couldn't reach Plaid to load the accounts. Try again shortly."
+ACCOUNTS_FAILED = "Plaid couldn't load the accounts ({code}). Try again shortly."
+# Where the webhooks task's endpoint will live; Plaid is told about it when linking.
+WEBHOOK_PATH = "/plaid/webhook/"
 DISCONNECT_NEEDED = (
     "This is a different client ID, so your linked institutions will be disconnected. "
     "Tick the box to confirm."
@@ -94,19 +106,129 @@ def revoke_items(actor, credentials):
     """Revokes each item at Plaid with the credentials that made it, then deletes it here. When
     Plaid refuses (the item is already gone, or the keys were revoked in the dashboard) there is
     nothing left to revoke from here, so the item is deleted and the audit says why. When Plaid
-    can't be reached, stops with a ValidationError; items already done stay done."""
+    can't be reached, stops with a ValidationError; items already done stay done. Their accounts
+    stay, unlinked."""
     services.check_can_write(actor, credentials.user)
     for item in PlaidItem.objects.filter(credentials=credentials):
-        try:
-            client.remove_item(credentials, item.access_token)
-        except client.Unreachable:
-            raise ValidationError(REVOKE_UNREACHABLE) from None
-        except client.PlaidError as error:
-            # Deleted, not revoked: the event names Plaid's error code.
-            changes = {"plaid_error": {"old": None, "new": error.code}}
-            services.delete(actor, item, changes=changes)
-        else:
-            services.delete(actor, item, action="revoke")
+        revoke_item(actor, item)
+
+
+def revoke_item(actor, item):
+    """Revokes one item (see revoke_items)."""
+    services.check_can_write(actor, item.user)
+    try:
+        client.remove_item(item.credentials, item.access_token)
+    except client.Unreachable:
+        raise ValidationError(REVOKE_UNREACHABLE) from None
+    except client.PlaidError as error:
+        # Deleted, not revoked: the event names Plaid's error code.
+        changes = {"plaid_error": {"old": None, "new": error.code}}
+        services.delete(actor, item, changes=changes)
+    else:
+        services.delete(actor, item, action="revoke")
+
+
+def link_token(actor, credentials):
+    """A link token for Plaid Link with these keys, telling Plaid our webhook URL when the app
+    has a public https address (ngrok in dev, production)."""
+    services.check_can_write(actor, credentials.user)
+    _require_connected(credentials)
+    try:
+        return client.create_link_token(credentials, str(credentials.user_id), webhook_url())
+    except client.Unreachable:
+        raise ValidationError(LINK_UNREACHABLE) from None
+    except client.PlaidError as error:
+        raise ValidationError(LINK_FAILED.format(code=error.code)) from None
+
+
+def webhook_url():
+    base = settings.APP_BASE_URL.rstrip("/")
+    return base + WEBHOOK_PATH if base.startswith("https://") else ""
+
+
+@dataclass
+class LinkResult:
+    item: PlaidItem
+    created: int = 0
+    skipped: int = 0
+    # Set when the item was saved but its accounts couldn't be loaded yet.
+    error: str = ""
+
+
+def link_item(actor, credentials, public_token):
+    """Exchanges Link's public token and saves the item at once, in its own transaction: from
+    here Plaid counts it (the Trial plan allows 10), so a later failure mustn't lose the token.
+    Then loads its accounts; if that fails, the item is kept and `error` says so."""
+    services.check_can_write(actor, credentials.user)
+    _require_connected(credentials)
+    try:
+        linked = client.exchange_public_token(credentials, public_token)
+    except client.Unreachable:
+        raise ValidationError(LINK_UNREACHABLE) from None
+    except client.PlaidError as error:
+        raise ValidationError(LINK_FAILED.format(code=error.code)) from None
+    item = services.create(
+        actor,
+        PlaidItem,
+        user=credentials.user,
+        credentials=credentials,
+        item_id=linked.item_id,
+        access_token=linked.access_token,
+        status=ItemStatus.OK,
+    )
+    try:
+        created, skipped = refresh_accounts(actor, item)
+    except ValidationError as error:
+        return LinkResult(item, error=" ".join(error.messages))
+    return LinkResult(item, created, skipped)
+
+
+def refresh_accounts(actor, item):
+    """Loads the item's institution and accounts from Plaid and creates an Account for each
+    one not yet mapped (accounts already mapped are left as the user edited them). Accounts in
+    a currency other than CAD or USD are skipped. Returns (created, skipped)."""
+    services.check_can_write(actor, item.user)
+    try:
+        info, accounts = client.get_accounts(item.credentials, item.access_token)
+    except client.Unreachable:
+        raise ValidationError(ACCOUNTS_UNREACHABLE) from None
+    except client.PlaidError as error:
+        raise ValidationError(ACCOUNTS_FAILED.format(code=error.code)) from None
+    created = skipped = 0
+    with transaction.atomic():
+        services.update(
+            actor,
+            item,
+            institution_id=info.institution_id,
+            institution_name=mapping.clean_text(info.institution_name)[:100],
+            products=info.products,
+            consent_expires_at=info.consent_expires_at,
+        )
+        mapped = set(
+            Account.objects.filter(plaid_item=item).values_list("plaid_account_id", flat=True)
+        )
+        for account in accounts:
+            if account.account_id in mapped:
+                continue
+            fields = mapping.account_fields(account, item.institution_name)
+            if fields is None:
+                skipped += 1
+                continue
+            banking_services.create_account(
+                actor,
+                user=item.user,
+                source=Source.PLAID,
+                plaid_item=item,
+                plaid_account_id=account.account_id,
+                **fields,
+            )
+            created += 1
+    return created, skipped
+
+
+def _require_connected(credentials):
+    if credentials.status != Status.CONNECTED:
+        raise ValidationError(NOT_CONNECTED)
 
 
 def _validate(environment, client_id, secret):

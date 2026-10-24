@@ -317,3 +317,22 @@ Files: apps/plaid_sync/ (models, client, services, forms, views, urls, migration
 tests), templates/plaid_sync/, apps/core/services.py, apps/core/navigation.py, config/,
 requirements.txt, conftest.py, tests/test_no_global_keys.py, tests/test_cross_user_access.py
 Next: Plaid Link flow (Milestone 2 task 3).
+
+## 2026-10-24: Plaid Link flow
+Changed: A Link page per set of connected keys opens Plaid Link (Transactions, optional
+Investments, CA, 730 days, webhook URL when the app is on https), exchanges the public token and
+saves the item before loading its accounts, so a failure can't lose it ("Load accounts" retries).
+Each CAD or USD account becomes an Account mapped from Plaid's type and subtype, with identifiers
+stripped and only a 4-digit mask kept. Bank connections lists institutions and their accounts,
+with Disconnect per institution; disconnecting or deleting keys keeps the accounts and history,
+unlinked. cdn.plaid.com is allowed on the Link page only. Plaid accounts can't change currency.
+Real Sandbox, through the app's client: link token, exchange, 14 accounts mapped, refresh adds
+none, revoke keeps the accounts. Wealthsimple (Canada) is on Plaid (logged). 874 tests pass, ruff
+clean, preflight OK. Chromium: the pages in light, dark and mobile with no CSP violations or page
+errors. This environment's network policy blocks cdn.plaid.com, so a stub stood in for Plaid's
+widget and handed our JS a real Sandbox public token; the real Link UI is still untested.
+Files: apps/plaid_sync/ (models, client, mapping, services, views, urls, migration 0002, tests),
+apps/banking/ (models, forms, services, migration 0002, tests), templates/plaid_sync/,
+templates/banking/, static/js/plaid_link.js, static/css/app.css, tests/test_cross_user_access.py
+Next: Transactions sync (Milestone 2 task 4). Try one real Link run locally, or add cdn.plaid.com
+to the cloud environment's allowed domains. Linking the same bank twice makes duplicate accounts.

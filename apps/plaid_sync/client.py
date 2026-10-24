@@ -4,22 +4,65 @@ global key, and nothing here reads one from settings or the environment. Tests r
 
 import json
 import urllib.request
+from dataclasses import dataclass
 
 import plaid
 import urllib3
 from plaid.api import plaid_api
+from plaid.model.accounts_get_request import AccountsGetRequest
 from plaid.model.country_code import CountryCode
 from plaid.model.institutions_get_request import InstitutionsGetRequest
+from plaid.model.item_public_token_exchange_request import ItemPublicTokenExchangeRequest
 from plaid.model.item_remove_request import ItemRemoveRequest
+from plaid.model.link_token_create_request import LinkTokenCreateRequest
+from plaid.model.link_token_create_request_user import LinkTokenCreateRequestUser
+from plaid.model.link_token_transactions import LinkTokenTransactions
+from plaid.model.products import Products
 
 from .models import Environment, Status
 
 TIMEOUT_SECONDS = 10
 
+CLIENT_NAME = "Budget"
+COUNTRY_CODES = ["CA"]
+# Plaid's default is 90 days and can't be extended without linking again.
+DAYS_REQUESTED = 730
+PRODUCTS = ["transactions"]
+# Added where the institution supports it; Link doesn't fail where it doesn't.
+OPTIONAL_PRODUCTS = ["investments"]
+
 HOSTS = {
     Environment.SANDBOX: plaid.Environment.Sandbox,
     Environment.PRODUCTION: plaid.Environment.Production,
 }
+
+
+@dataclass(frozen=True)
+class LinkedItem:
+    item_id: str
+    access_token: str
+
+
+@dataclass(frozen=True)
+class ItemInfo:
+    institution_id: str
+    institution_name: str
+    products: list
+    consent_expires_at: object  # an aware datetime, or None
+
+
+@dataclass(frozen=True)
+class PlaidAccount:
+    """The parts of a Plaid account the app keeps. Plaid's balances arrive with the balances
+    task; `mask` is at most the last 4 characters of the number."""
+
+    account_id: str
+    name: str
+    official_name: str
+    mask: str
+    type: str
+    subtype: str
+    currency: str
 
 
 class Unreachable(Exception):
@@ -91,3 +134,66 @@ def remove_item(credentials, access_token):
         access_token=access_token,
     )
     _call(credentials.environment, "item_remove", request)
+
+
+def create_link_token(credentials, client_user_id, webhook=""):
+    """A link token for Plaid Link, made with the owner's keys. `client_user_id` is our user's
+    UUID, never an email or name."""
+    fields = {}
+    if webhook:
+        fields["webhook"] = webhook
+    request = LinkTokenCreateRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        client_name=CLIENT_NAME,
+        language="en",
+        country_codes=[CountryCode(code) for code in COUNTRY_CODES],
+        user=LinkTokenCreateRequestUser(client_user_id=client_user_id),
+        products=[Products(product) for product in PRODUCTS],
+        optional_products=[Products(product) for product in OPTIONAL_PRODUCTS],
+        transactions=LinkTokenTransactions(days_requested=DAYS_REQUESTED),
+        **fields,
+    )
+    return _call(credentials.environment, "link_token_create", request)["link_token"]
+
+
+def exchange_public_token(credentials, public_token):
+    """Swaps Link's one-time public token for the item's access token."""
+    request = ItemPublicTokenExchangeRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        public_token=public_token,
+    )
+    response = _call(credentials.environment, "item_public_token_exchange", request)
+    return LinkedItem(item_id=response["item_id"], access_token=response["access_token"])
+
+
+def get_accounts(credentials, access_token):
+    """The item's institution, products and consent expiry, and its accounts, from
+    /accounts/get. Returns (ItemInfo, [PlaidAccount])."""
+    request = AccountsGetRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        access_token=access_token,
+    )
+    response = _call(credentials.environment, "accounts_get", request).to_dict()
+    item = response["item"]
+    info = ItemInfo(
+        institution_id=item.get("institution_id") or "",
+        institution_name=item.get("institution_name") or "",
+        products=sorted(str(product) for product in item.get("products") or []),
+        consent_expires_at=item.get("consent_expiration_time"),
+    )
+    accounts = [
+        PlaidAccount(
+            account_id=account["account_id"],
+            name=account.get("name") or "",
+            official_name=account.get("official_name") or "",
+            mask=account.get("mask") or "",
+            type=str(account.get("type") or ""),
+            subtype=str(account.get("subtype") or ""),
+            currency=(account.get("balances") or {}).get("iso_currency_code") or "",
+        )
+        for account in response["accounts"]
+    ]
+    return info, accounts

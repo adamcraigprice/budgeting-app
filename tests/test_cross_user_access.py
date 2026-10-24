@@ -134,6 +134,19 @@ def make_plaid_credentials(owner):
     )
 
 
+def make_plaid_item(owner):
+    from apps.plaid_sync.models import PlaidItem
+
+    credentials = make_plaid_credentials(owner)
+    return PlaidItem.objects.create(
+        user=owner,
+        credentials=credentials,
+        item_id=f"item-{credentials.pk}",
+        access_token="access-sandbox-owner",
+        institution_name="Owner's bank",
+    )
+
+
 PLAID_KEYS_POST = {
     "client_id": "bbbbbbbbbbbbbbbbbbbb5678",
     "secret": "ttttttttttttttttttttttttttwxyz",
@@ -176,6 +189,12 @@ CASES: dict[str, Case] = {
     "plaid_credentials_replace": Case(make_plaid_credentials, post_data=PLAID_KEYS_POST),
     "plaid_credentials_check": Case(make_plaid_credentials),
     "plaid_credentials_delete": Case(make_plaid_credentials),
+    # plaid_sync/tests/test_link_views.py also checks B's token and exchange steps reach no Plaid.
+    "plaid_link": Case(
+        make_plaid_credentials, post_data={"step": "exchange", "public_token": "public-x"}
+    ),
+    "plaid_item_refresh": Case(make_plaid_item),
+    "plaid_item_disconnect": Case(make_plaid_item),
 }
 
 # Routes with no owned object in the URL, and why.
