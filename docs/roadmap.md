@@ -15,7 +15,7 @@ Goal: what's usable when this milestone is done.
 Goal: I can log in with 2FA, add my accounts manually, import BMO/CIBC/Wealthsimple CSVs with review
 and undo, categorize spending, set budgets and see basic charts. All data is encrypted and user-scoped.
 - [x] Preflight gate: scripts/preflight.sh (PASS/FAIL/SKIP per check, non-zero on FAIL, never echoes secrets) + committed .env.example
-- [ ] Project skeleton: pinned requirements, config/settings split via django-environ, dj-database-url, WhiteNoise, custom User (UUID, email) before the first migration, base template with vendored HTMX/Alpine/Chart.js, pytest + ruff, smoke test
+- [x] Project skeleton: pinned requirements, config/settings split via django-environ, dj-database-url, WhiteNoise, custom User (UUID, email) before the first migration, base template with vendored HTMX/Alpine/Chart.js, pytest + ruff, smoke test
 - [ ] Auth: allauth email login, invite-only signup (a `create_invite` command makes the first invite), TOTP 2FA + recovery codes, django-axes (it lists Django up to 6.0: test it on 6.1, else use allauth's login rate limits), idle session timeout, admin limited to users and invites (with a test), production HTTPS/cookie/HSTS/CSP settings
 - [ ] Security foundation: encrypted field + blind index + key rotation command, OwnedModel and scoped view mixins, AuditEvent + services pattern, cross-user access test that covers every URL
 - [ ] Manual accounts: Account (all types, CAD/USD) and BalanceSnapshot, create/edit/archive, manual balance updates

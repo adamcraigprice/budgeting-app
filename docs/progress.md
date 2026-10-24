@@ -37,3 +37,16 @@ Files: scripts/preflight.sh, scripts/setup_venv.sh, tests/test_preflight.py, .en
 requirements-dev.txt, .claude/settings.json, CLAUDE.md
 Next: Project skeleton (Milestone 1 task 2). Remove PLAID_USERNAME, PLAID_USERPASSWORD and
 GROQ_CLIENT_ID from the cloud environment if the app doesn't need them.
+
+## 2026-10-23: Project skeleton
+Changed: Pinned runtime requirements (Django 6.1.2, django-environ, dj-database-url, WhiteNoise,
+django-htmx, psycopg) and pytest-django. Settings split into base/local/production/test, custom
+User (UUID, lowercase unique email, no username) in the first migration, base template with htmx
+2.0.11, Alpine CSP 3.17.4 and Chart.js 4.5.1 vendored from npm by a new script, pytest + ruff
+config in pyproject.toml. Production collectstatic was failing on Chart.js's missing source map,
+now vendored and covered by a test. 30 tests pass, preflight's Django checks pass, the home page
+loads all three libraries in Chromium with no console errors.
+Files: requirements.txt, pyproject.toml, manage.py, config/, apps/users/, apps/core/,
+templates/, static/vendor/, scripts/vendor_assets.sh, tests/test_smoke.py
+Next: Auth (Milestone 1 task 3): allauth, invites, TOTP, axes on Django 6.1, idle timeout, admin
+limited to users and invites, production HTTPS/cookie/HSTS/CSP settings.

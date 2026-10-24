@@ -1,15 +1,17 @@
 # Architecture
 
 <!-- How the app is built right now. Keep it current: update sections in place when things change. -->
-Status: planned design. Built so far: preflight gate and venv setup (scripts/). Update each section
+Status: planned design. Built so far: preflight gate and venv setup (scripts/), project skeleton
+(settings split, custom User, base template, vendored frontend, pytest + ruff). Update each section
 as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
 - Language: Python 3.13 (`.python-version`; Vercel supports 3.12-3.14, Django 6.1 needs 3.12+)
 - Web: Django 6.1 + Django REST Framework (JSON endpoints for charts and webhooks)
-- Frontend: server-rendered templates + HTMX + Alpine.js, Chart.js for graphs, all vendored into
-  `static/vendor/` at pinned versions (no CDNs). Django's built-in CSP.
+- Frontend: server-rendered templates + HTMX 2 + Alpine.js (CSP build, `@alpinejs/csp`), Chart.js
+  for graphs, all vendored into `static/vendor/` at pinned versions (no CDNs) by
+  `scripts/vendor_assets.sh`. Django's built-in CSP.
 - Auth: django-allauth (email login, invite-only signup) + allauth MFA (TOTP + recovery codes),
   django-axes for login throttling
 - Database: SQLite locally and in cloud sessions. Neon Postgres (free) in production, selected by
@@ -22,7 +24,7 @@ as roadmap tasks land.
 - Statements: per-bank CSV parsers + pdfplumber, in memory only
 - AI: provider-agnostic gateway. Groq (default) and Cloudflare Workers AI through the `openai` SDK's
   OpenAI-compatible API; Anthropic (optional, paid) through the official `anthropic` SDK.
-- Tests and lint: pytest + pytest-django, ruff
+- Tests and lint: pytest + pytest-django, ruff (both configured in `pyproject.toml`)
 - Dependencies: pinned in `requirements.txt` (runtime, installed by Vercel) and
   `requirements-dev.txt` (tests and lint)
 
@@ -49,7 +51,10 @@ templates/         base layout + per-app templates; HTMX partials in templates/<
 static/vendor/     pinned htmx, alpine, chart.js
 tests/             cross-cutting tests: cross-user access matrix, LLM leak tests, import guards
                    (app-level tests live in apps/<app>/tests/)
-scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, installs requirements)
+scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, installs requirements),
+                   vendor_assets.sh (pins and vendors htmx/Alpine/Chart.js from npm)
+manage.py          defaults to config.settings.local
+pyproject.toml     pytest and ruff settings
 docs/              project memory
 vercel.json        routes, daily cron, function settings (Milestone 6)
 ```
@@ -63,7 +68,8 @@ out. Every amount carries a currency code (CAD or USD).
 - **core**: `AuditEvent` (user, actor_type user|ai|system, action, object type and id, changed
   field names with non-sensitive old/new values, proposal FK). `ExchangeRate` (date, USD to CAD
   rate, source "boc"; global, not user-owned).
-- **users**: `User` (custom: UUID, unique email, no username). `UserSettings` (timezone
+- **users**: `User` (built: custom, UUID primary key, unique email stored lowercase, no username;
+  `apps/users/models.py`). `UserSettings` (timezone
   America/Toronto, week start Monday, term_mode, ai_enabled default false, AI provider and per-task
   model overrides, AI monthly token cap, last check-in and summary dates). `Invite` (hashed code,
   expiry, used_by).
@@ -162,9 +168,17 @@ Planned patterns get an example file path once they're built.
   transactions count toward them at the transaction-date rate (until the FX task lands, budgets and
   charts count CAD rows only). USD balances and holdings are shown in USD plus a CAD equivalent, and
   totals are CAD. Registered contributions convert at the contribution-date rate.
-- **Frontend:** full pages extend `templates/base.html`; interactive parts are HTMX partials
-  (`request.htmx` from django-htmx) and Alpine handles small client state. Charts fetch JSON from DRF
-  endpoints in `apps/insights/`.
+- **Frontend:** full pages extend `templates/base.html` (example: `templates/core/home.html`);
+  interactive parts are HTMX partials (`request.htmx` from django-htmx) and Alpine handles small
+  client state. Alpine is the CSP build, so attributes hold only simple expressions and any logic
+  lives in components registered with `Alpine.data(...)` in our own static JS. htmx runs with
+  `allowEval: false` (meta tag in `base.html`). The CSRF token rides on every htmx request through
+  `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/`.
+- **Vendored assets:** never edit `static/vendor/` by hand. Change a pin in
+  `scripts/vendor_assets.sh` and re-run it: it verifies each npm tarball's sha512, copies the file
+  (plus its source map if the file references one, or production collectstatic fails) and rewrites
+  `static/vendor/VERSIONS.md` with each file's SHA-256. `tests/test_smoke.py` runs collectstatic
+  with the production manifest storage.
 - **Serverless work (no workers):** anything slow runs inside a request with a
   `core.timebudget.TimeBudget` (well under Vercel's 300s), and must be idempotent and resumable
   (Plaid cursors, batch statuses, `due` dates). Triggers: user actions, an HTMX request fired on
@@ -210,11 +224,16 @@ Planned patterns get an example file path once they're built.
   AI category and merchant-name suggestions follow the same rule: they apply only when the user
   accepts them, on the import review or one at a time or all at once for saved rows.
 - **Settings and secrets:** `config/settings/{base,local,production,test}.py`, with values only
-  from the environment. Dev-only Plaid and LLM keys in `.env` are read only by
+  from the environment. `base.py` reads `.env` if present (real environment variables win) and
+  requires `DJANGO_SECRET_KEY` and `DATABASE_URL`; `production.py` forces DEBUG off and requires
+  `DJANGO_ALLOWED_HOSTS`; `test.py` sets a throwaway secret and in-memory SQLite, so tests need no
+  keys. `config/wsgi.py` defaults to production settings, `manage.py` to local. Email uses Django
+  6.1's `MAILERS` setting (console for now; `EMAIL_BACKEND` is deprecated). Dev-only Plaid and LLM keys in `.env` are read only by
   `scripts/preflight.sh` and the `seed_dev_credentials` command (refuses to run unless DEBUG), which
   stores them as the dev user's own encrypted keys. The AI eval (DEBUG only) runs through the
   gateway as that user. A test fails if any other code or settings read those variables.
-- **Testing:** pytest-django. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
+- **Testing:** pytest-django (`pyproject.toml` points it at `config.settings.test`; app tests live
+  in `apps/<app>/tests/`, e.g. `apps/users/tests/test_models.py`). Ruff skips generated migrations. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
   client modules that tests replace with fakes, so no test touches the network except the opt-in
   AI eval. Fixtures are realistic fake statements and Plaid payloads with no real data.
 

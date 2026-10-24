@@ -11,3 +11,6 @@ db.sqlite3
 # Catch every env-file variant (.envrc, .env_local...), but keep the example committable
 .env*
 !.env.example
+
+# Django
+staticfiles/

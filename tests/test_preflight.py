@@ -68,10 +68,7 @@ def test_environment_variables_without_env_file_pass(repo):
 def test_missing_required_variable_fails(repo):
     result = run(repo, base_env(DJANGO_SECRET_KEY=None))
     assert result.returncode == 1
-    assert (
-        "FAIL  .env absent and not set in the environment: DJANGO_SECRET_KEY"
-        in result.stdout
-    )
+    assert "FAIL  .env absent and not set in the environment: DJANGO_SECRET_KEY" in result.stdout
     assert "FAIL  DJANGO_SECRET_KEY is not set" in result.stdout
 
 
@@ -79,10 +76,7 @@ def test_invalid_fernet_key_fails_without_printing_it(repo):
     bad = "not-a-fernet-key"
     result = run(repo, base_env(FIELD_ENCRYPTION_KEY=f"{fernet_key()},{bad}"))
     assert result.returncode == 1
-    assert (
-        "FAIL  FIELD_ENCRYPTION_KEY: key 2 of 2 is not a valid Fernet key"
-        in result.stdout
-    )
+    assert "FAIL  FIELD_ENCRYPTION_KEY: key 2 of 2 is not a valid Fernet key" in result.stdout
     assert bad not in result.stdout + result.stderr
 
 
