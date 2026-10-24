@@ -361,3 +361,21 @@ templates/ (plaid_sync, insights dashboard, transactions), tests/test_cross_user
 Next: Balances and investments (Milestone 2 task 5). Seen in Sandbox: merchant names from
 descriptions keep phone numbers (Milestone 3 cleanup v2), and payments into loan or credit
 accounts count as income until transfer dedupe/matching covers them.
+
+## 2026-10-24: Balances and investments
+Changed: Every sync (and Load accounts) records today's balance per Plaid account from Plaid's
+cached /accounts/get balances (current; available for cash accounts without one). Items with
+Investments also get today's holdings snapshot (Security, HoldingSnapshot) and investment
+transactions (InvestmentTransaction: buys, sells, cash, fees; contributions or deposits into a
+TFSA, FHSA or RRSP flagged) from a 730-day range, then a week's overlap; a range cut short
+repeats. Investment accounts show holdings with totals per currency, recent activity and
+contributions this year; balances show their source. Real Sandbox (Tartan-Dominion): 14
+balances, 13 holdings in 2 accounts, 1,170 investment rows with the right signs, 146
+contributions flagged; a re-sync added nothing. 998 tests pass, ruff clean, preflight OK.
+Chromium: TFSA, RRSP and chequing pages in light and dark/mobile, no CSP violations or page errors.
+Files: apps/banking/ (models, services, views, migration 0003, tests), apps/plaid_sync/
+(client, balances, investments, sync, services, migration 0004, tests),
+templates/banking/account_detail.html, static/css/app.css
+Next: Webhooks + Plaid cron job (Milestone 2 task 6). Seen in Sandbox: a CAD RRSP holding USD
+securities, so its contributions total is in USD; totals in CAD wait for FX. Plaid "cancel"
+rows aren't netted against what they cancel yet.

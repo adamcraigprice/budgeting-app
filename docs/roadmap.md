@@ -35,7 +35,7 @@ net worth in CAD (USD converted), including over time.
 - [x] BYO Plaid credentials: Connect Plaid page, validate on save via /institutions/get (connected/invalid/sandbox-only), encrypted, last 4 only, rotate (a new secret keeps items; another client_id revokes the old items first) and delete (revokes items), dev seeding command, guard test that no app code or settings read PLAID_* variables (needs your Plaid Sandbox keys in .env, dev only)
 - [x] Plaid Link flow: link token (Transactions, optional Investments, CA, 730 days, webhook URL), token exchange, PlaidItem, accounts mapped to our types and currencies, check whether Wealthsimple is offered (/institutions/search, CA)
 - [x] Transactions sync: resumable cursor sync within a time budget, pending to posted, removals, Plaid category mapping, the same identifier stripping, merchant cleanup, rules and transfer matching as imports before saving, "Sync now" button, sync-if-stale (>24h) after login via HTMX
-- [ ] Balances and investments: balance snapshots, holdings snapshot + securities, investment transactions and contributions
+- [x] Balances and investments: balance snapshots, holdings snapshot + securities, investment transactions and contributions
 - [ ] Webhooks + Plaid cron job: verified Plaid webhooks (ES256 JWT, key by kid, iat, body hash), Plaid sync registered as a /cron/daily/ job within its time budget; ngrok dev notes
 - [ ] Reconnect banner: item error and consent-expiry states, Link update mode (never remove-and-relink)
 - [ ] Dedupe Plaid vs imported transactions (account, date window, amount, merchant similarity), with tests on overlapping fixtures

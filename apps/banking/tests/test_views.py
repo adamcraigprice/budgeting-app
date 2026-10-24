@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.banking import services
 from apps.banking.models import Account, BalanceSnapshot
@@ -154,3 +155,109 @@ def test_another_user_cannot_add_a_balance(client, bob, account):
     url = reverse("balance_create", args=[account.pk])
     assert client.post(url, {"date": "2026-10-02", "balance": "1"}).status_code == 404
     assert account.balances.count() == 1
+
+
+@pytest.fixture
+def tfsa(alice):
+    return services.create_account(Actor.for_user(alice), name="TFSA", type="tfsa")
+
+
+def add_security(user, plaid_security_id, ticker):
+    return services.save_security(
+        Actor.system(), user, plaid_security_id, name=f"{ticker} fund", ticker=ticker, type="etf"
+    )
+
+
+def test_investment_account_shows_its_latest_holdings(client, alice, tfsa):
+    vfv = add_security(alice, "sec-1", "VFV.TO")
+    xeqt = add_security(alice, "sec-2", "XEQT.TO")
+    actor = Actor.system()
+
+    def holding(security, value, currency="CAD"):
+        return {
+            "security": security,
+            "quantity": Decimal("2.5"),
+            "price": Decimal("10.125"),
+            "value": Decimal(value),
+            "currency": currency,
+        }
+
+    services.replace_holdings(actor, tfsa, date(2026, 10, 1), [holding(xeqt, "999")])
+    services.replace_holdings(
+        actor,
+        tfsa,
+        date(2026, 10, 2),
+        [
+            holding(vfv, "100.10"),
+            holding(xeqt, "50.05"),
+            holding(add_security(alice, "s3", "SPY"), 20, "USD"),
+        ],
+    )
+    client.force_login(alice)
+    response = client.get(reverse("account_detail", args=[tfsa.pk]))
+    holdings = list(response.context["holdings"])
+    assert [row.security.ticker for row in holdings] == ["VFV.TO", "XEQT.TO", "SPY"]
+    assert response.context["holdings_date"] == date(2026, 10, 2)
+    assert response.context["holdings_totals"] == [
+        ("CAD", Decimal("150.15")),
+        ("USD", Decimal("20.00")),
+    ]
+    page = response.content.decode()
+    assert "150.15 CAD" in page and "2.5" in page and "10.125" in page
+    assert "999" not in page
+
+
+def test_contributions_this_year_and_recent_activity(client, alice, tfsa):
+    actor = Actor.system()
+    today = timezone.localdate()
+    services.save_investment_transaction(
+        actor,
+        tfsa,
+        "inv-1",
+        date=today,
+        type="cash",
+        subtype="contribution",
+        amount=Decimal(500),
+        is_contribution=True,
+        description="Contribution",
+    )
+    services.save_investment_transaction(
+        actor,
+        tfsa,
+        "inv-2",
+        date=today.replace(year=today.year - 1),
+        type="cash",
+        subtype="contribution",
+        amount=Decimal(300),
+        is_contribution=True,
+    )
+    services.save_investment_transaction(
+        actor,
+        tfsa,
+        "inv-3",
+        date=today,
+        type="buy",
+        amount=Decimal("-450.00"),
+        quantity=Decimal(3),
+        security=add_security(alice, "sec-1", "VFV.TO"),
+    )
+    client.force_login(alice)
+    response = client.get(reverse("account_detail", args=[tfsa.pk]))
+    assert response.context["contributions"] == [("CAD", Decimal(500))]
+    assert len(response.context["investment_transactions"]) == 3
+    page = response.content.decode()
+    assert f"Contributions in {today.year}" in page
+    assert "Contribution</span>" in page and "VFV.TO" in page
+
+
+def test_cash_accounts_show_no_investment_sections(client, alice, account):
+    client.force_login(alice)
+    page = client.get(reverse("account_detail", args=[account.pk])).content.decode()
+    assert "Holdings" not in page and "Investment activity" not in page
+
+
+def test_plaid_balances_are_labelled(client, alice, account):
+    services.record_balance(Actor.system(), account, date(2026, 10, 2), Decimal(5), "plaid")
+    client.force_login(alice)
+    page = client.get(reverse("account_detail", args=[account.pk])).content.decode()
+    assert '<span class="badge">Plaid</span>' in page

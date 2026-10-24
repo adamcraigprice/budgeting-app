@@ -6,6 +6,10 @@ import plaid
 import pytest
 import urllib3
 from plaid.model.accounts_get_response import AccountsGetResponse
+from plaid.model.investments_holdings_get_response import InvestmentsHoldingsGetResponse
+from plaid.model.investments_transactions_get_response import (
+    InvestmentsTransactionsGetResponse,
+)
 from plaid.model.transactions_sync_response import TransactionsSyncResponse
 
 from apps.plaid_sync import client
@@ -44,6 +48,12 @@ class FakeApi:
 
     def transactions_sync(self, request, **kwargs):
         return self._answer("transactions_sync", request, **kwargs)
+
+    def investments_holdings_get(self, request, **kwargs):
+        return self._answer("investments_holdings_get", request, **kwargs)
+
+    def investments_transactions_get(self, request, **kwargs):
+        return self._answer("investments_transactions_get", request, **kwargs)
 
 
 class RawAnswer:
@@ -257,8 +267,14 @@ def test_exchange_refused(api):
     assert raised.value.code == "INVALID_PUBLIC_TOKEN"
 
 
-def test_get_accounts_reads_plaids_answer(api):
-    api.result = plaid_response(AccountsGetResponse, ACCOUNTS_ANSWER)
+def test_accounts_answer_is_a_complete_plaid_answer():
+    plaid_response(AccountsGetResponse, ACCOUNTS_ANSWER)
+
+
+def test_get_accounts_reads_plaids_answer_with_decimal_balances(api):
+    answer = json.loads(json.dumps(ACCOUNTS_ANSWER))
+    answer["accounts"][0]["balances"]["current"] = 0.1 + 0.2
+    api.result = RawAnswer(answer)
     info, accounts = client.get_accounts(sandbox_credentials(), "access-sandbox-1")
     assert info == client.ItemInfo(
         institution_id="ins_43",
@@ -275,6 +291,8 @@ def test_get_accounts_reads_plaids_answer(api):
             type="depository",
             subtype="checking",
             currency="CAD",
+            current=Decimal("0.30000000000000004"),
+            available=Decimal(100),
         ),
         client.PlaidAccount(
             account_id="acc-2",
@@ -284,11 +302,263 @@ def test_get_accounts_reads_plaids_answer(api):
             type="investment",
             subtype="",
             currency="",
+            current=Decimal(5),
+            available=None,
         ),
     ]
-    name, request, _ = api.calls[0]
+    assert isinstance(accounts[0].current, Decimal)
+    name, request, kwargs = api.calls[0]
     assert name == "accounts_get"
+    assert (request.client_id, request.secret) == (CLIENT_ID, SECRET)
     assert request.access_token == "access-sandbox-1"
+    assert kwargs["_request_timeout"] == client.TIMEOUT_SECONDS
+    assert kwargs["_preload_content"] is False
+
+
+def test_get_accounts_without_a_consent_expiry(api):
+    answer = json.loads(json.dumps(ACCOUNTS_ANSWER))
+    answer["item"]["consent_expiration_time"] = None
+    api.result = RawAnswer(answer)
+    info, _ = client.get_accounts(sandbox_credentials(), "access-sandbox-1")
+    assert info.consent_expires_at is None
+
+
+def plaid_security_answer(security_id, **fields):
+    """A complete Plaid security."""
+    values = {
+        "security_id": security_id,
+        "isin": "CA9229083032",
+        "cusip": "922908303",
+        "sedol": "BH4HKS3",
+        "institution_security_id": None,
+        "institution_id": None,
+        "proxy_security_id": None,
+        "name": "Vanguard S&P 500 Index ETF",
+        "ticker_symbol": "VFV.TO",
+        "is_cash_equivalent": False,
+        "type": "etf",
+        "subtype": "etf",
+        "close_price": 150.25,
+        "close_price_as_of": "2026-10-23",
+        "update_datetime": None,
+        "iso_currency_code": "CAD",
+        "unofficial_currency_code": None,
+        "market_identifier_code": "XTSE",
+        "sector": None,
+        "industry": None,
+        "cfi_code": None,
+        "figi": None,
+        "option_contract": None,
+        "fixed_income": None,
+    }
+    return values | fields
+
+
+INVESTMENT_ACCOUNT = {
+    "account_id": "acc-tfsa",
+    "balances": {
+        "available": None,
+        "current": 1577.63,
+        "limit": None,
+        "iso_currency_code": "CAD",
+        "unofficial_currency_code": None,
+        "margin_loan_amount": None,
+    },
+    "mask": "4321",
+    "name": "TFSA",
+    "official_name": None,
+    "type": "investment",
+    "subtype": "tfsa",
+}
+
+HOLDINGS_ANSWER = {
+    "accounts": [INVESTMENT_ACCOUNT, INVESTMENT_ACCOUNT | {"account_id": "acc-empty"}],
+    "holdings": [
+        {
+            "account_id": "acc-tfsa",
+            "security_id": "sec-vfv",
+            "institution_price": 150.25,
+            "institution_price_as_of": "2026-10-23",
+            "institution_price_datetime": None,
+            "institution_value": 1577.625,
+            "cost_basis": 1400,
+            "quantity": 10.5,
+            "iso_currency_code": "CAD",
+            "unofficial_currency_code": None,
+            "vested_quantity": None,
+            "vested_value": None,
+        },
+        {
+            "account_id": "acc-tfsa",
+            "security_id": "sec-cash",
+            "institution_price": 1,
+            "institution_price_as_of": None,
+            "institution_price_datetime": None,
+            "institution_value": 12.5,
+            "cost_basis": None,
+            "quantity": 12.5,
+            "iso_currency_code": "CAD",
+            "unofficial_currency_code": None,
+            "vested_quantity": None,
+            "vested_value": None,
+        },
+    ],
+    "securities": [
+        plaid_security_answer("sec-vfv"),
+        plaid_security_answer(
+            "sec-cash",
+            isin=None,
+            cusip=None,
+            sedol=None,
+            name="Canadian Dollar",
+            ticker_symbol="CUR:CAD",
+            is_cash_equivalent=True,
+            type="cash",
+            subtype=None,
+        ),
+    ],
+    "item": ACCOUNTS_ANSWER["item"],
+    "request_id": "req-1",
+}
+
+
+def test_holdings_answer_is_a_complete_plaid_answer():
+    plaid_response(InvestmentsHoldingsGetResponse, HOLDINGS_ANSWER)
+
+
+def test_get_holdings_keeps_only_what_the_app_needs_with_decimals(api):
+    api.result = RawAnswer(HOLDINGS_ANSWER)
+    answer = client.get_holdings(sandbox_credentials(), "access-sandbox-1")
+    assert answer.account_ids == ["acc-tfsa", "acc-empty"]
+    assert answer.securities[0] == client.PlaidSecurity(
+        security_id="sec-vfv",
+        name="Vanguard S&P 500 Index ETF",
+        ticker="VFV.TO",
+        type="etf",
+        is_cash_equivalent=False,
+    )
+    assert answer.securities[1].is_cash_equivalent is True
+    assert answer.holdings[0] == client.PlaidHolding(
+        account_id="acc-tfsa",
+        security_id="sec-vfv",
+        quantity=Decimal("10.5"),
+        price=Decimal("150.25"),
+        value=Decimal("1577.625"),
+        currency="CAD",
+    )
+    assert isinstance(answer.holdings[1].price, Decimal)
+    # ISIN, CUSIP and SEDOL never leave the client.
+    kept = repr(answer)
+    for identifier in ("CA9229083032", "922908303", "BH4HKS3"):
+        assert identifier not in kept
+    name, request, kwargs = api.calls[0]
+    assert name == "investments_holdings_get"
+    assert (request.client_id, request.secret) == (CLIENT_ID, SECRET)
+    assert request.access_token == "access-sandbox-1"
+    assert kwargs["_request_timeout"] == client.TIMEOUT_SECONDS
+    assert kwargs["_preload_content"] is False
+
+
+def plaid_investment_answer(investment_transaction_id, **fields):
+    """A complete Plaid investment transaction."""
+    values = {
+        "investment_transaction_id": investment_transaction_id,
+        "account_id": "acc-tfsa",
+        "security_id": "sec-vfv",
+        "date": "2026-10-01",
+        "transaction_datetime": None,
+        "name": "BUY VFV 10 @ 150.00",
+        "quantity": 10,
+        "amount": 1504.99,
+        "price": 150,
+        "fees": 4.99,
+        "type": "buy",
+        "subtype": "buy",
+        "iso_currency_code": "CAD",
+        "unofficial_currency_code": None,
+        "cancel_transaction_id": None,
+    }
+    return values | fields
+
+
+INVESTMENTS_ANSWER = {
+    "item": ACCOUNTS_ANSWER["item"],
+    "accounts": [INVESTMENT_ACCOUNT],
+    "securities": [plaid_security_answer("sec-vfv")],
+    "investment_transactions": [
+        plaid_investment_answer("inv-1"),
+        plaid_investment_answer(
+            "inv-2",
+            security_id=None,
+            name="Contribution",
+            quantity=0,
+            amount=-500,
+            price=1,
+            fees=None,
+            type="cash",
+            subtype="contribution",
+        ),
+    ],
+    "total_investment_transactions": 2,
+    "request_id": "req-1",
+}
+
+
+def test_investments_answer_is_a_complete_plaid_answer():
+    plaid_response(InvestmentsTransactionsGetResponse, INVESTMENTS_ANSWER)
+
+
+def test_get_investment_transactions_keeps_only_what_the_app_needs(api):
+    api.result = RawAnswer(INVESTMENTS_ANSWER)
+    page = client.get_investment_transactions(
+        sandbox_credentials(), "access-sandbox-1", date(2024, 10, 24), date(2026, 10, 24), 500
+    )
+    assert page.total == 2
+    assert page.securities[0].security_id == "sec-vfv"
+    buy, contribution = page.transactions
+    assert buy == client.PlaidInvestmentTransaction(
+        investment_transaction_id="inv-1",
+        account_id="acc-tfsa",
+        security_id="sec-vfv",
+        date=date(2026, 10, 1),
+        name="BUY VFV 10 @ 150.00",
+        type="buy",
+        subtype="buy",
+        quantity=Decimal(10),
+        price=Decimal(150),
+        amount=Decimal("1504.99"),
+        fees=Decimal("4.99"),
+        currency="CAD",
+    )
+    assert isinstance(buy.amount, Decimal)
+    assert (contribution.security_id, contribution.price, contribution.fees) == ("", 1, 0)
+    assert (contribution.amount, contribution.subtype) == (Decimal(-500), "contribution")
+    name, request, kwargs = api.calls[0]
+    assert name == "investments_transactions_get"
+    assert (request.client_id, request.secret) == (CLIENT_ID, SECRET)
+    assert request.access_token == "access-sandbox-1"
+    assert (request.start_date, request.end_date) == (date(2024, 10, 24), date(2026, 10, 24))
+    assert (request.options.count, request.options.offset) == (500, 500)
+    assert kwargs["_request_timeout"] == client.TIMEOUT_SECONDS
+    assert kwargs["_preload_content"] is False
+
+
+@pytest.mark.parametrize(
+    ("error", "raised"),
+    [
+        (plaid_error(400, "ITEM_ERROR", "PRODUCT_NOT_READY"), client.PlaidError),
+        (plaid_error(503, "API_ERROR", "PLANNED_MAINTENANCE"), client.Unreachable),
+        (TimeoutError(), client.Unreachable),
+    ],
+)
+def test_investment_calls_errors(api, error, raised):
+    api.result = error
+    with pytest.raises(raised):
+        client.get_holdings(sandbox_credentials(), "access-sandbox-1")
+    with pytest.raises(raised):
+        client.get_investment_transactions(
+            sandbox_credentials(), "access-sandbox-1", date(2026, 1, 1), date(2026, 10, 1)
+        )
 
 
 def plaid_transaction(transaction_id, **fields):
