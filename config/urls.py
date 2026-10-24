@@ -12,5 +12,6 @@ urlpatterns = [
     path("banking/", include("apps.banking.urls")),
     path("", include("apps.transactions.urls")),
     path("imports/", include("apps.imports.urls")),
+    path("budgets/", include("apps.budgets.urls")),
     path("admin/", admin.site.urls),
 ]

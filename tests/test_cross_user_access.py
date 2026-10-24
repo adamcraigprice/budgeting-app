@@ -57,6 +57,12 @@ def make_transaction(owner):
     )
 
 
+def make_budget(owner):
+    from apps.budgets.models import Budget
+
+    return Budget.objects.create(user=owner, category=make_category(owner), amount="250.00")
+
+
 def make_group(owner):
     from apps.imports.models import ImportGroup
 
@@ -142,6 +148,10 @@ CASES: dict[str, Case] = {
     "import_undo": Case(make_committed_batch),
     "column_mapping_update": Case(make_mapping, post_data=MAPPING_POST),
     "column_mapping_delete": Case(make_mapping),
+    "budget_update": Case(
+        make_budget, post_data={"amount": "1", "period": "daily", "start_date": "2026-10-01"}
+    ),
+    "budget_delete": Case(make_budget),
 }
 
 # Routes with no owned object in the URL, and why.
@@ -159,6 +169,8 @@ EXEMPT_ROUTES = {
     "import_upload": "imports into one of request.user's accounts (imports/tests/test_views.py)",
     "import_upload_file": "the same, in JSON; the group must be request.user's (test_views.py)",
     "column_mapping_list": "lists request.user's mappings only (imports/tests/test_mappings.py)",
+    "budget_list": "shows request.user's budgets and spending only (budgets/tests/test_views.py)",
+    "budget_create": "creates a budget for one of request.user's categories (test_views.py)",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

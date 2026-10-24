@@ -9,6 +9,9 @@
   {% else %}
     <p>It has no transactions.</p>
   {% endif %}
+  {% if category.budgets.exists %}
+    <p>Its budget is deleted too.</p>
+  {% endif %}
   {% if children %}
     <p>Its subcategories ({{ children|join:", " }}) become top-level categories.</p>
   {% endif %}

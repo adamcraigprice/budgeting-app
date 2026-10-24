@@ -573,3 +573,19 @@ Counting matches keeps two real same-day purchases. Proposing transfers on the r
 Alternatives: default rules stored as `MerchantRule` rows per user; linking transfers at confirm
 with nothing shown first; ticked duplicates with a warning; fuzzy (edit-distance) merchant
 matching.
+
+## 2026-10-23: Budget details
+Decision: One CAD budget per expense category (a parent's budget includes its subcategories),
+with a period, a start date (default today) and an optional end date. Every view lists every
+budget active in that period; a budget for another period length is converted through its daily
+rate times the viewed period's days (weeks are 7 days, a month is 12/365 of a year) and marked
+"≈". Spending is net of refunds in the category, from CAD expense rows only. Editing an amount
+applies to every period, past ones included. Archived categories keep their budget (labelled);
+deleting a category deletes its budget; a budgeted category's kind can't change. The overview
+opens on this month. `rollover_mode` and `RolloverEntry` wait for rollover (Milestone 5).
+Why: Your approval of the plan. The plan said a month converts to weeks as × 12 ÷ 52, but then
+a $5 daily budget showed as $35.10 a week; a daily rate keeps day and week exact and uses the real
+length of the month on screen. Per-period history belongs with rollover, which stores what was
+budgeted each period.
+Alternatives: each view showing only budgets of that period; converting through a year
+(× 12 ÷ 52); counting gross spending without refunds; several budgets per category over time.
