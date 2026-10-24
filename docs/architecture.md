@@ -9,7 +9,8 @@ cross-user URL test), manual accounts (Account, BalanceSnapshot, pages under /ba
 categories and transactions (Category with defaults, Transaction, MerchantRule, pages under
 /categories/ and /transactions/), the import pipeline (ImportGroup, ImportBatch, ImportRow, BMO,
 CIBC and Wealthsimple CSV parsers, multi-file upload into one review, column mappings for
-unknown layouts, pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
+unknown layouts, import intelligence: merchant cleanup, built-in and learned rules with confidence,
+duplicates, transfer matching, pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
 import purge). Update each section as roadmap tasks land.
 
 ## Stack
@@ -54,16 +55,18 @@ apps/banking/      built: Account, BalanceSnapshot, services, account pages at /
                    Planned: Security/HoldingSnapshot, net worth, contribution room
 apps/transactions/ built: Category (+ defaults copied to every new user by a post_save signal,
                    `seed_default_categories` for older users), Transaction, MerchantRule (learned
-                   from recategorizing), manual transfers, pages at /categories/ and
-                   /transactions/ (htmx row recategorize). Planned: merchant cleanup, default
-                   rules, transfer matching, dedupe, recurring detection
+                   from recategorizing), manual transfers, rules.py (Categorizer: learned
+                   rules, partial matches and built-in keyword rules with a confidence), pages
+                   at /categories/ and /transactions/ (htmx row recategorize). Planned:
+                   recurring detection
 apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout for files with
                    a header: BMO bank and credit card, Wealthsimple Cash and investment activity;
                    DebitCreditLayout for headerless CIBC bank and credit card files;
                    mapped.py: MappedLayout from a user's ColumnMapping, Preview of an
                    unknown file, header blind index), cleaning
                    (identifier stripping, merchant cleanup, e-transfers and person-to-person
-                   transfers), services (create into a group, confirm group, discard, undo,
+                   transfers), intelligence (category suggestions, duplicates, transfer
+                   matches), services (create into a group, confirm group, discard, undo,
                    purge, mappings), the `purge_stale_imports` cron job (cron.py), pages at
                    /imports/ and /imports/mappings/. Planned: PDF parsers
 apps/plaid_sync/   BYO Plaid credentials, Link, cursor sync, webhooks (named so it can't shadow
@@ -132,7 +135,7 @@ out. Every amount carries a currency code (CAD or USD).
   `import_batch` (built: FK, cascade, so undo and batch deletion remove imported rows).
   `plaid_transaction_id`, `pending` and `is_contribution` arrive with their tasks.
   `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
-  learned rules exist so far; display name arrives with import intelligence). `MerchantLabel` (user's label for an
+  learned rules are stored: built-in keyword rules live in code, `transactions/rules.py`). `MerchantLabel` (user's label for an
   e-transfer counterparty, e.g. "Rent", matched by a blind index of the name, never the name itself).
 - **imports**: `ImportGroup` (built: the files uploaded together and reviewed on one page; owner
   and timestamps only). `ImportBatch` (built: group, account, parser
@@ -140,8 +143,12 @@ out. Every amount carries a currency code (CAD or USD).
   column_mapping, mapping (nullable FK, set null), file SHA-256, status parsed|committed|undone|discarded, row/skipped/committed counts, first and
   last date, committed_at, undone_at).
   `ImportRow` (built: batch, position, date, amount, raw_description (enc, identifiers stripped),
-  cleaned merchant, suggested category; rows are deleted on confirm or discard, and the daily
-  cron discards batches left waiting for review for 7 days, deleting their rows; confidence and duplicate_of arrive with task 11).
+  description_hash (same blind index as Transaction's), cleaned merchant, suggested category with
+  its category_source and confidence, duplicate_of (Transaction) or duplicate_of_row (a pending
+  row in the same account), transfer_match (Transaction) or transfer_match_row (a row of another
+  file in the same review; both rows point at each other), all nullable with set null; rows are
+  deleted on confirm or discard, and the daily cron discards batches left waiting for review for
+  7 days, deleting their rows).
   `ColumnMapping` (built: has_header, header_hash (blind index of the normalised header, empty
   when there's none; unique per user among header mappings), column_names (enc, JSON list: the
   file's header with identifiers stripped, or the names the user typed), column_count, 0-based
@@ -320,12 +327,35 @@ Planned patterns get an example file path once they're built.
   pending file in one transaction, creating transactions through
   `transactions.services.create_imported_transaction`; discard and undo stay per file, and undo
   uses `delete_imported_transaction`. The review warns when a file's bank isn't the account's
-  institution. Wealthsimple investment buys and sells are skipped until holdings land.
+  institution.
+  Import intelligence (`apps/imports/intelligence.py`, run by `create_batch` before the rows are
+  bulk-created): `transactions.rules.Categorizer(user)` suggests a category per row: an exact
+  learned rule (source learned, confidence 1.00), else a learned rule whose key is a whole-word
+  prefix of the merchant or the reverse, 4+ characters (learned, 0.60), else the first built-in
+  keyword rule (`DEFAULT_RULES`: whole-word keywords, a default category name, optional
+  money-in/out direction; skipped if that category was renamed, archived or changed kind; rule,
+  0.70). Below `LOW_CONFIDENCE` (0.80) the review says "Check"; keeping such a suggestion on
+  confirm teaches the exact rule. `flag_duplicates` points a row at a transaction in the same
+  account, or a pending row of another file into it, with the same date and amount and the same
+  description_hash or merchant_key, each matched once; duplicates start unticked.
+  `match_transfers` gives each row that isn't a duplicate or settled (`is_settled`: the user's
+  category, or an exact learned one, that isn't a transfer) the closest unpaired opposite amount
+  in the same currency and another account within 5 days, among saved transactions not already
+  proposed by a pending row and the rows of other files in the same group; a tie matches
+  nothing. A matched row is suggested the transfer category (source rule, no confidence).
+  `confirm_group` confirms every file, then `link_transfers` runs `mark_transfer` for rows that
+  kept a transfer category (skipping a saved half that was paired or settled since), and only
+  then deletes the rows, since deleting one file's rows clears the others' matches. Discarding a
+  file gives rows matched with it their usual suggestion back (`release_transfer_matches`).
+  Wealthsimple investment buys and sells are skipped until holdings land.
   Tests: `apps/imports/tests/` (fake files for every layout in `fixtures/`). The pipeline is: detect bank and layout,
   keep only transaction rows (date, description, amount) and drop headers and summaries before
   anything else, strip identifiers, clean the merchant, categorize, dedupe, then save `ImportRow`s.
   E-transfers get "E-transfer (sent/received)" as the merchant, so the counterparty's name stays
-  only in the encrypted raw description. A file whose SHA-256 matches an earlier import (any
+  only in the encrypted raw description. Merchant cleanup (`cleaning.clean_merchant`) also drops
+  processor prefixes (SQ *, TST-, SP *, PAYPAL *, PP*, FS *), store numbers, a trailing city from
+  a fixed list, province code or "(REFUND)"-style marker, and turns all-caps names into title
+  case (known acronyms such as ATM stay). A file whose SHA-256 matches an earlier import (any
   account) is flagged. The user reviews, then confirms (rows become Transactions) or discards. Undo
   deletes a batch's transactions. Unknown layouts go to the column-mapping screen, never to an LLM.
   Column mappings (`parsers/mapped.py`): `parsers.parse(data, mappings=...)` tries the built-in

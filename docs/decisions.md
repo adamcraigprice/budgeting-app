@@ -550,3 +550,26 @@ form, where same-named radios act as one group (found in the browser check).
 Alternatives: refusing files with no header row; delete-only mappings; storing the file
 temporarily between steps (breaks the in-memory rule); matching by a plain SHA-256 of the
 header; letting a saved mapping win over the built-in layouts.
+
+## 2026-10-23: Import intelligence (refines "Categories, merchant rules and manual transfers" and "Re-imported statement files")
+Decision: Imported rows get a category suggestion with a confidence: an exact learned rule
+(1.00), a learned rule matching a similar name by whole-word prefix (0.60), or a built-in keyword
+rule (0.70) kept in code (`transactions/rules.py`), not as `MerchantRule` rows. Built-in rules
+name a default category and do nothing if it was renamed, archived or changed kind. Below 0.80 the
+review says "Check", and keeping such a suggestion teaches the exact rule. Duplicates are checked
+within one account only (same date and amount, same bank text or merchant, each matched once),
+against saved transactions and rows of other files waiting for review, and start unticked.
+Transfers are matched when the file is read (opposite amount, same currency, another account,
+within 5 days, closest date, a tie matches nothing), shown on the review in the transfer category
+and linked on confirm only if the row keeps a transfer category; a row or transaction the user
+already put in a non-transfer category (or an exact learned rule did) is never matched. Merchant
+cleanup now drops processor prefixes, store numbers, a trailing city from a fixed list and the
+province, and title-cases all-caps names; existing rows aren't backfilled (Milestone 3's cleanup
+v2 adds the backfill).
+Why: Your approval of the plan (teach on keeping a flagged suggestion, pre-selected transfers,
+unticked duplicates). Code rules need no seeding for existing users and follow renames safely.
+Counting matches keeps two real same-day purchases. Proposing transfers on the review keeps
+"the user confirms" without an extra checkbox per row.
+Alternatives: default rules stored as `MerchantRule` rows per user; linking transfers at confirm
+with nothing shown first; ticked duplicates with a warning; fuzzy (edit-distance) merchant
+matching.

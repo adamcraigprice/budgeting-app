@@ -29,9 +29,9 @@ def test_stripped_text_never_matches_the_account_number_shape():
 @pytest.mark.parametrize(
     ("description", "amount", "expected"),
     [
-        ("[DN]PIZZA NOVA #123", "-45.67", "PIZZA NOVA"),
-        ("PIZZA NOVA # 123 TORONTO ON", "-45.67", "PIZZA NOVA TORONTO ON"),
-        ("[PR]BILL PAYMENT ROGERS, ACCT 123456789", "-89.99", "BILL PAYMENT ROGERS, ACCT"),
+        ("[DN]PIZZA NOVA #123", "-45.67", "Pizza Nova"),
+        ("PIZZA NOVA # 123 TORONTO ON", "-45.67", "Pizza Nova"),
+        ("[PR]BILL PAYMENT ROGERS, ACCT 123456789", "-89.99", "Bill Payment Rogers, Acct"),
         ("[CW] INTERAC E-TRANSFER SENT JANE EXAMPLE", "-1500", "E-transfer (sent)"),
         ("[DS]INTERAC ETRNSFR RECEIVED JOHN SAMPLE", "250", "E-transfer (received)"),
         ("E TRANSFER AUTODEPOSIT J SAMPLE", "250", "E-transfer (received)"),
@@ -45,7 +45,7 @@ def test_clean_merchant(description, amount, expected):
 
 
 def test_words_that_merely_start_with_e_arent_e_transfers():
-    assert clean_merchant("ETRANSIT PASS", Decimal("-5")) == "ETRANSIT PASS"
+    assert clean_merchant("ETRANSIT PASS", Decimal("-5")) == "Etransit Pass"
 
 
 def test_clean_merchant_fits_the_field():
@@ -55,9 +55,9 @@ def test_clean_merchant_fits_the_field():
 @pytest.mark.parametrize(
     ("description", "amount", "expected"),
     [
-        ("Point of Sale - Interac RETAIL PURCHASE 000001234567 PIZZA NOVA", "-45.67", "PIZZA NOVA"),
-        ("Electronic Funds Transfer PAY ACME CORP", "2345.10", "ACME CORP"),
-        ("Internet Banking INTERNET BILL PAY 000000123456 ROGERS", "-89.99", "ROGERS"),
+        ("Point of Sale - Interac RETAIL PURCHASE 000001234567 PIZZA NOVA", "-45.67", "Pizza Nova"),
+        ("Electronic Funds Transfer PAY ACME CORP", "2345.10", "Acme Corp"),
+        ("Internet Banking INTERNET BILL PAY 000000123456 ROGERS", "-89.99", "Rogers"),
         ("Internet Banking E-TRANSFER 010123456789 Jane Example", "-1500", "E-transfer (sent)"),
         ("Interac e-Transfer to Jane Example", "-1500", "E-transfer (sent)"),
         ("Received from John Sample", "25", "Transfer (received)"),
@@ -67,3 +67,29 @@ def test_clean_merchant_fits_the_field():
 )
 def test_clean_merchant_cibc_and_wealthsimple(description, amount, expected):
     assert clean_merchant(description, Decimal(amount)) == expected
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("[DN]LOBLAWS 1234 TORONTO ON", "Loblaws"),
+        ("BEST BUY #987 TORONTO, ON", "Best Buy"),
+        ("TIM HORTONS #1234 NORTH YORK ON", "Tim Hortons"),
+        ("PIZZA NOVA #123 TORONTO ON (REFUND)", "Pizza Nova"),
+        ("SQ *BLUE BOTTLE COFFEE", "Blue Bottle Coffee"),
+        ("TST-PIZZA NOVA", "Pizza Nova"),
+        ("PAYPAL *STEAM GAMES", "Steam Games"),
+        ("MCDONALD'S #40 MISSISSAUGA ON", "Mcdonald's"),
+        ("ATM WITHDRAWAL", "ATM Withdrawal"),
+        ("LONDON DRUGS", "London Drugs"),
+        ("Pizza Nova Toronto", "Pizza Nova"),
+        ("Direct deposit from ACME CORP", "Direct deposit from ACME CORP"),
+    ],
+)
+def test_basic_merchant_normalization(description, expected):
+    assert clean_merchant(description, Decimal("-1")) == expected
+
+
+@pytest.mark.parametrize("description", ["TORONTO ON", "ON", "1234"])
+def test_normalization_keeps_at_least_one_word(description):
+    assert clean_merchant(description, Decimal("-1")) not in ("", "Unknown")
