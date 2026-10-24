@@ -17,9 +17,11 @@ class UploadForm(forms.Form):
     )
     file = forms.FileField(
         label="Statement file",
-        help_text="A CSV export, up to 4 MB. It's read in memory and never stored.",
+        help_text="A CSV export or PDF statement, up to 4 MB. It's read in memory, never stored.",
         # With JavaScript, the upload page lets this pick several files (static/js/imports.js).
-        widget=forms.ClearableFileInput(attrs={"accept": ".csv,text/csv", "x-on:change": "pick"}),
+        widget=forms.ClearableFileInput(
+            attrs={"accept": ".csv,text/csv,.pdf,application/pdf", "x-on:change": "pick"}
+        ),
     )
     # Set when adding a file to an earlier upload's review.
     group = forms.ModelChoiceField(

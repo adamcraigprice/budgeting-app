@@ -45,7 +45,7 @@ net worth in CAD (USD converted), including over time.
 ## Milestone 3: Statement PDFs, redaction and read-only AI
 Goal: PDF statements import locally, the redaction pipeline is proven by tests, and users who turn AI
 on (with their own free key) get AI category suggestions and a read-only chat.
-- [ ] PDF statements with pdfplumber in memory (BMO, CIBC, Wealthsimple layouts), headers/summaries discarded first, mapping fallback, never sent to an LLM
+- [x] PDF statements with pdfplumber in memory (BMO, CIBC, Wealthsimple layouts), headers/summaries discarded first, mapping fallback, never sent to an LLM
 - [ ] Merchant cleanup v2: "TST-PIZZA NOVA 1234 TOR" to "Pizza Nova", user labels for e-transfer counterparties such as "Rent" (matched by a blind index, the name is never stored in plaintext), long digit strings, reference numbers, bill-payment account numbers and phone numbers stripped, backfill command
 - [ ] Redaction scanner: card numbers with Luhn, long digit strings, transit/institution formats, postal codes, emails, phones, SIN, Plaid token and API key shapes; unit tests
 - [ ] AI settings page: per-user toggle (off by default), the exact allowed/never lists (the allowed list must also name chat messages, the financial profile and account types: wording needs my OK), BYO keys per provider (validate, encrypt, last 4, rotate, delete), per-task model choice, no-training rule, setup guides: Groq (turn on zero data retention), optional Cloudflare, optional Anthropic (set a monthly spend limit)

@@ -484,3 +484,20 @@ test_views), templates/insights/net_worth.html, static/js/charts.js, apps/core/n
 config/urls.py, tests/test_cross_user_access.py
 Next: Milestone 2 is done. Milestone 3 task 1: PDF statements (likely needs sample PDF layouts from you).
 
+## 2026-10-24: PDF statements
+Changed: Generic in-memory PDF reader (`imports/parsers/pdf.py`, pdfplumber 0.11.10): finds the
+table header by its column names (two-line headers too), drops everything above it on each page,
+splits lines into columns by position, joins wrapped descriptions, ISO dates with the year
+inferred from page 1, "CR"/trailing-minus amounts. It feeds the same parse loop as CSVs, so a
+table it can't name goes to the column-mapping screen. Bank named from page 1 (new parser values
+bmo_pdf, cibc_pdf, wealthsimple_pdf, pdf_statement; migration 0006), single-amount sign flipped
+for debt accounts. New `manage.py pdf_layout <file>` prints a masked layout to paste back. Upload
+accepts PDFs. reportlab draws the fake test PDFs. 1250 tests pass, ruff clean, preflight OK.
+Chromium: uploaded a fake PDF to the review, no CSP violations or page errors. Built under
+auto-continue after you picked "generic parser + dump tool".
+Files: apps/imports/parsers/ (pdf.py, __init__.py), apps/imports/management/commands/pdf_layout.py,
+apps/imports/ (models, services, forms, migration 0006, tests/pdfs.py, tests/test_pdf.py),
+templates/imports/import_list.html, requirements.txt, requirements-dev.txt
+Next: Run `manage.py pdf_layout` on one statement of each kind (BMO chequing and Mastercard,
+CIBC chequing and Visa, Wealthsimple) and paste the output so the reader can be tuned. Next
+task: Merchant cleanup v2 (Milestone 3 task 2).
