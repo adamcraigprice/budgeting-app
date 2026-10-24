@@ -8,6 +8,7 @@ urlpatterns = [
     path("accounts/<uuid:pk>/", views.AccountDetail.as_view(), name="account_detail"),
     path("accounts/<uuid:pk>/edit/", views.AccountUpdate.as_view(), name="account_update"),
     path("accounts/<uuid:pk>/archive/", views.AccountArchive.as_view(), name="account_archive"),
+    path("accounts/<uuid:pk>/merge/", views.AccountMerge.as_view(), name="account_merge"),
     path("accounts/<uuid:pk>/balance/", views.BalanceCreate.as_view(), name="balance_create"),
     path("balances/<uuid:pk>/delete/", views.BalanceDelete.as_view(), name="balance_delete"),
 ]

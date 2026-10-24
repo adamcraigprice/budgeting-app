@@ -59,3 +59,15 @@ class BalanceForm(forms.Form):
         decimal_places=2,
         help_text="For credit cards and loans, enter the amount owed.",
     )
+
+
+class MergeForm(forms.Form):
+    target = forms.ModelChoiceField(
+        queryset=Account.objects.none(),
+        label="Plaid account",
+        help_text="The same account, linked through Plaid.",
+    )
+
+    def __init__(self, *args, targets, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["target"].queryset = targets

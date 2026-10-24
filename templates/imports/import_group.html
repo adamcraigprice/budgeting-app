@@ -57,7 +57,7 @@
                     <td>
                       {{ row.merchant_name }}{% if row.raw_description and row.raw_description != row.merchant_name %}<small>{{ row.raw_description }}</small>{% endif %}
                       {% if row.duplicate_of %}
-                        <span class="badge warning">Already imported</span> <a href="{{ row.duplicate_of.get_absolute_url }}">{{ row.duplicate_of.date }} {{ row.duplicate_of.merchant_name }}</a>
+                        <span class="badge warning">{% if row.duplicate_of.source == "plaid" %}Already synced from Plaid{% else %}Already imported{% endif %}</span> <a href="{{ row.duplicate_of.get_absolute_url }}">{{ row.duplicate_of.date }} {{ row.duplicate_of.merchant_name }}</a>
                       {% elif row.duplicate_of_row_id %}
                         <span class="badge warning">Also in another file waiting for review</span> <small>into this account</small>
                       {% endif %}

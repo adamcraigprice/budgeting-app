@@ -5,10 +5,12 @@ user's other accounts. Nothing here saves; services.create_batch does."""
 from collections import defaultdict
 from datetime import timedelta
 
+from apps.transactions import dedupe
 from apps.transactions.models import (
     CategoryKind,
     CategorySource,
     Transaction,
+    TransactionSource,
     merchant_key,
 )
 from apps.transactions.rules import LOW_CONFIDENCE, Categorizer
@@ -36,7 +38,10 @@ def flag_duplicates(rows, batch):
     another file waiting for review into that account, at what it repeats: same date and
     amount, and the same bank text or merchant. Each one is matched once, so two real coffees
     on the same day are flagged only if the account already has two. Other accounts are never
-    compared (a match there is a transfer, or a coincidence)."""
+    compared (a match there is a transfer, or a coincidence).
+
+    Rows Plaid synced into the account are also matched the looser way Plaid needs
+    (dedupe.matches: a few days apart, a similar merchant)."""
     if not rows:
         return
     window = (min(row.date for row in rows), max(row.date for row in rows))
@@ -44,6 +49,7 @@ def flag_duplicates(rows, batch):
         user=batch.user_id, account=batch.account_id, date__range=window
     ).order_by("date", "created_at")
     _claim(rows, saved, "duplicate_of", lambda each: each.merchant_key)
+    _match_synced(rows, batch, window)
     pending = (
         ImportRow.objects.filter(
             user=batch.user_id,
@@ -56,6 +62,24 @@ def flag_duplicates(rows, batch):
     )
     unflagged = [row for row in rows if not row.is_duplicate]
     _claim(unflagged, pending, "duplicate_of_row", lambda each: merchant_key(each.merchant_name))
+
+
+def _match_synced(rows, batch, window):
+    padding = timedelta(days=dedupe.DUPLICATE_DAYS)
+    claimed = {row.duplicate_of_id for row in rows if row.duplicate_of_id}
+    synced = (
+        Transaction.objects.filter(
+            user=batch.user_id,
+            account=batch.account_id,
+            source=TransactionSource.PLAID,
+            date__range=(window[0] - padding, window[1] + padding),
+        )
+        .exclude(pk__in=claimed)
+        .order_by("date", "created_at")
+    )
+    unflagged = [row for row in rows if not row.is_duplicate]
+    for row, transaction in dedupe.matches(unflagged, list(synced)):
+        row.duplicate_of = transaction
 
 
 def _claim(rows, candidates, field, key_of):
