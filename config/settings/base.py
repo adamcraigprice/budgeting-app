@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "apps.budgets",
     "apps.insights",
     "apps.plaid_sync",
+    "apps.ai",
     # Last, so its admin.py can unregister what the apps above put in the admin.
     "apps.users",
 ]
