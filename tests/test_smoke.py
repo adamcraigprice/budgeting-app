@@ -16,7 +16,8 @@ VENDOR = ["vendor/htmx.min.js", "vendor/alpine-csp.min.js", "vendor/chart.umd.mi
 
 
 @pytest.mark.django_db
-def test_home_page_renders_with_vendored_scripts(client):
+def test_home_page_renders_with_vendored_scripts(client, django_user_model):
+    client.force_login(django_user_model.objects.create_user("smoke@example.com", "pw"))
     response = client.get("/")
     assert response.status_code == 200
     html = response.content.decode()
@@ -36,6 +37,9 @@ def test_production_collectstatic_succeeds(tmp_path, settings, monkeypatch):
     # The production build runs collectstatic with the manifest storage, which fails on any
     # file referencing a missing one (e.g. a vendored script's source map).
     monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "example.com")
+    monkeypatch.setenv("APP_BASE_URL", "https://example.com")
+    monkeypatch.setenv("EMAIL_URL", "smtp+tls://mailer:not-a-real-password@smtp.example.com:587")
+    monkeypatch.setenv("DEFAULT_FROM_EMAIL", "noreply@example.com")
     from config.settings import production
 
     settings.STATIC_ROOT = tmp_path
@@ -57,8 +61,12 @@ def run_with_settings(module, **env_overrides):
         "PATH": os.environ["PATH"],
         "DJANGO_SETTINGS_MODULE": module,
         "DJANGO_SECRET_KEY": "smoke-test-secret",
+        "FIELD_ENCRYPTION_KEY": "A" * 43 + "=",
         "DATABASE_URL": "sqlite://:memory:",
         "DJANGO_ALLOWED_HOSTS": "example.com",
+        "APP_BASE_URL": "https://example.com",
+        "EMAIL_URL": "smtp+tls://mailer:not-a-real-password@smtp.example.com:587",
+        "DEFAULT_FROM_EMAIL": "noreply@example.com",
         **env_overrides,
     }
     env = {k: v for k, v in env.items() if v is not None}

@@ -16,8 +16,8 @@ Goal: I can log in with 2FA, add my accounts manually, import BMO/CIBC/Wealthsim
 and undo, categorize spending, set budgets and see basic charts. All data is encrypted and user-scoped.
 - [x] Preflight gate: scripts/preflight.sh (PASS/FAIL/SKIP per check, non-zero on FAIL, never echoes secrets) + committed .env.example
 - [x] Project skeleton: pinned requirements, config/settings split via django-environ, dj-database-url, WhiteNoise, custom User (UUID, email) before the first migration, base template with vendored HTMX/Alpine/Chart.js, pytest + ruff, smoke test
-- [ ] Auth: allauth email login, invite-only signup (a `create_invite` command makes the first invite), TOTP 2FA + recovery codes, django-axes (it lists Django up to 6.0: test it on 6.1, else use allauth's login rate limits), idle session timeout, admin limited to users and invites (with a test), production HTTPS/cookie/HSTS/CSP settings
-- [ ] Security foundation: encrypted field + blind index + key rotation command, OwnedModel and scoped view mixins, AuditEvent + services pattern, cross-user access test that covers every URL
+- [x] Auth: allauth email login, invite-only signup (a `create_invite` command makes the first invite), TOTP 2FA + recovery codes, django-axes (it lists Django up to 6.0: test it on 6.1, else use allauth's login rate limits), idle session timeout, admin limited to users and invites (with a test), production HTTPS/cookie/HSTS/CSP settings
+- [ ] Security foundation: encrypted field (built on `core.crypto`) + blind index + key rotation command (also re-encrypts allauth MFA secrets), OwnedModel and scoped view mixins, AuditEvent + services pattern, cross-user access test that covers every URL
 - [ ] Manual accounts: Account (all types, CAD/USD) and BalanceSnapshot, create/edit/archive, manual balance updates
 - [ ] Categories and transactions: default categories (dining, groceries, rent, transit, subscriptions, travel, shopping, ...) + custom ones, manual transactions, list with filters, recategorize once and it's remembered, mark transfers
 - [ ] Import pipeline with the BMO CSV parser: in-memory upload (one file per request), keep only transaction rows, strip identifiers, review, confirm, undo batch (needs a BMO sample header row from me)
@@ -80,7 +80,7 @@ proactive insights, weekly check-ins, monthly summaries and every planned graph.
 ## Milestone 6: Deploy and share with friends
 Goal: the app runs free on Vercel + Neon, friends can be invited and onboard themselves, and users can
 export or delete everything.
-- [ ] Vercel deploy: vercel.json (routes, daily cron), Python entry point exposing `application`, build step (collectstatic; migrations on Neon's direct URL in production builds only), Neon production settings, DatabaseCache, fresh production secrets, SMTP, `check --deploy` passing, the CRON_SECRET rejection test passing with production settings
+- [ ] Vercel deploy: vercel.json (routes, daily cron), Python entry point exposing `application`, build step (collectstatic; migrations on Neon's direct URL in production builds only), Neon production settings, DatabaseCache (+ `createcachetable` in the build), confirm Vercel sets `X-Real-IP` (lockouts key on it), fresh production secrets, SMTP via EMAIL_URL, `check --deploy` passing, the CRON_SECRET rejection test passing with production settings
 - [ ] Data export and delete (PIPEDA): streamed export of all user data, one-click delete with re-auth (password, plus TOTP when 2FA is on), Plaid items revoked, keys deleted, audited
 - [ ] Audit log viewer: user vs AI vs system changes with linked proposals, filters
 - [ ] Plaid setup guide (screenshot placeholders, Trial plan notes) and friend onboarding: invite links, a privacy note before signup and in settings (one server key: what's encrypted, that I could technically read their data and keys, what the AI sees, export and delete), first-run checklist
