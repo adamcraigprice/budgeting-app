@@ -8,7 +8,8 @@ field, blind index, key rotation, OwnedModel, scoped mixin and form, AuditEvent 
 cross-user URL test), manual accounts (Account, BalanceSnapshot, pages under /banking/),
 categories and transactions (Category with defaults, Transaction, MerchantRule, pages under
 /categories/ and /transactions/), the import pipeline (ImportBatch, ImportRow, BMO CSV parsers,
-pages under /imports/). Update each section as roadmap tasks land.
+pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
+import purge). Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -42,8 +43,9 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
                    BlindIndexField), OwnedModel + AuditEvent, audit (Actor, diffs), services
                    (audited create/update/delete), OwnedObjectMixin, OwnedModelForm,
                    rotate_encryption_keys, money (Currency, money_field, currency_field),
-                   validators (no_account_numbers), the `money` template filter. Planned: FX
-                   helpers, TimeBudget, cron job registry, the /cron/daily/ endpoint
+                   validators (no_account_numbers), the `money` template filter, TimeBudget
+                   (timebudget), the cron job registry (cron) and the /cron/daily/ view.
+                   Planned: FX helpers
 apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
                    MFA, axes username/IP), create_invite command, admin, UserSettings, data
                    export and delete
@@ -56,8 +58,8 @@ apps/transactions/ built: Category (+ defaults copied to every new user by a pos
                    rules, transfer matching, dedupe, recurring detection
 apps/imports/      built: ImportBatch/ImportRow, parsers/ (CSVLayout base + BMO bank and credit
                    card layouts, detection by header), cleaning (identifier stripping, merchant
-                   cleanup, e-transfers), services (create, confirm, discard, undo), pages at
-                   /imports/. Planned: CIBC/Wealthsimple parsers, multi-file upload, column
+                   cleanup, e-transfers), services (create, confirm, discard, undo, purge),
+                   the `purge_stale_imports` cron job (cron.py), pages at /imports/. Planned: CIBC/Wealthsimple parsers, multi-file upload, column
                    mapping, PDF parsers
 apps/plaid_sync/   BYO Plaid credentials, Link, cursor sync, webhooks (named so it can't shadow
                    the `plaid` package)
@@ -129,8 +131,8 @@ out. Every amount carries a currency code (CAD or USD).
   status parsed|committed|undone|discarded, row/skipped/committed counts, first and last date,
   committed_at, undone_at; the upload group for multi-file reviews arrives with task 9).
   `ImportRow` (built: batch, position, date, amount, raw_description (enc, identifiers stripped),
-  cleaned merchant, suggested category; rows are deleted on confirm or discard, and stale ones
-  will be purged after 7 days by the cron; confidence and duplicate_of arrive with task 11).
+  cleaned merchant, suggested category; rows are deleted on confirm or discard, and the daily
+  cron discards batches left waiting for review for 7 days, deleting their rows; confidence and duplicate_of arrive with task 11).
   `ColumnMapping` (user, header signature, column map, date format, sign convention).
 - **plaid_sync**: `PlaidCredentials` (user, environment sandbox|production, client_id (enc),
   secret (enc), last-4 hints, status connected|invalid|sandbox_only, validated_at). `PlaidItem`
@@ -273,10 +275,19 @@ Planned patterns get an example file path once they're built.
 - **Serverless work (no workers):** anything slow runs inside a request with a
   `core.timebudget.TimeBudget` (well under Vercel's 300s), and must be idempotent and resumable
   (Plaid cursors, batch statuses, `due` dates). Triggers: user actions, an HTMX request fired on
-  page load (for example "sync if stale" after login), Plaid webhooks, and `/cron/daily/`. The cron
-  checks `Authorization: Bearer <CRON_SECRET>` with a constant-time compare (rejecting every request
-  when CRON_SECRET is unset), then runs the jobs registered in `core.cron` for each user while time
-  remains. Leftover users are picked up by the next trigger.
+  page load (for example "sync if stale" after login), Plaid webhooks, and `/cron/daily/`.
+- **Daily cron:** `core.views.cron_daily` at `/cron/daily/` is GET only (Vercel's cron sends GET)
+  and `@login_not_required`. It checks `Authorization: Bearer <CRON_SECRET>` with
+  `hmac.compare_digest` and answers a bare 401 otherwise, including every request while
+  CRON_SECRET is unset (`test.py` forces it empty). It then calls `core.cron.run_daily` with a
+  `TimeBudget(CRON_TIME_BUDGET_SECONDS)` (240s) and answers JSON counts only (jobs, users done,
+  users left, failures). An app adds a job by decorating `job(user, budget)` with
+  `@core.cron.register("name")` in its own `cron.py`, imported from its `AppConfig.ready()`
+  (example: `apps/imports/cron.py`). `run_daily` goes through active users by primary key and runs
+  each job in its own transaction; a job that raises is rolled back and logged by job name and user
+  ID only (never the exception text), and the rest go on. When the budget runs out, the remaining
+  users wait for the next run, so jobs are idempotent and write through services as
+  `Actor.system()`. Tests: `apps/core/tests/test_cron.py`.
 - **Statement import:** one file per request (4 MB max, under Vercel's 4.5 MB body limit) with only
   `MemoryFileUploadHandler`, so uploads never touch disk (`FILE_UPLOAD_MAX_MEMORY_SIZE` is 5 MB,
   since the handler drops a bigger body rather than spooling it). Built in `apps/imports/`: a bank

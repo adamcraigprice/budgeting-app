@@ -141,3 +141,19 @@ services), config/settings/base.py, config/urls.py, templates/base.html,
 tests/test_cross_user_access.py
 Next: Check the BMO layouts against a real export's header row (fake data) and adjust
 `apps/imports/parsers/bmo.py` if they differ. Then the daily cron skeleton (Milestone 1 task 8).
+
+## 2026-10-23: Daily cron skeleton
+Changed: `/cron/daily/` (GET only, no login) checks `Authorization: Bearer <CRON_SECRET>` in
+constant time and answers a bare 401 otherwise, including every request while CRON_SECRET is unset
+(test settings force it empty). `core.cron` is the job registry (`@register`, one transaction per
+job per active user, failures rolled back and logged by job name and user ID only) and
+`core.timebudget.TimeBudget` stops the run at 240s; leftover users wait for the next run. The
+first job, `purge_stale_imports`, discards batches left waiting for review for 7 days (rows and raw
+text deleted, audited as system). Rejection tests cover a missing header, wrong scheme, wrong or
+padded secret, unset secret and POST. 329 tests pass, ruff clean, preflight OK, the dev server
+answers 401 with no secret.
+Files: apps/core/ (cron, timebudget, views, tests/test_cron.py), apps/imports/ (cron, apps,
+services, tests), config/settings/base.py, config/settings/test.py, config/urls.py,
+tests/test_cross_user_access.py
+Next: CIBC and Wealthsimple CSV parsers (Milestone 1 task 9), which need sample header rows (fake
+data) from you. Still open: check the BMO layouts against a real export's header row.

@@ -495,3 +495,14 @@ keeps a confirm well inside Vercel's 300s. The warning is a few lines and preven
 same file twice before duplicate detection lands.
 Alternatives: waiting for a sample header; auditing every pending row; a per-row htmx review
 (many requests) instead of one form; leaving the file warning to task 11.
+
+## 2026-10-23: Cron job registry and stale import purge (refines "Daily cron endpoint")
+Decision: Jobs are per-user functions `job(user, budget)` registered with `@core.cron.register` from
+each app's `AppConfig.ready()`. Each runs in its own transaction, and a failure is rolled back,
+logged by job name and user ID only, and doesn't stop the run. The endpoint is GET only (what
+Vercel's cron sends) and answers counts only. The purge job discards batches still waiting for
+review after 7 days (status "discarded", audited as system) rather than deleting only their rows.
+Why: One failing user or job shouldn't block everyone else's daily work, and exception text could
+carry user data. A batch with no rows left can't be reviewed, so it shouldn't look pending.
+Alternatives: a CRON_JOBS settings list; global (all-users) jobs; deleting stale batches outright
+(loses the audit trail and the same-file check).

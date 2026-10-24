@@ -104,6 +104,7 @@ CASES: dict[str, Case] = {
 EXEMPT_ROUTES = {
     "home": "renders a page with no user data",
     "accept_invite": "public; takes an invite code, not an owned object",
+    "cron_daily": "CRON_SECRET only, no session or owned object (apps/core/tests/test_cron.py)",
     "account_list": "lists request.user's accounts only (apps/banking/tests/test_views.py)",
     "account_create": "creates an account for request.user; no owned object in the URL",
     "category_list": "lists request.user's categories only (apps/transactions/tests/test_views.py)",
