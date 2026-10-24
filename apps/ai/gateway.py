@@ -1,0 +1,333 @@
+"""The only path to an LLM. `call(user, task, messages)` checks AI is on, resolves the task's
+provider and model (routing defaults, then the user's picks), loads the user's own key, caps
+the request's output tokens and the user's monthly tokens, runs the redaction scanner on the
+whole outbound payload (any match blocks the call and is logged with its pattern types only),
+calls the provider with backoff on 429s inside the request's time budget, checks tool calls
+and JSON answers against strict schemas, and logs a redacted copy of what was sent and
+received. Every call, sent or not, leaves an `LLMCallLog` row the user sees on the AI activity
+page. No key ever comes from settings or the environment."""
+
+import json
+import logging
+import time
+from dataclasses import dataclass, field
+
+from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
+
+from . import providers, routing, scanner, services
+from .models import AIUsage, CallStatus, CredentialStatus, LLMCallLog, LLMCredential, Provider
+from .schema import SchemaError, validate
+
+logger = logging.getLogger(__name__)
+
+ROLES = {"system", "user", "assistant"}
+# 429 handling: up to this many retries, each wait at most MAX_WAIT seconds, and never a wait
+# that would leave less than SAFETY_MARGIN seconds of the caller's TimeBudget.
+MAX_RETRIES = 2
+MAX_WAIT = 20.0
+SAFETY_MARGIN = 5.0
+# Rough characters per token, for the cap check before a call (counted low on purpose, so
+# the estimate runs high).
+CHARS_PER_TOKEN = 3
+
+_sleep = time.sleep
+_clock = time.monotonic
+
+
+class GatewayError(Exception):
+    """A call that didn't produce an answer. `message` is safe to show the user."""
+
+    message = "The AI couldn't answer just now."
+
+    def __init__(self, message=None):
+        super().__init__(message or self.message)
+        if message:
+            self.message = message
+
+
+class AIOff(GatewayError):
+    message = "AI is off. Turn it on in AI settings to use this."
+
+
+class NoKey(GatewayError):
+    message = "Add a working key in AI settings to use AI."
+
+
+class OverCap(GatewayError):
+    message = "You've reached your monthly AI limit. Raise it on the AI activity page or wait."
+
+
+class Blocked(GatewayError):
+    message = (
+        "Nothing was sent: the request contained something that looks like {kinds}. "
+        "Remove it and try again."
+    )
+
+    def __init__(self, kinds):
+        labels = ", ".join(scanner.LABELS.get(kind, kind) for kind in kinds)
+        super().__init__(self.message.format(kinds=labels))
+        self.kinds = kinds
+
+
+class RateLimited(GatewayError):
+    message = "AI limit reached at your provider, try later."
+
+
+class KeyRejected(GatewayError):
+    message = "Your provider refused your key. Replace it in AI settings."
+
+
+class InvalidOutput(GatewayError):
+    message = "The AI's answer wasn't in the expected format. Try again."
+
+
+class ProviderFailed(GatewayError):
+    message = "The AI provider didn't answer. Try again shortly."
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict
+
+
+@dataclass(frozen=True)
+class Result:
+    text: str
+    provider: str
+    model: str
+    tokens_in: int
+    tokens_out: int
+    log_id: object
+    tool_calls: list = field(default_factory=list)
+    # The parsed answer when the caller asked for JSON.
+    data: object = None
+
+
+def _check_messages(messages):
+    if not messages:
+        raise ValueError("A call needs at least one message.")
+    for message in messages:
+        if set(message) != {"role", "content"} or message["role"] not in ROLES:
+            raise ValueError("Messages are {'role': system|user|assistant, 'content': str}.")
+        if not isinstance(message["content"], str):
+            raise ValueError("Message content must be text.")
+
+
+def _check_tools(tools):
+    for tool in tools:
+        if set(tool) - {"name", "description", "parameters"} or "parameters" not in tool:
+            raise ValueError("Tools are {'name', 'description', 'parameters': JSON Schema}.")
+
+
+def _credential(user, provider):
+    return (
+        LLMCredential.objects.for_user(user)
+        .filter(provider=provider, status=CredentialStatus.CONNECTED)
+        .first()
+    )
+
+
+def _route(user, current, task):
+    """(provider, model, credential): the user's pick when they still hold a working key for
+    its provider, else the default provider's model for the task."""
+    provider, model = current.model_for(task)
+    credential = _credential(user, provider)
+    if credential is None and provider != current.provider:
+        provider, model = current.provider, routing.default_model(current.provider, task)
+        credential = _credential(user, provider)
+    return provider, model, credential
+
+
+def _month_start(now=None):
+    return timezone.localdate(now).replace(day=1)
+
+
+def tokens_this_month(user):
+    usage = AIUsage.objects.filter(user=user, month=_month_start()).first()
+    return usage.tokens if usage else 0
+
+
+def _estimate_tokens(payload):
+    return len(json.dumps(payload, ensure_ascii=False)) // CHARS_PER_TOKEN + 1
+
+
+def _record_usage(user, tokens_in, tokens_out):
+    month = _month_start()
+    with transaction.atomic():
+        AIUsage.objects.get_or_create(user=user, month=month)
+        AIUsage.objects.filter(user=user, month=month).update(
+            tokens_in=F("tokens_in") + tokens_in,
+            tokens_out=F("tokens_out") + tokens_out,
+            requests=F("requests") + 1,
+        )
+
+
+def _log(user, provider, model, task, status, **fields):
+    return LLMCallLog.objects.create(
+        user=user, provider=provider, model=model, task=task, status=status, **fields
+    )
+
+
+def _dump(value):
+    return json.dumps(scanner.redact_payload(value), ensure_ascii=False)
+
+
+def _send(provider, credential, request, deadline):
+    """The provider's reply, retrying 429s while the wait fits the time budget."""
+    adapter = providers.adapter_for(provider)
+    attempt = 0
+    while True:
+        try:
+            return adapter(provider, credential.api_key, credential.account_id, request)
+        except providers.RateLimited as error:
+            # Exponential (1s, 2s) unless the provider said how long; a longer ask than
+            # MAX_WAIT (a daily limit) isn't worth holding the request for.
+            wait = 2**attempt if error.retry_after is None else error.retry_after
+            fits = deadline is None or deadline.remaining() - wait > SAFETY_MARGIN
+            if attempt >= MAX_RETRIES or wait > MAX_WAIT or not fits:
+                raise
+            attempt += 1
+            _sleep(wait)
+
+
+def _parse_tool_calls(raw_calls, tools):
+    schemas = {tool["name"]: tool["parameters"] for tool in tools}
+    calls = []
+    for raw in raw_calls:
+        if raw.name not in schemas:
+            raise InvalidOutput
+        try:
+            arguments = json.loads(raw.arguments or "{}")
+            validate(schemas[raw.name], arguments)
+        except (ValueError, SchemaError):
+            raise InvalidOutput from None
+        calls.append(ToolCall(id=raw.id, name=raw.name, arguments=arguments))
+    return calls
+
+
+def _parse_json(text, response_schema):
+    body = text.strip()
+    if body.startswith("```"):
+        body = body.strip("`").removeprefix("json").strip()
+    try:
+        data = json.loads(body)
+        if response_schema is not None:
+            validate(response_schema, data)
+    except (ValueError, SchemaError):
+        raise InvalidOutput from None
+    return data
+
+
+def call(
+    user,
+    task,
+    messages,
+    *,
+    tools=None,
+    max_tokens=None,
+    json_output=False,
+    response_schema=None,
+    deadline=None,
+):
+    """Sends one request for `task` with the user's own key and returns a `Result`, or raises
+    a `GatewayError` (its `message` is fit to show). `messages` are
+    `{"role", "content"}` dicts built only from cleaned fields; `tools` are
+    `{"name", "description", "parameters"}` with strict JSON Schemas; `json_output` (or a
+    `response_schema`) asks for one JSON object and checks it; `deadline` is the request's
+    `core.timebudget.TimeBudget`, so 429 backoff never outlives it."""
+    if task not in routing.TASKS_BY_KEY:
+        raise ValueError(f"Unknown AI task: {task}")
+    tools = list(tools or [])
+    _check_messages(messages)
+    _check_tools(tools)
+    json_output = json_output or response_schema is not None
+
+    current = services.settings_for(user)
+    if not current.enabled:
+        raise AIOff
+    provider, model, credential = _route(user, current, task)
+    if credential is None:
+        raise NoKey
+    limit = routing.max_tokens(task, max_tokens)
+    payload = {"messages": messages, "tools": tools}
+
+    if tokens_this_month(user) + _estimate_tokens(payload) + limit > current.monthly_token_cap:
+        _log(user, provider, model, task, CallStatus.OVER_CAP)
+        raise OverCap
+
+    kinds = scanner.kinds(payload)
+    if kinds:
+        _log(user, provider, model, task, CallStatus.BLOCKED, blocked_kinds=",".join(kinds))
+        logger.warning("LLM call blocked: user=%s task=%s kinds=%s", user.pk, task, ",".join(kinds))
+        raise Blocked(kinds)
+
+    request = providers.ProviderRequest(
+        model=model, messages=messages, max_tokens=limit, tools=tools, json_output=json_output
+    )
+    started = _clock()
+    sent = _dump(payload)
+
+    def failed(status, code):
+        latency = int((_clock() - started) * 1000)
+        _record_usage(user, 0, 0)
+        return _log(
+            user, provider, model, task, status, error=code, payload=sent, latency_ms=latency
+        )
+
+    try:
+        reply = _send(provider, credential, request, deadline)
+    except providers.RateLimited:
+        failed(CallStatus.RATE_LIMITED, "rate_limited")
+        raise RateLimited from None
+    except providers.KeyRejected as error:
+        failed(CallStatus.ERROR, error.code)
+        services.mark_invalid(credential)
+        raise KeyRejected(
+            f"{Provider(provider).label} refused your key. Replace it in AI settings."
+        ) from None
+    except providers.ProviderError as error:
+        failed(CallStatus.ERROR, error.code)
+        raise ProviderFailed from None
+
+    latency = int((_clock() - started) * 1000)
+    _record_usage(user, reply.tokens_in, reply.tokens_out)
+    received = _dump(
+        {
+            "text": reply.text,
+            "tool_calls": [{"name": c.name, "arguments": c.arguments} for c in reply.tool_calls],
+        }
+    )
+    log = _log(
+        user,
+        provider,
+        model,
+        task,
+        CallStatus.OK,
+        payload=sent,
+        response=received,
+        tokens_in=reply.tokens_in,
+        tokens_out=reply.tokens_out,
+        latency_ms=latency,
+    )
+    try:
+        tool_calls = _parse_tool_calls(reply.tool_calls, tools)
+        wants_json = json_output and not tool_calls
+        data = _parse_json(reply.text, response_schema) if wants_json else None
+    except InvalidOutput:
+        log.status, log.error = CallStatus.ERROR, "invalid_output"
+        log.save(update_fields=["status", "error", "updated_at"])
+        raise
+    return Result(
+        text=reply.text,
+        provider=provider,
+        model=model,
+        tokens_in=reply.tokens_in,
+        tokens_out=reply.tokens_out,
+        log_id=log.pk,
+        tool_calls=tool_calls,
+        data=data,
+    )

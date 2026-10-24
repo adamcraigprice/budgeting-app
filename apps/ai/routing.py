@@ -2,9 +2,15 @@
 size, and a user may pick any offered model of a provider they hold a key for, per task
 (`AISettings.task_models`). The gateway resolves a task through `resolve()`.
 
-The model IDs are the providers' own. Groq's were checked against its live model list on
-2026-10-24; Cloudflare's and Anthropic's come from their documentation until the gateway task
-checks them live (decisions.md).
+Each task also caps the output tokens of one request (`max_tokens`); a caller may ask for
+less, never more. Reasoning models (GPT-OSS, Claude) spend part of it thinking, so the caps leave
+room for that.
+
+The model IDs are the providers' own. Groq's were checked against its live model list
+(2026-10-24); Anthropic's against its models overview; Cloudflare's against its 2026-05-08
+deprecation notice, not yet against a live list (no Cloudflare key here). `manage.py
+check_ai_models --email <you>` compares these IDs with each provider's live list using your own
+saved keys (decisions.md, "LLM gateway").
 """
 
 from dataclasses import dataclass
@@ -22,6 +28,7 @@ class Task:
     key: str
     label: str
     size: str
+    max_tokens: int
 
 
 @dataclass(frozen=True)
@@ -32,12 +39,12 @@ class Model:
 
 
 TASKS = (
-    Task("categorize", "Category suggestions", SMALL),
-    Task("merchant_names", "Tidier merchant names", SMALL),
-    Task("chat", "Chat answers", LARGE),
-    Task("proposals", "Proposals from chat", LARGE),
-    Task("scenarios", "Scenarios", LARGE),
-    Task("summaries", "Check-ins and monthly summaries", LARGE),
+    Task("categorize", "Category suggestions", SMALL, 2000),
+    Task("merchant_names", "Tidier merchant names", SMALL, 2000),
+    Task("chat", "Chat answers", LARGE, 4000),
+    Task("proposals", "Proposals from chat", LARGE, 4000),
+    Task("scenarios", "Scenarios", LARGE, 3000),
+    Task("summaries", "Check-ins and monthly summaries", LARGE, 3000),
 )
 TASKS_BY_KEY = {task.key: task for task in TASKS}
 
@@ -67,6 +74,17 @@ DEFAULTS = {
 }
 
 
+# Each user's monthly token budget (input + output) unless they set their own on the AI
+# activity page, and the range they may pick from.
+DEFAULT_MONTHLY_TOKEN_CAP = 1_000_000
+MIN_MONTHLY_TOKEN_CAP = 10_000
+MAX_MONTHLY_TOKEN_CAP = 20_000_000
+
+
+def all_model_ids(provider):
+    return {model.id for model in MODELS[provider]}
+
+
 def choice_value(provider, model_id):
     """How a per-task pick is stored: "provider:model id" (model IDs may contain "/" and "@")."""
     return f"{provider}:{model_id}"
@@ -85,6 +103,13 @@ def model_label(provider, model_id):
         if model.id == model_id:
             return model.label
     return model_id
+
+
+def max_tokens(task_key, requested=None):
+    """The output-token cap for one request of this task: the caller's ask, never above the
+    task's own cap."""
+    cap = TASKS_BY_KEY[task_key].max_tokens
+    return cap if requested is None else max(1, min(int(requested), cap))
 
 
 def default_model(provider, task_key):
