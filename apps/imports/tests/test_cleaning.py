@@ -50,3 +50,20 @@ def test_words_that_merely_start_with_e_arent_e_transfers():
 
 def test_clean_merchant_fits_the_field():
     assert len(clean_merchant("A" * 300, Decimal("-1"))) == 100
+
+
+@pytest.mark.parametrize(
+    ("description", "amount", "expected"),
+    [
+        ("Point of Sale - Interac RETAIL PURCHASE 000001234567 PIZZA NOVA", "-45.67", "PIZZA NOVA"),
+        ("Electronic Funds Transfer PAY ACME CORP", "2345.10", "ACME CORP"),
+        ("Internet Banking INTERNET BILL PAY 000000123456 ROGERS", "-89.99", "ROGERS"),
+        ("Internet Banking E-TRANSFER 010123456789 Jane Example", "-1500", "E-transfer (sent)"),
+        ("Interac e-Transfer to Jane Example", "-1500", "E-transfer (sent)"),
+        ("Received from John Sample", "25", "Transfer (received)"),
+        ("Sent to John Sample", "-25", "Transfer (sent)"),
+        ("Direct deposit from ACME CORP", "2345.10", "Direct deposit from ACME CORP"),
+    ],
+)
+def test_clean_merchant_cibc_and_wealthsimple(description, amount, expected):
+    assert clean_merchant(description, Decimal(amount)) == expected

@@ -506,3 +506,24 @@ Why: One failing user or job shouldn't block everyone else's daily work, and exc
 carry user data. A batch with no rows left can't be reviewed, so it shouldn't look pending.
 Alternatives: a CRON_JOBS settings list; global (all-users) jobs; deleting stale batches outright
 (loses the audit trail and the same-file check).
+
+## 2026-10-23: CIBC and Wealthsimple parsers, multi-file review
+Decision: CIBC and Wealthsimple parsers are built from their documented CSV layouts until real
+headers are checked (CIBC bank and credit card: no header, date, description, debit, credit, and a
+masked card column on cards that is never read; Wealthsimple Cash: date, transaction,
+description, amount, balance; investment activity: the same plus currency). Headerless files are
+recognised only by their first line. Wealthsimple investment imports keep cash movements
+(contributions, withdrawals, dividends, interest, fees) and skip buys and sells; there's no
+Wealthsimple credit card layout yet. A file whose rows name another currency than the account is
+refused. Wealthsimple's person-to-person transfers become "Transfer (sent/received)", like
+e-transfers. Files uploaded together share an `ImportGroup` and one review; the page picks several
+files with an account each and sends them one request at a time (JSON endpoint), falling back to
+one file without JS. Confirm is all files at once in one transaction, capped at 3,000 pending rows
+per group; discard and undo stay per file. Existing batches got one group each in a data migration.
+Why: Your answers to the plan (known layouts, cash movements only, pick several at once, skip the
+Wealthsimple card). Buys and sells only move money inside the account until holdings arrive in
+Milestone 2. Sending files one at a time keeps every request under Vercel's 4.5 MB body limit
+(see "Statement import in memory, one file per request"). The currency check stops USD rows
+landing in a CAD account as CAD. Person-to-person descriptions carry a name, like e-transfers.
+Alternatives: waiting for samples; importing trades as investment transactions; an "add another
+file" form only; a group ID on the batch with no model; confirming each file separately.

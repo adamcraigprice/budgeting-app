@@ -87,7 +87,10 @@ def test_rules_for_archived_categories_dont_suggest(alice, chequing, bmo_bank_cs
 
 def test_create_batch_is_audited_once(alice, batch):
     events = AuditEvent.objects.filter(user=alice, object_type__startswith="imports.")
-    assert [(e.action, e.object_type) for e in events] == [("create", "imports.importbatch")]
+    assert sorted((e.action, e.object_type) for e in events) == [
+        ("create", "imports.importbatch"),
+        ("create", "imports.importgroup"),
+    ]
 
 
 def test_unrecognised_file_saves_nothing(alice, chequing):
@@ -336,3 +339,133 @@ def test_purge_job_runs_from_the_daily_cron(alice, bob, chequing, bmo_bank_csv):
     stale.refresh_from_db()
     assert stale.status == BatchStatus.DISCARDED
     assert not ImportRow.objects.filter(batch=stale).exists()
+
+
+# --- groups: several files in one review ---
+
+
+@pytest.fixture
+def card_batch(alice, mastercard, batch, cibc_credit_card_csv):
+    """A second file, uploaded into the same review as `batch`."""
+    return services.create_batch(
+        Actor.for_user(alice), mastercard, cibc_credit_card_csv, group=batch.group
+    )
+
+
+def test_each_upload_starts_its_own_group(alice, chequing, batch, cibc_bank_csv):
+    other = services.create_batch(Actor.for_user(alice), chequing, cibc_bank_csv)
+    assert other.group != batch.group
+    assert other.group.user == alice
+
+
+def test_a_file_can_join_an_earlier_upload(batch, card_batch):
+    assert card_batch.group == batch.group
+    assert list(batch.group.pending_batches().order_by("created_at")) == [batch, card_batch]
+
+
+def test_joining_another_users_group_is_refused(alice, bob, batch, cibc_bank_csv):
+    bobs = banking.create_account(Actor.for_user(bob), name="Bob's", type="chequing")
+    with pytest.raises(ValidationError, match="your own imports"):
+        services.create_batch(Actor.for_user(bob), bobs, cibc_bank_csv, group=batch.group)
+    assert batch.group.batches.count() == 1
+
+
+def test_one_review_holds_at_most_max_rows(
+    alice, mastercard, batch, cibc_credit_card_csv, monkeypatch
+):
+    monkeypatch.setattr(services.parsers, "MAX_ROWS", 9)  # batch has 6 rows, the card file 4
+    with pytest.raises(ValidationError, match="already has 6 rows"):
+        services.create_batch(
+            Actor.for_user(alice), mastercard, cibc_credit_card_csv, group=batch.group
+        )
+    # On its own it fits.
+    assert services.create_batch(Actor.for_user(alice), mastercard, cibc_credit_card_csv)
+
+
+def test_rows_already_confirmed_dont_count_toward_the_cap(
+    alice, mastercard, batch, cibc_credit_card_csv, monkeypatch
+):
+    services.confirm_batch(Actor.for_user(alice), batch)
+    monkeypatch.setattr(services.parsers, "MAX_ROWS", 4)
+    services.create_batch(
+        Actor.for_user(alice), mastercard, cibc_credit_card_csv, group=batch.group
+    )
+
+
+def test_confirm_group_imports_every_waiting_file(alice, batch, card_batch):
+    row = card_batch.rows.first()
+    confirmed = services.confirm_group(
+        Actor.for_user(alice), batch.group, excluded=[row.pk], categories={}
+    )
+    assert {each.pk for each in confirmed} == {batch.pk, card_batch.pk}
+    assert Transaction.objects.filter(import_batch=batch).count() == 6
+    assert Transaction.objects.filter(import_batch=card_batch).count() == 3
+    assert not ImportRow.objects.exists()
+
+
+def test_confirm_group_skips_discarded_files(alice, batch, card_batch):
+    services.discard_batch(Actor.for_user(alice), card_batch)
+    services.confirm_group(Actor.for_user(alice), batch.group)
+    card_batch.refresh_from_db()
+    assert card_batch.status == BatchStatus.DISCARDED
+    assert Transaction.objects.count() == 6
+
+
+def test_confirm_group_with_nothing_waiting_is_refused(alice, batch):
+    services.confirm_batch(Actor.for_user(alice), batch)
+    with pytest.raises(ValidationError, match="Nothing in this import"):
+        services.confirm_group(Actor.for_user(alice), batch.group)
+
+
+def test_confirm_group_is_all_or_nothing(alice, batch, card_batch, monkeypatch):
+    real = services.confirm_batch
+
+    def fail_on_the_card(actor, each, *args):
+        if each.pk == card_batch.pk:
+            raise ValidationError("boom")
+        return real(actor, each, *args)
+
+    monkeypatch.setattr(services, "confirm_batch", fail_on_the_card)
+    with pytest.raises(ValidationError):
+        services.confirm_group(Actor.for_user(alice), batch.group)
+    assert not Transaction.objects.exists()
+    batch.refresh_from_db()
+    assert batch.status == BatchStatus.PARSED
+
+
+def test_another_user_cannot_confirm_a_group(bob, batch):
+    with pytest.raises(PermissionDenied):
+        services.confirm_group(Actor.for_user(bob), batch.group)
+    assert not Transaction.objects.exists()
+
+
+# --- currency and bank checks ---
+
+
+def test_rows_in_another_currency_are_refused(alice, wealthsimple_investment_csv):
+    usd = banking.create_account(
+        Actor.for_user(alice), name="USD TFSA", type="tfsa", currency="USD"
+    )
+    with pytest.raises(ValidationError, match="has CAD rows, but USD TFSA is a USD account"):
+        services.create_batch(Actor.for_user(alice), usd, wealthsimple_investment_csv)
+    assert not ImportBatch.objects.exists()
+
+
+def test_rows_in_the_accounts_currency_import(alice, wealthsimple_investment_csv):
+    tfsa = banking.create_account(Actor.for_user(alice), name="TFSA", type="tfsa")
+    batch = services.create_batch(Actor.for_user(alice), tfsa, wealthsimple_investment_csv)
+    assert batch.row_count == 3
+    assert batch.skipped_count == 2
+
+
+@pytest.mark.parametrize(
+    ("institution", "differs"),
+    [("", False), ("CIBC", False), ("cibc bank", False), ("BMO", True)],
+)
+def test_bank_differs_from_account(alice, cibc_bank_csv, institution, differs):
+    account = banking.create_account(
+        Actor.for_user(alice), name="Chequing", type="chequing", institution_name=institution
+    )
+    batch = services.create_batch(Actor.for_user(alice), account, cibc_bank_csv)
+    assert batch.bank == "CIBC"
+    assert batch.bank_differs_from_account() is differs

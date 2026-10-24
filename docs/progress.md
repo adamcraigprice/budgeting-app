@@ -157,3 +157,22 @@ services, tests), config/settings/base.py, config/settings/test.py, config/urls.
 tests/test_cross_user_access.py
 Next: CIBC and Wealthsimple CSV parsers (Milestone 1 task 9), which need sample header rows (fake
 data) from you. Still open: check the BMO layouts against a real export's header row.
+
+## 2026-10-23: CIBC and Wealthsimple CSV parsers, multi-file review
+Changed: CIBC bank and credit card parsers (no header: recognised by the first line's date,
+description, debit, credit shape; the card column is never read) and Wealthsimple Cash and
+investment activity parsers (buys and sells skipped, rows in another currency than the account
+refused), all built from documented layouts as you chose. Each layout names its bank, and the
+review warns when that isn't the account's institution. Cleaning strips CIBC channel prefixes and
+hides names in Wealthsimple person-to-person transfers. New `ImportGroup`: the upload page picks
+several files with an account each and an Alpine component (`static/js/imports.js`) sends them
+one request at a time to `/imports/new/file/`; one review at `/imports/review/<id>/` confirms
+them all in one transaction (3,000-row cap per review), and "Add more files" or no-JS upload adds
+one file. A data migration gave old batches a group each. 377 tests pass, ruff clean, preflight
+OK, Chromium ran the multi-file upload (including a failing file), review, add more, discard one,
+confirm and the no-JS upload with no CSP or page errors (one expected 400 for the bad file).
+Files: apps/imports/ (parsers/, cleaning, models, migrations 0002-0003, services, forms, views,
+urls, tests), templates/imports/, templates/base.html, static/js/imports.js,
+tests/test_cross_user_access.py
+Next: Check the BMO, CIBC and Wealthsimple layouts against real export header rows (fake data).
+Then the column-mapping screen (Milestone 1 task 10).

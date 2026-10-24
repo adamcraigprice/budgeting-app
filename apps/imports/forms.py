@@ -4,6 +4,7 @@ from django.db.models import Q
 from apps.banking.models import Account
 from apps.transactions.models import Category
 
+from .models import ImportGroup
 from .services import MAX_FILE_BYTES
 
 
@@ -14,12 +15,18 @@ class UploadForm(forms.Form):
     file = forms.FileField(
         label="Statement file",
         help_text="A CSV export, up to 4 MB. It's read in memory and never stored.",
-        widget=forms.ClearableFileInput(attrs={"accept": ".csv,text/csv"}),
+        # With JavaScript, the upload page lets this pick several files (static/js/imports.js).
+        widget=forms.ClearableFileInput(attrs={"accept": ".csv,text/csv", "x-on:change": "pick"}),
+    )
+    # Set when adding a file to an earlier upload's review.
+    group = forms.ModelChoiceField(
+        queryset=ImportGroup.objects.none(), required=False, widget=forms.HiddenInput
     )
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["account"].queryset = Account.objects.for_user(user).filter(archived=False)
+        self.fields["group"].queryset = ImportGroup.objects.for_user(user)
 
     def clean_file(self):
         upload = self.cleaned_data["file"]
@@ -29,15 +36,15 @@ class UploadForm(forms.Form):
 
 
 class ReviewForm(forms.Form):
-    """An include checkbox and a category picker per row. Choices are built once, not per row,
-    so a long statement doesn't run a query for every dropdown."""
+    """An include checkbox and a category picker per row, for every file in the review. Choices
+    are built once, not per row, so a long statement doesn't run a query for every dropdown."""
 
-    def __init__(self, *args, batch, rows, **kwargs):
+    def __init__(self, *args, user, rows, **kwargs):
         super().__init__(*args, **kwargs)
         self.rows = rows
         suggested = {row.category_id for row in rows if row.category_id}
         categories = (
-            Category.objects.for_user(batch.user)
+            Category.objects.for_user(user)
             .filter(Q(archived=False) | Q(pk__in=suggested))
             .in_tree_order()
         )
@@ -54,9 +61,13 @@ class ReviewForm(forms.Form):
                 label="Category",
             )
 
-    def row_fields(self):
+    def batches(self):
+        """(batch, [(row, include field, category field), ...]) per file, in row order."""
+        by_batch = {}
         for row in self.rows:
-            yield row, self[f"include_{row.pk}"], self[f"category_{row.pk}"]
+            fields = (row, self[f"include_{row.pk}"], self[f"category_{row.pk}"])
+            by_batch.setdefault(row.batch, []).append(fields)
+        return list(by_batch.items())
 
     def excluded(self):
         return [row.pk for row in self.rows if not self.cleaned_data[f"include_{row.pk}"]]
