@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.banking",
     "apps.transactions",
     "apps.imports",
+    "apps.budgets",
     # Last, so its admin.py can unregister what the apps above put in the admin.
     "apps.users",
 ]

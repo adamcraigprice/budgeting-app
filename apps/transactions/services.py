@@ -68,6 +68,8 @@ def update_category(actor, category, **fields):
     stored = Category.objects.get(pk=category.pk)
     if "kind" in fields and fields["kind"] != stored.kind and stored.transactions.exists():
         raise ValidationError({"kind": "This category has transactions, so its kind can't change."})
+    if "kind" in fields and fields["kind"] != stored.kind and stored.budgets.exists():
+        raise ValidationError({"kind": "This category has a budget, so its kind can't change."})
     return services.update(actor, category, **fields)
 
 
@@ -79,7 +81,8 @@ def set_category_archived(actor, category, archived):
 @db_transaction.atomic
 def delete_category(actor, category, move_to=None):
     """Moves the category's transactions and rules to `move_to` (or leaves the transactions
-    uncategorized and drops the rules), makes its subcategories top-level, then deletes it."""
+    uncategorized and drops the rules), makes its subcategories top-level, deletes its budget,
+    then deletes it."""
     services.check_can_write(actor, category.user)
     if move_to is not None:
         services.check_can_write(actor, move_to.user)
@@ -94,6 +97,8 @@ def delete_category(actor, category, move_to=None):
             services.update(actor, rule, category=move_to)
     for child in category.children.all():
         services.update(actor, child, parent=None)
+    for budget in category.budgets.all():
+        services.delete(actor, budget)
     services.delete(actor, category)
 
 

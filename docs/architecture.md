@@ -11,7 +11,8 @@ categories and transactions (Category with defaults, Transaction, MerchantRule, 
 CIBC and Wealthsimple CSV parsers, multi-file upload into one review, column mappings for
 unknown layouts, import intelligence: merchant cleanup, built-in and learned rules with confidence,
 duplicates, transfer matching, pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
-import purge). Update each section as roadmap tasks land.
+import purge), budgets (Budget, daily/weekly/monthly views with progress bars, pages under
+/budgets/). Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -71,7 +72,10 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
                    /imports/ and /imports/mappings/. Planned: PDF parsers
 apps/plaid_sync/   BYO Plaid credentials, Link, cursor sync, webhooks (named so it can't shadow
                    the `plaid` package)
-apps/budgets/      Budget, rollover, sinking funds, safe to spend, subscription audit
+apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday-to-Sunday week
+                   or month holding a date, convert between period lengths), summary
+                   (spending against budgets for a span), services, pages at /budgets/.
+                   Planned: rollover, sinking funds, safe to spend, subscription audit
 apps/planning/     IncomePeriod, RecurringExpense, Term, net pay estimate (tax tables), runway,
                    goals, scenarios
 apps/insights/     chart JSON endpoints, insight cards, weekly check-ins, monthly summaries
@@ -159,8 +163,10 @@ out. Every amount carries a currency code (CAD or USD).
   (user, credentials FK, item_id, access_token (enc), institution, status
   ok|login_required|pending_expiration|revoked|error, consent_expires_at, transactions cursor,
   last_synced_at, sync_pending). `WebhookEvent` (item, type and code, verified, processed_at).
-- **budgets**: `Budget` (category, period daily|weekly|monthly, amount, rollover_mode
-  none|carry_forward|to_savings, start and end dates). `RolloverEntry` (budget, period start,
+- **budgets**: `Budget` (built: category (an expense category, cascade; one budget per
+  category), period daily|weekly|monthly, amount in CAD (at least 0.01), start_date (default
+  today), optional end_date; `rollover_mode` none|carry_forward|to_savings arrives with rollover
+  in Milestone 5). `RolloverEntry` (budget, period start,
   budgeted, spent, carried). `SinkingFund` (name, target amount and date, linked account, saved
   so far).
 - **planning**: `IncomePeriod` (label, kind salary|coop|side|one_off|other, amount, basis
@@ -235,7 +241,17 @@ Planned patterns get an example file path once they're built.
   the opposite amount, same currency, another account, within 5 days. Imported and synced rows can
   only change merchant, category and notes, and are removed by undoing their import. Deleting a
   category moves its transactions and rules to a chosen category (or uncategorized/forgotten) and
-  makes its subcategories top-level. A category's kind locks once it has transactions.
+  makes its subcategories top-level, and deletes its budget. A category's kind locks once it has
+  transactions or a budget.
+- **Budgets:** `budgets.summary.overview(user, span)` lists every budget active during the span
+  (`Span.containing(period, date)`), sorted in category tree order. Spending is net: CAD rows of
+  kind expense in the span (money out minus refunds), and a parent's budget counts its
+  subcategories. USD expense rows are counted and named on the page, not added. A budget for
+  another period length is converted through its daily rate times the span's days (a month is
+  12/365 of a year, so $300 a month is $69.04 a week and $5 a day is $155 in October) and shown
+  with "≈". Totals count a subcategory's budget only when its parent has none, and each
+  transaction once; spending in no budgeted category is shown separately. Progress bars are
+  `<meter>` (amber from 80%, red once used up), so no inline styles.
 - **Account numbers:** free-text fields users type into (account name, institution, notes, merchant names, category names) carry
   `core.validators.no_account_numbers` (rejects 5+ digits in a row or a card number in groups of
   four); last 4 digits get their own encrypted field.
