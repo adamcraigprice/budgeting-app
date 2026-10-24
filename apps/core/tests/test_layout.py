@@ -59,6 +59,7 @@ class TestSidebar:
         labels = re.findall(r'<a href="[^"]+"[^>]*>([^<]+)</a>', html)
         assert labels == [
             "Dashboard",
+            "Net worth",
             "Accounts",
             "Transactions",
             "Import",

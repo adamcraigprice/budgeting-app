@@ -40,7 +40,7 @@ net worth in CAD (USD converted), including over time.
 - [x] Reconnect banner: item error and consent-expiry states, Link update mode (never remove-and-relink)
 - [x] Dedupe Plaid vs imported transactions (account, date window, amount, merchant similarity), with tests on overlapping fixtures
 - [x] FX: ExchangeRate from the Bank of Canada Valet API (daily cron job + on demand), CAD conversion helper, USD accounts shown native + CAD, USD transactions counted in CAD budgets and charts at the transaction-date rate
-- [ ] Net worth dashboard: total, by account, by type (cash/registered/non-registered/debt), over-time graph, allocation from holdings
+- [x] Net worth dashboard: total, by account, by type (cash/registered/non-registered/debt), over-time graph, allocation from holdings
 
 ## Milestone 3: Statement PDFs, redaction and read-only AI
 Goal: PDF statements import locally, the redaction pipeline is proven by tests, and users who turn AI

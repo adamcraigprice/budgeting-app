@@ -7,12 +7,15 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.banking import networth
 from apps.plaid_sync.models import PlaidItem
 
 from . import charts
 from .serializers import (
+    AllocationSerializer,
     CategoryBreakdownSerializer,
     IncomeExpensesSerializer,
+    NetWorthSerializer,
     SpendingOverTimeSerializer,
 )
 
@@ -64,6 +67,28 @@ class Dashboard(TemplateView):
         return context
 
 
+class NetWorth(TemplateView):
+    """Net worth today (total, by type and by account), its last 12 month-ends, and what the
+    investment accounts hold. The charts fetch the same numbers from the API views below."""
+
+    template_name = "insights/net_worth.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        today = timezone.localdate()
+        history = networth.over_time(
+            user, charts.months_ending(charts.month_containing(today)), today
+        )
+        context.update(
+            summary=networth.summary(user, today),
+            history=history,
+            history_rows=list(zip(history.spans, history.days, history.net_worth, strict=True)),
+            allocation=networth.allocation(user, today),
+        )
+        return context
+
+
 def _rows_by_month(spans, series):
     return [(span, [s.amounts[i] for s in series]) for i, span in enumerate(spans)]
 
@@ -101,3 +126,22 @@ class IncomeExpensesView(ChartView):
 
     def compute(self, user, span):
         return charts.income_vs_expenses(user, span)
+
+
+class NetWorthView(ChartView):
+    """Net worth at the end of each of the 12 months ending with `?month=` (today for the
+    current month)."""
+
+    serializer_class = NetWorthSerializer
+
+    def compute(self, user, span):
+        return networth.over_time(user, charts.months_ending(span), timezone.localdate())
+
+
+class AllocationView(ChartView):
+    """The investment accounts' holdings at the end of `?month=` (today for the current month)."""
+
+    serializer_class = AllocationSerializer
+
+    def compute(self, user, span):
+        return networth.allocation(user, min(span.end, timezone.localdate()))

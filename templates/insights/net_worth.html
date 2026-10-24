@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% load static money %}
+
+{% block title %}Net worth · Budget{% endblock %}
+
+{% block alpine_components %}<script src="{% static 'js/charts.js' %}" defer></script>{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Net worth</h1>
+      <p class="muted">In CAD: USD balances count at the Bank of Canada rate for the day they're valued, and debt is subtracted. Archived accounts and accounts not marked "In net worth" are left out.{% if summary.unconverted %} {{ summary.unconverted }} USD balance{{ summary.unconverted|pluralize }} {{ summary.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ summary.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
+    </div>
+    <div class="actions"><a class="button" href="{% url 'account_list' %}">Accounts</a></div>
+  </header>
+
+  {% if summary.has_data %}
+    <dl class="stats">
+      <div class="stat"><dt>Net worth today</dt><dd{% if summary.total < 0 %} class="over"{% endif %}>{% if summary.total < 0 %}−${{ summary.total|money|slice:"1:" }}{% else %}${{ summary.total|money }}{% endif %}</dd></div>
+      <div class="stat"><dt>Assets</dt><dd>${{ summary.assets|money }}</dd></div>
+      <div class="stat"><dt>Debt</dt><dd>${{ summary.debt|money }}</dd></div>
+    </dl>
+
+    <section class="card" x-data="netWorthOverTime" data-url="{% url 'chart_net_worth' %}">
+      <h2>Over time</h2>
+      {% if history.has_data %}
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Net worth and each account type at every month end since {{ history.spans.0.label }}"></canvas></div>
+        <p class="note">Each month shows its last day (today for this month). An account counts from its first recorded balance.</p>
+        <details>
+          <summary>Show as table</summary>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Month</th><th>As of</th><th class="num">Net worth</th></tr></thead>
+              <tbody>
+                {% for month, day, value in history_rows %}
+                  <tr><td>{{ month.label }}</td><td>{{ day }}</td><td class="num">{% if value is None %}<span class="muted">No balances yet</span>{% elif value < 0 %}−${{ value|money|slice:"1:" }}{% else %}${{ value|money }}{% endif %}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% else %}
+        <div class="empty"><p>No balances in the last 12 months.</p></div>
+      {% endif %}
+    </section>
+
+    <div class="grid">
+      <section class="card">
+        <h2>By type</h2>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Type</th><th class="num">Total</th></tr></thead>
+            <tbody>
+              {% for group in summary.groups %}
+                <tr><td>{{ group.label }}</td><td class="num">{% if group.group == "debt" %}−{% endif %}${{ group.total|money }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" x-data="allocationDonut" data-url="{% url 'chart_allocation' %}">
+        <h2>Investment allocation</h2>
+        {% if allocation.parts %}
+          <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Donut chart of investments by security type"></canvas></div>
+          <details>
+            <summary>Show as table</summary>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>Holding type</th><th class="num">Value</th><th class="num">Share</th></tr></thead>
+                <tbody>
+                  {% for part in allocation.parts %}
+                    <tr><td>{{ part.name }}</td><td class="num">${{ part.amount|money }}</td><td class="num">{{ part.share }}%</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </details>
+          <p class="note">From each investment account's latest holdings. "Balance only" is an account with no holdings detail, such as a manual one.{% if allocation.unconverted %} {{ allocation.unconverted }} USD amount{{ allocation.unconverted|pluralize }} with no exchange rate yet {{ allocation.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
+        {% else %}
+          <div class="empty"><p>No investment accounts with holdings or a balance.</p></div>
+        {% endif %}
+      </section>
+    </div>
+
+    {% for group in summary.groups %}
+      <section class="card">
+        <h2>{{ group.label }}</h2>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Account</th><th>Type</th><th class="num">Balance</th><th>As of</th></tr></thead>
+            <tbody>
+              {% for line in group.accounts %}
+                <tr>
+                  <td><a href="{{ line.account.get_absolute_url }}">{{ line.account }}</a>{% if line.account.institution_name %} <small>{{ line.account.institution_name }}</small>{% endif %}</td>
+                  <td>{{ line.account.get_type_display }}</td>
+                  <td class="num">
+                    {% if line.balance is None %}
+                      <span class="muted">No balance yet</span>
+                    {% else %}
+                      {{ line.balance|money }} {{ line.account.currency }}{% if line.account.is_debt %} owed{% endif %}
+                      {% if line.account.currency != "CAD" %}<small>{% if line.cad is None %}no rate yet{% else %}≈ {{ line.cad|money }} CAD{% endif %}</small>{% endif %}
+                    {% endif %}
+                  </td>
+                  <td>{{ line.balance_date|default:"" }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {% endfor %}
+  {% else %}
+    <div class="empty">
+      <p>No balances to add up yet. Add an account with a balance, or link a bank.</p>
+      <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+    </div>
+  {% endif %}
+{% endblock %}
