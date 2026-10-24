@@ -13,8 +13,9 @@ unknown layouts, import intelligence: merchant cleanup, built-in and learned rul
 duplicates, transfer matching, pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
 import purge), budgets (Budget, daily/weekly/monthly views with progress bars, pages under
 /budgets/), the charts dashboard (home page, DRF chart endpoints under /insights/api/), the UI
-design pass (static/css/app.css, grouped sidebar navigation, light/dark themes). Update each
-section as roadmap tasks land.
+design pass (static/css/app.css, grouped sidebar navigation, light/dark themes), BYO Plaid
+credentials (PlaidCredentials, a minimal PlaidItem, the Bank connections page under /plaid/,
+seed_dev_credentials). Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -33,7 +34,8 @@ section as roadmap tasks land.
   `EncryptedTextField` and `BlindIndexField` in `apps/core/fields.py` on top of it
 - Hosting: Vercel Hobby, Python runtime (WSGI). WhiteNoise serves static files. One daily Vercel cron.
 - Background work: none. Work runs in requests, the daily cron and Plaid webhooks.
-- Bank data: plaid-python, read-only products (Transactions, Balance, Investments). Sandbox first.
+- Bank data: plaid-python 45.0 behind `apps/plaid_sync/client.py`, read-only products
+  (Transactions, Balance, Investments). Sandbox first.
 - Statements: per-bank CSV parsers + pdfplumber, in memory only
 - AI: provider-agnostic gateway. Groq (default) and Cloudflare Workers AI through the `openai` SDK's
   OpenAI-compatible API; Anthropic (optional, paid) through the official `anthropic` SDK.
@@ -75,8 +77,11 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
                    matches), services (create into a group, confirm group, discard, undo,
                    purge, mappings), the `purge_stale_imports` cron job (cron.py), pages at
                    /imports/ and /imports/mappings/. Planned: PDF parsers
-apps/plaid_sync/   BYO Plaid credentials, Link, cursor sync, webhooks (named so it can't shadow
-                   the `plaid` package)
+apps/plaid_sync/   built: PlaidCredentials, PlaidItem (minimal), client (the plaid-python
+                   wrapper: validate, remove_item), services (connect, replace keys, check
+                   again, revoke items, delete), the Bank connections pages at /plaid/,
+                   seed_dev_credentials. Planned: Link, cursor sync, webhooks (named so it
+                   can't shadow the `plaid` package)
 apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday-to-Sunday week
                    or month holding a date, convert between period lengths), summary
                    (spending against budgets for a span), services, pages at /budgets/.
@@ -99,13 +104,14 @@ static/js/         our own scripts: Alpine components (layout.js: the sidebar's 
                    column-mapping panels; charts.js: the dashboard charts)
 tests/             cross-cutting tests: cross-user access matrix, design rules (no inline
                    styles or scripts in templates, WCAG contrast of every colour token),
-                   LLM leak tests, import guards
+                   no global keys (test_no_global_keys.py), LLM leak tests, import guards
                    (app-level tests live in apps/<app>/tests/)
 tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exercises apps/core;
                    no migrations, so the test database creates its tables directly
 scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, installs requirements),
                    vendor_assets.sh (pins and vendors htmx/Alpine/Chart.js from npm)
-conftest.py        clears the cache around every test (allauth rate limits live there)
+conftest.py        clears the cache around every test (allauth rate limits live there) and
+                   blocks Plaid calls (plaid_sync.client._api raises)
 manage.py          defaults to config.settings.local
 pyproject.toml     pytest and ruff settings
 docs/              project memory
@@ -171,11 +177,14 @@ out. Every amount carries a currency code (CAD or USD).
   file's header with identifiers stripped, or the names the user typed), column_count, 0-based
   date/description/amount/debit/credit/currency column indexes, date_format from a fixed list,
   amount_style negative_out|positive_out|debit_credit; `clean()` holds every rule).
-- **plaid_sync**: `PlaidCredentials` (user, environment sandbox|production, client_id (enc),
-  secret (enc), last-4 hints, status connected|invalid|sandbox_only, validated_at). `PlaidItem`
-  (user, credentials FK, item_id, access_token (enc), institution, status
-  ok|login_required|pending_expiration|revoked|error, consent_expires_at, transactions cursor,
-  last_synced_at, sync_pending). `WebhookEvent` (item, type and code, verified, processed_at).
+- **plaid_sync**: `PlaidCredentials` (built: environment sandbox|production, one per user per
+  environment, client_id (enc), secret (enc), `client_id_hint`/`secret_hint` properties (last 4
+  only, computed), status connected|invalid|sandbox_only, validated_at). `PlaidItem` (built:
+  credentials FK with RESTRICT, so keys can't be deleted while items hold tokens but deleting the
+  user removes both; item_id unique, access_token (enc), institution_name, status
+  ok|login_required|pending_expiration|revoked|error; the Link task adds consent_expires_at,
+  transactions cursor, last_synced_at, sync_pending and the account mapping). `WebhookEvent`
+  (item, type and code, verified, processed_at).
 - **budgets**: `Budget` (built: category (an expense category, cascade; one budget per
   category), period daily|weekly|monthly, amount in CAD (at least 0.01), start_date (default
   today), optional end_date; `rollover_mode` none|carry_forward|to_savings arrives with rollover
@@ -300,7 +309,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   and record an `AuditEvent` in one transaction; a user actor writing another user's row raises
   `PermissionDenied`, and the owner can never change. `update` takes its "before" values and owner
   from the stored row (locked), because a bound ModelForm has already changed the instance, and
-  records nothing when nothing changed. Views pass `form.model_data()` to the service and never call
+  records nothing when nothing changed. `delete` takes an optional `action` and `changes` (a Plaid
+  item is "revoke"d, or deleted with Plaid's error code). Views pass `form.model_data()` to the
+  service and never call
   `form.save()` (example: `NoteUpdate` in `tests/testapp/views.py`). Views, the AI apply step and
   the cron never save models directly.
 - **Encryption:** `core.fields.EncryptedTextField` stores a Fernet token from `core.crypto`
@@ -340,9 +351,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/` (see Charts).
 - **Layout and styling:** `templates/base.html` draws a left sidebar (signed in) or a top bar
   (signed out) and `<main id="main">` with a skip link. The sidebar's groups come from
-  `core.navigation.NAV` (Overview: Dashboard; Money: Accounts, Transactions, Import; Planning:
-  Budgets, Categories), passed in by the `core.context_processors.layout` context processor; a new
-  page slots in by adding an `Item` (with `section=` when its pages live under a wider prefix, as
+  `core.navigation.NAV` (Overview: Dashboard; Money: Accounts, Transactions, Import, Bank
+  connections; Planning: Budgets, Categories), passed in by the
+  `core.context_processors.layout` context processor; a new page slots in by adding an `Item` (with `section=` when its pages live under a wider prefix, as
   Accounts' do under `/banking/`). The current item gets `aria-current` ("page" on its own URL,
   "true" elsewhere in its section). Under 900px the sidebar collapses behind a Menu button
   (`navMenu` in `static/js/layout.js`; without JS the nav shows expanded). The account menu is a
@@ -439,8 +450,20 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `imports.js` puts in the file's panel and posts back with the file. `create_batch(...,
   mapping=)` reads the file with the new mapping, refuses it if no rows come out, and saves or
   updates the mapping in the batch's transaction. Edit and delete at `/imports/mappings/`.
-- **Plaid:** `plaid_sync.client.for_user(user)` builds a client from that user's encrypted
-  credentials; there is no global key. Link asks for Transactions (Investments optional), country
+- **Plaid:** `apps/plaid_sync/client.py` is the only module that imports plaid-python, and every
+  call takes the owner's own keys (`validate(environment, client_id, secret)`,
+  `remove_item(credentials, access_token)`); there is no global key. It raises `Unreachable`
+  (network, timeout, 429, 5xx) or `PlaidError` (Plaid's error type and code only, never its
+  message). Keys (`plaid_sync.services`): `connect` and `replace_keys` check them with
+  /institutions/get first and never store keys Plaid rejects; `UNAUTHORIZED_ENVIRONMENT` on
+  Production saves them as `sandbox_only`. A new secret for the same client_id (compared in
+  constant time against the stored one) keeps the items; another client_id needs the form's
+  `disconnect` tick when items exist, then revokes them with the old keys after the new keys pass.
+  `revoke_items` deletes each item in its own transaction as Plaid answers ("revoke" event, or
+  "delete" with `plaid_error` when Plaid refuses) and stops on `Unreachable`, so a retry resumes.
+  `delete_credentials` revokes, then deletes. The forms are plain `Form`s whose inputs never
+  render a submitted key back. Pages at `/plaid/` (Bank connections: a card per environment
+  with status, last-4 hints, Check again, Replace keys, Delete). Link asks for Transactions (Investments optional), country
   CA, `days_requested=730`, and our webhook URL. Sync uses `/transactions/sync` with the cursor
   saved after every page, and synced rows go through the same identifier stripping, merchant
   cleanup, rules and transfer matching as imports before they're saved. Reconnecting uses Link
@@ -479,14 +502,19 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   runs `check --deploy --fail-level WARNING` with production settings. `config/wsgi.py` defaults to production settings, `manage.py` to local. Email uses Django
   6.1's `MAILERS` setting (console locally, SMTP built from `EMAIL_URL` in production;
   `EMAIL_BACKEND` is deprecated). Dev-only Plaid and LLM keys in `.env` are read only by
-  `scripts/preflight.sh` and the `seed_dev_credentials` command (refuses to run unless DEBUG), which
-  stores them as the dev user's own encrypted keys. The AI eval (DEBUG only) runs through the
-  gateway as that user. A test fails if any other code or settings read those variables.
+  `scripts/preflight.sh` and `manage.py seed_dev_credentials --email <dev user>` (built for Plaid;
+  refuses to run unless DEBUG), which stores them as that user's own encrypted keys through
+  `plaid_sync.services`, so Plaid checks them; LLM keys join it in Milestone 3. The AI eval (DEBUG
+  only) runs through the gateway as that user. `tests/test_no_global_keys.py` fails if any other
+  file under `apps/` or `config/` (tests aside) names `PLAID_*`, `GROQ_API_KEY`, `CLOUDFLARE_*`
+  or `ANTHROPIC_API_KEY`.
 - **Testing:** pytest-django (`pyproject.toml` points it at `config.settings.test`; app tests live
   in `apps/<app>/tests/`, e.g. `apps/banking/tests/test_views.py`; the root `conftest.py` has the
   `alice` and `bob` user fixtures). Ruff skips generated migrations. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
   client modules that tests replace with fakes, so no test touches the network except the opt-in
-  AI eval. Fixtures are realistic fake statements and Plaid payloads with no real data.
+  AI eval. The root `conftest.py` makes `plaid_sync.client._api` raise in every test;
+  `apps/plaid_sync/tests/conftest.py` has the `fake_plaid` fixture (answers for `validate`,
+  per-token errors for `remove_item`, and records each call). Fixtures are realistic fake statements and Plaid payloads with no real data.
 
 ## External services
 <!-- APIs, auth providers, storage, email, etc. -->

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Bank connections · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Bank connections</h1>
+      <p class="muted">Your own Plaid keys link your banks. Plaid is read-only here: nothing can move money.</p>
+    </div>
+  </header>
+
+  <div class="grid">
+    {% for env in environments %}
+      <section class="card" aria-labelledby="env-{{ env.value }}">
+        <h2 id="env-{{ env.value }}">{{ env.label }}</h2>
+        {% with credentials=env.credentials %}
+          {% if credentials %}
+            <p>
+              {% if credentials.status == "connected" %}<span class="badge success">Connected</span>
+              {% elif credentials.status == "sandbox_only" %}<span class="badge warning">Sandbox only</span>
+              {% else %}<span class="badge danger">Invalid</span>{% endif %}
+            </p>
+            {% if credentials.status == "sandbox_only" %}
+              <p>Your Plaid team doesn't have Production access yet. Check again once Plaid approves it.</p>
+            {% elif credentials.status == "invalid" %}
+              <p>Plaid no longer accepts these keys. Replace them with the current ones from your Plaid dashboard.</p>
+            {% endif %}
+            <dl class="details">
+              <dt>Client ID</dt><dd><code>{{ credentials.client_id_hint }}</code></dd>
+              <dt>Secret</dt><dd><code>{{ credentials.secret_hint }}</code></dd>
+              <dt>Last checked</dt><dd>{{ credentials.validated_at }}</dd>
+              <dt>Linked institutions</dt><dd>{{ credentials.items.all|length }}</dd>
+            </dl>
+            <form method="post" action="{% url 'plaid_credentials_check' credentials.pk %}" class="form-actions">
+              {% csrf_token %}
+              <button type="submit">Check again</button>
+              <a class="button" href="{% url 'plaid_credentials_replace' credentials.pk %}">Replace keys</a>
+              <a class="button" href="{% url 'plaid_credentials_delete' credentials.pk %}">Delete</a>
+            </form>
+          {% else %}
+            <div class="empty">
+              <p>{% if env.value == "sandbox" %}Sandbox uses Plaid's test banks, so you can try linking with fake data.{% else %}Production links your real banks once Plaid gives your team access.{% endif %}</p>
+              <a class="button primary" href="{% url 'plaid_credentials_create' env.value %}">Connect {{ env.label }} keys</a>
+            </div>
+          {% endif %}
+        {% endwith %}
+      </section>
+    {% endfor %}
+  </div>
+
+  <section class="card">
+    <h2>Where to find your keys</h2>
+    <p>In your Plaid dashboard, open <a href="https://dashboard.plaid.com/developers/keys" rel="noopener noreferrer" target="_blank">Developers → Keys</a>. Copy the client ID and the secret for the environment you're connecting. Each environment has its own secret.</p>
+    <p>Keys are encrypted before they're stored, and only their last 4 characters are ever shown. Deleting your keys disconnects every institution linked with them.</p>
+  </section>
+{% endblock %}

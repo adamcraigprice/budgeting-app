@@ -1,0 +1,82 @@
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from apps.core.fields import EncryptedTextField
+from apps.core.models import OwnedModel
+
+
+class Environment(models.TextChoices):
+    SANDBOX = "sandbox"
+    PRODUCTION = "production"
+
+
+class Status(models.TextChoices):
+    CONNECTED = "connected"
+    INVALID = "invalid"
+    SANDBOX_ONLY = "sandbox_only", "Sandbox only"
+
+
+class ItemStatus(models.TextChoices):
+    OK = "ok", "OK"
+    LOGIN_REQUIRED = "login_required", "Login required"
+    PENDING_EXPIRATION = "pending_expiration", "Pending expiration"
+    REVOKED = "revoked"
+    ERROR = "error"
+
+
+def hint(value):
+    """The last 4 characters, the only part of a key the app ever shows."""
+    return f"…{value[-4:]}" if value else ""
+
+
+class PlaidCredentials(OwnedModel):
+    """A user's own Plaid client_id and secret for one environment. Every Plaid call for that
+    user's items is made with these; there is no global key. `status` is what Plaid said when
+    the keys were last checked (`validated_at`)."""
+
+    environment = models.CharField(max_length=10, choices=Environment.choices)
+    client_id = EncryptedTextField()
+    secret = EncryptedTextField()
+    status = models.CharField(max_length=12, choices=Status.choices)
+    validated_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name_plural = "Plaid credentials"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "environment"], name="one_plaid_credentials_per_environment"
+            )
+        ]
+
+    def __str__(self):
+        return f"Plaid {self.get_environment_display()} keys"
+
+    @property
+    def client_id_hint(self):
+        return hint(self.client_id)
+
+    @property
+    def secret_hint(self):
+        return hint(self.secret)
+
+
+class PlaidItem(OwnedModel):
+    """A linked institution (a Plaid Item) and its access token, made with `credentials`.
+    The Link task fills these in; rotating or deleting the credentials revokes them first."""
+
+    # RESTRICT: credentials can't be deleted while items still hold live tokens (services revoke
+    # them first), but deleting the user removes both.
+    credentials = models.ForeignKey(
+        PlaidCredentials, on_delete=models.RESTRICT, related_name="items"
+    )
+    item_id = models.CharField(max_length=100, unique=True)
+    access_token = EncryptedTextField()
+    institution_name = models.CharField(max_length=100, blank=True)
+    status = models.CharField(max_length=20, choices=ItemStatus.choices, default=ItemStatus.OK)
+
+    def __str__(self):
+        return self.institution_name or "Linked institution"
+
+    def clean(self):
+        if self.credentials_id and self.credentials.user_id != self.user_id:
+            raise ValidationError("An item belongs to its credentials' owner.")
