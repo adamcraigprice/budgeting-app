@@ -19,3 +19,7 @@ WHITENOISE_AUTOREFRESH = True
 
 # Owned models and views that exercise apps/core (tests/testapp); never installed elsewhere.
 INSTALLED_APPS = [*INSTALLED_APPS, "tests.testapp"]  # noqa: F405
+
+# Tests that need a secret set one with override_settings; a CRON_SECRET in the environment
+# must not make the cron open by default.
+CRON_SECRET = ""
