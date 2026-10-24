@@ -18,5 +18,6 @@ urlpatterns = [
     path("budgets/", include("apps.budgets.urls")),
     path("insights/", include("apps.insights.urls")),
     path("plaid/", include("apps.plaid_sync.urls")),
+    path("ai/", include("apps.ai.urls")),
     path("admin/", admin.site.urls),
 ]

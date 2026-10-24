@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}{% if object %}Replace{% else %}Add{% endif %} {{ provider_label }} key · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'ai_settings' %}">← AI settings</a></p>
+      <h1>{% if object %}Replace{% else %}Add{% endif %} {{ provider_label }} key</h1>
+    </div>
+  </header>
+  <div class="grid">
+    <form method="post" class="card">
+      {% csrf_token %}
+      {% if object %}
+        <p>Saved now: <code>{{ object.api_key_hint }}</code>{% if object.account_id %}, account ID <code>{{ object.account_id_hint }}</code>{% endif %}. The saved key stays if {{ provider_label }} rejects the new one.</p>
+      {% endif %}
+      <p>{{ provider_label }} checks the key before it's saved. No prompt is sent and no tokens are used.</p>
+      {{ form.as_div }}
+      <div class="form-actions">
+        <button type="submit" class="primary">Check and save</button>
+        <a href="{% url 'ai_settings' %}">Cancel</a>
+      </div>
+    </form>
+    <section class="card" aria-labelledby="guide">
+      <h2 id="guide">Setup guide</h2>
+      {% include guide_template %}
+    </section>
+  </div>
+{% endblock %}
