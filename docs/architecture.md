@@ -125,8 +125,9 @@ apps/planning/     IncomePeriod, RecurringExpense, Term, net pay estimate (tax t
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
                    in Decimal), serializers, the dashboard at /, the net worth page at
                    /net-worth/ and the chart endpoints at /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
-apps/ai/           gateway, providers/, redaction + scanner, tool schemas, AIProposal, chat,
-                   usage caps, task-model routing, evals/
+apps/ai/           built: scanner (redaction scanner, pure Python, no models yet). Planned:
+                   gateway, providers/, tool schemas, AIProposal, chat, usage caps,
+                   task-model routing, evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout,
                    allauth/layouts/entrance.html makes sign-in pages a centred card and
@@ -751,6 +752,18 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   payload (a match blocks the call and logs it with the pattern type only, never the matched text,
   shown on the user's AI activity page), call the provider with backoff on 429s, validate tool calls
   against strict JSON Schemas, log the redacted payload, return a normalized result.
+- **Redaction scanner:** `ai.scanner.scan(payload)` walks strings, numbers and dict keys in
+  nested dicts/lists and returns `Finding(kind, start, end, path)`s, never the matched text;
+  `kinds()` gives the pattern types to log, `redact_payload()` a copy with each match replaced
+  by `[REDACTED:<kind>]` (it scans clean). Kinds, in overlap priority: plaid_token, api_key
+  (Groq/Anthropic/OpenAI/GitHub/AWS/Slack prefixes, Bearer, 32+ char opaque tokens with letters
+  and digits, 24+ hex), email, card_number (13-19 digits passing Luhn, contiguous or grouped,
+  found inside longer digit runs too), sin (9 digits passing Luhn, or labelled "SIN"),
+  transit_institution (12345-001, 001-12345, 0 + 8 digits, or labelled transit/institution/
+  branch/routing), postal_code (Canadian, US ZIP+4), phone (North American, 555-0199,
+  international +), long_digit_string (7+ digits, dash-joined groups of 7+ except dates,
+  space-joined groups of 3+ digits totalling 12+). Passes: ISO dates, decimal amounts, short
+  numbers, UUIDs, URL paths. Tests: `apps/ai/tests/test_scanner.py`.
 - **AI data:** prompts are built only from cleaned fields: date, cleaned merchant, amount,
   category, aggregate totals, budgets, and the `FinancialProfile` (goals, income periods,
   preferences). Merchant text is treated as untrusted input. The allowed and never lists from

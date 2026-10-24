@@ -520,3 +520,14 @@ apps/core/navigation.py, templates/transactions/ (detail, label pages), tests/te
 Next: Counterparty extraction is built on fake fixture wording and may need tuning against real
 statements. Run `backfill_merchants --dry-run` then `backfill_merchants` on existing data. Next
 task: Redaction scanner (Milestone 3 task 3).
+
+## 2026-10-24: Redaction scanner
+Changed: New `apps/ai` app (registered, no models) with `scanner.py`: `scan()` walks nested
+payloads (strings, numbers, dict keys) and returns findings with kind, span and path only;
+`kinds()` for the block log, `redact_payload()` for the audit copy. Detects card numbers
+(Luhn, grouped or inside longer runs), long digit strings, transit/institution/routing formats,
+Canadian postal codes and ZIP+4, emails, phones, SIN (Luhn or labelled), Plaid tokens and API
+key/secret shapes; dates, decimal amounts and UUIDs pass. Thresholds in decisions.md. 90 new
+unit tests; 1414 tests pass, ruff clean, preflight OK. No UI. Built under auto-continue.
+Files: apps/ai/ (apps.py, scanner.py, tests/test_scanner.py), config/settings/base.py
+Next: AI settings page (Milestone 3 task 4): the allowed list's extended wording needs your OK.
