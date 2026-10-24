@@ -84,6 +84,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.layout",
+                "apps.plaid_sync.context_processors.reconnect_banner",
             ],
         },
     },

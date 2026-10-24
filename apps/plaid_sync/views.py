@@ -185,6 +185,45 @@ class PlaidLink(OwnedObjectMixin, DetailView):
         return _json_error("Unknown step.")
 
 
+class PlaidReconnect(OwnedObjectMixin, DetailView):
+    """Link update mode for one item, never remove-and-relink. GET never calls Plaid.
+    static/js/plaid_link.js posts `step=token` for an update-mode link token, then
+    `step=exchange` once Link succeeds; the public token only shows Link finished (update mode
+    keeps the access token, so nothing is exchanged)."""
+
+    model = PlaidItem
+    template_name = "plaid_sync/reconnect.html"
+
+    def get_queryset(self):
+        return super().get_queryset().select_related("credentials")
+
+    def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
+        response._csp_config = link_csp()
+        return response
+
+    def post(self, request, *args, **kwargs):
+        item = self.get_object()
+        actor = Actor.for_user(request.user)
+        step = request.POST.get("step")
+        try:
+            if step == "token":
+                return JsonResponse({"link_token": services.reconnect_token(actor, item)})
+            if step == "exchange":
+                public_token = request.POST.get("public_token", "")
+                if not public_token or len(public_token) > PUBLIC_TOKEN_MAX_LENGTH:
+                    return _json_error("Plaid Link didn't finish. Try reconnecting again.")
+                created, skipped = services.finish_reconnect(actor, item)
+                text = f"Reconnected {item}. It syncs next time you open the dashboard."
+                if created:
+                    text += " " + _accounts_message(item, created, skipped)
+                messages.success(request, text)
+                return JsonResponse({"redirect": reverse("plaid_connections")})
+        except ValidationError as error:
+            return _json_error(" ".join(error.messages))
+        return _json_error("Unknown step.")
+
+
 def link_csp():
     """The site's CSP plus Plaid Link's script and frame."""
     policy = {directive: list(sources) for directive, sources in settings.SECURE_CSP.items()}

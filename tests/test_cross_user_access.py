@@ -196,6 +196,8 @@ CASES: dict[str, Case] = {
     "plaid_item_refresh": Case(make_plaid_item),
     "plaid_item_disconnect": Case(make_plaid_item),
     "plaid_item_sync": Case(make_plaid_item),
+    # plaid_sync/tests/test_reconnect.py also checks B's token step reaches no Plaid.
+    "plaid_reconnect": Case(make_plaid_item, post_data={"step": "exchange", "public_token": "p"}),
 }
 
 # Routes with no owned object in the URL, and why.

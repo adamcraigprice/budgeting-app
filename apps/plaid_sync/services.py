@@ -35,6 +35,13 @@ LINK_UNREACHABLE = "Couldn't reach Plaid. Nothing was linked; try again shortly.
 LINK_FAILED = "Plaid couldn't finish linking ({code}). Nothing was linked; try linking again."
 ACCOUNTS_UNREACHABLE = "Couldn't reach Plaid to load the accounts. Try again shortly."
 ACCOUNTS_FAILED = "Plaid couldn't load the accounts ({code}). Try again shortly."
+RECONNECT_UNREACHABLE = "Couldn't reach Plaid. Nothing changed; try reconnecting again shortly."
+RECONNECT_FAILED = "Plaid couldn't reconnect this bank ({code}). Nothing changed; try again."
+RECONNECT_NEEDS_NEW_LINK = (
+    "Plaid can't reconnect this bank ({code}): access was revoked in a way only a new link can "
+    "fix. Disconnect it, then use Link an institution. Its accounts and history stay here."
+)
+RECONNECT_NOT_FINISHED = "Plaid still can't read this bank ({code}). Try reconnecting again."
 # Where the webhooks task's endpoint will live; Plaid is told about it when linking.
 WEBHOOK_PATH = "/plaid/webhook/"
 DISCONNECT_NEEDED = (
@@ -141,6 +148,37 @@ def link_token(actor, credentials):
         raise ValidationError(LINK_FAILED.format(code=error.code)) from None
 
 
+def reconnect_token(actor, item):
+    """A link token that opens Link in update mode for this item: a new bank login, renewed
+    consent or restored access, never a new item (removing one doesn't free a Trial slot)."""
+    services.check_can_write(actor, item.user)
+    _require_connected(item.credentials)
+    try:
+        return client.create_update_link_token(
+            item.credentials, str(item.user_id), item.access_token, webhook_url()
+        )
+    except client.Unreachable:
+        raise ValidationError(RECONNECT_UNREACHABLE) from None
+    except client.PlaidError as error:
+        if item.status == ItemStatus.REVOKED:
+            raise ValidationError(RECONNECT_NEEDS_NEW_LINK.format(code=error.code)) from None
+        raise ValidationError(RECONNECT_FAILED.format(code=error.code)) from None
+
+
+def finish_reconnect(actor, item):
+    """After Link's update mode succeeds: the access token is unchanged, so nothing is
+    exchanged. Reading the item's accounts again proves Plaid can use it, refreshes the consent
+    expiry and adds any account now shared; only then is the item ok again and asked to sync.
+    Returns (created, skipped) as refresh_accounts does."""
+    services.check_can_write(actor, item.user)
+    _require_connected(item.credentials)
+    info, accounts = _get_accounts(item, RECONNECT_UNREACHABLE, RECONNECT_NOT_FINISHED)
+    with transaction.atomic():
+        created, skipped = _save_accounts(actor, item, info, accounts)
+        services.update(actor, item, status=ItemStatus.OK, sync_requested_at=timezone.now())
+    return created, skipped
+
+
 def webhook_url():
     base = settings.APP_BASE_URL.rstrip("/")
     return base + WEBHOOK_PATH if base.startswith("https://") else ""
@@ -189,42 +227,48 @@ def refresh_accounts(actor, item):
     today's balances. Accounts in a currency other than CAD or USD are skipped. Returns
     (created, skipped)."""
     services.check_can_write(actor, item.user)
-    try:
-        info, accounts = client.get_accounts(item.credentials, item.access_token)
-    except client.Unreachable:
-        raise ValidationError(ACCOUNTS_UNREACHABLE) from None
-    except client.PlaidError as error:
-        raise ValidationError(ACCOUNTS_FAILED.format(code=error.code)) from None
-    created = skipped = 0
+    info, accounts = _get_accounts(item, ACCOUNTS_UNREACHABLE, ACCOUNTS_FAILED)
     with transaction.atomic():
-        services.update(
+        return _save_accounts(actor, item, info, accounts)
+
+
+def _get_accounts(item, unreachable, failed):
+    try:
+        return client.get_accounts(item.credentials, item.access_token)
+    except client.Unreachable:
+        raise ValidationError(unreachable) from None
+    except client.PlaidError as error:
+        raise ValidationError(failed.format(code=error.code)) from None
+
+
+def _save_accounts(actor, item, info, accounts):
+    created = skipped = 0
+    services.update(
+        actor,
+        item,
+        institution_id=info.institution_id,
+        institution_name=mapping.clean_text(info.institution_name)[:100],
+        products=info.products,
+        consent_expires_at=info.consent_expires_at,
+    )
+    mapped = set(Account.objects.filter(plaid_item=item).values_list("plaid_account_id", flat=True))
+    for account in accounts:
+        if account.account_id in mapped:
+            continue
+        fields = mapping.account_fields(account, item.institution_name)
+        if fields is None:
+            skipped += 1
+            continue
+        banking_services.create_account(
             actor,
-            item,
-            institution_id=info.institution_id,
-            institution_name=mapping.clean_text(info.institution_name)[:100],
-            products=info.products,
-            consent_expires_at=info.consent_expires_at,
+            user=item.user,
+            source=Source.PLAID,
+            plaid_item=item,
+            plaid_account_id=account.account_id,
+            **fields,
         )
-        mapped = set(
-            Account.objects.filter(plaid_item=item).values_list("plaid_account_id", flat=True)
-        )
-        for account in accounts:
-            if account.account_id in mapped:
-                continue
-            fields = mapping.account_fields(account, item.institution_name)
-            if fields is None:
-                skipped += 1
-                continue
-            banking_services.create_account(
-                actor,
-                user=item.user,
-                source=Source.PLAID,
-                plaid_item=item,
-                plaid_account_id=account.account_id,
-                **fields,
-            )
-            created += 1
-        balances.record_balances(actor, item, accounts)
+        created += 1
+    balances.record_balances(actor, item, accounts)
     return created, skipped
 
 

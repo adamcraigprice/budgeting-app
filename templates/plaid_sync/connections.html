@@ -42,8 +42,13 @@
             {% for item in credentials.items.all %}
               <section class="linked-item" aria-labelledby="item-{{ item.pk }}">
                 <h3 id="item-{{ item.pk }}">{{ item }}</h3>
-                {% if item.status == "login_required" %}<p><span class="badge warning">Login required</span> Plaid needs you to log in to this bank again before it can sync.</p>
-                {% elif item.status == "error" %}<p><span class="badge danger">Sync error</span> Plaid couldn't sync this bank last time. Try Sync now.</p>{% endif %}
+                {% with reason=item.reconnect_reason %}
+                  {% if reason == "login_required" %}<p><span class="badge warning">Login required</span> Plaid needs you to sign in to this bank again before it can sync. Use Reconnect.</p>
+                  {% elif reason == "revoked" %}<p><span class="badge danger">Access revoked</span> Access to this bank was revoked. Reconnect to restore it.</p>
+                  {% elif reason == "expired" %}<p><span class="badge danger">Consent expired</span> Consent ended on {{ item.consent_expires_at|date:"N j, Y" }}. Reconnect to renew it.</p>
+                  {% elif reason == "expiring" %}<p><span class="badge warning">Consent expiring</span> {% if item.consent_expires_at %}Consent ends on {{ item.consent_expires_at|date:"N j, Y" }}.{% else %}Consent ends soon.{% endif %} Reconnect to renew it.</p>
+                  {% elif item.status == "error" %}<p><span class="badge danger">Sync error</span> Plaid couldn't sync this bank last time. Try Sync now; if it keeps failing, Reconnect.</p>{% endif %}
+                {% endwith %}
                 <p class="muted">{% if item.last_synced_at %}Last synced <time datetime="{{ item.last_synced_at|date:'c' }}">{{ item.last_synced_at|timesince }} ago</time>.{% else %}Not synced yet.{% endif %}{% if item.sync_pending and item.last_synced_at %} Plaid is still sending older history; it arrives on later syncs.{% endif %}</p>
                 {% with accounts=item.accounts.all %}
                   {% if accounts %}
@@ -58,6 +63,7 @@
                   <form method="post" action="{% url 'plaid_item_refresh' item.pk %}" class="form-actions">
                     {% csrf_token %}
                     {% if not accounts %}<button type="submit" class="small">Load accounts</button>{% else %}<button type="submit" class="small" formaction="{% url 'plaid_item_sync' item.pk %}">Sync now</button>{% endif %}
+                    {% if credentials.status == "connected" %}<a class="button small{% if item.reconnect_reason %} primary{% endif %}" href="{% url 'plaid_reconnect' item.pk %}">Reconnect</a>{% endif %}
                     <a class="button small" href="{% url 'plaid_item_disconnect' item.pk %}">Disconnect</a>
                   </form>
                 {% endwith %}

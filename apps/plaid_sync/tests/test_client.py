@@ -256,6 +256,33 @@ def test_link_token_without_a_webhook_leaves_it_out(api):
     assert "webhook" not in api.calls[0][1]
 
 
+def test_update_link_token_opens_the_existing_item_without_products(api):
+    api.result = {"link_token": "link-sandbox-upd"}
+    token = client.create_update_link_token(
+        sandbox_credentials(),
+        "user-uuid",
+        "access-sandbox-1",
+        "https://budget.example.com/plaid/webhook/",
+    )
+    assert token == "link-sandbox-upd"
+    name, request, kwargs = api.calls[0]
+    assert name == "link_token_create"
+    assert (request.client_id, request.secret) == (CLIENT_ID, SECRET)
+    assert request.access_token == "access-sandbox-1"
+    assert request.user.client_user_id == "user-uuid"
+    assert [str(code) for code in request.country_codes] == ["CA"]
+    assert request.webhook == "https://budget.example.com/plaid/webhook/"
+    for absent in ("products", "optional_products", "transactions"):
+        assert absent not in request
+    assert kwargs["_request_timeout"] == client.TIMEOUT_SECONDS
+
+
+def test_update_link_token_without_a_webhook_leaves_it_out(api):
+    api.result = {"link_token": "link-sandbox-upd"}
+    client.create_update_link_token(sandbox_credentials(), "user-uuid", "access-sandbox-1")
+    assert "webhook" not in api.calls[0][1]
+
+
 def test_exchange_returns_the_item_and_access_token(api):
     api.result = {"item_id": "item-1", "access_token": "access-sandbox-1", "request_id": "r"}
     linked = client.exchange_public_token(sandbox_credentials(), "public-sandbox-1")

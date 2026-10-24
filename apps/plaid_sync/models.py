@@ -1,5 +1,9 @@
+from datetime import timedelta
+
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Q
+from django.utils import timezone
 
 from apps.core.fields import EncryptedTextField
 from apps.core.models import OwnedModel
@@ -22,6 +26,20 @@ class ItemStatus(models.TextChoices):
     PENDING_EXPIRATION = "pending_expiration", "Pending expiration"
     REVOKED = "revoked"
     ERROR = "error"
+
+
+# Plaid's PENDING_EXPIRATION webhook comes 7 days ahead; items without webhooks get the same
+# notice from their stored consent expiry.
+EXPIRY_WARNING = timedelta(days=7)
+# The statuses Link update mode can fix. `error` isn't one: Sync now usually clears it.
+RECONNECT_STATUSES = {ItemStatus.LOGIN_REQUIRED, ItemStatus.PENDING_EXPIRATION, ItemStatus.REVOKED}
+
+
+def needs_reconnect(now=None):
+    """A filter for items the user should reconnect: a reconnect status, or consent that ends
+    within EXPIRY_WARNING (or already has)."""
+    soon = (now or timezone.now()) + EXPIRY_WARNING
+    return Q(status__in=RECONNECT_STATUSES) | Q(consent_expires_at__lte=soon)
 
 
 def hint(value):
@@ -98,6 +116,22 @@ class PlaidItem(OwnedModel):
 
     def __str__(self):
         return self.institution_name or "Linked institution"
+
+    @property
+    def reconnect_reason(self):
+        """Why the user should reconnect this item ("login_required", "revoked", "expired",
+        "expiring"), or "" when nothing needs doing."""
+        if self.status in (ItemStatus.LOGIN_REQUIRED, ItemStatus.REVOKED):
+            return self.status
+        now = timezone.now()
+        expires = self.consent_expires_at
+        if expires is not None and expires <= now:
+            return "expired"
+        if self.status == ItemStatus.PENDING_EXPIRATION or (
+            expires is not None and expires <= now + EXPIRY_WARNING
+        ):
+            return "expiring"
+        return ""
 
     def clean(self):
         if self.credentials_id and self.credentials.user_id != self.user_id:
