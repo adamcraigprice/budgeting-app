@@ -3,11 +3,14 @@ is saved, so full account, card, transit and institution numbers never reach the
 
 Cleanup v2 also drops reference numbers, bill-payment account numbers, phone numbers and long
 digit strings from merchant names, and finds an e-transfer's counterparty so a user's label
-("Rent") can match it by a blind index. `legacy_cleaning` keeps the cleanup v1 rows were saved
-with, for `backfill_merchants`."""
+("Rent") can match it by a blind index. Merchant names are what the AI sees, so they also lose
+street addresses and anything the AI's redaction scanner would flag (postal codes, emails,
+long opaque codes); the leak tests in tests/leak/ check that. `legacy_cleaning` keeps the
+cleanup v1 rows were saved with, for `backfill_merchants`."""
 
 import re
 
+from apps.ai.scanner import scan_text
 from apps.core.validators import ACCOUNT_NUMBER_SHAPE
 
 # Card numbers in groups of four, or any run of five or more digits.
@@ -57,6 +60,14 @@ MASKED_NUMBER = re.compile(r"(?<!\w)(?:\*{2,}[\dx*]*|x{3,}\d{2,4}\b)", re.IGNORE
 # North American phone numbers: "416-555-0199", "(416) 555-0199", "1-800-555-0199", dots too.
 PHONE = re.compile(
     r"(?<![\w.])(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?![\w.])"
+)
+# A street address: a civic number, one to three words and a street type ("88 LARKSPUR CRES").
+STREET_ADDRESS = re.compile(
+    r"\b\d{1,6}[a-z]?\s+(?:[a-z][\w'.-]*\s+){1,3}"
+    r"(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|cres|crescent|crt|ct|court"
+    r"|lane|ln|pl|place|pkwy|parkway|hwy|highway|terr|terrace)\b\.?"
+    r"(?:\s+(?:n|s|e|w|north|south|east|west)\b)?",
+    re.IGNORECASE,
 )
 # Card processors' prefixes: Square, Toast, Shopify, PayPal, FastSpring.
 PROCESSOR_PREFIX = re.compile(r"^(?:sq ?\*|tst[-*]|sp ?\*|paypal ?\*|pp ?\*|fs ?\*)\s*", re.I)
@@ -120,17 +131,27 @@ def _drop_long_group(match):
 
 def strip_noise(text):
     """Reference numbers, payee account numbers, phone numbers and identifiers removed: for
-    merchant names, never the stored bank text (dedupe compares that)."""
+    merchant names, never the stored bank text (dedupe compares that). Street addresses and
+    whatever the redaction scanner still flags go too, so a postal code, email or long opaque
+    code can't reach a prompt through a merchant name."""
     text = ACCOUNT_REFERENCE.sub(" ", text)
     text = REFERENCE.sub(" ", text)
     text = MASKED_NUMBER.sub(" ", text)
     text = PHONE.sub(" ", text)
+    text = STREET_ADDRESS.sub(" ", drop_flagged(text))
     text = strip_identifiers(text)
     while True:
         shorter = DANGLING_LABEL.sub("", text)
         if shorter == text or not shorter.strip(" ,"):
             return text
         text = shorter
+
+
+def drop_flagged(text):
+    """The text without the spans the AI's redaction scanner would flag."""
+    for finding in reversed(scan_text(text)):
+        text = f"{text[: finding.start]} {text[finding.end :]}"
+    return text
 
 
 def is_e_transfer(description):
@@ -175,12 +196,12 @@ def clean_merchant(description, amount):
     text = strip_place(text)
     if text == text.upper():
         text = title_case(text)
-    return text[:100].strip() or UNKNOWN_MERCHANT
+    return text[:100].strip(" *-,") or UNKNOWN_MERCHANT
 
 
 def clean_name(name):
     """A merchant name someone else already cleaned (Plaid's): only the noise removed."""
-    return collapse(strip_noise(name or ""))[:100].strip()
+    return collapse(strip_noise(name or ""))[:100].strip(" *-,")
 
 
 def counterparty(description):

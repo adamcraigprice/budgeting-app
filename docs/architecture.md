@@ -30,7 +30,7 @@ the Labels page under /labels/, the `backfill_merchants` command), the redaction
 (`ai/scanner.py`), the AI settings page (AISettings, LLMCredential, `ai/keycheck.py`,
 `ai/routing.py`, `ai/data_rules.py`, pages under /ai/), the LLM gateway (`ai/gateway.py`,
 `ai/providers/`, `ai/schema.py`, LLMCallLog, AIUsage, the AI activity page at /ai/activity/,
-`check_ai_models`). Update each
+`check_ai_models`), the leak tests (`tests/leak/`, `ai/prompt_data.py`). Update each
 section as roadmap tasks land.
 
 ## Stack
@@ -140,8 +140,9 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    openai_compatible for Groq and Cloudflare, anthropic_messages; the only
                    SDK imports), schema (strict JSON Schema subset checker), LLMCallLog,
                    AIUsage, the AI activity page and monthly limit at /ai/activity/,
-                   check_ai_models (DEBUG: routing IDs vs live lists). Planned: tool
-                   schemas, AIProposal, chat, evals/
+                   check_ai_models (DEBUG: routing IDs vs live lists), prompt_data (the
+                   AI's view of stored rows: `transaction`, `account`; every prompt builder
+                   reads rows through it). Planned: tool schemas, AIProposal, chat, evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout,
                    allauth/layouts/entrance.html makes sign-in pages a centred card and
@@ -155,7 +156,9 @@ static/js/         our own scripts: Alpine components (layout.js: the sidebar's 
 tests/             cross-cutting tests: cross-user access matrix, design rules (no inline
                    styles or scripts in templates, WCAG contrast of every colour token),
                    no global keys (test_no_global_keys.py), import guards
-                   (test_import_guards.py: only apps/ai/providers/ imports an LLM SDK), LLM leak tests
+                   (test_import_guards.py: only apps/ai/providers/ imports an LLM SDK), LLM leak
+                   tests (tests/leak/: salted fake statements and Plaid payloads in
+                   statements.py and fixtures/, test_leaks.py)
                    (app-level tests live in apps/<app>/tests/)
 tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exercises apps/core;
                    no migrations, so the test database creates its tables directly
@@ -579,8 +582,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   province code or "(REFUND)"-style marker, and turns all-caps names into title case (known
   acronyms such as ATM stay): "TST-PIZZA NOVA 1234 TOR" is "Pizza Nova". `strip_identifiers`
   (stored bank text too) also drops digit groups of 5+ digits split by spaces or dashes
-  ("12-3456", "416 555 0199"), except dates. `cleaning.clean_name` gives Plaid's merchant names
-  the same noise stripping.
+  ("12-3456", "416 555 0199"), except dates. Merchant names (not the stored bank text) also lose
+  street addresses ("88 LARKSPUR CRES": civic number, up to three words, a street type) and
+  every span the AI redaction scanner flags (`cleaning.drop_flagged`: postal codes, emails,
+  long opaque codes and the rest), and trailing "*", "-" or ",". `cleaning.clean_name` gives
+  Plaid's merchant names the same noise stripping.
   E-transfer labels (`transactions/labels.py`, writes in `transactions.services`):
   `cleaning.counterparty` finds the name after the e-transfer words (or after "Received
   from"/"Sent to", or before the e-transfer words), drops bank codes, words with digits and
@@ -808,7 +814,22 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **AI data:** prompts are built only from cleaned fields: date, cleaned merchant, amount,
   category, aggregate totals, budgets, account type, currency and balance (never names or
   numbers), the `FinancialProfile` (goals, income periods, planned expenses, preferences) and the
-  messages the user types in chat. Merchant text is treated as untrusted input. A chat message
+  messages the user types in chat. Merchant text is treated as untrusted input. Builders read
+  stored rows only through `ai/prompt_data.py` (`transaction(row)` for a Transaction or
+  ImportRow: date, merchant, amount, currency, category name; `account(account)`: type,
+  currency, latest balance), never a model's fields directly.
+- **Leak tests:** `tests/leak/test_leaks.py` imports salted fake statements (the CSVs in
+  `tests/leak/fixtures/`, the import tests' fixtures and a PDF drawn by
+  `apps/imports/tests/pdfs.py`, header with name, address, account number, email, phone and
+  SIN) and syncs salted Plaid payloads (`tests/leak/statements.py`, through `fake_plaid`), then
+  checks every `prompt_data` builder's output, and the bytes each provider SDK would send
+  through `gateway.call` (a mock httpx transport under the real SDKs, all three providers),
+  for any scanner kind or any planted name or street (`CANARIES`). It also checks the inputs
+  really carry every scanner kind, that raw text sent anyway is blocked with nothing on the
+  wire, and that an echoed identifier is redacted in the call log. Coverage guards: every
+  public function in `prompt_data` needs a `BUILDER_CASES` entry, and every function under
+  `apps/` that calls `ai.gateway.call` (found from the syntax tree, any import style) needs a
+  `GATEWAY_CALLER_CASES` entry that runs it against the planted data. A chat message
   the scanner flags is blocked, not redacted. The approved allowed and never lists
   (decisions.md, "AI data rules wording") live in `apps/ai/data_rules.py` and are shown word for
   word on the AI settings page; `apps/ai/tests/test_views.py` checks both match decisions.md.

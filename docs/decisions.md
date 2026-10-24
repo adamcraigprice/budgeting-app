@@ -1026,3 +1026,23 @@ Alternatives: standard-library HTTP for the calls like `keycheck` (simpler, but 
 logged SDK choice); `@cf/openai/gpt-oss-20b` as the Cloudflare small default (same weights as
 Groq's, unverified on that endpoint); jsonschema (three more dependencies, one with a Rust
 wheel); a per-day request cap on top of the monthly token cap.
+
+## 2026-10-24: Leak tests and the AI's view of stored rows (refines "AI data rules" and "Merchant cleanup v2 and the backfill")
+Decision: Prompt builders read stored rows only through `apps/ai/prompt_data.py`
+(`transaction`: date, cleaned merchant, amount, currency, category name, for a Transaction or
+an ImportRow; `account`: type, currency, latest balance), and the leak tests in `tests/leak/`
+check each builder's output and the bytes the real SDKs would send for any scanner kind or a
+planted name or street. A new public function in `prompt_data`, or a new function under
+`apps/` that calls `ai.gateway.call` (found from the syntax tree), fails the suite until it has
+a leak case. Merchant names (imported and Plaid's) now also drop every span the redaction
+scanner flags, street addresses (civic number, up to three words, a street type) and
+trailing "*", "-" or ","; the stored bank text is unchanged, so dedupe hashes stay the same.
+Why: The leak tests found postal codes, emails, street addresses and 32+ character reference
+codes reaching merchant names, which the AI sees; the gateway would have blocked most of them,
+failing whole AI batches, and street addresses it can't see at all. Dropping exactly what the
+scanner flags keeps cleanup and the gateway in step. One module of allowed fields makes "only
+cleaned fields" checkable instead of a convention.
+Alternatives: leaving merchants alone and relying on the gateway's block (AI batches fail on
+one bad row, addresses pass); a separate postal/email stripper in cleanup (would drift from
+the scanner); a registry decorator for builders (the syntax-tree check needs no cooperation
+from new code).
