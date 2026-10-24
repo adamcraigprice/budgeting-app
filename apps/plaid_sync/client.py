@@ -5,7 +5,7 @@ global key, and nothing here reads one from settings or the environment. Tests r
 import json
 import urllib.request
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import plaid
@@ -14,6 +14,11 @@ from plaid.api import plaid_api
 from plaid.model.accounts_get_request import AccountsGetRequest
 from plaid.model.country_code import CountryCode
 from plaid.model.institutions_get_request import InstitutionsGetRequest
+from plaid.model.investments_holdings_get_request import InvestmentsHoldingsGetRequest
+from plaid.model.investments_transactions_get_request import InvestmentsTransactionsGetRequest
+from plaid.model.investments_transactions_get_request_options import (
+    InvestmentsTransactionsGetRequestOptions,
+)
 from plaid.model.item_public_token_exchange_request import ItemPublicTokenExchangeRequest
 from plaid.model.item_remove_request import ItemRemoveRequest
 from plaid.model.link_token_create_request import LinkTokenCreateRequest
@@ -36,6 +41,8 @@ PRODUCTS = ["transactions"]
 OPTIONAL_PRODUCTS = ["investments"]
 # /transactions/sync's largest page.
 SYNC_PAGE_SIZE = 500
+# /investments/transactions/get's largest page.
+INVESTMENTS_PAGE_SIZE = 500
 
 HOSTS = {
     Environment.SANDBOX: plaid.Environment.Sandbox,
@@ -59,8 +66,9 @@ class ItemInfo:
 
 @dataclass(frozen=True)
 class PlaidAccount:
-    """The parts of a Plaid account the app keeps. Plaid's balances arrive with the balances
-    task; `mask` is at most the last 4 characters of the number."""
+    """The parts of a Plaid account the app keeps. `mask` is at most the last 4 characters of
+    the number. `current` and `available` are Plaid's cached balances as Decimals, or None
+    (for debt, `current` is the amount owed)."""
 
     account_id: str
     name: str
@@ -69,6 +77,65 @@ class PlaidAccount:
     type: str
     subtype: str
     currency: str
+    current: Decimal | None = None
+    available: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class PlaidSecurity:
+    """A security without its ISIN, CUSIP or SEDOL. `type` is Plaid's (e.g. "mutual fund")."""
+
+    security_id: str
+    name: str
+    ticker: str
+    type: str
+    is_cash_equivalent: bool
+
+
+@dataclass(frozen=True)
+class PlaidHolding:
+    account_id: str
+    security_id: str
+    quantity: Decimal
+    price: Decimal | None
+    value: Decimal
+    currency: str
+
+
+@dataclass(frozen=True)
+class Holdings:
+    """/investments/holdings/get: `account_ids` lists every investment account in the answer,
+    including those that now hold nothing."""
+
+    account_ids: list
+    securities: list
+    holdings: list
+
+
+@dataclass(frozen=True)
+class PlaidInvestmentTransaction:
+    """`amount` is in Plaid's sign: positive when cash leaves the account (a buy), negative
+    when it comes in (a sale, a contribution)."""
+
+    investment_transaction_id: str
+    account_id: str
+    security_id: str
+    date: date
+    name: str
+    type: str
+    subtype: str
+    quantity: Decimal
+    price: Decimal | None
+    amount: Decimal
+    fees: Decimal
+    currency: str
+
+
+@dataclass(frozen=True)
+class InvestmentTransactionsPage:
+    securities: list
+    transactions: list
+    total: int
 
 
 @dataclass(frozen=True)
@@ -216,33 +283,38 @@ def exchange_public_token(credentials, public_token):
 
 
 def get_accounts(credentials, access_token):
-    """The item's institution, products and consent expiry, and its accounts, from
-    /accounts/get. Returns (ItemInfo, [PlaidAccount])."""
+    """The item's institution, products and consent expiry, and its accounts with their cached
+    balances, from /accounts/get. Returns (ItemInfo, [PlaidAccount])."""
     request = AccountsGetRequest(
         client_id=credentials.client_id,
         secret=credentials.secret,
         access_token=access_token,
     )
-    response = _call(credentials.environment, "accounts_get", request).to_dict()
+    response = _call(credentials.environment, "accounts_get", request, decimal_json=True)
     item = response["item"]
+    expires = item.get("consent_expiration_time")
     info = ItemInfo(
         institution_id=item.get("institution_id") or "",
         institution_name=item.get("institution_name") or "",
         products=sorted(str(product) for product in item.get("products") or []),
-        consent_expires_at=item.get("consent_expiration_time"),
+        consent_expires_at=datetime.fromisoformat(expires) if expires else None,
     )
-    accounts = [
-        PlaidAccount(
-            account_id=account["account_id"],
-            name=account.get("name") or "",
-            official_name=account.get("official_name") or "",
-            mask=account.get("mask") or "",
-            type=str(account.get("type") or ""),
-            subtype=str(account.get("subtype") or ""),
-            currency=(account.get("balances") or {}).get("iso_currency_code") or "",
+    accounts = []
+    for account in response["accounts"]:
+        balances = account.get("balances") or {}
+        accounts.append(
+            PlaidAccount(
+                account_id=account["account_id"],
+                name=account.get("name") or "",
+                official_name=account.get("official_name") or "",
+                mask=account.get("mask") or "",
+                type=account.get("type") or "",
+                subtype=account.get("subtype") or "",
+                currency=balances.get("iso_currency_code") or "",
+                current=_decimal(balances.get("current")),
+                available=_decimal(balances.get("available")),
+            )
         )
-        for account in response["accounts"]
-    ]
     return info, accounts
 
 
@@ -287,3 +359,86 @@ def _synced(transaction):
         category_detailed=category.get("detailed") or "",
         category_confidence=category.get("confidence_level") or "",
     )
+
+
+def get_holdings(credentials, access_token):
+    """The item's investment holdings and their securities, from /investments/holdings/get.
+    Returns Holdings."""
+    request = InvestmentsHoldingsGetRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        access_token=access_token,
+    )
+    response = _call(
+        credentials.environment, "investments_holdings_get", request, decimal_json=True
+    )
+    return Holdings(
+        account_ids=[account["account_id"] for account in response.get("accounts") or []],
+        securities=[_security(each) for each in response.get("securities") or []],
+        holdings=[
+            PlaidHolding(
+                account_id=holding["account_id"],
+                security_id=holding["security_id"],
+                quantity=_decimal(holding.get("quantity")) or Decimal(0),
+                price=_decimal(holding.get("institution_price")),
+                value=_decimal(holding.get("institution_value")) or Decimal(0),
+                currency=holding.get("iso_currency_code") or "",
+            )
+            for holding in response.get("holdings") or []
+        ],
+    )
+
+
+def get_investment_transactions(credentials, access_token, start_date, end_date, offset=0):
+    """One page (up to 500, from `offset`) of the item's investment transactions between two
+    dates, from /investments/transactions/get. Returns an InvestmentTransactionsPage whose
+    `total` is the count for the whole range."""
+    request = InvestmentsTransactionsGetRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        access_token=access_token,
+        start_date=start_date,
+        end_date=end_date,
+        options=InvestmentsTransactionsGetRequestOptions(
+            count=INVESTMENTS_PAGE_SIZE, offset=offset
+        ),
+    )
+    response = _call(
+        credentials.environment, "investments_transactions_get", request, decimal_json=True
+    )
+    return InvestmentTransactionsPage(
+        securities=[_security(each) for each in response.get("securities") or []],
+        transactions=[
+            PlaidInvestmentTransaction(
+                investment_transaction_id=each["investment_transaction_id"],
+                account_id=each["account_id"],
+                security_id=each.get("security_id") or "",
+                date=date.fromisoformat(each["date"]),
+                name=each.get("name") or "",
+                type=each.get("type") or "",
+                subtype=each.get("subtype") or "",
+                quantity=_decimal(each.get("quantity")) or Decimal(0),
+                price=_decimal(each.get("price")),
+                amount=_decimal(each.get("amount")) or Decimal(0),
+                fees=_decimal(each.get("fees")) or Decimal(0),
+                currency=each.get("iso_currency_code") or "",
+            )
+            for each in response.get("investment_transactions") or []
+        ],
+        total=int(response.get("total_investment_transactions") or 0),
+    )
+
+
+def _security(security):
+    return PlaidSecurity(
+        security_id=security["security_id"],
+        name=security.get("name") or "",
+        ticker=security.get("ticker_symbol") or "",
+        type=security.get("type") or "",
+        is_cash_equivalent=bool(security.get("is_cash_equivalent")),
+    )
+
+
+def _decimal(value):
+    """A JSON number (already a Decimal or an int with `decimal_json`) as a Decimal."""
+    return None if value is None else Decimal(value)

@@ -5,7 +5,13 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
-from apps.banking.models import TYPE_GROUPS, Account, AccountType, BalanceSnapshot
+from apps.banking.models import (
+    TYPE_GROUPS,
+    Account,
+    AccountType,
+    BalanceSnapshot,
+    InvestmentTransaction,
+)
 
 
 def test_every_type_has_a_group():
@@ -82,3 +88,11 @@ def test_latest_balance_annotation(alice):
     annotated = Account.objects.with_latest_balance().get()
     assert annotated.latest_balance == Decimal("50.00")
     assert annotated.latest_balance_date == date(2026, 10, 5)
+
+
+@pytest.mark.parametrize(
+    ("type", "moves_units"),
+    [("buy", True), ("sell", True), ("transfer", True), ("cash", False), ("fee", False)],
+)
+def test_only_trades_and_transfers_move_units(type, moves_units):
+    assert InvestmentTransaction(type=type).moves_units is moves_units

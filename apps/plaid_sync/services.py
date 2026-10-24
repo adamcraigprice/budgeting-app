@@ -17,7 +17,7 @@ from apps.banking import services as banking_services
 from apps.banking.models import Account, Source
 from apps.core import services
 
-from . import client, mapping
+from . import balances, client, mapping
 from .models import Environment, ItemStatus, PlaidCredentials, PlaidItem, Status
 
 UNREACHABLE = "Couldn't reach Plaid to check these keys. Nothing was saved; try again shortly."
@@ -185,8 +185,9 @@ def link_item(actor, credentials, public_token):
 
 def refresh_accounts(actor, item):
     """Loads the item's institution and accounts from Plaid and creates an Account for each
-    one not yet mapped (accounts already mapped are left as the user edited them). Accounts in
-    a currency other than CAD or USD are skipped. Returns (created, skipped)."""
+    one not yet mapped (accounts already mapped are left as the user edited them), then records
+    today's balances. Accounts in a currency other than CAD or USD are skipped. Returns
+    (created, skipped)."""
     services.check_can_write(actor, item.user)
     try:
         info, accounts = client.get_accounts(item.credentials, item.access_token)
@@ -223,6 +224,7 @@ def refresh_accounts(actor, item):
                 **fields,
             )
             created += 1
+        balances.record_balances(actor, item, accounts)
     return created, skipped
 
 

@@ -7,7 +7,13 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils import timezone
 
 from apps.banking import services
-from apps.banking.models import Account, BalanceSnapshot
+from apps.banking.models import (
+    Account,
+    BalanceSnapshot,
+    HoldingSnapshot,
+    InvestmentTransaction,
+    Security,
+)
 from apps.core.audit import Actor
 from apps.core.models import AuditEvent
 
@@ -97,3 +103,83 @@ def test_delete_balance(alice):
     services.delete_balance(Actor.for_user(alice), account.balances.get())
     assert not account.balances.exists()
     assert AuditEvent.objects.filter(action="delete").count() == 1
+
+
+def security(user, plaid_security_id="sec-1", **fields):
+    fields = {"name": "Vanguard S&P 500", "ticker": "VFV.TO", "type": "etf", **fields}
+    return services.save_security(Actor.system(), user, plaid_security_id, **fields)
+
+
+def test_save_security_creates_then_updates(alice, bob):
+    first = security(alice)
+    assert security(alice, name="Vanguard S&P 500 Index ETF") == first
+    assert Security.objects.get().name == "Vanguard S&P 500 Index ETF"
+    # Each user has their own securities.
+    assert security(bob).user == bob
+    assert Security.objects.count() == 2
+
+
+def test_replace_holdings_updates_adds_and_removes(alice):
+    account = new_account(alice, name="TFSA", type="tfsa")
+    vfv, xeqt, cash = security(alice), security(alice, "sec-2"), security(alice, "sec-3")
+    day = date(2026, 10, 24)
+
+    def holding(sec, value):
+        return {"security": sec, "quantity": Decimal(1), "value": Decimal(value), "currency": "CAD"}
+
+    actor = Actor.system()
+    services.replace_holdings(actor, account, day, [holding(vfv, 10), holding(xeqt, 20)])
+    services.replace_holdings(actor, account, day, [holding(vfv, 11), holding(cash, 5)])
+    held = dict(HoldingSnapshot.objects.values_list("security_id", "value"))
+    assert held == {vfv.pk: Decimal(11), cash.pk: Decimal(5)}
+    actions = AuditEvent.objects.filter(object_type="banking.holdingsnapshot")
+    assert sorted(actions.values_list("action", flat=True)) == [
+        "create",
+        "create",
+        "create",
+        "delete",
+        "update",
+    ]
+
+
+def test_save_investment_transaction_once_per_plaid_id(alice):
+    account = new_account(alice, name="TFSA", type="tfsa")
+    fields = {"date": date(2026, 10, 1), "type": "cash", "amount": Decimal(500)}
+    row, created = services.save_investment_transaction(Actor.system(), account, "inv-1", **fields)
+    assert created is True
+    again, created = services.save_investment_transaction(
+        Actor.system(), account, "inv-1", **(fields | {"amount": Decimal(400)})
+    )
+    assert (again, created) == (row, False)
+    assert InvestmentTransaction.objects.get().amount == Decimal(400)
+
+
+def test_investment_writes_are_the_owners_only(alice, bob):
+    account = new_account(alice, name="TFSA", type="tfsa")
+    with pytest.raises(PermissionDenied):
+        services.save_security(Actor.for_user(bob), alice, "sec-1", type="etf")
+    with pytest.raises(PermissionDenied):
+        services.replace_holdings(Actor.for_user(bob), account, date(2026, 10, 1), [])
+    with pytest.raises(PermissionDenied):
+        services.save_investment_transaction(
+            Actor.for_user(bob), account, "inv-1", date=date(2026, 10, 1), type="cash", amount=1
+        )
+
+
+def test_a_holding_cant_use_another_users_account_or_security(alice, bob):
+    account = new_account(alice, name="TFSA", type="tfsa")
+    holding = {"quantity": Decimal(1), "value": Decimal(1), "currency": "CAD"}
+    with pytest.raises(ValidationError):
+        services.replace_holdings(
+            Actor.system(), account, date(2026, 10, 1), [holding | {"security": security(bob)}]
+        )
+    with pytest.raises(ValidationError):
+        services.save_investment_transaction(
+            Actor.system(),
+            account,
+            "inv-1",
+            date=date(2026, 10, 1),
+            type="buy",
+            amount=Decimal(-1),
+            security=security(bob, "sec-bob"),
+        )

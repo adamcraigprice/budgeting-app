@@ -6,7 +6,14 @@ from django.utils import timezone
 
 from apps.core import services
 
-from .models import Account, BalanceSnapshot, Source
+from .models import (
+    Account,
+    BalanceSnapshot,
+    HoldingSnapshot,
+    InvestmentTransaction,
+    Security,
+    Source,
+)
 
 
 @transaction.atomic
@@ -50,6 +57,64 @@ def record_balance(actor, account, date, balance, source=Source.MANUAL):
         currency=account.currency,
         source=source,
     )
+
+
+@transaction.atomic
+def save_security(actor, user, plaid_security_id, **fields):
+    """Creates the user's security for Plaid's ID, or updates it to `fields`."""
+    services.check_can_write(actor, user)
+    existing = Security.objects.filter(user=user, plaid_security_id=plaid_security_id).first()
+    if existing:
+        return services.update(actor, existing, **fields)
+    return services.create(
+        actor, Security, user=user, plaid_security_id=plaid_security_id, **fields
+    )
+
+
+@transaction.atomic
+def replace_holdings(actor, account, date, holdings):
+    """Makes `holdings` (dicts of security, quantity, price, value and currency) the account's
+    snapshot for `date`: rows for the same security are updated, rows for securities no longer
+    held are deleted."""
+    services.check_can_write(actor, account.user)
+    existing = {
+        row.security_id: row for row in HoldingSnapshot.objects.filter(account=account, date=date)
+    }
+    saved = []
+    for fields in holdings:
+        row = existing.pop(fields["security"].pk, None)
+        if row:
+            saved.append(services.update(actor, row, **fields))
+        else:
+            saved.append(
+                services.create(
+                    actor, HoldingSnapshot, user=account.user, account=account, date=date, **fields
+                )
+            )
+    for row in existing.values():
+        services.delete(actor, row)
+    return saved
+
+
+@transaction.atomic
+def save_investment_transaction(actor, account, plaid_investment_transaction_id, **fields):
+    """Creates the account's investment transaction for Plaid's ID, or updates it to `fields`.
+    Returns (row, created)."""
+    services.check_can_write(actor, account.user)
+    existing = InvestmentTransaction.objects.filter(
+        account=account, plaid_investment_transaction_id=plaid_investment_transaction_id
+    ).first()
+    if existing:
+        return services.update(actor, existing, **fields), False
+    row = services.create(
+        actor,
+        InvestmentTransaction,
+        user=account.user,
+        account=account,
+        plaid_investment_transaction_id=plaid_investment_transaction_id,
+        **fields,
+    )
+    return row, True
 
 
 def delete_balance(actor, snapshot):

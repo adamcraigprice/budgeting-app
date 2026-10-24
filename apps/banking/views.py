@@ -1,6 +1,9 @@
+from decimal import Decimal
+
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.shortcuts import redirect
+from django.utils import timezone
 from django.views.generic import DeleteView, DetailView, FormView, ListView, UpdateView
 from django.views.generic.detail import SingleObjectMixin
 
@@ -9,7 +12,13 @@ from apps.core.views import OwnedObjectMixin
 
 from . import services
 from .forms import AccountForm, BalanceForm, NewAccountForm
-from .models import Account, AccountGroup, BalanceSnapshot
+from .models import (
+    INVESTMENT_GROUPS,
+    Account,
+    AccountGroup,
+    BalanceSnapshot,
+    HoldingSnapshot,
+)
 
 
 class AccountList(ListView):
@@ -64,9 +73,47 @@ class AccountDetail(OwnedObjectMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["balances"] = self.object.balances.all()
+        account = self.object
+        context["balances"] = account.balances.all()
         context["balance_form"] = BalanceForm()
+        context["is_investment"] = account.group in INVESTMENT_GROUPS
+        context.update(holdings_summary(account))
+        context["investment_transactions"] = account.investment_transactions.select_related(
+            "security"
+        )[:RECENT_INVESTMENT_TRANSACTIONS]
+        year = timezone.localdate().year
+        contributions = account.investment_transactions.filter(
+            is_contribution=True, date__year=year
+        )
+        context["contribution_year"] = year
+        context["contributions"] = totals_by_currency(contributions, "amount")
         return context
+
+
+RECENT_INVESTMENT_TRANSACTIONS = 20
+
+
+def holdings_summary(account):
+    """The account's newest holdings snapshot (largest first) and its totals per currency."""
+    latest = account.holdings.order_by("-date").values_list("date", flat=True).first()
+    rows = (
+        account.holdings.filter(date=latest).select_related("security").order_by("-value")
+        if latest
+        else HoldingSnapshot.objects.none()
+    )
+    return {
+        "holdings_date": latest,
+        "holdings": rows,
+        "holdings_totals": totals_by_currency(rows, "value"),
+    }
+
+
+def totals_by_currency(rows, field):
+    """[(currency, total)] in currency order, summed in Python as Decimal."""
+    totals = {}
+    for currency, amount in rows.values_list("currency", field):
+        totals[currency] = totals.get(currency, Decimal(0)) + amount
+    return sorted(totals.items())
 
 
 class AccountUpdate(OwnedObjectMixin, UpdateView):

@@ -86,6 +86,9 @@ class PlaidItem(OwnedModel):
     last_synced_at = models.DateTimeField(null=True, blank=True)
     # True from linking until a sync finishes; the sync task picks these up first.
     sync_pending = models.BooleanField(default=True)
+    # The end of the last date range of investment transactions read in full; the next run
+    # starts a week before it. Empty until the first full read (730 days).
+    investments_synced_through = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ["institution_name", "created_at"]

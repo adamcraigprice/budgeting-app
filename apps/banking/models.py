@@ -48,6 +48,9 @@ TYPE_GROUPS = {
     AccountType.NON_REGISTERED: AccountGroup.NON_REGISTERED,
 }
 
+# Groups whose accounts hold investments (holdings, investment activity).
+INVESTMENT_GROUPS = {AccountGroup.REGISTERED, AccountGroup.NON_REGISTERED}
+
 last4_validator = RegexValidator(r"^\d{4}$", "Enter exactly the last 4 digits.")
 
 
@@ -144,3 +147,138 @@ class BalanceSnapshot(OwnedModel):
             raise ValidationError("A balance belongs to its account's owner.")
         if self.account_id and self.currency != self.account.currency:
             raise ValidationError("A balance is in its account's currency.")
+
+
+class SecurityType(models.TextChoices):
+    EQUITY = "equity"
+    ETF = "etf", "ETF"
+    MUTUAL_FUND = "mutual_fund", "Mutual fund"
+    FIXED_INCOME = "fixed_income", "Fixed income"
+    CASH = "cash"
+    CRYPTO = "crypto", "Cryptocurrency"
+    DERIVATIVE = "derivative"
+    OTHER = "other"
+
+
+# Quantities and prices carry more places than money (fractional shares, crypto).
+def quantity_field(**kwargs):
+    return models.DecimalField(max_digits=24, decimal_places=8, **kwargs)
+
+
+class Security(OwnedModel):
+    """Something an investment account holds, as Plaid describes it. Each user has their own
+    rows (an institution's own securities can be private to it). ISIN, CUSIP and SEDOL are
+    never stored."""
+
+    plaid_security_id = models.CharField(max_length=100)
+    name = models.CharField(max_length=200, blank=True, validators=[no_account_numbers])
+    ticker = models.CharField(max_length=30, blank=True, validators=[no_account_numbers])
+    type = models.CharField(max_length=15, choices=SecurityType.choices)
+    is_cash_equivalent = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name_plural = "securities"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "plaid_security_id"], name="one_security_per_plaid_id"
+            )
+        ]
+
+    def __str__(self):
+        return self.ticker or self.name or "Security"
+
+
+class HoldingSnapshot(OwnedModel):
+    """What an investment account held on a date: one row per security, in the holding's own
+    currency (a CAD account can hold USD securities). A later refresh on the same date
+    replaces that date's rows."""
+
+    account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="holdings")
+    date = models.DateField()
+    security = models.ForeignKey(Security, on_delete=models.CASCADE, related_name="holdings")
+    quantity = quantity_field()
+    price = quantity_field(null=True, blank=True)
+    value = money_field()
+    currency = currency_field()
+
+    class Meta:
+        ordering = ["-date", "-value"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "date", "security"], name="one_holding_per_account_date"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.date} {self.security} {self.value} {self.currency}"
+
+    def clean(self):
+        if self.account_id and self.account.user_id != self.user_id:
+            raise ValidationError("A holding belongs to its account's owner.")
+        if self.security_id and self.security.user_id != self.user_id:
+            raise ValidationError("A holding's security belongs to its owner.")
+
+
+class InvestmentType(models.TextChoices):
+    BUY = "buy"
+    SELL = "sell"
+    CASH = "cash"
+    FEE = "fee"
+    TRANSFER = "transfer"
+    CANCEL = "cancel"
+
+
+class InvestmentTransaction(OwnedModel):
+    """A buy, sell, cash movement (contribution, dividend, withdrawal), fee or transfer in an
+    investment account, from Plaid's Investments product. Kept apart from `Transaction`, so it
+    never counts in budgets or charts. `amount` is the cash effect on the account in the
+    transaction's currency: negative is cash out (a buy), positive is cash in (a sale or a
+    contribution). `is_contribution` marks money put into a registered account."""
+
+    account = models.ForeignKey(
+        Account, on_delete=models.CASCADE, related_name="investment_transactions"
+    )
+    plaid_investment_transaction_id = models.CharField(max_length=100)
+    date = models.DateField()
+    security = models.ForeignKey(
+        Security,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="investment_transactions",
+    )
+    type = models.CharField(max_length=10, choices=InvestmentType.choices)
+    # Plaid's finer label: contribution, deposit, dividend, withdrawal, interest, ...
+    subtype = models.CharField(max_length=40, blank=True)
+    quantity = quantity_field(default=0)
+    price = quantity_field(null=True, blank=True)
+    amount = money_field()
+    fees = money_field(default=0)
+    currency = currency_field()
+    # Plaid's description with identifiers stripped.
+    description = EncryptedTextField(blank=True)
+    is_contribution = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-date", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "plaid_investment_transaction_id"],
+                name="one_investment_transaction_per_plaid_id",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.date} {self.type} {self.amount} {self.currency}"
+
+    @property
+    def moves_units(self):
+        """Buys, sells and transfers move units of a security; for cash rows and fees Plaid's
+        quantity is just the cash amount."""
+        return self.type in {InvestmentType.BUY, InvestmentType.SELL, InvestmentType.TRANSFER}
+
+    def clean(self):
+        if self.account_id and self.account.user_id != self.user_id:
+            raise ValidationError("An investment transaction belongs to its account's owner.")
+        if self.security_id and self.security.user_id != self.user_id:
+            raise ValidationError("An investment transaction's security belongs to its owner.")
