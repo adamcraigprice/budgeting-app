@@ -505,3 +505,6 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   on a scratch SQLite DB), copying `apps/imports/migrations/0002-0003`.
 - `merge-task`: after each task's commit, re-run the gate, merge main in, push, open a PR into
   main and merge it (merge commit), then fast-forward the branch to main.
+- `add-chart`: add a chart (Decimal aggregation in `apps/insights/charts.py`, string-amount
+  serializer, read-only `ChartView`, table fallback, `charts.js` component, cross-user exemption,
+  tests, browser check), copying the dashboard's three charts.
