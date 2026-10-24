@@ -906,3 +906,22 @@ counts one query. Decrypting in a migration would tie the production build to th
 keys. Comparing against v1 output is the only safe sign a merchant was never edited.
 Alternatives: scanning and decrypting every e-transfer whenever a label changes; a RunPython
 backfill in the migration; rewriting every row's merchant regardless of edits.
+
+## 2026-10-24: Redaction scanner thresholds (refines "AI data rules" and "Redaction scanner alerts")
+Decision: The scanner (`ai/scanner.py`, pure Python, no new dependency) blocks on any of nine
+pattern types and is tuned so cleaned prompt content passes: a long digit string is 7+ digits
+(Canadian account numbers are 7 to 12), but the integer part of a decimal amount ("1234567.89"),
+ISO and day-first dates, and UUIDs don't count. Card numbers need Luhn (a 16-digit run that
+fails it is still blocked as a long digit string); a bare 9-digit number is a SIN only when it
+passes Luhn and doesn't start with 0 or 8, a 0-led one is an EFT routing number, and a
+"SIN"-labelled one blocks regardless. Bare 5-digit US ZIP codes and 5-digit transit numbers
+aren't flagged (they look like amounts) unless labelled or written with the institution
+("12345-001"). Any 32+ character token with letters and digits, or 24+ hex characters, counts
+as a secret (covers Plaid client_id, secret and ids, Cloudflare tokens and Fernet keys).
+Space-joined digits block only as groups of 3+ digits totalling 12+, so "Oct 24 2026 1500"
+passes. Names and street addresses aren't detected: cleanup and the cleaned-fields-only prompt
+builders keep them out. The redacted log copy replaces matches with `[REDACTED:<kind>]`.
+Why: The scanner blocks the whole call, so false positives on amounts and dates would make AI
+unusable, while everything the AI data rules forbid still has at least one pattern.
+Alternatives: blocking any 5+ digit run like the import stripper (would block ordinary amounts
+over $9,999); a third-party PII library (heavier, US-focused, doesn't know Canadian formats).
