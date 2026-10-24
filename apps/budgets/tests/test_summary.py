@@ -23,7 +23,9 @@ def test_net_spending_counts_subcategories_and_refunds(alice, dining, spend):
     assert (row.amount, row.approximate) == (Decimal("250.00"), False)
 
 
-def test_transfers_income_usd_and_other_users_are_left_out(alice, bob, dining, spend):
+def test_transfers_other_users_and_usd_without_a_rate_are_left_out(
+    alice, bob, dining, spend, valet_down
+):
     Budget.objects.create(user=alice, category=dining, amount="100")
     usd = Account.objects.create(user=alice, name="US card", type="credit_card", currency="USD")
     spend(dining, "30")
@@ -41,7 +43,21 @@ def test_transfers_income_usd_and_other_users_are_left_out(alice, bob, dining, s
     )
     result = overview(alice, OCT)
     assert result.rows[0].spent == Decimal("30")
-    assert result.usd_left_out == 1
+    assert result.unconverted == 1
+
+
+def test_usd_rows_count_at_the_rate_on_their_date(alice, dining, spend, usd_rates, valet_down):
+    Budget.objects.create(user=alice, category=dining, amount="100")
+    usd = Account.objects.create(user=alice, name="US card", type="credit_card", currency="USD")
+    usd_rates({date(2026, 10, 9): "1.4000", date(2026, 10, 13): "1.3500"})
+    spend(dining, "30")
+    spend(dining, "10.01", day=date(2026, 10, 12), account=usd)  # a holiday: Friday's rate
+    spend(dining, "-2.00", day=date(2026, 10, 14), account=usd)  # a refund
+    result = overview(alice, OCT)
+    # 10.01 x 1.4 = 14.014 -> 14.01; -2 x 1.35 = -2.70
+    assert result.rows[0].spent == Decimal("41.31")
+    assert result.total_spent == Decimal("41.31")
+    assert result.unconverted == 0
 
 
 def test_converted_amounts_and_totals(alice, dining, spend):

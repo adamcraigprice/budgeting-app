@@ -31,3 +31,38 @@ def _no_plaid_network(monkeypatch):
         raise AssertionError("A test tried to reach Plaid.")
 
     monkeypatch.setattr("apps.plaid_sync.client._api", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_valet_network(monkeypatch):
+    """No test reaches the Bank of Canada. Tests store rates (`core.fx.store_rates`) or fake
+    `fx._get` themselves (apps/core/tests/test_fx.py)."""
+
+    def refuse(url):
+        raise AssertionError("A test tried to reach the Bank of Canada.")
+
+    monkeypatch.setattr("apps.core.fx._get", refuse)
+
+
+@pytest.fixture
+def valet_down(monkeypatch):
+    """The Bank of Canada doesn't answer: pages fall back to stored rates."""
+    from apps.core import fx
+
+    def unreachable(url):
+        raise fx.RatesUnavailable
+
+    monkeypatch.setattr("apps.core.fx._get", unreachable)
+
+
+@pytest.fixture
+def usd_rates(db):
+    """Stores {date: rate} (strings are fine) as Bank of Canada USD to CAD rates."""
+    from decimal import Decimal
+
+    from apps.core import fx
+
+    def store(rates):
+        fx.store_rates({day: Decimal(rate) for day, rate in rates.items()})
+
+    return store

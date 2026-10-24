@@ -44,7 +44,8 @@ class TestCategoryBreakdown:
         ]
         assert [s.color for s in result.slices] == ["orange", "green", "none"]
 
-    def test_only_this_months_cad_expenses_count(self, alice, category, txn, usd):
+    def test_only_this_months_expenses_count(self, alice, category, txn, usd, usd_rates):
+        usd_rates({date(2026, 10, 14): "1.4"})
         dining = category("Dining")
         txn("-30.00", dining)
         txn("-99.00", dining, day=date(2026, 9, 30))
@@ -55,8 +56,19 @@ class TestCategoryBreakdown:
 
         result = charts.category_breakdown(alice, OCTOBER)
 
+        # 40 USD x 1.4 = 56 CAD
+        assert [(s.name, s.amount) for s in result.slices] == [("Dining", Decimal("86.00"))]
+        assert result.unconverted == 0
+
+    def test_usd_rows_without_a_rate_are_counted_not_added(
+        self, alice, category, txn, usd, valet_down
+    ):
+        dining = category("Dining")
+        txn("-30.00", dining)
+        txn("-40.00", dining, account=usd)
+        result = charts.category_breakdown(alice, OCTOBER)
         assert [(s.name, s.amount) for s in result.slices] == [("Dining", Decimal("30.00"))]
-        assert result.usd_left_out == 1
+        assert result.unconverted == 1
 
     def test_a_category_with_more_refunds_than_spending_is_left_out(self, alice, category, txn):
         txn("-10.00", category("Dining"))
@@ -132,14 +144,25 @@ class TestSpendingOverTime:
         assert [s.name for s in series] == ["Dining", "Everything else"]
         assert series[1].amounts[-1] == Decimal("-4.00")
 
-    def test_usd_rows_are_counted_not_added(self, alice, category, txn, usd):
+    def test_usd_rows_without_a_rate_are_counted_not_added(
+        self, alice, category, txn, usd, valet_down
+    ):
         txn("-10.00", category("Dining"), account=usd)
         result = charts.spending_over_time(alice, OCTOBER)
-        assert result.series == [] and result.usd_left_out == 1
+        assert result.series == [] and result.unconverted == 1
+
+    def test_usd_rows_convert_in_their_own_month(self, alice, category, txn, usd, usd_rates):
+        usd_rates({date(2026, 9, 1): "1.30", date(2026, 10, 14): "1.40"})
+        dining = category("Dining")
+        txn("-10.00", dining, day=date(2026, 9, 20), account=usd)
+        txn("-10.00", dining, account=usd)
+        [series] = charts.spending_over_time(alice, OCTOBER).series
+        assert series.amounts[-2:] == [Decimal("13.00"), Decimal("14.00")]
 
 
 class TestIncomeVsExpenses:
-    def test_monthly_income_expenses_and_net(self, alice, category, txn, usd):
+    def test_monthly_income_expenses_and_net(self, alice, category, txn, usd, usd_rates):
+        usd_rates({date(2026, 10, 14): "1.3912"})
         txn("2000.00", category("Pay"))
         txn("-50.00", category("Pay"))  # a pay reversal
         txn("-300.00", category("Dining"))
@@ -151,13 +174,14 @@ class TestIncomeVsExpenses:
         result = charts.income_vs_expenses(alice, OCTOBER)
 
         assert len(result.spans) == 12
-        assert result.income[-1] == Decimal("1950.00")
+        # 1000 USD x 1.3912 = 1391.20 CAD
+        assert result.income[-1] == Decimal("3341.20")
         assert result.expenses[-1] == Decimal("280.00")
-        assert result.net[-1] == Decimal("1670.00")
+        assert result.net[-1] == Decimal("3061.20")
         assert result.income[-2] == Decimal("1000.00")
         assert result.net[-2] == Decimal("1000.00")
         assert result.income[0] == Decimal("0.00")
-        assert result.usd_left_out == 1
+        assert result.unconverted == 0
         assert result.has_data
 
     def test_no_rows_has_no_data(self, alice):

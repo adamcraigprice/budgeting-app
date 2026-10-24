@@ -815,3 +815,19 @@ which accounts are the same. A merged row must survive undo, or Plaid's ID would
 Alternatives: same-account dedupe only; flagging ties for review (new field and UI); keeping
 the synced row and copying the user's choices onto it; matching manual rows too; automatic
 account matching by last 4 digits.
+
+## 2026-10-24: Exchange rates and global cron jobs (refines "Currency: CAD budgets, USD accounts converted", "USD transactions in CAD budgets" and "Daily cron endpoint")
+Decision: `core.ExchangeRate` holds the Bank of Canada's FXUSDCAD rate per business day, global and
+unaudited, read from Valet with the standard library's `urllib` (no new dependency). The daily
+cron gains `register_global` for work that isn't per user; the `fx_rates` job reads from a week
+before the newest rate (two years on the first run). Pages fetch missing rates on demand (5s
+timeout, each gap asked for at most once an hour, never raising). A date uses its own rate or the
+nearest earlier one; each amount rounds half up to the cent before summing. A USD amount with no
+rate is left out of budgets and charts and counted on the page; account pages just omit the CAD
+equivalent.
+Why: Your approval. One global job fetches once per run instead of once per user. On-demand
+fetches cover history older than the stored range and the hours before the cron runs. Counting
+unconverted rows keeps totals honest when Valet is down.
+Alternatives: a per-user job that no-ops after the first user; `requests` or httpx; failing the
+page or using the latest rate for every date when a rate is missing; a fixed "current for 3
+days" window (tried: it hid rates Valet had already published).
