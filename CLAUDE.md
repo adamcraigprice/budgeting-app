@@ -62,7 +62,7 @@ Always call the venv binaries directly; the shell may not have .venv activated.
 - Vendor frontend libraries (after changing a pin in the script): `bash scripts/vendor_assets.sh`
 - Deploy check: `DJANGO_SETTINGS_MODULE=config.settings.production .venv/bin/python manage.py check --deploy`
 - AI eval (from Milestone 4, dev-only keys): `.venv/bin/python manage.py ai_eval --provider groq --model <model-id>`
-- Plaid webhooks in dev: `ngrok http 8000`, then set APP_BASE_URL to the ngrok URL
+- Plaid webhooks in dev: `ngrok http 8000`, then set APP_BASE_URL to the ngrok URL and add its host to DJANGO_ALLOWED_HOSTS (steps in architecture.md, Webhooks)
 - Deploy: Vercel, set up in Milestone 6 (fill in the exact command then)
 
 ## Framework settings

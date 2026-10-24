@@ -27,6 +27,7 @@ from plaid.model.link_token_transactions import LinkTokenTransactions
 from plaid.model.products import Products
 from plaid.model.transactions_sync_request import TransactionsSyncRequest
 from plaid.model.transactions_sync_request_options import TransactionsSyncRequestOptions
+from plaid.model.webhook_verification_key_get_request import WebhookVerificationKeyGetRequest
 
 from .models import Environment, Status
 
@@ -171,6 +172,20 @@ class SyncPage:
     update_status: str
 
 
+@dataclass(frozen=True)
+class WebhookKey:
+    """A public key Plaid signs webhooks with, as a JWK (EC P-256: `x` and `y`). `expired_at`
+    is a Unix time once Plaid has retired the key, else None."""
+
+    kid: str
+    alg: str
+    kty: str
+    crv: str
+    x: str
+    y: str
+    expired_at: int | None
+
+
 class Unreachable(Exception):
     """Plaid couldn't be reached, timed out, rate limited us or failed on its side. Nothing
     changed there, so the caller can try again."""
@@ -280,6 +295,26 @@ def exchange_public_token(credentials, public_token):
     )
     response = _call(credentials.environment, "item_public_token_exchange", request)
     return LinkedItem(item_id=response["item_id"], access_token=response["access_token"])
+
+
+def get_webhook_verification_key(credentials, key_id):
+    """The public key with this `kid` from /webhook_verification_key/get, asked for with the
+    item owner's keys. Keys are public; only the JWK's fields are kept."""
+    request = WebhookVerificationKeyGetRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        key_id=key_id,
+    )
+    key = _call(credentials.environment, "webhook_verification_key_get", request)["key"]
+    return WebhookKey(
+        kid=key["kid"],
+        alg=key["alg"],
+        kty=key["kty"],
+        crv=key["crv"],
+        x=key["x"],
+        y=key["y"],
+        expired_at=key.get("expired_at"),
+    )
 
 
 def get_accounts(credentials, access_token):

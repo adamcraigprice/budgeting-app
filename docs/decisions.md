@@ -753,3 +753,25 @@ exclude it. Plaid's investments endpoint has no cursor, so idempotent saves plus
 advances after a full range keep it resumable.
 Alternatives: real-time balances; investment rows as `Transaction`s with `is_contribution`;
 shared securities across users; holdings only on change.
+
+## 2026-10-24: Plaid webhooks and the Plaid cron job (refines "Plaid webhook verification" and "Daily cron endpoint")
+Decision: `POST /plaid/webhook/` verifies with PyJWT 2.15.1 (on the `cryptography` already
+pinned): ES256 only, the key fetched by `kid` with the item owner's keys and cached an hour per
+environment (a retired key refused), `iat` at most 5 minutes old and 1 minute ahead, and the
+body's SHA-256 compared in constant time. Anything unverified (unknown item, inactive owner, bad
+token) gets the same bare 400 and isn't stored. Only verified webhooks become `WebhookEvent`s
+(type and codes, never the body), so the planned `verified` field was dropped; events are purged
+after 90 days. New-data webhooks set `sync_requested_at` and try a 6-second sync (Plaid waits about
+10); what doesn't fit stays requested and the dashboard or cron finishes it. Item webhooks set
+the status (login_required, error, pending_expiration with the consent expiry, revoked, ok on
+LOGIN_REPAIRED), and a working sync no longer resets pending_expiration or revoked to ok. The
+`plaid_sync` cron job syncs items not synced in 12 hours or requested, and cron jobs can register
+with `atomic=False` to commit their own steps.
+Why: Your approval of the plan. A vetted JWT library is safer than hand-rolled ES256 signature
+handling. Wrapping a sync in the cron's one transaction would turn its per-page commits into
+savepoints, so a timeout would lose everything and Neon's PgBouncer would hold a transaction for
+minutes. Vercel's cron drifts within its hour, so a 24-hour threshold would skip items every
+other day. Storing unverified webhooks would let anyone fill the database.
+Alternatives: verifying ES256 by hand with `cryptography`; storing unverified events with
+`verified=False`; webhooks that only flag items (no immediate sync); the cron reusing the 24-hour
+threshold.
