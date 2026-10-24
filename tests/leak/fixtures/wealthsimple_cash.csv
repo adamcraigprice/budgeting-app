@@ -1,0 +1,6 @@
+date,transaction,description,amount,balance
+2026-10-01,SPEND,Pizza Nova 416-555-0199,-45.67,1954.33
+2026-10-02,E_TRFOUT,Interac e-Transfer to Priya Raman (priya.raman@example.org),-1500.00,454.33
+2026-10-03,AFT_IN,Direct deposit from ACME CORP 1234567890,2345.10,2799.43
+2026-10-04,P2P_RECEIVED,Received from Mateo Okafor,25.00,2824.43
+2026-10-05,AFT_IN,Transfer from account 00123-004-1234567,100.00,2924.43

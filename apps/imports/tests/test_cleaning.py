@@ -2,6 +2,7 @@ from decimal import Decimal
 
 import pytest
 
+from apps.ai import scanner
 from apps.core.validators import ACCOUNT_NUMBER_SHAPE
 from apps.imports.cleaning import clean_merchant, clean_name, counterparty, strip_identifiers
 
@@ -122,6 +123,33 @@ def test_normalization_keeps_at_least_one_word(description):
 )
 def test_cleanup_v2(description, expected):
     assert clean_merchant(description, Decimal("-1")) == expected
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("UBER CANADA/UBERTRIP TORONTO ON M5V 2T6", "Uber Canada/ubertrip"),
+        ("PRESTO AUTOLOAD L4B3K1", "Presto Autoload"),
+        ("SAMPLE APPS CO 90210-1234", "Sample Apps Co"),
+        ("DOORDASH*SUPPORT@DOORDASH.COM", "Doordash"),
+        ("SQ *GROUNDS CAFE help@groundscafe.ca", "Grounds Cafe"),
+        ("TIM HORTONS 4521 YONGE ST TORONTO ON", "Tim Hortons"),
+        ("RENT 88 LARKSPUR CRES", "Rent"),
+        ("LYFT *RIDE 2W3X4Y5Z6A7B8C9D0E1F2G3H4I5J6K7L8", "Lyft *ride"),
+        ("PAYMENT TO TRANSIT 00123 INST 001", "Payment To"),
+        ("7-ELEVEN STORE 1234", "7-eleven Store"),
+    ],
+)
+def test_cleanup_drops_what_the_ai_scanner_flags_and_street_addresses(description, expected):
+    merchant = clean_merchant(description, Decimal("-1"))
+    assert merchant == expected
+    assert scanner.kinds(merchant) == []
+
+
+def test_clean_name_drops_what_the_ai_scanner_flags():
+    assert clean_name("support@doordash.com") == ""
+    assert clean_name("Uber M5V 2T6") == "Uber"
+    assert clean_name("Cafe 88 Larkspur Cres") == "Cafe"
 
 
 def test_cleaned_merchants_pass_the_account_number_check():
