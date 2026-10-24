@@ -2,7 +2,8 @@
  *
  * Templates stay semantic, so most of this styles plain elements (Django's `as_div` forms,
  * tables, <meter>, <details>, <dl>). A few classes cover the rest: page-header, actions, button
- * (primary, danger, link), segmented, card, stats, table-scroll, num, empty, badge, muted.
+ * (primary, danger, link), segmented, card, linked-item, stats, table-scroll, num, empty, badge,
+ * muted.
  *
  * Colours are tokens written as light-dark(light, dark): the device's setting picks one, and the
  * account menu's theme cookie pins it through <html data-theme>. tests/test_design.py checks
@@ -445,6 +446,17 @@ main.entrance input:not([type="checkbox"], [type="radio"]) {
 .card .table-scroll {
   margin-left: -0.25rem;
   margin-right: -0.25rem;
+}
+
+/* A linked institution inside a Bank connections card. */
+.linked-item {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.linked-item h3 {
+  margin-top: 0;
 }
 
 .card-header {

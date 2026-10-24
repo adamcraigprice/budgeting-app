@@ -27,6 +27,13 @@ class AccountForm(OwnedModelForm):
             "last4": "Optional. Never the full account or card number.",
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk and self.instance.is_plaid:
+            # Plaid reports amounts in the account's currency, so it stays as Plaid gave it.
+            self.fields["currency"].disabled = True
+            self.fields["currency"].help_text = "Set by Plaid."
+
 
 class NewAccountForm(AccountForm):
     opening_balance = forms.DecimalField(
