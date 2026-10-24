@@ -576,3 +576,23 @@ Next: Cloudflare and Anthropic model IDs are not confirmed live (no keys here; C
 are blocked from this session): add those keys and run `check_ai_models --email <you>`. Cloudflare
 chat through the OpenAI-compatible endpoint is untested live. Call logs have no retention purge
 yet. Next task: Leak tests (Milestone 3 task 6).
+
+## 2026-10-24: Leak tests
+Changed: `tests/leak/` runs salted fake statements (5 new CSVs, the import tests' CSVs, a PDF
+whose header has a name, address, account number, email, phone and SIN) and salted Plaid
+payloads through import, cleanup and sync, then checks every prompt builder and the exact
+bytes each provider SDK would send through the gateway (mock transport, all three providers)
+for scanner kinds and planted names/streets. Real leaks found and fixed: merchant names kept
+postal codes, emails, street addresses and long opaque codes (and Plaid merchant names the
+same); cleanup now drops street addresses and anything the scanner flags. New
+`ai/prompt_data.py` (`transaction`, `account`) is the AI's only view of stored rows. Coverage
+guards fail when a prompt_data builder or a function calling `gateway.call` has no leak case.
+1618 tests pass, ruff clean, preflight OK. Built under auto-continue; choices in decisions.md.
+Files: apps/ai/prompt_data.py, apps/imports/cleaning.py, tests/leak/, apps/ai/tests/
+test_prompt_data.py, apps/imports/tests/test_cleaning.py, docs/architecture.md
+Next: AI suggestions must build prompts from `prompt_data.transaction` and add its gateway
+caller to `GATEWAY_CALLER_CASES`; chat must add builders for the financial profile, spending,
+budgets, income/expenses and holdings to `prompt_data` with `BUILDER_CASES` entries, plus its
+gateway callers and the user's typed messages. Known gaps the scanner can't see: a person's
+name in a non-transfer merchant (e.g. a PayPal handle like "PAYPAL *JQUINLAN") and user-typed
+labels or category names. Next task: AI suggestions (Milestone 3 task 7).
