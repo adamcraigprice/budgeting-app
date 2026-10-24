@@ -97,6 +97,12 @@ def test_the_imports_purge_job_is_registered():
     assert "purge_stale_imports" in cron.jobs()
 
 
+def test_the_plaid_sync_job_is_registered_outside_a_transaction():
+    job = cron.jobs()["plaid_sync"]
+    assert job.cron_atomic is False
+    assert cron.jobs()["purge_stale_imports"].cron_atomic is True
+
+
 def test_registering_a_second_job_under_a_taken_name_fails(monkeypatch):
     monkeypatch.setattr(cron, "_JOBS", {})
     cron.register("job")(lambda user, budget: None)
@@ -160,6 +166,21 @@ def test_a_failing_job_is_rolled_back_and_the_run_goes_on(alice, bob, caplog):
     assert "secret detail" not in caplog.text
     assert "alice@example.com" not in caplog.text
     assert f"Cron job failing failed for user {alice.pk}" in caplog.text
+
+
+@pytest.mark.django_db
+def test_a_failing_non_atomic_job_keeps_what_it_committed(alice, monkeypatch, caplog):
+    monkeypatch.setattr(cron, "_JOBS", {})
+
+    @cron.register("steps", atomic=False)
+    def steps(user, budget):
+        User.objects.filter(pk=user.pk).update(is_staff=True)  # a step already committed
+        raise RuntimeError("later step failed")
+
+    result = cron.run_daily(TimeBudget(60))
+    assert result.failures == [("steps", alice.pk)]
+    assert User.objects.get(pk=alice.pk).is_staff
+    assert "later step failed" not in caplog.text
 
 
 # --- TimeBudget ---

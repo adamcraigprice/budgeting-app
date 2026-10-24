@@ -222,6 +222,7 @@ EXEMPT_ROUTES = {
     "plaid_connections": "shows request.user's Plaid keys only (plaid_sync/tests/test_views.py)",
     "plaid_credentials_create": "saves keys for request.user; the URL names an environment only",
     "plaid_sync_stale": "syncs request.user's own items only (plaid_sync/tests/test_sync_views.py)",
+    "plaid_webhook": "public; Plaid-signed webhooks only (plaid_sync/tests/test_webhooks.py)",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

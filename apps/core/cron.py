@@ -4,6 +4,7 @@ lasts. Jobs write through services as `Actor.system()` and must be idempotent, b
 doesn't fit in today's budget is simply picked up by the next run."""
 
 import logging
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 from django.contrib.auth import get_user_model
@@ -14,12 +15,15 @@ logger = logging.getLogger(__name__)
 _JOBS = {}
 
 
-def register(name):
-    """Decorator: adds `func(user, budget)` to the daily jobs under `name`."""
+def register(name, atomic=True):
+    """Decorator: adds `func(user, budget)` to the daily jobs under `name`. A job runs in one
+    transaction unless `atomic=False`: then it commits its own steps (a Plaid sync saves each
+    page), so a run cut short keeps what it finished."""
 
     def decorator(func):
         if name in _JOBS and _JOBS[name] is not func:
             raise ValueError(f"A cron job named {name!r} is already registered.")
+        func.cron_atomic = atomic
         _JOBS[name] = func
         return func
 
@@ -47,8 +51,9 @@ class RunResult:
 
 
 def run_daily(budget, registered=None):
-    """Runs each job for each active user, one transaction per job, until the budget runs out. A
-    failing job is rolled back and logged by job name and user ID only, and the run goes on."""
+    """Runs each job for each active user, one transaction per job (unless it was registered
+    with `atomic=False`), until the budget runs out. A failing job is rolled back (or keeps the
+    steps it committed) and logged by job name and user ID only, and the run goes on."""
     registered = jobs() if registered is None else registered
     result = RunResult(jobs=sorted(registered))
     users = list(get_user_model().objects.filter(is_active=True).order_by("pk"))
@@ -58,7 +63,8 @@ def run_daily(budget, registered=None):
             break
         for name, job in registered.items():
             try:
-                with transaction.atomic():
+                atomic = getattr(job, "cron_atomic", True)
+                with transaction.atomic() if atomic else nullcontext():
                     job(user, budget)
             except Exception:
                 # No exception text: it could carry user data.

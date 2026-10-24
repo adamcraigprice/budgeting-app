@@ -1,10 +1,12 @@
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth.decorators import login_not_required
 from django.core.exceptions import ValidationError
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from django.views.generic import DeleteView, DetailView, FormView, TemplateView
 from django.views.generic.detail import SingleObjectMixin
@@ -14,7 +16,7 @@ from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
 from apps.core.views import OwnedObjectMixin
 
-from . import services, sync
+from . import services, sync, webhooks
 from .forms import KeysForm, ReplaceKeysForm
 from .models import Environment, PlaidCredentials, PlaidItem, Status
 
@@ -255,6 +257,22 @@ class ItemDisconnect(OwnedObjectMixin, DeleteView):
             self.request, f"Disconnected {self.object}. Its accounts and history stay here."
         )
         return redirect("plaid_connections")
+
+
+@csrf_exempt
+@login_not_required
+@require_POST
+def webhook(request):
+    """Plaid's webhooks (APP_BASE_URL/plaid/webhook/, set on each item at Link). Answers 200
+    once verified and handled, and a bare 400 for anything unverified, whatever the reason."""
+    length = request.headers.get("Content-Length", "")
+    if length.isdigit() and int(length) > webhooks.MAX_BODY_BYTES:
+        return HttpResponseBadRequest()
+    try:
+        webhooks.receive(request.body, request.headers.get("Plaid-Verification", ""))
+    except webhooks.Unverified:
+        return HttpResponseBadRequest()
+    return HttpResponse()
 
 
 def _json_error(message):
