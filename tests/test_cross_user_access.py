@@ -160,6 +160,16 @@ def make_plaid_credentials(owner):
     )
 
 
+def make_llm_credential(owner):
+    from django.utils import timezone
+
+    from apps.ai.models import LLMCredential
+
+    return LLMCredential.objects.create(
+        user=owner, provider="groq", api_key="gsk_" + "a" * 48 + "1234", validated_at=timezone.now()
+    )
+
+
 def make_plaid_item(owner):
     from apps.plaid_sync.models import PlaidItem
 
@@ -224,6 +234,8 @@ CASES: dict[str, Case] = {
         make_plaid_credentials, post_data={"step": "exchange", "public_token": "public-x"}
     ),
     "plaid_item_refresh": Case(make_plaid_item),
+    "ai_key_replace": Case(make_llm_credential, post_data={"api_key": "gsk_" + "b" * 48}),
+    "ai_key_delete": Case(make_llm_credential),
     "plaid_item_disconnect": Case(make_plaid_item),
     "plaid_item_sync": Case(make_plaid_item),
     # plaid_sync/tests/test_reconnect.py also checks B's token step reaches no Plaid.
@@ -259,6 +271,10 @@ EXEMPT_ROUTES = {
     "plaid_credentials_create": "saves keys for request.user; the URL names an environment only",
     "plaid_sync_stale": "syncs request.user's own items only (plaid_sync/tests/test_sync_views.py)",
     "plaid_webhook": "public; Plaid-signed webhooks only (plaid_sync/tests/test_webhooks.py)",
+    "ai_settings": "shows request.user's AI settings and key hints only (ai/tests/test_views.py)",
+    "ai_toggle": "turns request.user's own AI on or off; no owned object in the URL",
+    "ai_models": "saves request.user's own model choices; no owned object in the URL",
+    "ai_key_create": "saves a key for request.user; the URL names a provider only",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

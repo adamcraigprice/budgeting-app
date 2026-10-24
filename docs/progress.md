@@ -531,3 +531,24 @@ key/secret shapes; dates, decimal amounts and UUIDs pass. Thresholds in decision
 unit tests; 1414 tests pass, ruff clean, preflight OK. No UI. Built under auto-continue.
 Files: apps/ai/ (apps.py, scanner.py, tests/test_scanner.py), config/settings/base.py
 Next: AI settings page (Milestone 3 task 4): the allowed list's extended wording needs your OK.
+
+## 2026-10-24: AI settings page
+Changed: New AI settings page at `/ai/` (account menu): toggle (off by default; on needs a working
+key for the default provider), your approved allowed/never lists word for word plus the
+no-training rule, one card per provider with last-4 hints, Replace, Delete and a setup guide (Groq
+with zero data retention, optional Cloudflare, optional Anthropic with a monthly spend limit), and
+a model per task. `AISettings` and `LLMCredential` in `apps/ai` (migration 0001); `keycheck`
+validates the user's own key by listing the provider's models (urllib, no SDK, stubbed in tests,
+blocked in the root conftest); rejected or unchecked keys are never saved; deleting the default
+provider's key turns AI off. `routing.py` holds tasks, offered models and defaults. Groq's live
+model list no longer has the Llama models from "AI model routing per task", so Groq's small default
+is now `openai/gpt-oss-20b` (logged as a new decision for you to see). Real Groq accepted the dev key
+and rejected a fake one through the page. 1485 tests pass, ruff clean, preflight OK. Chromium
+(light, dark/mobile): settings, guides, add/rejected key, models, delete confirm, no CSP
+violations or page errors. Built under auto-continue; choices in decisions.md.
+Files: apps/ai/ (models, keycheck, routing, data_rules, services, forms, views, urls, migration
+0001, tests), templates/ai/, templates/base.html, config/urls.py, conftest.py,
+tests/test_cross_user_access.py
+Next: Cloudflare and Anthropic model IDs and the Cloudflare small default are from documentation,
+unverified (the gateway task checks them live). `seed_dev_credentials` doesn't seed LLM keys yet
+(the gateway task needs it). Next task: LLM gateway (Milestone 3 task 5).
