@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from apps.ai import gateway, prompt_data, scanner
+from apps.ai import gateway, prompt_data, scanner, suggestions
 from apps.ai.models import CallStatus, LLMCallLog
 from apps.ai.tests.conftest import (
     ANTHROPIC_KEY,
@@ -123,10 +123,34 @@ BUILDER_CASES = {
     "account": account_payloads,
 }
 
+
+def every_row(user):
+    return [
+        *Transaction.objects.for_user(user).select_related("category"),
+        *ImportRow.objects.filter(user=user).select_related("category", "batch__account"),
+    ]
+
+
+def ask_about_every_row(user, ask):
+    """Runs one of the suggestion calls over every planted row, a batch at a time. The wire's
+    canned answer doesn't fit the schema, which is fine: what was sent is what's checked."""
+    context = suggestions._Context(user)
+    rows = every_row(user)
+    for start in range(0, len(rows), suggestions.BATCH_SIZE):
+        try:
+            ask(context, rows[start : start + suggestions.BATCH_SIZE], TimeBudget(60))
+        except gateway.InvalidOutput:
+            pass
+
+
 # "module:function" of each function that calls ai.gateway.call -> a function that runs it for
 # the planted user (with the provider wire mocked) so the harness can check what was sent.
-# None exist yet: the AI suggestions and chat tasks add theirs here.
-GATEWAY_CALLER_CASES = {}
+GATEWAY_CALLER_CASES = {
+    "apps.ai.suggestions:_categorize": lambda user: ask_about_every_row(
+        user, suggestions._categorize
+    ),
+    "apps.ai.suggestions:_names": lambda user: ask_about_every_row(user, suggestions._names),
+}
 
 
 # --- The inputs are as dirty as real ones ---
@@ -287,6 +311,24 @@ def test_every_gateway_caller_case_sends_only_prompt_safe_text(planted, wire):
         assert len(wire.requests) > before, f"{name} sent nothing to check."
         assert_prompt_safe(wire.bodies[before:])
     assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()
+
+
+def test_a_processor_handle_never_reaches_the_wire(planted, wire):
+    """ "PAYPAL *JQUINLAN" and the other person-to-person processor rows reach the AI as the
+    processor's name only, and aren't offered for a tidier name (your decision, decisions.md:
+    "Processor handles never reach the AI")."""
+    use_provider(planted, "groq")
+    for case in GATEWAY_CALLER_CASES.values():
+        case(planted)
+    prompts = [json.loads(body["messages"][-1]["content"]) for body in wire.bodies]
+    sent = json.dumps(prompts).casefold()
+    for handle in ("jquinlan", "priyaraman", "okafor", "jordan quinlan"):
+        assert handle not in sent
+    merchants = {row["merchant"] for prompt in prompts for row in prompt.get("transactions", [])}
+    assert {"PayPal", "Venmo", "Cash App", "Wise"} <= merchants
+    named = {row["merchant"] for prompt in prompts for row in prompt.get("merchants", [])}
+    assert not named & {"PayPal", "Venmo", "Cash App", "Wise"}
+    assert "Pizza Nova" in merchants and "Pizza Nova" in named
 
 
 # --- Coverage: a new prompt builder or gateway caller without a leak case fails here ---

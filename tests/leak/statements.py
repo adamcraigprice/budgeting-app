@@ -168,6 +168,13 @@ PLAID_TRANSACTIONS = [
         amount=Decimal("-60.00"),
     ),
     synced(
+        "txn-paypal",
+        account_id="acc-cc",
+        description="PAYPAL *JQUINLAN 4029357733",
+        merchant_name="",
+        amount=Decimal("40.00"),
+    ),
+    synced(
         "txn-ref",
         description="AMAZON.CA REF 7Q2W3E4R5T6Y7U8I9O0P1A2S3D4F5G6H7",
         merchant_name="Amazon 7Q2W3E4R5T6Y7U8I9O0P1A2S3D4F5G6H7",

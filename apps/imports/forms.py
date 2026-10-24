@@ -47,7 +47,7 @@ class ReviewForm(forms.Form):
     def __init__(self, *args, user, rows, **kwargs):
         super().__init__(*args, **kwargs)
         self.rows = rows
-        suggested = {row.category_id for row in rows if row.category_id}
+        suggested = {c for row in rows for c in (row.category_id, row.ai_category_id) if c}
         categories = (
             Category.objects.for_user(user)
             .filter(Q(archived=False) | Q(pk__in=suggested))
@@ -60,23 +60,38 @@ class ReviewForm(forms.Form):
             self.fields[f"include_{row.pk}"] = forms.BooleanField(
                 required=False, initial=not row.is_duplicate, label="Import"
             )
+            # The AI's suggestion, when there is one, is where the row starts.
             self.fields[f"category_{row.pk}"] = forms.ChoiceField(
                 choices=choices,
                 required=False,
-                initial=str(row.category_id or ""),
+                initial=str(row.ai_category_id or row.category_id or ""),
                 label="Category",
             )
+            if row.ai_merchant_name:
+                self.fields[f"rename_{row.pk}"] = forms.BooleanField(
+                    required=False, initial=True, label=f"Rename to {row.ai_merchant_name}"
+                )
 
     def batches(self):
-        """(batch, [(row, include field, category field), ...]) per file, in row order."""
+        """(batch, [(row, include, category, rename field or None), ...]) per file, in row
+        order."""
         by_batch = {}
         for row in self.rows:
-            fields = (row, self[f"include_{row.pk}"], self[f"category_{row.pk}"])
+            rename = self[f"rename_{row.pk}"] if row.ai_merchant_name else None
+            fields = (row, self[f"include_{row.pk}"], self[f"category_{row.pk}"], rename)
             by_batch.setdefault(row.batch, []).append(fields)
         return list(by_batch.items())
 
     def excluded(self):
         return [row.pk for row in self.rows if not self.cleaned_data[f"include_{row.pk}"]]
+
+    def renames(self):
+        """Rows whose AI merchant name stayed ticked."""
+        return {
+            row.pk
+            for row in self.rows
+            if row.ai_merchant_name and self.cleaned_data[f"rename_{row.pk}"]
+        }
 
     def chosen_categories(self):
         return {

@@ -274,6 +274,25 @@ class MerchantLabel(OwnedModel):
         return reverse("label_update", kwargs={"pk": self.pk})
 
 
+class MerchantAlias(OwnedModel):
+    """A tidier name the user accepted for a merchant (from an AI suggestion): rows whose
+    cleaned merchant has `merchant_key` show `name` instead, in later imports and syncs too.
+    Rules then match the tidy name."""
+
+    merchant_key = models.CharField(max_length=100)
+    name = models.CharField(max_length=100, validators=[no_account_numbers])
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name_plural = "merchant aliases"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "merchant_key"], name="one_alias_per_merchant")
+        ]
+
+    def __str__(self):
+        return f"{self.merchant_key} → {self.name}"
+
+
 def transfer_candidates(transaction, days=5):
     """Unpaired transactions that could be the other half: opposite amount, same currency,
     another account, within `days` days."""

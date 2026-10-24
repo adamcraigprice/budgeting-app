@@ -183,6 +183,24 @@ def make_plaid_item(owner):
     )
 
 
+def make_suggestion(owner):
+    from apps.ai.models import Suggestion
+
+    transaction = make_transaction(owner)
+    return Suggestion.objects.create(
+        user=owner,
+        transaction=transaction,
+        category=make_category(owner),
+        merchant_name="Pizza Nova Express",
+    )
+
+
+def make_alias(owner):
+    from apps.transactions.models import MerchantAlias
+
+    return MerchantAlias.objects.create(user=owner, merchant_key="amzn mktp", name="Amazon")
+
+
 PLAID_KEYS_POST = {
     "client_id": "bbbbbbbbbbbbbbbbbbbb5678",
     "secret": "ttttttttttttttttttttttttttwxyz",
@@ -236,6 +254,10 @@ CASES: dict[str, Case] = {
     "plaid_item_refresh": Case(make_plaid_item),
     "ai_key_replace": Case(make_llm_credential, post_data={"api_key": "gsk_" + "b" * 48}),
     "ai_key_delete": Case(make_llm_credential),
+    # apps/ai/tests/test_suggestion_views.py also checks B's run can't name A's review.
+    "ai_suggestion_accept": Case(make_suggestion),
+    "ai_suggestion_dismiss": Case(make_suggestion),
+    "ai_alias_delete": Case(make_alias),
     "plaid_item_disconnect": Case(make_plaid_item),
     "plaid_item_sync": Case(make_plaid_item),
     # plaid_sync/tests/test_reconnect.py also checks B's token step reaches no Plaid.
@@ -277,6 +299,9 @@ EXEMPT_ROUTES = {
     "ai_key_create": "saves a key for request.user; the URL names a provider only",
     "ai_activity": "lists request.user's AI calls and usage only (ai/tests/test_activity.py)",
     "ai_token_cap": "saves request.user's own monthly AI limit; no owned object in the URL",
+    "ai_suggestions": "lists request.user's suggestions only (ai/tests/test_suggestion_views.py)",
+    "ai_suggestion_run": "runs request.user's own queue; a group must be theirs (same tests)",
+    "ai_suggestion_accept_all": "accepts request.user's own suggestions only (same tests)",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

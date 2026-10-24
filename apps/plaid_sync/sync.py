@@ -24,6 +24,7 @@ from apps.imports.cleaning import clean_merchant, clean_name, strip_identifiers
 from apps.imports.intelligence import TRANSFER_DAYS, is_settled
 from apps.transactions import dedupe
 from apps.transactions import services as transaction_services
+from apps.transactions.aliases import AliasBook
 from apps.transactions.labels import LabelBook
 from apps.transactions.models import (
     CategorySource,
@@ -273,6 +274,7 @@ class _PageSync:
         self.item = item
         self.categorizer = Categorizer(item.user)
         self.label_book = LabelBook(item.user)
+        self.alias_book = AliasBook(item.user)
 
     def apply(self, page):
         """Applies the page and returns its counts (a SyncResult)."""
@@ -332,7 +334,7 @@ class _PageSync:
             self.known[synced.transaction_id] = row
             self.result.updated += 1
             return None
-        merchant = merchant_for(synced, raw, amount, self.label_book)
+        merchant = self.alias_book.merchant(merchant_for(synced, raw, amount, self.label_book))
         suggestion = categories.suggest(self.categorizer, synced, merchant, amount, raw)
         row = transaction_services.create_synced_transaction(
             self.actor,

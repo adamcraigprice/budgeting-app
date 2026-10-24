@@ -1,17 +1,23 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
+from django.template.defaultfilters import pluralize
 from django.views import View
-from django.views.generic import DeleteView, FormView, TemplateView
+from django.views.decorators.http import require_POST
+from django.views.generic import DeleteView, DetailView, FormView, TemplateView
 from django.views.generic.detail import SingleObjectMixin
 
 from apps.core.audit import Actor
+from apps.core.timebudget import TimeBudget
 from apps.core.views import OwnedObjectMixin
+from apps.imports.models import ImportGroup
+from apps.transactions import services as transaction_services
+from apps.transactions.models import MerchantAlias
 
-from . import data_rules, gateway, routing, scanner, services
+from . import data_rules, gateway, routing, scanner, services, suggestions
 from .forms import KeyForm, ModelsForm, TokenCapForm
-from .models import CredentialStatus, LLMCallLog, LLMCredential, Provider
+from .models import CredentialStatus, LLMCallLog, LLMCredential, Provider, Suggestion
 
 
 def _provider_context(provider):
@@ -245,3 +251,114 @@ class AITokenCap(View):
             return redirect("ai_activity")
         page = AIActivity(request=request, kwargs={})
         return page.render_to_response(page.get_context_data(cap_form=form))
+
+
+# --- AI suggestions ---
+
+
+class SuggestionList(TemplateView):
+    """request.user's pending AI suggestions for saved transactions (accept, dismiss, accept
+    all) and the merchant names they've accepted. The page asks the AI about queued rows on
+    load (htmx, `SuggestionRun`)."""
+
+    template_name = "ai/suggestions.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        context.update(
+            suggestions=list(suggestions.pending(user)),
+            aliases=MerchantAlias.objects.for_user(user),
+            ai_enabled=suggestions.is_ready(user),
+            queued=suggestions.queued_transactions(user).count(),
+        )
+        return context
+
+
+@require_POST
+def suggestion_run(request):
+    """Asks the AI about request.user's queued rows for a few seconds (htmx, on page load): the
+    rows of one review (`group`, which must be theirs) or their saved transactions. Answers a
+    short notice, and another trigger while rows remain and the run made progress."""
+    group = None
+    if request.POST.get("group"):
+        try:
+            group = ImportGroup.objects.for_user(request.user).get(pk=request.POST["group"])
+        except (ImportGroup.DoesNotExist, ValidationError):
+            raise Http404 from None
+    result = suggestions.run(
+        request.user,
+        TimeBudget(suggestions.PAGE_SECONDS),
+        group=group,
+        saved=group is None,
+    )
+    return render(
+        request,
+        "ai/partials/suggestion_notice.html",
+        {
+            "result": result,
+            "group": group,
+            "again": result.remaining and not result.error and result.checked > 0,
+        },
+    )
+
+
+class SuggestionAccept(OwnedObjectMixin, DetailView):
+    """GET confirms; POST applies the suggestion to its transaction."""
+
+    model = Suggestion
+    template_name = "ai/suggestion_confirm_accept.html"
+
+    def get_queryset(self):
+        return super().get_queryset().select_related("transaction", "category")
+
+    def post(self, request, *args, **kwargs):
+        try:
+            row = suggestions.accept(Actor.for_user(request.user), self.get_object())
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        else:
+            messages.success(request, f"Accepted the AI's suggestion for {row.merchant_name}.")
+        return redirect("ai_suggestions")
+
+
+class SuggestionDismiss(OwnedObjectMixin, DetailView):
+    model = Suggestion
+    template_name = "ai/suggestion_confirm_dismiss.html"
+
+    def get_queryset(self):
+        return super().get_queryset().select_related("transaction", "category")
+
+    def post(self, request, *args, **kwargs):
+        try:
+            suggestions.dismiss(Actor.for_user(request.user), self.get_object())
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        else:
+            messages.success(request, "Dismissed the suggestion.")
+        return redirect("ai_suggestions")
+
+
+class SuggestionAcceptAll(TemplateView):
+    template_name = "ai/suggestion_confirm_accept_all.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["count"] = suggestions.pending(self.request.user).count()
+        return context
+
+    def post(self, request, *args, **kwargs):
+        count = suggestions.accept_all(Actor.for_user(request.user), request.user)
+        messages.success(request, f"Accepted {count} suggestion{pluralize(count)}.")
+        return redirect("ai_suggestions")
+
+
+class AliasDelete(OwnedObjectMixin, DetailView):
+    model = MerchantAlias
+    template_name = "ai/alias_confirm_delete.html"
+
+    def post(self, request, *args, **kwargs):
+        alias = self.get_object()
+        transaction_services.delete_alias(Actor.for_user(request.user), alias)
+        messages.success(request, f"Later rows won't be renamed to {alias.name}.")
+        return redirect("ai_suggestions")

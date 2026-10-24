@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Dismiss AI suggestion · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Dismiss the AI's suggestion?</h1>
+    <p>{{ object.transaction.date }} · {{ object.transaction.merchant_name }} · {{ object.transaction.amount|money }} {{ object.transaction.currency }} keeps what it has, and the AI won't ask about it again.</p>
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-actions">
+        <button type="submit">Dismiss</button>
+        <a href="{% url 'ai_suggestions' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

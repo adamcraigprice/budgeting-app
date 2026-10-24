@@ -163,3 +163,35 @@ class AIUsage(OwnedModel):
     @property
     def tokens(self):
         return self.tokens_in + self.tokens_out
+
+
+class SuggestionStatus(models.TextChoices):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    DISMISSED = "dismissed"
+    # The AI looked and had nothing to offer; kept so the row isn't asked about again.
+    EMPTY = "empty"
+
+
+class Suggestion(OwnedModel):
+    """The AI's suggestion for a saved transaction: a category and/or a tidier merchant name.
+    It changes nothing until the user accepts it (`suggestions.accept`). One per transaction:
+    a transaction without one is still queued for the AI."""
+
+    transaction = models.OneToOneField(
+        "transactions.Transaction", on_delete=models.CASCADE, related_name="ai_suggestion"
+    )
+    category = models.ForeignKey(
+        "transactions.Category", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    merchant_name = models.CharField(max_length=100, blank=True)
+    status = models.CharField(
+        max_length=10, choices=SuggestionStatus.choices, default=SuggestionStatus.PENDING
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "AI suggestion"
+
+    def __str__(self):
+        return f"AI suggestion ({self.status})"
