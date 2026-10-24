@@ -1,0 +1,34 @@
+{% load money %}<tr id="transaction-{{ transaction.pk }}">
+  <td>{{ transaction.date|date:"Y-m-d" }}</td>
+  <td>
+    <a href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a>
+    {% if transaction.kind == "transfer" %}<small>(transfer{% if transaction.transfer_pair_id %}, linked{% endif %})</small>{% endif %}
+  </td>
+  <td>{{ transaction.account }}</td>
+  <td>{{ transaction.amount|money }} {{ transaction.currency }}</td>
+  <td>
+    <form method="post" action="{% url 'transaction_recategorize' transaction.pk %}"
+          hx-post="{% url 'transaction_recategorize' transaction.pk %}" hx-trigger="change"
+          hx-target="closest tr" hx-swap="outerHTML">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <select name="category" aria-label="Category for {{ transaction.merchant_name }}">
+        <option value=""{% if not transaction.category_id %} selected{% endif %}>Uncategorized</option>
+        {% if transaction.category.archived %}
+          <option value="{{ transaction.category_id }}" selected>{{ transaction.category }} (archived)</option>
+        {% endif %}
+        {% for category in categories %}
+          <option value="{{ category.pk }}"{% if category.pk == transaction.category_id %} selected{% endif %}>{{ category }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button type="submit">Save</button></noscript>
+    </form>
+    {% if others %}
+      <form method="post" action="{% url 'transaction_apply_category' transaction.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <button type="submit">Also move {{ others }} other{{ others|pluralize }} from {{ transaction.merchant_name }}</button>
+      </form>
+    {% endif %}
+  </td>
+</tr>
