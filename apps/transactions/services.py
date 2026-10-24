@@ -232,6 +232,67 @@ def create_imported_transaction(
     )
 
 
+def create_synced_transaction(
+    actor,
+    *,
+    account,
+    plaid_transaction_id,
+    date,
+    amount,
+    pending,
+    merchant_name,
+    raw_description,
+    category,
+    category_source,
+    confidence=None,
+):
+    """Saves a transaction from a Plaid sync. The caller has stripped identifiers from the
+    description and decided the category, its source and confidence."""
+    return services.create(
+        actor,
+        Transaction,
+        user=account.user,
+        account=account,
+        plaid_transaction_id=plaid_transaction_id,
+        date=date,
+        amount=amount,
+        currency=account.currency,
+        pending=pending,
+        merchant_name=merchant_name,
+        raw_description=raw_description,
+        description_hash=description_hash(raw_description),
+        category=category,
+        category_source=category_source if category else "",
+        confidence=confidence if category else None,
+        kind=kind_for(amount, category),
+        source=TransactionSource.PLAID,
+    )
+
+
+@db_transaction.atomic
+def update_synced_transaction(
+    actor, transaction, *, plaid_transaction_id, date, amount, pending, raw_description
+):
+    """Applies Plaid's changes to a synced row: a pending row posting (it takes the posted ID)
+    or a correction. The merchant, category and notes stay as they are; a transfer half whose
+    date or amount moved is unlinked, as on a manual edit."""
+    stored = Transaction.objects.select_related("category").get(pk=transaction.pk)
+    fields = {
+        "plaid_transaction_id": plaid_transaction_id,
+        "date": date,
+        "amount": amount,
+        "pending": pending,
+        "raw_description": raw_description,
+        "description_hash": description_hash(raw_description),
+        "kind": kind_for(amount, stored.category),
+    }
+    moved = (date, amount) != (stored.date, stored.amount)
+    if stored.transfer_pair_id and (moved or fields["kind"] != TransactionKind.TRANSFER):
+        _unlink(actor, stored)
+        fields["transfer_pair"] = None
+    return services.update(actor, transaction, **fields)
+
+
 def description_hash(raw_description):
     """Blind index of the stripped bank text, for dedupe and e-transfer labels."""
     if not raw_description:
@@ -241,7 +302,8 @@ def description_hash(raw_description):
 
 @db_transaction.atomic
 def delete_imported_transaction(actor, transaction):
-    """Only undoing an import calls this; the transaction's other half stays, unlinked."""
+    """Undoing an import, or Plaid removing a synced row, calls this; the transaction's other
+    half stays, unlinked."""
     if transaction.transfer_pair_id:
         _unlink(actor, transaction)
     services.delete(actor, transaction)
@@ -321,9 +383,10 @@ def apply_category_to_similar(actor, transaction):
 
 
 @db_transaction.atomic
-def mark_transfer(actor, transaction, pair=None):
+def mark_transfer(actor, transaction, pair=None, source=CategorySource.USER):
     """Moves the transaction (and its other half, if picked) to the transfer category, so it
-    stops counting as spending or income, and links the two halves."""
+    stops counting as spending or income, and links the two halves. A sync links halves it
+    found itself with `source` rule, so they don't count as the user's choice."""
     services.check_can_write(actor, transaction.user)
     already_paired = pair is not None and pair.pk == transaction.transfer_pair_id
     candidates = transfer_candidates(transaction)
@@ -336,7 +399,7 @@ def mark_transfer(actor, transaction, pair=None):
         _unlink(actor, transaction)
     for half, other in ((transaction, pair), (pair, transaction)):
         if half is not None:
-            _set_category(actor, half, category, CategorySource.USER, transfer_pair=other)
+            _set_category(actor, half, category, source, transfer_pair=other)
     return transaction
 
 

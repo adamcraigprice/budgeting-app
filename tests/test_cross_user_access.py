@@ -195,6 +195,7 @@ CASES: dict[str, Case] = {
     ),
     "plaid_item_refresh": Case(make_plaid_item),
     "plaid_item_disconnect": Case(make_plaid_item),
+    "plaid_item_sync": Case(make_plaid_item),
 }
 
 # Routes with no owned object in the URL, and why.
@@ -220,6 +221,7 @@ EXEMPT_ROUTES = {
     "budget_create": "creates a budget for one of request.user's categories (test_views.py)",
     "plaid_connections": "shows request.user's Plaid keys only (plaid_sync/tests/test_views.py)",
     "plaid_credentials_create": "saves keys for request.user; the URL names an environment only",
+    "plaid_sync_stale": "syncs request.user's own items only (plaid_sync/tests/test_sync_views.py)",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

@@ -42,6 +42,9 @@
             {% for item in credentials.items.all %}
               <section class="linked-item" aria-labelledby="item-{{ item.pk }}">
                 <h3 id="item-{{ item.pk }}">{{ item }}</h3>
+                {% if item.status == "login_required" %}<p><span class="badge warning">Login required</span> Plaid needs you to log in to this bank again before it can sync.</p>
+                {% elif item.status == "error" %}<p><span class="badge danger">Sync error</span> Plaid couldn't sync this bank last time. Try Sync now.</p>{% endif %}
+                <p class="muted">{% if item.last_synced_at %}Last synced <time datetime="{{ item.last_synced_at|date:'c' }}">{{ item.last_synced_at|timesince }} ago</time>.{% else %}Not synced yet.{% endif %}{% if item.sync_pending and item.last_synced_at %} Plaid is still sending older history; it arrives on later syncs.{% endif %}</p>
                 {% with accounts=item.accounts.all %}
                   {% if accounts %}
                     <ul>
@@ -54,7 +57,7 @@
                   {% endif %}
                   <form method="post" action="{% url 'plaid_item_refresh' item.pk %}" class="form-actions">
                     {% csrf_token %}
-                    {% if not accounts %}<button type="submit" class="small">Load accounts</button>{% endif %}
+                    {% if not accounts %}<button type="submit" class="small">Load accounts</button>{% else %}<button type="submit" class="small" formaction="{% url 'plaid_item_sync' item.pk %}">Sync now</button>{% endif %}
                     <a class="button small" href="{% url 'plaid_item_disconnect' item.pk %}">Disconnect</a>
                   </form>
                 {% endwith %}

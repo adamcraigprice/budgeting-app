@@ -16,7 +16,8 @@ import purge), budgets (Budget, daily/weekly/monthly views with progress bars, p
 design pass (static/css/app.css, grouped sidebar navigation, light/dark themes), BYO Plaid
 credentials (PlaidCredentials, PlaidItem, the Bank connections page under /plaid/,
 seed_dev_credentials), the Plaid Link flow (link page, token exchange, account mapping, per-item
-load accounts and disconnect). Update each section as roadmap tasks land.
+load accounts and disconnect), transactions sync (cursor sync, Sync now, sync-if-stale from the
+dashboard). Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -80,11 +81,13 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
                    /imports/ and /imports/mappings/. Planned: PDF parsers
 apps/plaid_sync/   built: PlaidCredentials, PlaidItem, client (the plaid-python wrapper:
                    validate, remove_item, create_link_token, exchange_public_token,
-                   get_accounts), mapping (Plaid account type/subtype to ours), services
-                   (connect, replace keys, check again, revoke items or one item, delete,
-                   link token, link item, refresh accounts), the Bank connections pages and
-                   the Link page at /plaid/, seed_dev_credentials. Planned: cursor sync,
-                   webhooks (named so it can't shadow the `plaid` package)
+                   get_accounts, sync_transactions), mapping (Plaid account type/subtype to
+                   ours), categories (Plaid's personal finance categories to the default
+                   categories), sync (sync_item, sync_stale, is_stale), services (connect,
+                   replace keys, check again, revoke items or one item, delete, link token,
+                   link item, refresh accounts), the Bank connections pages, Sync now and
+                   the Link page at /plaid/, seed_dev_credentials. Planned: webhooks, the
+                   Plaid cron job (named so it can't shadow the `plaid` package)
 apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday-to-Sunday week
                    or month holding a date, convert between period lengths), summary
                    (spending against budgets for a span), services, pages at /budgets/.
@@ -160,8 +163,10 @@ out. Every amount carries a currency code (CAD or USD).
   category_source user|learned|rule|plaid|ai, confidence, kind expense|income|transfer|investment
   (follows the category's kind, or the sign when uncategorized), transfer_pair (one-to-one self,
   both halves point at each other), source manual|import|plaid, notes (enc),
-  `import_batch` (built: FK, cascade, so undo and batch deletion remove imported rows).
-  `plaid_transaction_id`, `pending` and `is_contribution` arrive with their tasks.
+  `import_batch` (built: FK, cascade, so undo and batch deletion remove imported rows),
+  `plaid_transaction_id` (built: Plaid's ID for a synced row, unique per account when set; a
+  pending row takes its posted ID) and `pending` (built: the bank hasn't posted it yet; pending
+  rows count in budgets and charts). `is_contribution` arrives with its task.
   `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
   learned rules are stored: built-in keyword rules live in code, `transactions/rules.py`). `MerchantLabel` (user's label for an
   e-transfer counterparty, e.g. "Rent", matched by a blind index of the name, never the name itself).
@@ -188,8 +193,10 @@ out. Every amount carries a currency code (CAD or USD).
   credentials FK with RESTRICT, so keys can't be deleted while items hold tokens but deleting the
   user removes both; item_id unique, access_token (enc), institution_id, institution_name,
   status ok|login_required|pending_expiration|revoked|error, products (JSON list Plaid granted),
-  consent_expires_at, transactions_cursor, last_synced_at, sync_pending (true from linking until
-  a sync finishes); its accounts are `banking.Account`s with `plaid_item` set). `WebhookEvent`
+  consent_expires_at, transactions_cursor (saved after every page), pagination_cursor (where the
+  current run of pages started, for Plaid's restart), last_synced_at, sync_pending (true from
+  linking until a sync ends with Plaid's full history); its accounts are `banking.Account`s with
+  `plaid_item` set). `WebhookEvent`
   (item, type and code, verified, processed_at).
 - **budgets**: `Budget` (built: category (an expense category, cascade; one budget per
   category), period daily|weekly|monthly, amount in CAD (at least 0.01), start_date (default
@@ -487,10 +494,40 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   (`imports.cleaning.strip_identifiers`), keeps an exact 4-digit mask as last4, and skips
   currencies other than CAD and USD. If the accounts can't load, the item stays with "Load
   accounts" (`ItemRefresh`). Disconnect (`ItemDisconnect`, `services.revoke_item`) revokes one
-  item; its accounts stay, unlinked. Wealthsimple (Canada) is on Plaid (`ins_118273`). Sync uses `/transactions/sync` with the cursor
-  saved after every page, and synced rows go through the same identifier stripping, merchant
-  cleanup, rules and transfer matching as imports before they're saved. Reconnecting uses Link
-  update mode, never remove-and-relink. A new secret for the same client_id keeps the items;
+  item; its accounts stay, unlinked. Wealthsimple (Canada) is on Plaid (`ins_118273`).
+  Sync (`plaid_sync/sync.py`): `sync_item(actor, item, budget)` asks `/transactions/sync` for
+  one page at a time (500 rows, original descriptions and personal finance categories) while
+  the `TimeBudget` lasts. The client reads that answer's JSON with `parse_float=Decimal`
+  (plaid-python's models would make amounts floats) and keeps only ID, account, date, amount,
+  currency, pending, pending ID, description, merchant name and category (never location,
+  payment details, counterparties or the account owner). Each page is applied and the cursor
+  saved in one transaction (added, then modified, then removed, then transfer links), so a sync
+  cut short resumes from the last page; rows are matched by `plaid_transaction_id`, so a page
+  applied twice changes nothing. On `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` the run
+  restarts once from `pagination_cursor`. A page that fails validation is rolled back whole and
+  reported. Added rows: Plaid's sign is flipped, rows for unmapped accounts or another currency
+  are skipped and counted, the description goes through `strip_identifiers`, the merchant is
+  Plaid's `merchant_name` with identifiers stripped (else `clean_merchant`), and e-transfers or
+  transfers between people get "E-transfer (sent/received)". Categories
+  (`plaid_sync/categories.py`): an exact learned rule, then Plaid's category mapped to a default
+  category name (source plaid; VERY_HIGH 0.95, HIGH 0.85, MEDIUM 0.70, LOW 0.50; income needs
+  money in; nothing if the default was renamed, archived or changed kind; an e-transfer is never
+  put in Transfer from Plaid's word alone), then a partial learned rule or a keyword rule
+  (`Categorizer.exact`/`inexact`). A posted row whose `pending_transaction_id` is stored updates
+  that row in place (`update_synced_transaction`: ID, pending, date, amount, description), keeping
+  the user's merchant, category and notes; modified rows do the same; removed rows go through
+  `delete_imported_transaction`. A moved transfer half is unlinked. Transfers: a new row is
+  linked (`mark_transfer(..., source=rule)`) to an unpaired opposite amount in another account
+  within 5 days only when one of the two looks like a transfer (Plaid's TRANSFER_IN/OUT or
+  credit card payment, or a transfer category), neither is settled, and each is the other's one
+  closest match. `ITEM_LOGIN_REQUIRED` sets the item to login_required, other `ITEM_ERROR`s to
+  error, and a later successful page back to ok; errors carry Plaid's code only. Triggers: Sync
+  now (`ItemSync`, POST, 120s) per institution on Bank connections, and the dashboard's
+  `hx-post` to `/plaid/sync/stale/` on load (`sync_stale`, 60s, connected keys only), which syncs
+  items not synced in 24 hours, or still waiting for history and not tried in 10 minutes
+  (`is_stale`; login_required items wait), and answers a notice with a Refresh link
+  (`plaid_sync/partials/sync_notice.html`) only when something changed or failed. Reconnecting
+  uses Link update mode, never remove-and-relink. A new secret for the same client_id keeps the items;
   switching to another client_id revokes the old items first. Webhooks are verified: ES256 JWT in
   `Plaid-Verification`, key fetched by `kid` with the item owner's credentials and cached, recent
   `iat`, and the body's SHA-256 must match.
@@ -539,7 +576,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `apps/plaid_sync/tests/conftest.py` has the `fake_plaid` fixture (stands in for every client
   function: answers for `validate`, per-token errors for `remove_item`, link tokens, exchanges
   and `get_accounts` with `plaid_account()`/`item_info()` data, `errors` per step, and records
-  each call); client tests parse answers into plaid-python's own models (`plaid_response`). Fixtures are realistic fake statements and Plaid payloads with no real data.
+  each call; `sync_pages` lists `sync_transactions` answers (pages from `sync_page()` with
+  `synced()` rows, or exceptions) in order); client tests parse answers into plaid-python's own
+  models (`plaid_response`), and the raw-JSON sync answer is checked against its model too. Fixtures are realistic fake statements and Plaid payloads with no real data.
 
 ## External services
 <!-- APIs, auth providers, storage, email, etc. -->

@@ -1,0 +1,313 @@
+"""Transactions sync: /transactions/sync pages applied one at a time within a time budget.
+
+Each page is applied and its cursor saved in one transaction, so a sync cut short (time, an
+outage) resumes from the last saved page on the next trigger. Rows are matched by Plaid's
+transaction ID, so applying a page twice changes nothing. Synced rows get the same identifier
+stripping, merchant cleanup and rules as imports before they're saved.
+"""
+
+from dataclasses import dataclass
+from datetime import timedelta
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import F
+from django.template.defaultfilters import pluralize
+from django.utils import timezone
+
+from apps.banking.models import Account
+from apps.core import services
+from apps.imports.cleaning import clean_merchant, collapse, strip_identifiers
+from apps.imports.intelligence import TRANSFER_DAYS, is_settled
+from apps.transactions import services as transaction_services
+from apps.transactions.models import (
+    CategorySource,
+    Transaction,
+    TransactionKind,
+    transfer_candidates,
+)
+from apps.transactions.rules import Categorizer
+
+from . import categories, client
+from .models import ItemStatus, PlaidItem, Status
+
+# Seconds each trigger may spend; well inside Vercel's 300.
+SYNC_NOW_SECONDS = 120
+STALE_SYNC_SECONDS = 60
+STALE_AFTER = timedelta(hours=24)
+# How soon an item still waiting for its history is tried again by the stale sync.
+RETRY_PENDING_AFTER = timedelta(minutes=10)
+
+# Plaid hasn't sent the full history yet; the stale sync keeps asking.
+HISTORY_NOT_READY = {"NOT_READY", "INITIAL_UPDATE_COMPLETE"}
+MUTATION_DURING_PAGINATION = "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"
+LOGIN_REQUIRED = "ITEM_LOGIN_REQUIRED"
+
+UNREACHABLE = "Couldn't reach Plaid. What already synced is saved; try again shortly."
+FAILED = "Plaid couldn't sync ({code}). What already synced is saved."
+NEEDS_LOGIN = "Plaid needs you to log in to this bank again ({code})."
+OUT_OF_TIME = "Still syncing; sync again to continue."
+UNSAVABLE = "Plaid sent a transaction that couldn't be saved. Nothing from that page was saved."
+CENT = Decimal("0.01")
+
+
+@dataclass
+class SyncResult:
+    item: PlaidItem
+    added: int = 0
+    updated: int = 0
+    removed: int = 0
+    skipped: int = 0
+    transfers: int = 0
+    # True once Plaid has nothing more to send for now.
+    caught_up: bool = False
+    error: str = ""
+
+    def add(self, counts):
+        for name in ("added", "updated", "removed", "skipped", "transfers"):
+            setattr(self, name, getattr(self, name) + getattr(counts, name))
+
+    @property
+    def changed(self):
+        return bool(self.added or self.updated or self.removed)
+
+    def summary(self):
+        if self.error:
+            return f"{self.item}: {self.error}"
+        parts = [f"{self.added} new transaction{pluralize(self.added)}"]
+        if self.updated:
+            parts.append(f"{self.updated} updated")
+        if self.removed:
+            parts.append(f"{self.removed} removed")
+        if self.transfers:
+            parts.append(f"{self.transfers} transfer{pluralize(self.transfers)} linked")
+        text = f"{self.item}: {', '.join(parts)}."
+        if self.skipped:
+            text += (
+                f" Skipped {self.skipped} in accounts that aren't loaded or in another currency."
+            )
+        if not self.caught_up:
+            text += f" {OUT_OF_TIME}"
+        return text
+
+
+def sync_item(actor, item, budget):
+    """Applies pages until Plaid has nothing more, the budget runs out or Plaid fails.
+    Returns a SyncResult; Plaid's failures are in `error`, never raised."""
+    services.check_can_write(actor, item.user)
+    result = SyncResult(item)
+    page_sync = _PageSync(actor, item)
+    restarted = False
+    while not budget.expired():
+        try:
+            page = client.sync_transactions(
+                item.credentials, item.access_token, item.transactions_cursor
+            )
+        except client.Unreachable:
+            result.error = UNREACHABLE
+            break
+        except client.PlaidError as error:
+            if error.code == MUTATION_DURING_PAGINATION and not restarted:
+                # Plaid wants the whole run again from where it started.
+                restarted = True
+                services.update(actor, item, transactions_cursor=item.pagination_cursor)
+                continue
+            result.error = _record_error(actor, item, error)
+            break
+        try:
+            with transaction.atomic():
+                counts = page_sync.apply(page)
+                services.update(actor, item, **_cursor_fields(item, page))
+        except ValidationError:
+            # The whole page is rolled back, cursor included.
+            result.error = UNSAVABLE
+            break
+        result.add(counts)
+        if not page.has_more:
+            result.caught_up = True
+            break
+    return result
+
+
+def _cursor_fields(item, page):
+    fields = {"transactions_cursor": page.next_cursor, "last_synced_at": timezone.now()}
+    if not page.has_more:
+        fields["pagination_cursor"] = page.next_cursor
+        fields["sync_pending"] = page.update_status in HISTORY_NOT_READY
+    if item.status != ItemStatus.OK:
+        fields["status"] = ItemStatus.OK
+    return fields
+
+
+def is_stale(item, now=None):
+    """Due for an automatic sync: not synced in 24 hours, or still waiting for Plaid's history
+    and not tried in the last 10 minutes. Items that need a new login wait for the user."""
+    if item.status == ItemStatus.LOGIN_REQUIRED:
+        return False
+    if item.last_synced_at is None:
+        return True
+    age = (now or timezone.now()) - item.last_synced_at
+    return age >= (RETRY_PENDING_AFTER if item.sync_pending else STALE_AFTER)
+
+
+def sync_stale(actor, user, budget):
+    """Syncs the user's stale items (connected keys only), the longest-waiting first, while
+    time is left. Returns their SyncResults."""
+    services.check_can_write(actor, user)
+    now = timezone.now()
+    items = (
+        PlaidItem.objects.for_user(user)
+        .filter(credentials__status=Status.CONNECTED)
+        .select_related("credentials")
+        .order_by(F("last_synced_at").asc(nulls_first=True), "created_at")
+    )
+    results = []
+    for item in items:
+        if budget.expired():
+            break
+        if is_stale(item, now):
+            results.append(sync_item(actor, item, budget))
+    return results
+
+
+def _record_error(actor, item, error):
+    if error.code == LOGIN_REQUIRED:
+        services.update(actor, item, status=ItemStatus.LOGIN_REQUIRED)
+        return NEEDS_LOGIN.format(code=error.code)
+    if error.error_type == "ITEM_ERROR":
+        services.update(actor, item, status=ItemStatus.ERROR)
+    return FAILED.format(code=error.code)
+
+
+class _PageSync:
+    """Applies pages for one item: added, then modified, then removed rows, then links the new
+    rows' transfers."""
+
+    def __init__(self, actor, item):
+        self.actor = actor
+        self.item = item
+        self.categorizer = Categorizer(item.user)
+
+    def apply(self, page):
+        """Applies the page and returns its counts (a SyncResult)."""
+        self.result = SyncResult(self.item)
+        self.accounts = {
+            account.plaid_account_id: account
+            for account in Account.objects.filter(user=self.item.user_id, plaid_item=self.item)
+        }
+        ids = {each.transaction_id for each in page.added + page.modified} | set(page.removed)
+        ids |= {each.pending_transaction_id for each in page.added if each.pending_transaction_id}
+        self.known = {
+            row.plaid_transaction_id: row
+            for row in Transaction.objects.filter(
+                user=self.item.user_id,
+                account__plaid_item=self.item,
+                plaid_transaction_id__in=ids,
+            ).select_related("category")
+        }
+        new_rows, transfer_like = [], set()
+        for synced in page.added + page.modified:
+            row = self._apply_one(synced)
+            if row is not None:
+                new_rows.append(row)
+                if categories.looks_like_transfer(synced):
+                    transfer_like.add(row.pk)
+        for transaction_id in page.removed:
+            row = self.known.pop(transaction_id, None)
+            if row is not None:
+                transaction_services.delete_imported_transaction(self.actor, row)
+                self.result.removed += 1
+        self._link_transfers(new_rows, transfer_like)
+        return self.result
+
+    def _apply_one(self, synced):
+        """Creates or updates the row; returns it when it's new."""
+        account = self.accounts.get(synced.account_id)
+        if account is None or synced.currency != account.currency:
+            self.result.skipped += 1
+            return None
+        raw = strip_identifiers(synced.description)
+        amount = (-synced.amount).quantize(CENT)
+        row = self.known.get(synced.transaction_id)
+        if row is None and synced.pending_transaction_id:
+            # A pending row posting: it keeps the user's category, merchant and notes.
+            row = self.known.pop(synced.pending_transaction_id, None)
+        if row is not None:
+            transaction_services.update_synced_transaction(
+                self.actor,
+                row,
+                plaid_transaction_id=synced.transaction_id,
+                date=synced.date,
+                amount=amount,
+                pending=synced.pending,
+                raw_description=raw,
+            )
+            self.known[synced.transaction_id] = row
+            self.result.updated += 1
+            return None
+        merchant = merchant_for(synced, raw, amount)
+        suggestion = categories.suggest(self.categorizer, synced, merchant, amount, raw)
+        row = transaction_services.create_synced_transaction(
+            self.actor,
+            account=account,
+            plaid_transaction_id=synced.transaction_id,
+            date=synced.date,
+            amount=amount,
+            pending=synced.pending,
+            merchant_name=merchant,
+            raw_description=raw,
+            category=suggestion.category if suggestion else None,
+            category_source=suggestion.source if suggestion else "",
+            confidence=suggestion.confidence if suggestion else None,
+        )
+        self.known[synced.transaction_id] = row
+        self.result.added += 1
+        return row
+
+    def _link_transfers(self, new_rows, transfer_like):
+        """Links each new row to the other half of its transfer when one of the two looks like
+        a transfer (Plaid says so, or it's in a transfer category): the opposite amount in
+        another account within TRANSFER_DAYS, never a row the user settled in another
+        category. Each half must be the other's one closest match, so a tie on either side
+        links nothing."""
+        for row in new_rows:
+            row.refresh_from_db()
+            if row.transfer_pair_id or is_settled(row):
+                continue
+            pair = _closest(row, self._candidates(row, transfer_like))
+            if pair is None or _closest(pair, self._candidates(pair, transfer_like)) != row:
+                continue
+            transaction_services.mark_transfer(self.actor, row, pair, source=CategorySource.RULE)
+            self.result.transfers += 1
+
+    @staticmethod
+    def _candidates(row, transfer_like):
+        def looks_like_transfer(each):
+            return each.pk in transfer_like or each.kind == TransactionKind.TRANSFER
+
+        return [
+            candidate
+            for candidate in transfer_candidates(row, TRANSFER_DAYS).select_related("category")
+            if not is_settled(candidate)
+            and (looks_like_transfer(row) or looks_like_transfer(candidate))
+        ]
+
+
+def _closest(row, candidates):
+    distances = sorted(
+        (abs((candidate.date - row.date).days), position)
+        for position, candidate in enumerate(candidates)
+    )
+    if not distances or (len(distances) > 1 and distances[0][0] == distances[1][0]):
+        return None
+    return candidates[distances[0][1]]
+
+
+def merchant_for(synced, raw_description, amount):
+    """Plaid's merchant name with identifiers stripped, else the cleaned description. An
+    e-transfer or a transfer between people never carries the counterparty's name."""
+    if categories.is_person_transfer(raw_description):
+        return clean_merchant(raw_description, amount)
+    name = collapse(strip_identifiers(synced.merchant_name))[:100].strip()
+    return name or clean_merchant(raw_description, amount)

@@ -7,6 +7,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.plaid_sync.models import PlaidItem
+
 from . import charts
 from .serializers import (
     CategoryBreakdownSerializer,
@@ -56,6 +58,8 @@ class Dashboard(TemplateView):
                 zip(income.spans, income.income, income.expenses, income.net, strict=True)
             ),
             api_query=f"?month={month}",
+            # The page asks for a sync of stale linked banks once it has loaded.
+            has_plaid_items=PlaidItem.objects.for_user(user).exists(),
         )
         return context
 

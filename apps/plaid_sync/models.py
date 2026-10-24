@@ -80,6 +80,9 @@ class PlaidItem(OwnedModel):
     consent_expires_at = models.DateTimeField(null=True, blank=True)
     # /transactions/sync's cursor, saved after every page so a sync resumes where it stopped.
     transactions_cursor = models.TextField(blank=True)
+    # The cursor a run of pages (has_more) started from. Plaid asks for the whole run to start
+    # again from here when the data changes mid-run; re-applying pages is safe.
+    pagination_cursor = models.TextField(blank=True)
     last_synced_at = models.DateTimeField(null=True, blank=True)
     # True from linking until a sync finishes; the sync task picks these up first.
     sync_pending = models.BooleanField(default=True)
