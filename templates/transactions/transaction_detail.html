@@ -24,7 +24,7 @@
       <dt>Other half</dt>
       <dd><a href="{{ transaction.transfer_pair.get_absolute_url }}">{{ transaction.transfer_pair.date }} · {{ transaction.transfer_pair.account }} · {{ transaction.transfer_pair.amount|money }} {{ transaction.transfer_pair.currency }}</a></dd>
     {% endif %}
-    <dt>Source</dt><dd>{{ transaction.get_source_display }}</dd>
+    <dt>Source</dt><dd>{{ transaction.get_source_display }}{% if transaction.import_batch_id %} (<a href="{% url 'import_detail' transaction.import_batch_id %}">see the import</a>){% endif %}</dd>
     {% if transaction.raw_description %}<dt>Bank description</dt><dd>{{ transaction.raw_description }}</dd>{% endif %}
     {% if transaction.notes %}<dt>Notes</dt><dd>{{ transaction.notes|linebreaksbr }}</dd>{% endif %}
   </dl>
