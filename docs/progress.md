@@ -552,3 +552,27 @@ tests/test_cross_user_access.py
 Next: Cloudflare and Anthropic model IDs and the Cloudflare small default are from documentation,
 unverified (the gateway task checks them live). `seed_dev_credentials` doesn't seed LLM keys yet
 (the gateway task needs it). Next task: LLM gateway (Milestone 3 task 5).
+
+## 2026-10-24: LLM gateway
+Changed: `ai.gateway.call` is the only LLM path: AI on, route (a pick without a working key falls
+back to the default provider), per-task max_tokens, monthly token cap (default 1,000,000, set on
+the new AI activity page at /ai/activity/), scanner blocks (pattern types only, no payload), 429
+backoff inside the caller's TimeBudget, refused keys marked invalid, strict schema checks of tool
+calls and JSON answers (`ai/schema.py`), redacted encrypted `LLMCallLog` and monthly `AIUsage`.
+Adapters in `ai/providers/` (openai 3.37 for Groq and Cloudflare, anthropic 2.3) pass the
+user's key and base URL explicitly, so SDK environment fallbacks never apply. Import-guard test;
+the no-global-keys test now also covers the SDK fallback names and any environment read in
+apps/. `seed_dev_credentials` seeds LLM keys too; new `check_ai_models` (DEBUG) compares routing
+with live lists. Live: Groq list has all three models; real Groq answered a small JSON
+categorization and a large tool call through the gateway, and a card number was blocked. The
+Cloudflare small default stays `@cf/meta/llama-3.1-8b-instruct-fast`. 1581 tests pass, ruff
+clean, preflight OK. Chromium (light, dark/mobile): AI settings and activity pages, limit form,
+no CSP violations or page errors. Built under auto-continue; choices in decisions.md.
+Files: apps/ai/ (gateway, providers/, schema, models, migration 0002, services, keycheck,
+routing, views, forms, urls, check_ai_models, tests), templates/ai/ (activity, settings),
+apps/plaid_sync/management/commands/seed_dev_credentials.py, conftest.py, requirements.txt,
+tests/ (test_import_guards, test_no_global_keys, test_cross_user_access)
+Next: Cloudflare and Anthropic model IDs are not confirmed live (no keys here; Cloudflare's docs
+are blocked from this session): add those keys and run `check_ai_models --email <you>`. Cloudflare
+chat through the OpenAI-compatible endpoint is untested live. Call logs have no retention purge
+yet. Next task: Leak tests (Milestone 3 task 6).

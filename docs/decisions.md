@@ -986,5 +986,43 @@ Decision: Groq's large default stays `openai/gpt-oss-120b`; the small default be
 `llama-3.3-70b-versatile` and `llama-3.1-8b-instant` are dropped.
 Why: Groq's live model list (2026-10-24) no longer has either Llama model, so they'd fail. The
 routing decision said the IDs would be checked against each provider's list in Milestone 3.
-Flagged for you in this task's report; the AI eval can still compare candidates later.
+You confirmed it ("keep") after the AI settings task; the AI eval can still compare candidates later.
 Alternatives: keeping the Llama IDs until the gateway task (every small-model call would fail).
+
+## 2026-10-24: LLM gateway (refines "AI: provider-agnostic gateway with your own keys", "AI rate limits and caps", "Redaction scanner alerts" and "AI model routing per task")
+Decision: `ai.gateway.call(user, task, messages, tools=, max_tokens=, json_output=,
+response_schema=, deadline=)` is the only LLM path. Adapters in `apps/ai/providers/` (the only
+modules allowed to import an SDK) use openai 3.37.0 for Groq and Cloudflare
+(`/client/v4/accounts/<id>/ai/v1`) and anthropic 2.3.0 for Anthropic, each built with the
+user's key and an explicit base URL so the SDKs' environment fallbacks (this cloud session sets
+`ANTHROPIC_BASE_URL`) never apply, SDK retries off, Anthropic tracing off. Order: AI on, route
+(a pick whose provider has no working key falls back to the default provider), per-task
+`max_tokens` (categorize and merchant names 2,000; chat and proposals 4,000; scenarios and
+summaries 3,000; reasoning tokens count, so callers may ask for less, never more), monthly cap
+(`AISettings.monthly_token_cap`, default 1,000,000 tokens, 10,000 to 20,000,000, set on the new
+AI activity page; checked as used + estimated input + max_tokens), scanner (a block logs an
+`LLMCallLog` with the pattern types only and no payload, plus one server log line), send.
+429: at most 2 retries, Retry-After or 1s/2s, never a wait over 20s (a daily limit) or past the
+caller's `TimeBudget` minus 5s; then "AI limit reached at your provider, try later". A 401/403
+marks the key invalid (audited as system). Tool-call arguments and JSON answers are checked by
+a small strict schema checker (`ai/schema.py`, closed objects, unknown keywords refused; no
+jsonschema dependency). Every call leaves an `LLMCallLog` (redacted payload and response,
+encrypted; tokens; latency; status ok/blocked/over_cap/rate_limited/error) and counts in
+`AIUsage` per month. Models checked: Groq's live list with the dev key (all three offered, saved
+in `apps/ai/tests/fixtures/groq_models.json`); Anthropic's IDs against its models overview (no
+key here); Cloudflare's not live (no key, and its docs aren't reachable from this session).
+The Cloudflare small default stays `@cf/meta/llama-3.1-8b-instruct-fast`: Cloudflare's
+2026-05-08 deprecation notice keeps the -fast variants while retiring the plain 8B, it's a plain
+chat-completions model on the OpenAI-compatible endpoint, and it's the cheapest on the free 10,000
+neurons a day. `manage.py check_ai_models --email` (DEBUG only) compares routing with each live
+list using a user's saved keys. `seed_dev_credentials` now also seeds GROQ_API_KEY,
+CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN and ANTHROPIC_API_KEY through `ai.services` (each
+provider when its variables are set). The no-global-keys test also forbids the SDKs' fallback
+names and any environment read under `apps/` outside that command.
+Why: One place enforces the AI rules for every provider, and the SDK defaults would otherwise
+let a server environment variable choose the key or the host. Llama 8B fast avoids an unverified
+bet on gpt-oss-20b behind Cloudflare's chat-completions endpoint.
+Alternatives: standard-library HTTP for the calls like `keycheck` (simpler, but goes against the
+logged SDK choice); `@cf/openai/gpt-oss-20b` as the Cloudflare small default (same weights as
+Groq's, unverified on that endpoint); jsonschema (three more dependencies, one with a Rust
+wheel); a per-day request cap on top of the monthly token cap.

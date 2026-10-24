@@ -1,0 +1,248 @@
+"""The adapters, against a mock HTTP transport handed to the real SDKs: what goes over the wire,
+how answers and errors come back, and that the SDKs' environment fallbacks never apply."""
+
+import json
+
+import httpx2
+import pytest
+
+from apps.ai import providers
+from apps.ai.providers import ProviderRequest, anthropic_messages, openai_compatible
+
+from .conftest import ANTHROPIC_KEY, CF_ACCOUNT, CF_TOKEN, GROQ_KEY
+
+TOOL = {
+    "name": "set_budget",
+    "description": "Propose a budget",
+    "parameters": {"type": "object", "properties": {"amount": {"type": "string"}}},
+}
+MESSAGES = [
+    {"role": "system", "content": "Be brief."},
+    {"role": "user", "content": "Dining this week?"},
+]
+
+
+class Wire:
+    """Answers every request with `status` and `body`, or raises `error`; keeps the requests."""
+
+    def __init__(self, status=200, body=None, headers=None, error=None):
+        self.status, self.body, self.headers, self.error = status, body or {}, headers or {}, error
+        self.requests = []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        if self.error:
+            raise self.error
+        return httpx2.Response(self.status, json=self.body, headers=self.headers)
+
+    @property
+    def sent(self):
+        return json.loads(self.requests[0].content)
+
+
+@pytest.fixture
+def wire(monkeypatch):
+    holder = Wire()
+    monkeypatch.setattr(
+        providers, "_http_client", lambda: httpx2.Client(transport=httpx2.MockTransport(holder))
+    )
+    return holder
+
+
+@pytest.fixture
+def env_fallbacks(monkeypatch):
+    """Everything the SDKs would read from the environment, pointing somewhere wrong."""
+    monkeypatch.setenv("OPENAI_API_KEY", "env-openai-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://evil.example.com/v1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "env-anthropic-key")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "env-anthropic-token")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://evil.example.com")
+
+
+def chat_completion(message, prompt_tokens=12, completion_tokens=8, finish_reason="stop"):
+    return {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "created": 1761300000,
+        "model": "openai/gpt-oss-20b",
+        "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        },
+    }
+
+
+def anthropic_message(content, input_tokens=20, output_tokens=9, stop_reason="end_turn"):
+    return {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-haiku-5-5",
+        "content": content,
+        "stop_reason": stop_reason,
+        "stop_sequence": None,
+        "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens},
+    }
+
+
+def request(**overrides):
+    fields = {"model": "openai/gpt-oss-20b", "messages": MESSAGES, "max_tokens": 300}
+    return ProviderRequest(**{**fields, **overrides})
+
+
+def test_groq_request_and_answer(wire, env_fallbacks):
+    wire.body = chat_completion({"role": "assistant", "content": "About $80."})
+    result = openai_compatible.complete("groq", GROQ_KEY, "", request(json_output=True))
+    sent = wire.requests[0]
+    assert str(sent.url) == "https://api.groq.com/openai/v1/chat/completions"
+    assert sent.headers["authorization"] == f"Bearer {GROQ_KEY}"
+    assert wire.sent["model"] == "openai/gpt-oss-20b"
+    assert wire.sent["messages"] == MESSAGES
+    assert wire.sent["max_tokens"] == 300
+    assert wire.sent["response_format"] == {"type": "json_object"}
+    assert "tools" not in wire.sent
+    assert (result.text, result.tokens_in, result.tokens_out) == ("About $80.", 12, 8)
+    assert result.tool_calls == []
+
+
+def test_groq_tools_and_tool_calls(wire):
+    wire.body = chat_completion(
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "set_budget", "arguments": '{"amount": "120"}'},
+                }
+            ],
+        },
+        finish_reason="tool_calls",
+    )
+    result = openai_compatible.complete("groq", GROQ_KEY, "", request(tools=[TOOL]))
+    assert wire.sent["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": "set_budget",
+                "description": "Propose a budget",
+                "parameters": TOOL["parameters"],
+            },
+        }
+    ]
+    assert result.text == ""
+    assert result.tool_calls == [providers.RawToolCall("call_1", "set_budget", '{"amount": "120"}')]
+
+
+def test_cloudflare_goes_to_the_users_account(wire, env_fallbacks):
+    wire.body = chat_completion({"role": "assistant", "content": "Hi"})
+    model = "@cf/meta/llama-3.1-8b-instruct-fast"
+    openai_compatible.complete("cloudflare", CF_TOKEN, CF_ACCOUNT, request(model=model))
+    sent = wire.requests[0]
+    assert str(sent.url) == (
+        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/v1/chat/completions"
+    )
+    assert sent.headers["authorization"] == f"Bearer {CF_TOKEN}"
+    assert wire.sent["model"] == model
+
+
+def test_anthropic_request_and_answer(wire, env_fallbacks):
+    wire.body = anthropic_message(
+        [
+            {"type": "text", "text": "Proposing it."},
+            {"type": "tool_use", "id": "toolu_1", "name": "set_budget", "input": {"amount": "120"}},
+        ],
+        stop_reason="tool_use",
+    )
+    result = anthropic_messages.complete(
+        "anthropic", ANTHROPIC_KEY, "", request(model="claude-haiku-5-5", tools=[TOOL])
+    )
+    sent = wire.requests[0]
+    assert str(sent.url) == "https://api.anthropic.com/v1/messages"
+    # This SDK sends the API key as a Bearer token; never the environment's auth token.
+    assert sent.headers["authorization"] == f"Bearer {ANTHROPIC_KEY}"
+    assert "x-api-key" not in sent.headers
+    assert wire.sent["system"] == "Be brief."
+    assert wire.sent["messages"] == [{"role": "user", "content": "Dining this week?"}]
+    assert wire.sent["max_tokens"] == 300
+    assert wire.sent["tools"] == [
+        {
+            "name": "set_budget",
+            "description": "Propose a budget",
+            "input_schema": TOOL["parameters"],
+        }
+    ]
+    assert result.text == "Proposing it."
+    assert result.tool_calls == [
+        providers.RawToolCall("toolu_1", "set_budget", '{"amount": "120"}')
+    ]
+    assert (result.tokens_in, result.tokens_out, result.finish_reason) == (20, 9, "tool_use")
+
+
+def openai_call():
+    return openai_compatible.complete("groq", GROQ_KEY, "", request())
+
+
+def anthropic_call():
+    return anthropic_messages.complete("anthropic", ANTHROPIC_KEY, "", request())
+
+
+ERROR_BODY = {"error": {"type": "error", "message": "nope"}}
+
+
+@pytest.mark.parametrize("call", [openai_call, anthropic_call])
+def test_429_is_rate_limited_with_retry_after(wire, call):
+    wire.status, wire.body, wire.headers = 429, ERROR_BODY, {"retry-after": "7"}
+    with pytest.raises(providers.RateLimited) as caught:
+        call()
+    assert caught.value.retry_after == 7
+    assert len(wire.requests) == 1  # the SDK doesn't retry on its own
+
+
+@pytest.mark.parametrize("call", [openai_call, anthropic_call])
+@pytest.mark.parametrize("status", [401, 403])
+def test_refused_keys(wire, call, status):
+    wire.status, wire.body = status, ERROR_BODY
+    with pytest.raises(providers.KeyRejected):
+        call()
+
+
+@pytest.mark.parametrize("call", [openai_call, anthropic_call])
+def test_server_errors(wire, call):
+    wire.status, wire.body = 500, ERROR_BODY
+    with pytest.raises(providers.ProviderError) as caught:
+        call()
+    assert caught.value.code == "http_500"
+    assert len(wire.requests) == 1
+
+
+@pytest.mark.parametrize("call", [openai_call, anthropic_call])
+def test_network_errors(wire, call):
+    wire.error = httpx2.ConnectError("down")
+    with pytest.raises(providers.Unreachable):
+        call()
+
+
+def test_an_empty_key_never_falls_back_to_the_environment(wire, env_fallbacks):
+    with pytest.raises(providers.KeyRejected):
+        openai_compatible.complete("groq", "", "", request())
+    with pytest.raises(providers.KeyRejected):
+        anthropic_messages.complete("anthropic", "", "", request())
+    with pytest.raises(providers.KeyRejected):
+        openai_compatible.complete("cloudflare", CF_TOKEN, "", request())
+    assert wire.requests == []
+
+
+def test_retry_after_parsing():
+    assert providers.retry_after_seconds({"retry-after": "2.5"}) == 2.5
+    assert providers.retry_after_seconds({"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"}) is None
+    assert providers.retry_after_seconds({}) is None
+    assert providers.retry_after_seconds({"retry-after": "-1"}) is None
+
+
+def test_the_root_conftest_blocks_real_clients():
+    with pytest.raises(AssertionError, match="LLM provider"):
+        openai_call()
