@@ -48,3 +48,48 @@ def make_key(user, provider="groq", api_key=GROQ_KEY, account_id="", **fields):
 
 def make_settings(user, **fields):
     return AISettings.objects.create(user=user, **fields)
+
+
+@dataclass
+class FakeLLM:
+    """Stands in for every provider adapter (`providers.adapter_for`). `replies` is a list of
+    ProviderReply objects or provider exceptions, answered in order (the last one repeats).
+    Records (provider, api_key, account_id, request) per call."""
+
+    replies: list = field(default_factory=list)
+    calls: list = field(default_factory=list)
+    # Seconds the gateway waited between 429 retries.
+    sleeps: list = field(default_factory=list)
+
+    def complete(self, provider, api_key, account_id, request):
+        self.calls.append((provider, api_key, account_id, request))
+        answer = self.replies[min(len(self.calls), len(self.replies)) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def reply(text="", tool_calls=(), tokens_in=10, tokens_out=5):
+    from apps.ai.providers import ProviderReply
+
+    return ProviderReply(
+        text=text, tool_calls=list(tool_calls), tokens_in=tokens_in, tokens_out=tokens_out
+    )
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    from apps.ai import gateway, providers
+
+    fake = FakeLLM(replies=[reply("ok")])
+    monkeypatch.setattr(providers, "adapter_for", lambda provider: fake.complete)
+    monkeypatch.setattr(gateway, "_sleep", fake.sleeps.append)
+    return fake
+
+
+@pytest.fixture
+def ai_user(alice):
+    """Alice with AI on and a working Groq key."""
+    make_key(alice)
+    make_settings(alice, enabled=True)
+    return alice

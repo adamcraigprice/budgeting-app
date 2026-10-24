@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% load l10n %}
+
+{% block title %}AI activity · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'ai_settings' %}">← AI settings</a></p>
+      <h1>AI activity</h1>
+      <p class="muted">Every request the app made to an AI provider for you, and every one it stopped before sending.</p>
+    </div>
+  </header>
+
+  <section class="card" aria-labelledby="ai-usage">
+    <h2 id="ai-usage">This month</h2>
+    <p>{% localize off %}<meter min="0" max="{{ cap }}" high="{{ cap }}" value="{{ used }}">{% endlocalize %}{{ used_display }} of {{ cap_display }} tokens</meter> {{ used_display }} of {{ cap_display }} tokens used.</p>
+    <form method="post" action="{% url 'ai_token_cap' %}">
+      {% csrf_token %}
+      {{ cap_form.as_div }}
+      <div class="form-actions"><button type="submit">Save limit</button></div>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="ai-calls">
+    <h2 id="ai-calls">Recent requests</h2>
+    {% if calls %}
+      <p class="muted">A blocked request was never sent. Only the kind of thing that was found is recorded, never the text itself.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">When</th><th scope="col">Task</th><th scope="col">Model</th><th scope="col">Result</th><th scope="col" class="num">Tokens</th></tr></thead>
+          <tbody>
+            {% for call in calls %}
+              <tr>
+                <td>{{ call.log.created_at|date:"M j, H:i" }}</td>
+                <td>{{ call.task_label }}</td>
+                <td>{{ call.model_label }} <small class="muted">({{ call.log.get_provider_display }})</small></td>
+                <td>
+                  {% if call.log.status == "ok" %}<span class="badge success">{{ call.log.get_status_display }}</span>
+                  {% elif call.log.status == "blocked" %}<span class="badge danger">Blocked</span> Looked like: {{ call.blocked|join:", " }}
+                  {% else %}<span class="badge warning">{{ call.log.get_status_display }}</span>{% endif %}
+                </td>
+                <td class="num">{% if call.log.status == "ok" %}{{ call.tokens }}{% else %}–{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="empty">No AI requests yet.</p>
+    {% endif %}
+  </section>
+{% endblock %}

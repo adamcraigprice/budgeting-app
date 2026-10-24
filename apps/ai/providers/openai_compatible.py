@@ -1,0 +1,102 @@
+"""Groq and Cloudflare Workers AI through the openai SDK's chat completions API, each at its own
+OpenAI-compatible base URL."""
+
+import urllib.parse
+
+import openai
+
+from .. import providers, routing
+from . import (
+    TIMEOUT,
+    KeyRejected,
+    ProviderError,
+    ProviderReply,
+    RateLimited,
+    RawToolCall,
+    Unreachable,
+    retry_after_seconds,
+)
+
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+WORKERS_AI_BASE_URL = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
+
+
+def base_url(provider, account_id=""):
+    if provider == routing.GROQ:
+        return GROQ_BASE_URL
+    if provider == routing.CLOUDFLARE:
+        if not account_id:
+            raise KeyRejected("missing_account_id")
+        return WORKERS_AI_BASE_URL.format(account_id=urllib.parse.quote(account_id, safe=""))
+    raise ValueError(f"Not an OpenAI-compatible provider: {provider}")
+
+
+def client(provider, api_key, account_id=""):
+    if not api_key:
+        raise KeyRejected("missing_key")
+    return openai.OpenAI(
+        api_key=api_key,
+        base_url=base_url(provider, account_id),
+        max_retries=0,
+        timeout=TIMEOUT,
+        http_client=providers._http_client(),
+    )
+
+
+def build_kwargs(request):
+    kwargs = {
+        "model": request.model,
+        "messages": [{"role": m["role"], "content": m["content"]} for m in request.messages],
+        "max_tokens": request.max_tokens,
+    }
+    if request.tools:
+        kwargs["tools"] = [
+            {
+                "type": "function",
+                "function": {
+                    "name": tool["name"],
+                    "description": tool.get("description", ""),
+                    "parameters": tool["parameters"],
+                },
+            }
+            for tool in request.tools
+        ]
+    if request.json_output:
+        kwargs["response_format"] = {"type": "json_object"}
+    return kwargs
+
+
+def parse(response):
+    choice = response.choices[0] if response.choices else None
+    message = choice.message if choice else None
+    tool_calls = [
+        RawToolCall(id=call.id or "", name=call.function.name, arguments=call.function.arguments)
+        for call in (getattr(message, "tool_calls", None) or [])
+        if getattr(call, "function", None) is not None
+    ]
+    usage = response.usage
+    return ProviderReply(
+        text=(message.content if message else "") or "",
+        tool_calls=tool_calls,
+        tokens_in=(usage.prompt_tokens if usage else 0) or 0,
+        tokens_out=(usage.completion_tokens if usage else 0) or 0,
+        finish_reason=(choice.finish_reason if choice else "") or "",
+    )
+
+
+def complete(provider, api_key, account_id, request):
+    try:
+        response = client(provider, api_key, account_id).chat.completions.create(
+            **build_kwargs(request)
+        )
+    except openai.RateLimitError as error:
+        raise RateLimited(retry_after_seconds(error.response.headers)) from None
+    except (openai.AuthenticationError, openai.PermissionDeniedError):
+        raise KeyRejected from None
+    except (openai.APITimeoutError, openai.APIConnectionError):
+        raise Unreachable from None
+    except openai.APIStatusError as error:
+        raise ProviderError(f"http_{error.status_code}") from None
+    except openai.OpenAIError:
+        raise ProviderError from None
+    return parse(response)

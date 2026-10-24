@@ -275,6 +275,8 @@ EXEMPT_ROUTES = {
     "ai_toggle": "turns request.user's own AI on or off; no owned object in the URL",
     "ai_models": "saves request.user's own model choices; no owned object in the URL",
     "ai_key_create": "saves a key for request.user; the URL names a provider only",
+    "ai_activity": "lists request.user's AI calls and usage only (ai/tests/test_activity.py)",
+    "ai_token_cap": "saves request.user's own monthly AI limit; no owned object in the URL",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

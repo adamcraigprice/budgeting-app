@@ -6,7 +6,12 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-KEY_NAMES = re.compile(r"\b(PLAID_[A-Z_]+|GROQ_API_KEY|CLOUDFLARE_[A-Z_]+|ANTHROPIC_API_KEY)\b")
+# The dev-only keys, plus the variables the provider SDKs would fall back to on their own.
+KEY_NAMES = re.compile(
+    r"\b(PLAID_[A-Z_]+|GROQ_API_KEY|CLOUDFLARE_[A-Z_]+|ANTHROPIC_(?:API_KEY|AUTH_TOKEN|BASE_URL)"
+    r"|OPENAI_(?:API_KEY|BASE_URL|ORG_ID|PROJECT_ID))\b"
+)
+ENVIRONMENT_READS = re.compile(r"\bos\.(environ|getenv)\b|\bgetenv\(")
 SEED_COMMAND = ROOT / "apps/plaid_sync/management/commands/seed_dev_credentials.py"
 
 
@@ -29,9 +34,29 @@ def test_no_app_code_or_settings_name_the_dev_keys():
     assert offenders == []
 
 
+def test_no_app_code_reads_the_environment():
+    """Only settings (config/, through django-environ) and the seed command read environment
+    variables, so no app module can pick up a key under a name built at runtime."""
+    offenders = [
+        str(path.relative_to(ROOT))
+        for path in app_code()
+        if path.is_relative_to(ROOT / "apps") and ENVIRONMENT_READS.search(path.read_text())
+    ]
+    assert offenders == []
+
+
 def test_the_check_sees_the_names_it_guards():
-    # The seed command reads the Plaid variables, so the pattern must find them there.
-    found = set(KEY_NAMES.findall(SEED_COMMAND.read_text()))
+    # The seed command reads the Plaid and LLM variables, so the pattern must find them there.
+    source = SEED_COMMAND.read_text()
+    found = set(KEY_NAMES.findall(source))
     assert {"PLAID_ENV", "PLAID_CLIENT_ID", "PLAID_SECRET"} <= found
+    assert {
+        "GROQ_API_KEY",
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_API_TOKEN",
+        "ANTHROPIC_API_KEY",
+    } <= found
+    assert ENVIRONMENT_READS.search(source)
+    assert KEY_NAMES.search("os.environ.get('OPENAI_API_KEY')")
     assert SEED_COMMAND not in set(app_code())
     assert ROOT / "config/settings/base.py" in set(app_code())
