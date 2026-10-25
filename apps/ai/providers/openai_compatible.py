@@ -1,6 +1,7 @@
 """Groq and Cloudflare Workers AI through the openai SDK's chat completions API, each at its own
 OpenAI-compatible base URL."""
 
+import dataclasses
 import json
 import urllib.parse
 
@@ -12,10 +13,8 @@ from . import (
     KeyRejected,
     ProviderError,
     ProviderReply,
-    RateLimited,
     RawToolCall,
     Unreachable,
-    retry_after_seconds,
 )
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
@@ -89,6 +88,8 @@ def build_kwargs(request):
         ]
     if request.json_output:
         kwargs["response_format"] = {"type": "json_object"}
+    if request.reasoning_effort:
+        kwargs["reasoning_effort"] = request.reasoning_effort
     return kwargs
 
 
@@ -112,11 +113,12 @@ def parse(response):
 
 def complete(provider, api_key, account_id, request):
     try:
-        response = client(provider, api_key, account_id).chat.completions.create(
+        raw = client(provider, api_key, account_id).chat.completions.with_raw_response.create(
             **build_kwargs(request)
         )
+        response = raw.parse()
     except openai.RateLimitError as error:
-        raise RateLimited(retry_after_seconds(error.response.headers)) from None
+        raise providers.rate_limited(error.response.headers) from None
     except (openai.AuthenticationError, openai.PermissionDeniedError):
         raise KeyRejected from None
     except (openai.APITimeoutError, openai.APIConnectionError):
@@ -125,4 +127,4 @@ def complete(provider, api_key, account_id, request):
         raise ProviderError(f"http_{error.status_code}") from None
     except openai.OpenAIError:
         raise ProviderError from None
-    return parse(response)
+    return dataclasses.replace(parse(response), limits=providers.limits_from(raw.headers))

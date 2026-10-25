@@ -207,18 +207,63 @@ def test_run_continues_while_rows_remain(client, ai_user, account, llm, monkeypa
     client.force_login(ai_user)
     page = client.post(reverse("ai_suggestion_run")).content.decode()
     assert 'hx-trigger="load"' in page and "Still asking" in page
+    assert '<progress max="2" value="1" aria-hidden="true">' in page and "1 of 2 rows done." in page
     assert Suggestion.objects.filter(transaction__user=ai_user).count() == 1
 
 
-def test_run_shows_a_rate_limit_and_stops(client, ai_user, account, llm):  # noqa: F811
+def test_run_shows_a_rate_limit_with_progress_and_resumes_after_the_reset(
+    client,
+    ai_user,
+    account,
+    llm,  # noqa: F811
+    monkeypatch,
+):
+    from apps.ai import providers
+
+    monkeypatch.setattr(suggestions, "BATCH_SIZE", 1)
+    for merchant in ("Shop A", "Shop B", "Shop C"):
+        saved(account, merchant)
+    # The first batch goes through, then Groq says to wait 30 seconds.
+    original = llm.complete
+
+    def complete(*args):
+        if llm.prompts:
+            raise providers.RateLimited(retry_after=30)
+        return original(*args)
+
+    llm.complete = complete
+    client.force_login(ai_user)
+    page = client.post(reverse("ai_suggestion_run"), {"done": "4"}).content.decode()
+    assert (
+        "Groq&#x27;s rate limit is used up for this minute. 5 of 7 rows done; carrying on at"
+        in page
+    )
+    assert '<progress max="7" value="5" aria-hidden="true">' in page
+    assert 'hx-trigger="load delay:31s"' in page
+    assert '"done": "5"' in page
+    assert "Still asking" not in page
+
+
+def test_a_provider_outage_tries_again_in_a_minute(client, ai_user, account, llm):  # noqa: F811
     from apps.ai import providers
 
     saved(account, "Wdgt Wrld Mkt")
-    llm.errors = [providers.RateLimited(retry_after=60)]
+    llm.errors = [providers.Unreachable()]
+    client.force_login(ai_user)
+    page = client.post(reverse("ai_suggestion_run"), {"done": "nonsense"}).content.decode()
+    assert "didn" in page and "stay queued; trying again at" in page
+    assert 'hx-trigger="load delay:61s"' in page
+    assert '<progress max="1" value="0" aria-hidden="true">' in page
+
+
+def test_a_key_problem_doesnt_poll(client, ai_user, account, llm):  # noqa: F811
+    from apps.ai import providers
+
+    saved(account, "Wdgt Wrld Mkt")
+    llm.errors = [providers.KeyRejected()]
     client.force_login(ai_user)
     page = client.post(reverse("ai_suggestion_run")).content.decode()
-    assert "try later" in page and "stay queued" in page
-    assert 'hx-trigger="load"' not in page
+    assert "refused your key" in page and "hx-trigger" not in page
 
 
 def test_run_refuses_another_users_review(client, alice, bob, account):

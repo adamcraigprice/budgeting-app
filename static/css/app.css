@@ -511,7 +511,40 @@ main.entrance input:not([type="checkbox"], [type="radio"]) {
   font-weight: 700;
 }
 
-.stat dd.over {
+.stat ddprogress {
+  display: block;
+  width: 100%;
+  min-width: 8rem;
+  height: 0.65rem;
+  margin-top: 0.4rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  accent-color: var(--accent);
+  appearance: none;
+}
+
+progress::-webkit-progress-bar {
+  background: var(--surface-2);
+  border-radius: 999px;
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.ai-progress {
+  max-width: 32rem;
+  color: var(--text-muted);
+}
+
+.over {
   color: var(--danger);
 }
 

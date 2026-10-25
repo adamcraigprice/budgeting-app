@@ -223,6 +223,20 @@ BUILDER_CASES = {
 }
 
 
+def sent_rows(prompt):
+    """A suggestion prompt's compact rows as dicts (column name -> value)."""
+    return [dict(zip(prompt["columns"], row, strict=True)) for row in prompt.get("rows", [])]
+
+
+def offered_names(prompt):
+    """The rows a prompt asks a tidier name for: the combined call's `rename` ids, or the
+    separate names call's [id, merchant] pairs."""
+    if "merchants" in prompt:
+        return [{"id": i, "merchant": m} for i, m in prompt["merchants"]]
+    rename = set(prompt.get("rename", []))
+    return [row for row in sent_rows(prompt) if row["id"] in rename]
+
+
 def every_row(user):
     return [
         *Transaction.objects.for_user(user).select_related("category"),
@@ -280,8 +294,8 @@ def chat_with_every_tool(user, wire):
 # "module:function" of each function that calls ai.gateway.call -> a function that runs it for
 # the planted user (with the provider wire mocked) so the harness can check what was sent.
 GATEWAY_CALLER_CASES = {
-    "apps.ai.suggestions:_categorize": lambda user, wire: ask_about_every_row(
-        user, suggestions._categorize
+    "apps.ai.suggestions:_suggest": lambda user, wire: ask_about_every_row(
+        user, suggestions._suggest
     ),
     "apps.ai.suggestions:_names": lambda user, wire: ask_about_every_row(user, suggestions._names),
     "apps.ai.chat:_converse": chat_with_every_tool,
@@ -464,9 +478,9 @@ def test_a_processor_handle_never_reaches_the_wire(planted, wire):
         for message in body["messages"]
         if message["role"] in ("user", "tool") and message["content"].startswith("{")
     ]
-    merchants = {row["merchant"] for prompt in prompts for row in prompt.get("transactions", [])}
+    merchants = {row["merchant"] for prompt in prompts for row in sent_rows(prompt)}
     assert {"PayPal", "Venmo", "Cash App", "Wise"} <= merchants
-    named = {row["merchant"] for prompt in prompts for row in prompt.get("merchants", [])}
+    named = {row["merchant"] for prompt in prompts for row in offered_names(prompt)}
     assert not named & {"PayPal", "Venmo", "Cash App", "Wise"}
     assert "Pizza Nova" in merchants and "Pizza Nova" in named
 

@@ -192,7 +192,7 @@ def test_429_gives_up_after_the_retries(ai_user, fake_llm):
     with pytest.raises(gateway.RateLimited) as caught:
         gateway.call(ai_user, "chat", USER)
     assert len(fake_llm.calls) == gateway.MAX_RETRIES + 1
-    assert "try later" in caught.value.message
+    assert "rate limit is used up" in caught.value.message
     log = LLMCallLog.objects.get()
     assert log.status == CallStatus.RATE_LIMITED
     assert AIUsage.objects.get(user=ai_user).requests == 1
@@ -406,3 +406,101 @@ def test_provider_tool_call_ids_dont_trip_the_scanner(ai_user, fake_llm):
     messages[-2]["tool_calls"][0]["arguments"] = {"q": "4111 1111 1111 1111"}
     with pytest.raises(gateway.Blocked):
         gateway.call(ai_user, "chat", messages)
+
+
+# --- Pacing against the provider's live limits ---
+
+
+def limits(headers):
+    from apps.ai import ratelimits
+
+    return ratelimits.parse_headers(headers)
+
+
+TIGHT = {
+    "x-ratelimit-limit-tokens": "8000",
+    "x-ratelimit-remaining-tokens": "0",
+    "x-ratelimit-reset-tokens": "60s",
+}
+
+
+def replied_with(headers, text="ok"):
+    from dataclasses import replace
+
+    return replace(reply(text), limits=limits(headers))
+
+
+def test_limits_from_a_reply_pace_the_next_call(ai_user, fake_llm):
+    # 0 of 8,000 tokens left, full in 60s: the next call's ~estimate + 4,000 tokens need about
+    # half the bucket, so it waits ~30s; with a 240s budget that's too long for MAX_WAIT.
+    fake_llm.replies = [replied_with(TIGHT), reply("second")]
+    gateway.call(ai_user, "chat", USER, deadline=TimeBudget(240))
+    with pytest.raises(gateway.RateLimited) as caught:
+        gateway.call(ai_user, "chat", USER, deadline=TimeBudget(240))
+    assert len(fake_llm.calls) == 1  # nothing sent the second time
+    assert caught.value.provider_label == "Groq" and caught.value.resets_at is not None
+    assert "Groq's rate limit is used up for this minute. Try again after" in caught.value.message
+    log = LLMCallLog.objects.order_by("-created_at").first()
+    assert (log.status, log.error, log.payload) == (CallStatus.RATE_LIMITED, "paced", "")
+
+
+def test_a_short_wait_is_slept_inside_the_budget(ai_user, fake_llm):
+    nearly = {**TIGHT, "x-ratelimit-reset-tokens": "6s"}
+    fake_llm.replies = [replied_with(nearly), reply("second")]
+    gateway.call(ai_user, "categorize", USER, max_tokens=500, deadline=TimeBudget(60))
+    result = gateway.call(ai_user, "categorize", USER, max_tokens=500, deadline=TimeBudget(60))
+    assert result.text == "second"
+    assert len(fake_llm.sleeps) == 1 and 0 < fake_llm.sleeps[0] < 1
+
+
+def test_a_wait_past_the_budget_isnt_slept(ai_user, fake_llm):
+    nearly = {**TIGHT, "x-ratelimit-reset-tokens": "6s"}
+    fake_llm.replies = [replied_with(nearly)]
+    gateway.call(ai_user, "categorize", USER, max_tokens=8000)
+    clock = iter([0, 59, 59, 59]).__next__
+    with pytest.raises(gateway.RateLimited):
+        gateway.call(
+            ai_user, "categorize", USER, max_tokens=8000, deadline=TimeBudget(60, clock=clock)
+        )
+    assert fake_llm.sleeps == [] and len(fake_llm.calls) == 1
+
+
+def test_a_429s_headers_are_remembered_and_name_the_reset(ai_user, fake_llm):
+    error = providers.RateLimited(retry_after=45, limits=limits({"retry-after": "45"}))
+    fake_llm.replies = [error]
+    with pytest.raises(gateway.RateLimited) as caught:
+        gateway.call(ai_user, "chat", USER, deadline=TimeBudget(240))
+    assert len(fake_llm.calls) == 1  # 45s is over MAX_WAIT
+    assert caught.value.resets_at is not None
+    # The next call isn't sent until then.
+    with pytest.raises(gateway.RateLimited):
+        gateway.call(ai_user, "chat", USER, deadline=TimeBudget(240))
+    assert len(fake_llm.calls) == 1
+
+
+def test_limits_are_kept_per_model(ai_user, fake_llm):
+    fake_llm.replies = [replied_with(TIGHT), reply("small model")]
+    gateway.call(ai_user, "chat", USER)
+    assert gateway.call(ai_user, "categorize", USER).text == "small model"
+
+
+def test_reasoning_effort_goes_only_where_the_provider_takes_it(alice, fake_llm):
+    make_key(alice)
+    make_key(alice, "anthropic", api_key=ANTHROPIC_KEY)
+    make_key(alice, "cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)
+    settings = make_settings(alice, enabled=True)
+    gateway.call(alice, "categorize", USER, reasoning="low")
+    gateway.call(alice, "chat", USER)
+    for provider in ("cloudflare", "anthropic"):
+        settings.provider = provider
+        settings.save()
+        gateway.call(alice, "categorize", USER, reasoning="low")
+    efforts = [(call[0], call[3].reasoning_effort) for call in fake_llm.calls]
+    assert efforts == [("groq", "low"), ("groq", ""), ("cloudflare", ""), ("anthropic", "")]
+
+
+def test_route_names_the_provider_and_model(alice, ai_user):
+    assert gateway.route(ai_user, "categorize") == ("groq", "openai/gpt-oss-20b")
+    assert gateway.route(alice, "chat") == ("groq", "openai/gpt-oss-120b")
+    AISettings.objects.filter(user=alice).update(enabled=False)
+    assert gateway.route(alice, "chat") is None

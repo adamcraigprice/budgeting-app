@@ -112,6 +112,24 @@ def max_tokens(task_key, requested=None):
     return cap if requested is None else max(1, min(int(requested), cap))
 
 
+# Reasoning efforts a caller may ask for, and the (provider, model) pairs that take one.
+# Groq takes `reasoning_effort` (low/medium/high) for its GPT-OSS models (checked live:
+# "low" cut a short answer's reasoning from 68 to 37 tokens). Cloudflare's OpenAI-compatible
+# endpoint isn't confirmed to take it (no key, docs unreachable) and Claude doesn't reason
+# unless asked to, so neither is sent one.
+REASONING_EFFORTS = ("low", "medium", "high")
+
+
+def reasoning_effort(provider, model_id, requested):
+    """The effort to send for this model: the caller's ask where the provider takes one, else
+    "" (the provider's default)."""
+    if requested not in REASONING_EFFORTS:
+        return ""
+    if provider == GROQ and model_id.startswith("openai/gpt-oss-"):
+        return requested
+    return ""
+
+
 def default_model(provider, task_key):
     return DEFAULTS[provider][TASKS_BY_KEY[task_key].size]
 
