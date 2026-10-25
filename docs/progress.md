@@ -786,3 +786,10 @@ docs/
 Next: Runway calculator (Milestone 4 task 6). Possible follow-up from the eval: tell the model
 to try a category name (an unknown one comes back with the list) instead of asking, and say
 when a one-time payment is kind one_off.
+
+## 2026-10-25: Project skill live-ai-check
+Changed: Added the `live-ai-check` project skill (you approved it after the AI eval): seed or reuse
+the DEBUG dev user, turn AI on, run a real chat, proposal or suggestions turn (or `ai_eval`), read
+LLMCallLog and report. Six AI tasks had each done this by hand.
+Files: .claude/skills/live-ai-check/SKILL.md, docs/architecture.md
+Next: Runway calculator (Milestone 4 task 6).
