@@ -1,9 +1,10 @@
 import math
+import uuid
 from datetime import timedelta
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
@@ -28,6 +29,7 @@ from .models import (
     CredentialStatus,
     LLMCallLog,
     LLMCredential,
+    PendingTurn,
     ProposalBundle,
     ProposalStatus,
     Provider,
@@ -447,7 +449,33 @@ EXAMPLE_QUESTIONS = (
 )
 
 
-def _chat_context(request, conversation, text="", error=""):
+# A waiting turn another request holds is checked again after this many seconds.
+BUSY_POLL_SECONDS = 5
+# Shown for a turn that carries on in a new request without a rate limit holding it.
+PENDING_NOTE = "It took longer than one request allows, so it carries on in another."
+
+
+def _present_pending(pending, busy=False):
+    """A waiting turn as the chat panel shows it: why, about how long, and when the page
+    resumes it by itself (htmx `load delay:Ns`)."""
+    if pending is None:
+        return None
+    seconds = max(0, math.ceil((pending.resume_at - timezone.now()).total_seconds()))
+    poll = BUSY_POLL_SECONDS if busy else (seconds + 1 if seconds else 0)
+    return {
+        "obj": pending,
+        "seconds": seconds,
+        "words": chat.wait_words(seconds),
+        "reason": pending.reason,
+        "poll_seconds": poll,
+        "kept": gateway.sentence(
+            "Your question is kept and carries on by itself"
+            + (f" at {gateway.local_time(pending.resume_at)}" if seconds else "")
+        ),
+    }
+
+
+def _chat_context(request, conversation, text="", error="", busy=False):
     user = request.user
     current = services.settings_for(user)
     action = (
@@ -461,9 +489,14 @@ def _chat_context(request, conversation, text="", error=""):
         chat_messages = list(conversation.messages.prefetch_related("bundles__proposals"))
         for message in chat_messages:
             message.shown_bundles = [proposals.present_bundle(b) for b in message.bundles.all()]
+    pending = chat.pending_for(user, conversation) if current.enabled else None
     return {
         "conversation": conversation,
         "chat_messages": chat_messages,
+        "pending": _present_pending(pending, busy),
+        "pending_note": PENDING_NOTE,
+        # The page's key for this request's waits (`ChatWait`): the waiting turn's, or new.
+        "wait_key": str(pending.pk) if pending else str(uuid.uuid4()),
         "pending_proposals": AIProposal.objects.for_user(user)
         .filter(status=ProposalStatus.PENDING)
         .count(),
@@ -476,6 +509,33 @@ def _chat_context(request, conversation, text="", error=""):
         "examples": EXAMPLE_QUESTIONS,
         "investment_note": chat.INVESTMENT_NOTE,
     }
+
+
+def _wait_key(request):
+    """The page's key for this request (a UUID it posted), or a fresh one."""
+    try:
+        return str(uuid.UUID(request.POST.get("turn", "")))
+    except ValueError:
+        return str(uuid.uuid4())
+
+
+def _chat_response(request, before, context):
+    """The chat panel for htmx (pushing the chat's URL when this request started it), else
+    the whole page."""
+    if not request.htmx:
+        return render(request, "ai/chat.html", context)
+    response = render(request, "ai/partials/chat_panel.html", context)
+    if before is None and context["conversation"] is not None:
+        response["HX-Push-Url"] = context["conversation"].get_absolute_url()
+    return response
+
+
+def _after_turn(request, before, found):
+    """After a question or a resume: the answered chat, or the turn waiting in it."""
+    if not request.htmx:
+        return redirect(found.conversation or "ai_chat")
+    busy = isinstance(found, chat.Waiting) and found.busy
+    return _chat_response(request, before, _chat_context(request, found.conversation, busy=busy))
 
 
 class _ChatView(View):
@@ -491,22 +551,17 @@ class _ChatView(View):
     def post(self, request, *args, **kwargs):
         conversation = self.get_conversation()
         text = request.POST.get("message", "")
+        user = request.user
+        on_wait = chat.wait_notifier(user, _wait_key(request))
         try:
-            turn = chat.ask(request.user, conversation, text, TimeBudget(chat.TURN_SECONDS))
+            found = chat.ask(user, conversation, text, TimeBudget(chat.TURN_SECONDS), None, on_wait)
         except ValidationError as error:
             context = _chat_context(request, conversation, text, " ".join(error.messages))
         except chat.ChatError as error:
             context = _chat_context(request, conversation, text, error.message)
         else:
-            if not request.htmx:
-                return redirect(turn.conversation)
-            context = _chat_context(request, turn.conversation)
-        if not request.htmx:
-            return render(request, "ai/chat.html", context)
-        response = render(request, "ai/partials/chat_panel.html", context)
-        if conversation is None and context["conversation"] is not None:
-            response["HX-Push-Url"] = context["conversation"].get_absolute_url()
-        return response
+            return _after_turn(request, conversation, found)
+        return _chat_response(request, conversation, context)
 
 
 class ChatPage(_ChatView):
@@ -520,6 +575,46 @@ class ChatConversation(OwnedObjectMixin, SingleObjectMixin, _ChatView):
 
     def get_conversation(self):
         return self.get_object()
+
+
+class ChatTurn(OwnedObjectMixin, SingleObjectMixin, View):
+    """One of request.user's chat turns waiting on a rate limit (404 for anyone else's). GET
+    shows its chat; POST resumes it (the page does at the reset, or "Try now"), or with
+    `action=cancel` drops it and puts the question back in the box."""
+
+    model = PendingTurn
+
+    def get(self, request, *args, **kwargs):
+        pending = self.get_object()
+        return render(request, "ai/chat.html", _chat_context(request, pending.conversation))
+
+    def post(self, request, *args, **kwargs):
+        pending = self.get_object()
+        before = pending.conversation
+        if request.POST.get("action") == "cancel":
+            question = chat.cancel(request.user, pending)
+            return _chat_response(request, before, _chat_context(request, before, question))
+        on_wait = chat.wait_notifier(request.user, str(pending.pk))
+        try:
+            found = chat.resume(request.user, pending, TimeBudget(chat.TURN_SECONDS), on_wait)
+        except chat.ChatError as error:
+            context = _chat_context(request, before, error.question, error.message)
+            return _chat_response(request, before, context)
+        return _after_turn(request, before, found)
+
+
+def chat_wait(request, turn):
+    """JSON for the chat page while one of its requests is open: whether it's waiting on the
+    provider's rate limit, why, and for about how long (request.user's own waits only)."""
+    found = chat.current_wait(request.user, str(turn))
+    data = {"waiting": False}
+    if found:
+        words = chat.wait_words(found["seconds"])
+        data = {"waiting": True, "seconds": found["seconds"], "reason": found["reason"]}
+        data["words"] = words
+    response = JsonResponse(data)
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 class ChatDelete(OwnedObjectMixin, DetailView):

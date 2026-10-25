@@ -189,3 +189,19 @@ def test_an_empty_response_leaves_what_was_remembered(alice, clock):
     remember(alice, {"retry-after": "20"})
     remember(alice, {})
     assert ratelimits.wait_seconds(alice, "groq", "openai/gpt-oss-20b", 10, 10) == pytest.approx(20)
+
+
+def test_wait_for_names_the_bucket_that_holds_the_call(alice, clock):
+    model = "openai/gpt-oss-20b"
+    assert ratelimits.wait_for(alice, "groq", model, 10, 10) == (0.0, None)
+    remember(alice, GROQ_HEADERS)
+    assert ratelimits.wait_for(alice, "groq", model, 900, 1200) == (0.0, None)
+    remember(
+        alice,
+        {**GROQ_HEADERS, "x-ratelimit-remaining-tokens": "0", "x-ratelimit-reset-tokens": "60s"},
+    )
+    wait, bucket = ratelimits.wait_for(alice, "groq", model, 900, 1200)
+    assert wait > 0 and (bucket.kind, bucket.limit) == ("tokens", 8000)
+    # Only a 429's retry-after: no bucket to name.
+    remember(alice, {"retry-after": "20"})
+    assert ratelimits.wait_for(alice, "groq", model, 10, 10) == (pytest.approx(20), None)

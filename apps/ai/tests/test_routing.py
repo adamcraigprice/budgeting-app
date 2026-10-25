@@ -57,3 +57,12 @@ def test_every_task_caps_its_output():
         assert routing.max_tokens(task.key) == task.max_tokens
         assert routing.max_tokens(task.key, 10**6) == task.max_tokens
         assert routing.max_tokens(task.key, 50) == 50
+
+
+def test_a_task_can_cap_one_provider_lower():
+    assert routing.max_tokens("chat", provider="groq") == routing.GROQ_CHAT_MAX_TOKENS == 2000
+    assert routing.max_tokens("chat", 10**6, "groq") == 2000
+    assert routing.max_tokens("chat", 500, "groq") == 500
+    for provider in ("cloudflare", "anthropic", None):
+        assert routing.max_tokens("chat", provider=provider) == 4000
+    assert routing.max_tokens("proposals", provider="groq") == 4000

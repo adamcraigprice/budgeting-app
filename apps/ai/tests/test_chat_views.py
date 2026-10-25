@@ -145,3 +145,147 @@ def test_the_activity_page_filters_chat_requests(client, alice):
     assert '<strong aria-current="page">Chat</strong>' in only_chat
     unknown = text(client.get(reverse("ai_activity") + "?task=nope"))
     assert "Category suggestions" in unknown
+
+
+# --- Waiting on the provider's rate limit ---
+
+
+def _tight(answer, reset="600s"):
+    """A reply after which the minute's 8,000 tokens are used up until `reset`."""
+    from dataclasses import replace
+
+    from apps.ai import ratelimits
+
+    limits = ratelimits.parse_headers(
+        {
+            "x-ratelimit-limit-tokens": "8000",
+            "x-ratelimit-remaining-tokens": "0",
+            "x-ratelimit-reset-tokens": reset,
+        }
+    )
+    return replace(answer, limits=limits)
+
+
+def _waiting_turn(client, user, fake_llm, **extra):
+    fake_llm.replies = [
+        _tight(reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")])),
+        reply("Your net worth is $0.00."),
+    ]
+    client.force_login(user)
+    return client.post(reverse("ai_chat"), {"message": "What's my net worth?"}, **extra)
+
+
+def test_a_turn_that_has_to_wait_shows_why_and_resumes_by_itself(client, ai_user, fake_llm):
+    from django.core.cache import cache
+
+    from apps.ai.models import PendingTurn
+
+    response = _waiting_turn(client, ai_user, fake_llm, **HTMX)
+    page = text(response)
+    pending = PendingTurn.objects.get(user=ai_user)
+    assert "HX-Push-Url" not in response  # no chat yet: only answered turns are saved
+    assert not Conversation.objects.exists()
+    assert "What's my net worth?" in page  # the question stays on the page
+    assert "Waiting for the AI provider's rate limit" in page
+    assert "Your Groq plan allows 8,000 tokens a minute" in page
+    assert 'aria-live="polite"' in page and 'x-data="chatWait"' in page
+    assert f'data-url="{reverse("ai_chat_wait", kwargs={"turn": pending.pk})}"' in page
+    turn_url = reverse("ai_chat_turn", kwargs={"pk": pending.pk})
+    assert f'hx-post="{turn_url}" hx-trigger="load delay:' in page
+    assert "Try now" in page and "Cancel question" in page
+    assert "Your question is kept and carries on by itself at " in page and ".." not in page
+    assert 'id="chat-form"' not in page  # one question at a time
+    # Reloading the new-chat page shows it still waiting.
+    assert "Waiting for the AI provider's rate limit" in text(client.get(reverse("ai_chat")))
+
+    cache.clear()  # the limit has refilled
+    response = client.post(turn_url, **HTMX)
+    conversation = Conversation.objects.get(user=ai_user)
+    assert response["HX-Push-Url"] == conversation.get_absolute_url()
+    page = text(response)
+    assert "Your net worth is $0.00." in page and 'id="chat-form"' in page
+    # The notice is back to hidden, ready for a wait in the next question's request.
+    assert "Your Groq plan allows" not in page and "Try now" not in page
+    assert 'class="chat-wait-box" x-bind:hidden="idle" hidden' in page
+    assert not PendingTurn.objects.exists() and len(fake_llm.calls) == 2
+
+
+def test_a_plain_post_that_waits_redirects_to_the_waiting_chat(client, ai_user, fake_llm):
+    response = _waiting_turn(client, ai_user, fake_llm)
+    assert response.status_code == 302 and response.url == reverse("ai_chat")
+    page = text(client.get(response.url))
+    assert "Your Groq plan allows" in page and "Try now" in page
+
+
+def test_cancel_puts_the_question_back(client, ai_user, fake_llm):
+    from apps.ai.models import PendingTurn
+
+    _waiting_turn(client, ai_user, fake_llm, **HTMX)
+    pending = PendingTurn.objects.get()
+    url = reverse("ai_chat_turn", kwargs={"pk": pending.pk})
+    page = text(client.post(url, {"action": "cancel"}, **HTMX))
+    assert not PendingTurn.objects.exists()
+    assert ">What's my net worth?</textarea>" in page
+    assert len(fake_llm.calls) == 1
+
+
+def test_a_resume_that_fails_shows_the_error_with_the_question(client, ai_user, fake_llm):
+    from django.core.cache import cache
+
+    from apps.ai.models import PendingTurn
+    from apps.ai.providers import ProviderError
+
+    _waiting_turn(client, ai_user, fake_llm, **HTMX)
+    fake_llm.replies.append(ProviderError("http_500"))
+    fake_llm.replies[1] = ProviderError("http_500")
+    cache.clear()
+    url = reverse("ai_chat_turn", kwargs={"pk": PendingTurn.objects.get().pk})
+    page = text(client.post(url, **HTMX))
+    assert "didn't answer" in page and ">What's my net worth?</textarea>" in page
+    assert not PendingTurn.objects.exists() and not ChatMessage.objects.exists()
+
+
+def test_another_user_cant_resume_or_cancel_a_waiting_turn(client, ai_user, bob, fake_llm):
+    from apps.ai.models import PendingTurn
+
+    _waiting_turn(client, ai_user, fake_llm, **HTMX)
+    pending = PendingTurn.objects.get()
+    url = reverse("ai_chat_turn", kwargs={"pk": pending.pk})
+    client.force_login(bob)
+    assert client.post(url, **HTMX).status_code == 404
+    assert client.post(url, {"action": "cancel"}).status_code == 404
+    assert PendingTurn.objects.filter(pk=pending.pk).exists() and len(fake_llm.calls) == 1
+    # Bob's own chat page doesn't show it.
+    assert "What's my net worth?" not in text(client.get(reverse("ai_chat")))
+
+
+def test_the_page_can_ask_whether_its_request_is_waiting(client, ai_user, bob):
+    import uuid
+
+    key = str(uuid.uuid4())
+    chat.wait_notifier(ai_user, key)(22.6, "Your Groq plan allows 8,000 tokens a minute.")
+    client.force_login(ai_user)
+    response = client.get(reverse("ai_chat_wait", kwargs={"turn": key}))
+    data = response.json()
+    assert response["Cache-Control"] == "no-store"
+    assert data["waiting"] is True and data["reason"].startswith("Your Groq plan")
+    assert 21 <= data["seconds"] <= 23 and data["words"].startswith("About 2")
+    client.force_login(bob)
+    assert client.get(reverse("ai_chat_wait", kwargs={"turn": key})).json() == {"waiting": False}
+
+
+def test_a_question_sends_the_pages_wait_key(client, ai_user, fake_llm, monkeypatch):
+    import uuid
+
+    keys = []
+    real = chat.wait_notifier
+    monkeypatch.setattr(
+        chat, "wait_notifier", lambda user, key: keys.append(key) or real(user, key)
+    )
+    client.force_login(ai_user)
+    page = text(client.get(reverse("ai_chat")))
+    assert 'name="turn" value="' in page and "js/chat.js" in page
+    key = str(uuid.uuid4())
+    client.post(reverse("ai_chat"), {"message": "Hi", "turn": key}, **HTMX)
+    client.post(reverse("ai_chat"), {"message": "Hi", "turn": "not-a-uuid"}, **HTMX)
+    assert keys[0] == key and uuid.UUID(keys[1])

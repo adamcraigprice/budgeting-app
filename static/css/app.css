@@ -1475,3 +1475,40 @@ form.card.wide {
     font-size: 0.8rem;
   }
 }
+
+/* The chat's rate-limit notice: why the AI waits and about how long (static/js/chat.js). */
+.chat-wait-box {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--warning-soft);
+  border-left: 4px solid var(--warning);
+  border-radius: var(--radius);
+}
+
+.chat-wait-box[hidden] {
+  display: none;
+}
+
+.chat-wait-box p {
+  margin: 0 0 0.35rem;
+}
+
+.chat-wait-title {
+  font-weight: 600;
+}
+
+.chat-wait-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-wait-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.chat-message.user.waiting {
+  border-style: dashed;
+}
