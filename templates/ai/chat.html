@@ -6,10 +6,11 @@
   <header class="page-header">
     <div>
       <h1>Ask AI</h1>
-      <p class="muted">Questions about your own money, answered from numbers the app computes. The AI can only read: it can't change anything or move money.</p>
+      <p class="muted">Questions about your own money, answered from numbers the app computes. Tell it about a change, like new pay, rent or a budget, and it can propose it for you to confirm. Nothing changes until you do, and it can never delete anything or move money.</p>
     </div>
     <div class="actions">
       {% if conversation %}<a class="button" href="{% url 'ai_chat' %}">New chat</a>{% endif %}
+      <a href="{% url 'ai_proposals' %}">Proposals{% if pending_proposals %} <span class="badge warning">{{ pending_proposals }} waiting</span>{% endif %}</a>
       <a href="{% url 'ai_activity' %}">AI activity</a>
     </div>
   </header>

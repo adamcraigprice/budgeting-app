@@ -1210,3 +1210,25 @@ the cloud container. Tests pin hand-worked examples to the cent.
 Alternatives: payroll (T4127) withholding per payment (matches deposits but understates co-op
 savings); a third-party tax package (another dependency to keep current, for formulas this small); including net income in taxable
 income (net amounts are already after tax, so the gross-up would be a guess).
+
+## 2026-10-25: AI proposals (refines "AI only proposes, the user confirms" and "Read-only chat")
+Decision: The chat gets three propose tools now: `add_income_period`, `add_recurring_expense` and
+`set_category_budget` (creates a budget or changes its amount, period and start). None deletes,
+ends or archives anything, and none touches accounts or transactions. Money is sent as text
+("795.00"; a leading $ and thousands commas are dropped) and parsed to Decimal, never a JSON
+number. Categories are named by the user's own expense category names; an unknown one goes back
+to the model with the list. A proposal is a pending `AIProposal` (encrypted values, summary and
+Python preview) shown under the chat answer and on `/ai/proposals/`, re-checked against today's
+data whenever shown, and expires after 7 days. Confirm applies it through the app services in
+one transaction as actor AI with `AuditEvent.proposal` set, and the confirm itself is an audited
+user update; reject and tweak (the app's own form, the budget's category fixed) are audited user
+updates, and a tweaked proposal is marked and still needs Confirm. Statuses are pending,
+confirmed, rejected and expired: a confirm that fails validation leaves the proposal pending with
+the reason, so there's no "failed" state. The chat page now says the AI can propose changes.
+Previous chats stay hidden while AI is off (as before); `/ai/proposals/` still works then.
+Why: The framework the next task (natural-language bundles with the savings effect) builds on;
+the three tools are the ones architecture.md named. Product calls made during /build with
+auto-continue on; change any of them if you'd like it differently.
+Alternatives: proposals only from a separate "propose" page (no way to try them before the next
+task); JSON numbers for money (floats); a "failed" status (a dead end the user can't tweak out
+of); no expiry (stale previews confirmed weeks later).

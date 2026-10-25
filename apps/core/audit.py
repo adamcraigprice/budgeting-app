@@ -10,14 +10,21 @@ SENSITIVE_FIELDS = (EncryptedTextField, BlindIndexField)
 
 @dataclass(frozen=True)
 class Actor:
-    """The user, the AI (on a confirmed proposal, Milestone 4) or the system (cron, webhooks)."""
+    """The user, the AI (applying a proposal the user confirmed) or the system (cron,
+    webhooks)."""
 
     type: str
     user: object = None
+    proposal: object = None
 
     @classmethod
     def for_user(cls, user):
         return cls(AuditEvent.ActorType.USER, user)
+
+    @classmethod
+    def ai(cls, user, proposal):
+        """The AI writing `user`'s data, only ever by applying `proposal` once they confirm it."""
+        return cls(AuditEvent.ActorType.AI, user, proposal)
 
     @classmethod
     def system(cls):
@@ -57,4 +64,5 @@ def record(actor, owner, action, obj, changes=None):
         object_type=obj._meta.label_lower,
         object_id=str(obj.pk),
         changes=changes or {},
+        proposal=actor.proposal,
     )

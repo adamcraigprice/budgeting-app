@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}AI proposal · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'ai_proposals' %}">← AI proposals</a></p>
+      <h1>AI proposal</h1>
+    </div>
+    {% if object.conversation %}<div class="actions"><a href="{{ object.conversation.get_absolute_url }}">Back to the chat</a></div>{% endif %}
+  </header>
+  {% if object.status == "pending" %}
+    <p>The AI proposed this from your chat. Nothing changes until you confirm. The numbers below are worked out by the app from today's data. A proposal you don't decide on expires after {{ expiry_days }} days.</p>
+  {% endif %}
+  <section class="card">
+    {% include "ai/partials/proposal.html" with proposal=object %}
+  </section>
+{% endblock %}

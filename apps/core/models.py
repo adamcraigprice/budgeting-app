@@ -42,7 +42,14 @@ class AuditEvent(OwnedModel):
     object_id = models.CharField(max_length=64)
     # {field: {"old": value, "new": value}}, or {field: {"changed": true}} for sensitive fields.
     changes = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)
-    # The AIProposal link arrives with the proposal framework (Milestone 4).
+    # The confirmed AI proposal behind an AI write (actor_type ai).
+    proposal = models.ForeignKey(
+        "ai.AIProposal",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_events",
+    )
 
     class Meta:
         ordering = ["-created_at"]

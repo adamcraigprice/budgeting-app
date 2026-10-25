@@ -278,12 +278,18 @@ def every_tool_call(user):
     for merchant in ("paypal", "venmo", "wise", "cash"):
         calls.append(("find_transactions", {"start": days[0].isoformat(), "merchant": merchant}))
     calls.append(("find_transactions", {"category": "Nope", "start": "bad date"}))
+    # Propose tools answer with a Python preview, or an error listing the category names.
+    calls.append(
+        ("set_category_budget", {"category": "Dining", "amount": "250", "period": "weekly"})
+    )
+    calls.append(("set_category_budget", {"category": "Nope", "amount": "1", "period": "daily"}))
     return calls
 
 
 def chat_with_every_tool(user, wire):
-    """A chat turn in which the model calls every read-only tool over the planted data, then
-    answers; the question, profile and every tool result are what reach the wire."""
+    """A chat turn in which the model calls every read-only tool over the planted data, and
+    a propose tool, then answers; the question, profile and every tool result are what reach
+    the wire."""
     with_holdings(with_budgets(user))
     wire.script = [every_tool_call(user), "You spent $80.00 on dining."]
     chat.ask(

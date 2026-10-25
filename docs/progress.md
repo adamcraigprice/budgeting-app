@@ -711,3 +711,17 @@ templates/planning/ (net_pay, tuition_*, partials/net_pay_breakdown, plan),
 static/css/app.css, tests/test_cross_user_access.py, docs/
 Next: AIProposal framework (Milestone 4 task 3). Add each new year's table from CRA's January
 T4127 (copy the latest TaxTable).
+
+## 2026-10-25: AIProposal framework
+Changed: New `ai/proposals.py`: strict propose tools (add income period, add recurring expense,
+set a category budget; money as text, categories by name), Django validation, a Python preview
+(payments by month, totals, old vs new budget), pending AIProposal (encrypted, 7-day expiry,
+re-checked when shown), confirm/reject/tweak (the app's own forms), and confirm applying through
+services in one transaction as `Actor.ai` with the new `AuditEvent.proposal` link. The chat
+offers the tools and shows proposal cards under its answer; `/ai/proposals/` lists them. No
+delete or money tools. 1938 tests pass, ruff clean, preflight OK, browser check clean (chat
+cards, list, tweak, confirm and reject; desktop and mobile).
+Files: apps/ai/ (proposals, models, forms, chat, views, urls, migration 0005, tests),
+apps/core/ (audit, models, migration 0003), templates/ai/ (proposal*, partials/proposal*,
+chat, chat_panel), static/css/app.css, tests/test_cross_user_access.py, tests/leak/, docs/
+Next: Natural-language updates in chat (Milestone 4 task 4).
