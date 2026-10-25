@@ -4,6 +4,7 @@ the checks on answers. The model is `fake_llm`; nothing reaches a provider."""
 import json
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import ANY
 
 import pytest
 
@@ -487,3 +488,49 @@ def test_gateway_messages_from_a_turn_are_valid(ready, fake_llm):
     ]
     ask(ready)
     gateway._check_messages(fake_llm.calls[1][3].messages)
+
+
+def test_runway_tool(alice):
+    """$2,000 in chequing and September's $1,000 of spending: Oct 25-31 spends $225.81, November
+    $1,000, and the $774.19 left lasts 23 full days into December."""
+    actor = Actor.for_user(alice)
+    chequing = banking.create_account(
+        actor,
+        user=alice,
+        name="Jordan's chequing",
+        type="chequing",
+        last4="4567",
+        opening_balance=Decimal("2000.00"),
+        balance_date=TODAY,
+    )
+    spend(alice, chequing, "-500.00", "Groceries", date(2026, 9, 1))
+    spend(alice, chequing, "-500.00", "Groceries", date(2026, 9, 30))
+    data, label = chat.run_tool(alice, "get_runway", {}, TODAY)
+    assert label == "Runway"
+    assert data["liquid_savings_cad"] == "2000.00"
+    assert data["spending_months_averaged"] == ["2026-09"]
+    assert data["average_monthly_spending_cad"] == "1000.00"
+    expected = {"months": "2.0", "runs_out_around": "2026-12-24"}
+    assert list(data)[0] == "runway_with_planned_income"
+    assert data["runway_with_planned_income"] == {**expected, "counts": ANY}
+    assert data["runway_if_no_income_at_all"] == expected
+    assert data["runway_if_tfsa_and_non_registered_were_spent_too"] is None
+    assert data["months"][0] == {
+        "month": "2026-10",
+        "from": "2026-10-25",
+        "planned_income_cad": "0.00",
+        "spending_cad": "225.81",
+        "savings_at_month_end_cad": "1774.19",
+    }
+    assert len(data["months"]) == 3  # up to December, when it runs out
+    assert "Jordan" not in json.dumps(data) and "4567" not in json.dumps(data)
+    validate(chat.TOOLS[[t["name"] for t in chat.TOOLS].index("get_runway")]["parameters"], {})
+    data, _ = chat.run_tool(alice, "get_runway", {"months": 12}, TODAY)
+    assert data["spending_months_averaged"] == ["2026-09"]
+    with pytest.raises(chat.ToolInputError):
+        chat.run_tool(alice, "get_runway", {"months": 5}, TODAY)
+
+
+def test_runway_tool_without_data(alice):
+    data, _ = chat.run_tool(alice, "get_runway", {}, TODAY)
+    assert data["error"] and data["average_monthly_spending_cad"] is None

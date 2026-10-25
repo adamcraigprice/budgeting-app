@@ -186,6 +186,28 @@ def with_plan(user):
     return user
 
 
+def with_full_month(user):
+    """Spending on the first and last day of the month before the planted rows, so the runway
+    has a full month to average and sends its whole projection."""
+    month = Span.containing(Period.MONTHLY, transaction_days(user)[0]).previous()
+    where = Account.objects.for_user(user).filter(type="chequing").first()
+    category = Category.objects.for_user(user).filter(kind=CategoryKind.EXPENSE).first()
+    for day in (month.start, month.end):
+        Transaction.objects.get_or_create(
+            user=user,
+            account=where,
+            date=day,
+            merchant_name="Grocer",
+            defaults={
+                "amount": "-400.00",
+                "currency": where.currency,
+                "category": category,
+                "kind": "expense",
+            },
+        )
+    return user
+
+
 def with_holdings(user):
     """A holding whose security's name and ticker carry a canary and digits: the holdings
     builder must send its type and value only."""
@@ -247,6 +269,11 @@ BUILDER_CASES = {
         prompt_data.week_tightening(with_plan(with_budgets(user)), day)
         for day in transaction_days(user)
     ],
+    "runway": lambda user: [
+        prompt_data.runway(with_full_month(with_holdings(with_plan(user))), day, months)
+        for day in transaction_days(user)[-1:]
+        for months in (3, 12)
+    ],
     "financial_profile": lambda user: [
         prompt_data.financial_profile(with_holdings(with_budgets(user)), day)
         for day in transaction_days(user)[-1:]
@@ -297,6 +324,8 @@ def every_tool_call(user):
             calls.append((name, {"period": span.period, "date": span.start.isoformat()}))
     calls.append(("get_income_expenses", {"months": 12, "end_month": days[-1].strftime("%Y-%m")}))
     calls.append(("get_week_tightening", {}))
+    calls.append(("get_runway", {}))
+    calls.append(("get_runway", {"months": 12}))
     for span in every_span(user):
         if span.period == Period.MONTHLY:
             calls.append(

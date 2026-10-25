@@ -402,6 +402,7 @@ EXEMPT_ROUTES = {
     "income_create": "creates income for request.user (planning/tests/test_views.py)",
     "expense_create": "creates an expense for request.user's categories (test_views.py)",
     "net_pay": "estimates request.user's income and tuition only (planning/tests/test_views.py)",
+    "runway": "counts request.user's accounts, spending and income only (test_runway.py)",
     "tuition_create": "creates tuition for request.user (planning/tests/test_views.py)",
     "plaid_connections": "shows request.user's Plaid keys only (plaid_sync/tests/test_views.py)",
     "plaid_credentials_create": "saves keys for request.user; the URL names an environment only",
