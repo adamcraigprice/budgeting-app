@@ -173,16 +173,25 @@ def _ready_at(bucket, need, observed_at):
 def wait_seconds(user, provider, model, input_tokens, output_tokens):
     """How long to wait before sending a call of about `input_tokens` in and up to
     `output_tokens` out, by what the provider last said (0 when it said nothing)."""
+    return wait_for(user, provider, model, input_tokens, output_tokens)[0]
+
+
+def wait_for(user, provider, model, input_tokens, output_tokens):
+    """(seconds to wait, the Bucket that waits longest or None) for such a call: the bucket
+    says why ("8,000 tokens"); None when only a 429's retry-after, or nothing, holds it."""
     limits = recall(user, provider, model)
     if limits is None:
-        return 0.0
+        return 0.0, None
     needs = {
         REQUESTS: 1,
         TOKENS: input_tokens + output_tokens,
         INPUT_TOKENS: input_tokens,
         OUTPUT_TOKENS: output_tokens,
     }
-    ready = limits.retry_at or 0.0
+    ready, holding = limits.retry_at or 0.0, None
     for bucket in limits.buckets:
-        ready = max(ready, _ready_at(bucket, needs[bucket.kind], limits.observed_at))
-    return max(0.0, ready - _clock())
+        at = _ready_at(bucket, needs[bucket.kind], limits.observed_at)
+        if at > ready:
+            ready, holding = at, bucket
+    wait = max(0.0, ready - _clock())
+    return wait, (holding if wait > 0 else None)

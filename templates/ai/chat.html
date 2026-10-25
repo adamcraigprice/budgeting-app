@@ -1,6 +1,8 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Ask AI · Budget{% endblock %}
+{% block alpine_components %}<script src="{% static 'js/chat.js' %}" defer></script>{% endblock %}
 
 {% block content %}
   <header class="page-header">

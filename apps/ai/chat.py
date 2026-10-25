@@ -13,20 +13,29 @@ like it holds a card number, email, phone and so on is blocked, not redacted, an
 stored (decisions.md, "AI data rules wording"). Only answered turns are saved. Each turn runs
 inside the request within a TimeBudget (no background workers).
 
+Rate limits: a call that has to wait for the provider's limit to refill waits inside the
+request while that leaves the call its own time (`on_wait` tells the page why and for how
+long). When it doesn't fit, the turn is kept as a `PendingTurn` (the question and everything
+done so far, encrypted) and the browser resumes it at the reset (`resume`), so the question
+isn't lost and no tool call is made twice. A wait past MAX_TURN_WAIT (a daily or monthly
+limit) is an error, as before.
+
 Numbers: the model is told to quote only numbers from the profile and tool results. Any number
 in its answer that isn't in them is listed on the answer as not computed by the app.
 Investments: education only, never picks; an answer about investing carries the note."""
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Q
 from django.utils import timezone
 
 from apps.banking.models import Account, BalanceSnapshot, HoldingSnapshot
@@ -36,7 +45,7 @@ from apps.core import services as core_services
 from apps.transactions.models import Category, Transaction, TransactionKind
 
 from . import gateway, prompt_data, proposals
-from .models import ChatMessage, ChatRole, Conversation, FinancialProfile
+from .models import ChatMessage, ChatRole, Conversation, FinancialProfile, PendingTurn
 
 TASK = "chat"
 # Characters a question may have.
@@ -52,6 +61,13 @@ MAX_ROUNDS = 5
 TURN_SECONDS = 200
 SECONDS_PER_CALL = 65
 TITLE_LENGTH = 60
+# The longest a turn may wait for the provider's limits, counted from when it was asked: a
+# per-minute limit refills well inside it; a daily or monthly one (hours) is an error instead.
+MAX_TURN_WAIT = 15 * 60
+# When a rate limit didn't say when it resets, the browser tries again after this long.
+RETRY_SECONDS = 60
+# A request working on a waiting turn holds it this long, so another tab can't run it too.
+LEASE_SECONDS = TURN_SECONDS + 60
 
 INVESTMENT_NOTE = (
     "Education only, not financial advice. The AI doesn't recommend specific stocks, funds or "
@@ -205,6 +221,19 @@ class Turn:
 
 
 @dataclass
+class Waiting:
+    """A turn waiting between requests for the provider's limits (`pending`), which the
+    browser resumes at `pending.resume_at`. `busy`: another request is working on it now."""
+
+    pending: PendingTurn
+    busy: bool = False
+
+    @property
+    def conversation(self):
+        return self.pending.conversation
+
+
+@dataclass
 class _Context:
     """What the app told the model this turn: every number in it is one the app computed."""
 
@@ -213,6 +242,18 @@ class _Context:
     drafts: list = field(default_factory=list)
     tokens_in: int = 0
     tokens_out: int = 0
+    # Model calls made so far (across requests, for a turn that waited).
+    rounds: int = 0
+
+
+class _Wait(Exception):
+    """The turn can't make its next call in this request: carry on at `resume_at`."""
+
+    def __init__(self, resume_at, reason="", message=""):
+        super().__init__(message)
+        self.resume_at = resume_at
+        self.reason = reason
+        self.message = message
 
 
 # --- The financial profile cache ---
@@ -377,13 +418,33 @@ def _propose(user, call, context, today):
     return result, PROPOSAL_LABEL
 
 
-def _converse(user, messages, context, budget, today):
+def _converse(user, messages, context, budget, today, on_wait=None):
     """Calls the model, runs the tools it asks for and sends their answers back, until it
-    answers in text. Raises ChatError when it can't finish in MAX_ROUNDS or the time left."""
-    for _round in range(MAX_ROUNDS):
+    answers in text. A wait for the provider's limits is slept here while the call still has
+    SECONDS_PER_CALL left after it; a longer one raises _Wait, with `messages` and `context`
+    holding everything done so far. Raises ChatError when it can't finish in MAX_ROUNDS."""
+    started = context.rounds
+    while context.rounds < MAX_ROUNDS:
         if budget.remaining() < SECONDS_PER_CALL:
+            if context.rounds > started:
+                # Time ran out after some progress: carry on in the next request at once.
+                raise _Wait(timezone.now())
             break
-        result = gateway.call(user, TASK, messages, tools=TOOLS, deadline=budget)
+        try:
+            result = gateway.call(
+                user,
+                TASK,
+                messages,
+                tools=TOOLS,
+                deadline=budget,
+                max_wait=MAX_TURN_WAIT,
+                reserve=SECONDS_PER_CALL,
+                on_wait=on_wait,
+            )
+        except gateway.RateLimited as error:
+            resume_at = error.resets_at or timezone.now() + timedelta(seconds=RETRY_SECONDS)
+            raise _Wait(resume_at, error.reason, error.message) from None
+        context.rounds += 1
         context.tokens_in += result.tokens_in
         context.tokens_out += result.tokens_out
         if not result.tool_calls:
@@ -409,14 +470,27 @@ def _converse(user, messages, context, budget, today):
     raise ChatError("The AI couldn't finish looking that up in time. Try a narrower question.")
 
 
-def ask(user, conversation, text, budget, today=None):
-    """Answers `text` in `conversation` (None starts a new one) and saves both messages.
-    Raises ValidationError for a question that can't be asked, ChatError (with a message fit
-    to show) when no answer came; then nothing is saved."""
+def pending_for(user, conversation):
+    """request.user's turn waiting in this chat (None: a new chat), if any."""
+    pending = PendingTurn.objects.for_user(user)
+    if conversation is None:
+        return pending.filter(conversation__isnull=True).first()
+    return pending.filter(conversation=conversation).first()
+
+
+def ask(user, conversation, text, budget, today=None, on_wait=None):
+    """Answers `text` in `conversation` (None starts a new one) and saves both messages,
+    returning a Turn; or, when the provider's limits hold the turn past this request, keeps it
+    as a PendingTurn and returns Waiting. Raises ValidationError for a question that can't be
+    asked, ChatError (with a message fit to show) when no answer came; then nothing is saved."""
     today = today or timezone.localdate()
     question = clean_question(text)
     if conversation is not None and conversation.messages.count() >= MAX_MESSAGES:
         raise ValidationError("This chat is full. Start a new one.")
+    if pending_for(user, conversation) is not None:
+        raise ValidationError(
+            "The AI is still working on your last question. Wait for it, or cancel it."
+        )
     profile = json.dumps(profile_for(user, today), ensure_ascii=False)
     context = _Context(texts=[profile])
     messages = [
@@ -428,10 +502,98 @@ def ask(user, conversation, text, budget, today=None):
         {"role": "user", "content": question},
     ]
     context.texts += [m["content"] for m in messages[1:]]
+    return _run(user, conversation, question, messages, context, budget, today, None, on_wait)
+
+
+def resume(user, pending, budget, on_wait=None):
+    """Carries on a waiting turn from where it stopped: a Turn when it's answered, Waiting
+    when it has to wait again (or another request holds it: `busy`). Raises ChatError when it
+    fails; the waiting turn is then gone and its question is in `error.question`."""
+    now = timezone.now()
+    claimed = (
+        PendingTurn.objects.for_user(user)
+        .filter(pk=pending.pk)
+        .filter(Q(lease_until__isnull=True) | Q(lease_until__lt=now))
+        .update(lease_until=now + timedelta(seconds=LEASE_SECONDS))
+    )
+    if not claimed:
+        return Waiting(pending, busy=True)
+    pending.refresh_from_db()
+    state = json.loads(pending.state)
+    today = date.fromisoformat(state["today"])
+    drafts = [proposals.load_draft(user, data) for data in state["drafts"]]
+    context = _Context(
+        texts=state["texts"],
+        tools_used=state["tools_used"],
+        drafts=[found for found in drafts if found is not None],
+        tokens_in=state["tokens_in"],
+        tokens_out=state["tokens_out"],
+        rounds=state["rounds"],
+    )
+    return _run(
+        user,
+        pending.conversation,
+        pending.question,
+        state["messages"],
+        context,
+        budget,
+        today,
+        pending,
+        on_wait,
+    )
+
+
+def cancel(user, pending):
+    """Drops a waiting turn; its question goes back in the box (returned)."""
+    question = pending.question
+    PendingTurn.objects.for_user(user).filter(pk=pending.pk).delete()
+    return question
+
+
+def _state(messages, context, today):
+    return json.dumps(
+        {
+            "today": today.isoformat(),
+            "messages": messages,
+            "texts": context.texts,
+            "tools_used": context.tools_used,
+            "drafts": [proposals.dump_draft(found) for found in context.drafts],
+            "tokens_in": context.tokens_in,
+            "tokens_out": context.tokens_out,
+            "rounds": context.rounds,
+        },
+        ensure_ascii=False,
+    )
+
+
+def _failed(pending, question, message):
+    if pending is not None:
+        pending.delete()
+    error = ChatError(message)
+    error.question = question
+    return error
+
+
+def _run(user, conversation, question, messages, context, budget, today, pending, on_wait):
     try:
-        answer = _converse(user, messages, context, budget, today)
+        answer = _converse(user, messages, context, budget, today, on_wait)
+    except _Wait as wait:
+        asked_at = pending.created_at if pending is not None else timezone.now()
+        if wait.resume_at > asked_at + timedelta(seconds=MAX_TURN_WAIT):
+            # A daily or monthly limit: hours away, so say when instead of waiting.
+            raise _failed(pending, question, wait.message) from None
+        if pending is None:
+            pending = PendingTurn(user=user, conversation=conversation, question=question)
+        pending.state = _state(messages, context, today)
+        pending.resume_at = wait.resume_at
+        pending.reason = wait.reason[:300]
+        pending.lease_until = None
+        pending.save()
+        return Waiting(pending)
     except gateway.GatewayError as error:
-        raise ChatError(error.message) from None
+        raise _failed(pending, question, error.message) from None
+    except ChatError as error:
+        raise _failed(pending, question, error.message) from None
 
     with db_transaction.atomic():
         if conversation is None:
@@ -453,7 +615,50 @@ def ask(user, conversation, text, budget, today=None):
             investment_note=touches_investing(question, answer),
         )
         saved = proposals.save(user, conversation, answered, context.drafts, today)
+        if pending is not None:
+            pending.delete()
     return Turn(conversation, asked, answered, saved)
+
+
+# --- Telling the page about a wait ---
+
+# The page polls this while a chat request is open, to show why it's waiting and for how long.
+WAIT_KEY = "ai-chat-wait:{user}:{turn}"
+
+
+def wait_notifier(user, turn):
+    """An `on_wait(seconds, reason)` for gateway.call that leaves the wait where
+    `current_wait(user, turn)` finds it (`turn`: the page's key for this request)."""
+
+    def on_wait(seconds, reason):
+        until = timezone.now().timestamp() + seconds
+        key = WAIT_KEY.format(user=user.pk, turn=turn)
+        cache.set(key, {"until": until, "reason": reason}, int(seconds) + 30)
+
+    return on_wait
+
+
+def current_wait(user, turn):
+    """{"seconds", "reason"} while a request for this turn waits on the provider's limits."""
+    found = cache.get(WAIT_KEY.format(user=user.pk, turn=turn))
+    if not found:
+        return None
+    seconds = math.ceil(found["until"] - timezone.now().timestamp())
+    return {"seconds": seconds, "reason": found["reason"]} if seconds > 0 else None
+
+
+def wait_words(seconds):
+    """ "About 23 seconds", "About 1 minute 5 seconds" (static/js/chat.js says the same)."""
+    seconds = max(0, math.ceil(seconds))
+    if seconds <= 0:
+        return "Any moment now."
+    minutes, rest = divmod(seconds, 60)
+    parts = []
+    if minutes:
+        parts.append(f"{minutes} minute{'s' if minutes != 1 else ''}")
+    if rest:
+        parts.append(f"{rest} second{'s' if rest != 1 else ''}")
+    return "About " + " ".join(parts) + "."
 
 
 def delete_conversation(actor, conversation):
