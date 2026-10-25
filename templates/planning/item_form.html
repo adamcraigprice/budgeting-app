@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}{% if object %}Edit {{ object.label }}{% else %}Add {{ noun }}{% endif %} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'plan_items' %}">← Income and recurring expenses</a></p>
+      <h1>{% if object %}Edit {{ object.label }}{% elif noun == "income" %}Add income{% else %}Add a {{ noun }}{% endif %}</h1>
+    </div>
+    {% if object %}<div class="actions"><a class="button" href="{% if noun == 'income' %}{% url 'income_delete' object.pk %}{% else %}{% url 'expense_delete' object.pk %}{% endif %}">Delete</a></div>{% endif %}
+  </header>
+  <form method="post" class="card">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% url 'plan_items' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

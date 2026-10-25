@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "apps.transactions",
     "apps.imports",
     "apps.budgets",
+    "apps.planning",
     "apps.insights",
     "apps.plaid_sync",
     "apps.ai",

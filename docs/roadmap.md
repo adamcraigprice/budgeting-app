@@ -58,7 +58,7 @@ on (with their own free key) get AI category suggestions and a read-only chat.
 ## Milestone 4: AI proposals and life-phase planning
 Goal: income and expenses are modelled as dated periods with net pay and runway, and I can tell the AI
 about changes in plain language, preview its proposals and confirm them.
-- [ ] Income periods and dated recurring expenses: models, CRUD UI, standard monthly budget view with income sources, projected cash flow
+- [x] Income periods and dated recurring expenses: models, CRUD UI, standard monthly budget view with income sources, projected cash flow
 - [ ] Net pay estimator: federal + Ontario brackets, CPP/CPP2, EI, Ontario surtax and health premium in versioned yearly tables, labelled as an estimate, tested against known examples
 - [ ] AIProposal framework: strict-schema proposal tools, Django validation, Python-computed preview, confirm/reject/tweak UI, apply via services in one transaction (audited as AI), no delete or money tools
 - [ ] Natural-language updates in chat (e.g. new co-op Jan-April $10k/month pre-tax + $795 rent until April) as one bundle whose preview shows the effect on projected monthly savings, and "tighten my budget this week" recommendations

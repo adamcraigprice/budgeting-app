@@ -682,3 +682,16 @@ Files: apps/ai/ (ratelimits, gateway, providers/, routing, suggestions, views, t
 templates/ai/partials/ (suggestion_notice, suggestion_progress), static/css/app.css,
 tests/leak/test_leaks.py, tests/test_design.py, docs/
 Next: Milestone 4 task 1 (income periods and dated recurring expenses).
+
+## 2026-10-25: Income periods and dated recurring expenses
+Changed: New `apps/planning`: IncomePeriod and RecurringExpense (encrypted labels, CAD, six
+frequencies, dated start/end), audited services, create/edit/delete pages, an "All income and
+expenses" list (ended ones marked), and a Monthly plan page in the Planning nav: a month's
+income (each payment counted, so a biweekly cheque can land 3 times), recurring expenses,
+budgets on top net of recurring in their category, left over or short by, and a 12-month cash
+flow with running total. Gross income is counted as is with a note until the net pay estimator.
+Cross-user cases added. 1866 tests pass, ruff clean, preflight OK, browser check clean
+(desktop and mobile).
+Files: apps/planning/, templates/planning/, config/, apps/core/navigation.py,
+tests/test_cross_user_access.py, docs/
+Next: Net pay estimator (Milestone 4 task 2).
