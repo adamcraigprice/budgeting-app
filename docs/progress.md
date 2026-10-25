@@ -768,3 +768,21 @@ Files: apps/ai/ (chat, gateway, ratelimits, routing, proposals, models, views, u
 templates/ai/ (chat, partials/chat_panel), tests/test_cross_user_access.py, docs/
 Next: AI eval (Milestone 4 task 5). In live runs the model sometimes asked for dates or a
 label instead of proposing the co-op; the AI eval should cover that.
+
+## 2026-10-25: AI eval
+Changed: `apps/ai/evals/` (10 cases on a fixed today, 2026-10-25, with expected proposals,
+scoring, offline `check_case`), `chat.dry_run` (a new chat's first turn exactly as `ask`, saving
+nothing, sleeping through rate-limit waits), DEBUG-only `gateway.model_override`, and
+`manage.py ai_eval --provider --model --email [--case] [--skip-model-check]` printing a line
+per case with its problems and a score. The co-op case catches "asked instead of proposing".
+2066 tests pass, ruff clean, preflight OK. Live Groq GPT-OSS 120B: 8/10 cases, proposals
+10/11, fields 52/56, 51,892 tokens in over 21 calls in 313s. Fails: the bonus got kind "other"
+not "one_off"; "Set my dining budget to $60 a week" asked for the exact category name (the
+model doesn't see the category list until a propose call errors). The co-op passed after the
+past-dates error corrected 2026 to 2027.
+Files: apps/ai/evals/ (__init__.py, cases.json), apps/ai/management/commands/ai_eval.py,
+apps/ai/chat.py, apps/ai/gateway.py, apps/ai/tests/test_eval.py, CLAUDE.md (eval command),
+docs/
+Next: Runway calculator (Milestone 4 task 6). Possible follow-up from the eval: tell the model
+to try a category name (an unknown one comes back with the list) instead of asking, and say
+when a one-time payment is kind one_off.
