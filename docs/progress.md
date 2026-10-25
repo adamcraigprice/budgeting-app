@@ -747,3 +747,24 @@ proposal, proposals), static/css/app.css, tests/leak/, tests/test_cross_user_acc
 Next: Decide the chat pacing on Groq's free 8K tokens/minute: each chat call is charged its
 input plus max_tokens 4,000 up front and the gateway waits at most 20s, so a turn with three
 model calls fails with "rate limit used up". Then AI eval (Milestone 4 task 5).
+
+## 2026-10-25: Chat waits for Groq's rate limit instead of failing
+Changed: Follow-up to natural-language updates (your call: lower the answer limit, remove the
+20s cap, show the reason and estimated wait). The chat asks Groq for max_tokens 2,000 (other
+providers keep 4,000; live answers and propose calls used at most 562). Chat calls now wait for
+the limit inside the request while the 200s turn keeps a call's 65s; a longer wait keeps the
+turn as an encrypted `PendingTurn` (migration 0008: question, messages and tool answers, drafts,
+tokens, rounds) that the page resumes at the reset by htmx, leased so two tabs can't run it
+twice, with Try now and Cancel. Only a wait past 15 minutes from the question (daily or monthly
+limits) is an error. A new notice (`static/js/chat.js`, Alpine CSP) shows the reason ("Your Groq
+plan allows 8,000 tokens a minute…") and a countdown, both for a waiting turn and for a wait
+inside an open request (polls `/ai/chat/wait/<key>/`); polite live region. 2005 tests pass,
+ruff clean, preflight OK. Live Groq: the co-op turn waited 18.8s and 26.1s in its request and
+finished in 65s (it used to fail at 22.6s); with a short budget a paced call went pending for
+30s and resumed. Browser check clean (desktop and mobile: countdown, resume by itself, waits in
+open requests, no CSP or page errors).
+Files: apps/ai/ (chat, gateway, ratelimits, routing, proposals, models, views, urls, migration
+0008, tests incl. test_chat_waits.py), static/js/chat.js, static/css/app.css,
+templates/ai/ (chat, partials/chat_panel), tests/test_cross_user_access.py, docs/
+Next: AI eval (Milestone 4 task 5). In live runs the model sometimes asked for dates or a
+label instead of proposing the co-op; the AI eval should cover that.

@@ -1006,13 +1006,15 @@ modules allowed to import an SDK) use openai 3.37.0 for Groq and Cloudflare
 user's key and an explicit base URL so the SDKs' environment fallbacks (this cloud session sets
 `ANTHROPIC_BASE_URL`) never apply, SDK retries off, Anthropic tracing off. Order: AI on, route
 (a pick whose provider has no working key falls back to the default provider), per-task
-`max_tokens` (categorize and merchant names 2,000; chat and proposals 4,000; scenarios and
-summaries 3,000; reasoning tokens count, so callers may ask for less, never more), monthly cap
+`max_tokens` (categorize and merchant names 2,000; chat and proposals 4,000, the chat 2,000 on
+Groq; scenarios and summaries 3,000; reasoning tokens count, so callers may ask for less, never
+more), monthly cap
 (`AISettings.monthly_token_cap`, default 1,000,000 tokens, 10,000 to 20,000,000, set on the new
 AI activity page; checked as used + estimated input + max_tokens), scanner (a block logs an
 `LLMCallLog` with the pattern types only and no payload, plus one server log line), send.
-429: at most 2 retries, Retry-After or 1s/2s, never a wait over 20s (a daily limit) or past the
-caller's `TimeBudget` minus 5s; then "AI limit reached at your provider, try later". A 401/403
+429: at most 2 retries, Retry-After or 1s/2s, never a wait over 20s (a daily limit; a caller
+may allow longer with `max_wait`, the chat does) or past the caller's `TimeBudget` minus 5s (or
+its `reserve`); then "AI limit reached at your provider, try later". A 401/403
 marks the key invalid (audited as system). Tool-call arguments and JSON answers are checked by
 a small strict schema checker (`ai/schema.py`, closed objects, unknown keywords refused; no
 jsonschema dependency). Every call leaves an `LLMCallLog` (redacted payload and response,
@@ -1126,9 +1128,14 @@ ticker, which keeps them inside the approved "totals" wording and away from pick
 education only: the page always shows the disclaimer, the prompt forbids recommending or
 predicting any security, and an answer whose question or text is about investing carries the note
 too. A question the scanner flags is blocked by the gateway and stored nowhere; only answered
-turns are saved (a failed turn leaves the text in the box). Chats (encrypted) are kept until the
+turns are saved (a failed turn leaves the text in the box); a turn waiting on a rate limit
+between requests is kept as a `PendingTurn` (question, messages and tool answers so far, draft
+proposals, tokens and rounds, encrypted) until it's answered, fails or is cancelled, and only
+then becomes chat messages, so nothing is asked or saved twice; one waits per chat at a time,
+held by a lease so two tabs can't run it together. Chats (encrypted) are kept until the
 user deletes one (audited); the Milestone 6 export and delete will cover them. A turn runs in its
-request: at most 5 model calls, each started only with 65 of its 200 seconds left. The gateway
+request: at most 5 model calls, each started only with 65 of its 200 seconds left (a turn that
+runs out after some progress carries on at once in a new request, as a `PendingTurn`). The gateway
 now carries tool results back (`assistant_message`, `tool_message`) for all three adapters, and
 its scanner skips the providers' own tool call IDs: a live Groq run showed those opaque IDs
 blocked every second round as "API key". htmx no longer settles `style` attributes (the CSP
@@ -1150,8 +1157,16 @@ cache per user, provider and model until it resets. Before sending, a call needs
 and its estimated input plus max_tokens; buckets are treated as refilling evenly until their
 reset, so it waits only for what it needs. A wait of up to 20s inside the `TimeBudget` (5s
 spare) is slept; a longer one raises `RateLimited` without sending (logged `paced`), carrying the
-provider and reset time: "Groq's rate limit is used up for this minute. Try again after 10:32
-a.m." Groq's names were confirmed on a live response (requests are per day, tokens per minute,
+provider, reset time and the limit that holds it: "Groq's rate limit is used up for this minute.
+Try again after 10:32 a.m." The chat is the exception (your call, 2026-10-25: "lower the answer
+limit, and remove the 20s limit or make it long, and show the estimated wait and the reason"):
+its calls ask Groq for max_tokens 2,000 instead of 4,000 (answers and propose calls used at most
+562 output tokens live), and they wait as long as the turn's 200s leave a call's 65s, telling
+the page (`on_wait`). A wait that doesn't fit keeps the turn as a `PendingTurn` that the browser
+resumes at the reset; only a wait ending more than 15 minutes after the question (a daily or
+monthly limit) is still the error. While a turn waits, the chat shows why ("Your Groq plan allows
+8,000 tokens a minute, and each AI step is counted against it up front. Waiting for it to
+refill.") with a countdown; see "Read-only chat". Groq's names were confirmed on a live response (requests are per day, tokens per minute,
 and a call is charged prompt + its whole max_tokens up front: 104 + 300 took 404); the
 providers' docs weren't reachable here, so Anthropic's follow its documented scheme and
 anything missing or malformed is ignored. Suggestion batches are one `categorize` call that
@@ -1175,6 +1190,9 @@ Alternatives: fixed per-provider limits in routing (wrong for paid tiers and dri
 delay between batches (slow when there's room, still 429s when there isn't); dropping the
 separate names model pick (a visible settings change, not needed for the default case);
 Groq's json_schema response format (no fewer tokens, and the local strict check stays anyway).
+For the chat's waits: handing every wait to the browser (an extra request even for a few
+seconds); streaming the wait to the page (a long-lived connection, which Vercel functions don't
+suit); keeping the turn in the browser (it would post back tool answers the server must trust).
 
 ## 2026-10-25: Income periods, recurring expenses and the monthly plan
 Decision: Income periods and recurring expenses are CAD amounts per payment with a frequency

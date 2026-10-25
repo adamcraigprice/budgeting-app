@@ -127,10 +127,25 @@ def test_the_scanner_also_checks_the_system_prompt_and_tools(ai_user, fake_llm):
 
 
 def test_max_tokens_never_goes_above_the_tasks_cap(ai_user, fake_llm):
-    cap = routing.TASKS_BY_KEY["chat"].max_tokens
-    gateway.call(ai_user, "chat", USER, max_tokens=cap * 10)
-    gateway.call(ai_user, "chat", USER, max_tokens=100)
+    cap = routing.TASKS_BY_KEY["categorize"].max_tokens
+    gateway.call(ai_user, "categorize", USER, max_tokens=cap * 10)
+    gateway.call(ai_user, "categorize", USER, max_tokens=100)
     assert [call[3].max_tokens for call in fake_llm.calls] == [cap, 100]
+
+
+def test_the_chat_asks_groq_for_2000_tokens_and_others_for_4000(alice, fake_llm):
+    """Groq charges a call its whole max_tokens against the minute up front, so the chat asks
+    it for 2,000; the other providers keep the task's 4,000."""
+    make_key(alice)
+    make_key(alice, "anthropic", api_key=ANTHROPIC_KEY)
+    settings = make_settings(alice, enabled=True)
+    gateway.call(alice, "chat", USER)
+    gateway.call(alice, "chat", USER, max_tokens=10**6)
+    settings.provider = "anthropic"
+    settings.save()
+    gateway.call(alice, "chat", USER)
+    sent = [(call[0], call[3].max_tokens) for call in fake_llm.calls]
+    assert sent == [("groq", 2000), ("groq", 2000), ("anthropic", 4000)]
 
 
 def test_the_monthly_cap_stops_calls_before_sending(ai_user, fake_llm):
@@ -431,9 +446,11 @@ def replied_with(headers, text="ok"):
 
 
 def test_limits_from_a_reply_pace_the_next_call(ai_user, fake_llm):
-    # 0 of 8,000 tokens left, full in 60s: the next call's ~estimate + 4,000 tokens need about
-    # half the bucket, so it waits ~30s; with a 240s budget that's too long for MAX_WAIT.
-    fake_llm.replies = [replied_with(TIGHT), reply("second")]
+    # 0 of 8,000 tokens left, full in 120s: the next call's ~estimate + 2,000 tokens (the chat
+    # on Groq) need a quarter of the bucket, so it waits ~30s; with a 240s budget that's too
+    # long for MAX_WAIT.
+    slow = {**TIGHT, "x-ratelimit-reset-tokens": "120s"}
+    fake_llm.replies = [replied_with(slow), reply("second")]
     gateway.call(ai_user, "chat", USER, deadline=TimeBudget(240))
     with pytest.raises(gateway.RateLimited) as caught:
         gateway.call(ai_user, "chat", USER, deadline=TimeBudget(240))
@@ -504,3 +521,66 @@ def test_route_names_the_provider_and_model(alice, ai_user):
     assert gateway.route(alice, "chat") == ("groq", "openai/gpt-oss-120b")
     AISettings.objects.filter(user=alice).update(enabled=False)
     assert gateway.route(alice, "chat") is None
+
+
+def test_a_caller_may_wait_longer_and_is_told_why(ai_user, fake_llm):
+    """The chat allows waits past MAX_WAIT while its budget keeps `reserve` seconds for the
+    call; `on_wait` hears each wait first, with the limit that holds it."""
+    slow = {**TIGHT, "x-ratelimit-reset-tokens": "120s"}
+    fake_llm.replies = [replied_with(slow), reply("second")]
+    gateway.call(ai_user, "chat", USER)
+    told = []
+    result = gateway.call(
+        ai_user,
+        "chat",
+        USER,
+        deadline=TimeBudget(200),
+        max_wait=900,
+        reserve=65,
+        on_wait=lambda seconds, reason: told.append((seconds, reason)),
+    )
+    assert result.text == "second"
+    [(seconds, reason)] = told
+    assert gateway.MAX_WAIT < seconds == fake_llm.sleeps[0] < 200 - 65
+    assert reason.startswith("Your Groq plan allows 8,000 tokens a minute")
+
+
+def test_a_wait_must_leave_the_callers_reserve(ai_user, fake_llm):
+    slow = {**TIGHT, "x-ratelimit-reset-tokens": "120s"}  # ~30s
+    fake_llm.replies = [replied_with(slow)]
+    gateway.call(ai_user, "chat", USER)
+    with pytest.raises(gateway.RateLimited) as caught:
+        gateway.call(ai_user, "chat", USER, deadline=TimeBudget(90), max_wait=900, reserve=65)
+    assert fake_llm.sleeps == [] and len(fake_llm.calls) == 1
+    assert "8,000 tokens a minute" in caught.value.reason
+
+
+def test_429_backoff_tells_the_caller_too(ai_user, fake_llm):
+    fake_llm.replies = [providers.RateLimited(retry_after=30), reply("ok")]
+    told = []
+    gateway.call(
+        ai_user,
+        "chat",
+        USER,
+        deadline=TimeBudget(200),
+        max_wait=900,
+        reserve=65,
+        on_wait=lambda *wait: told.append(wait),
+    )
+    assert told == [(30, "Groq asked the app to wait before its next request (a rate limit).")]
+
+
+@pytest.mark.parametrize(
+    "provider, kind, limit, words",
+    [
+        ("groq", "tokens", 8000, "Your Groq plan allows 8,000 tokens a minute, and each AI step"),
+        ("groq", "requests", 1000, "Your Groq plan allows 1,000 requests a day."),
+        ("anthropic", "output_tokens", 8000, "Your Anthropic plan allows 8,000 output tokens a"),
+        ("cloudflare", "tokens", 300000, "Your Cloudflare Workers AI plan allows 300,000 tokens,"),
+    ],
+)
+def test_wait_reasons(provider, kind, limit, words):
+    from apps.ai.ratelimits import Bucket
+
+    assert gateway.wait_reason(provider, Bucket(kind, 0, 0, limit)).startswith(words)
+    assert "asked the app to wait" in gateway.wait_reason(provider, None)

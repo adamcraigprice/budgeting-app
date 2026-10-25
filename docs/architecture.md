@@ -37,7 +37,9 @@ suggestion batch, the progress bar and auto-resume), AI proposals (`ai/proposals
 AIProposal, `AuditEvent.proposal`, the propose tools in the chat, pages under /ai/proposals/),
 natural-language bundles (ProposalBundle, `planning.plan.compare`: the effect on projected
 monthly savings, Confirm all at /ai/proposals/bundles/<pk>/) and "tighten my budget this week"
-(`budgets/tighten.py`, the chat's `get_week_tightening` tool).
+(`budgets/tighten.py`, the chat's `get_week_tightening` tool), chat rate-limit waits
+(PendingTurn, `chat.resume`, `/ai/chat/turns/<pk>/`, `/ai/chat/wait/<turn>/`,
+`static/js/chat.js`).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -179,7 +181,8 @@ static/css/        app.css: the one stylesheet (tokens, layout, components)
 static/js/         our own scripts: Alpine components (layout.js: the sidebar's mobile Menu
                    button; imports.js: the multi-file upload picker and its per-file
                    column-mapping panels; charts.js: the dashboard charts; plaid_link.js:
-                   the Link and Reconnect pages' token, Plaid Link and exchange steps)
+                   the Link and Reconnect pages' token, Plaid Link and exchange steps;
+                   chat.js: the chat's rate-limit notice and countdown)
 tests/             cross-cutting tests: cross-user access matrix, design rules (no inline
                    styles or scripts in templates, WCAG contrast of every colour token),
                    no global keys (test_no_global_keys.py), import guards
@@ -363,7 +366,11 @@ out. Every amount carries a currency code (CAD or USD).
   category (nullable, set null), merchant_name, status pending|accepted|dismissed|empty; a
   transaction without one is still queued; written by the system, not audited; accepting is).
   `FinancialProfile` (built: one per user, content (enc, the profile JSON), fingerprint,
-  built_at).
+  built_at). `PendingTurn` (built: a chat turn waiting between requests on a rate limit;
+  conversation (null for a new chat's first question, cascade), question (enc), state (enc, JSON:
+  today, messages sent so far with tool calls and answers, texts, tools_used, drafts as
+  `proposals.dump_draft`, tokens, rounds), resume_at, reason, lease_until; deleted when the turn
+  is answered, fails or is cancelled).
 
 ## Key patterns
 <!-- How things are done here: e.g. how routes are structured, how state is managed,
@@ -865,8 +872,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   scanner on messages and tools (`Blocked(kinds)`: an `LLMCallLog` with the kinds only, no
   payload, and one warning line with user ID, task and kinds), pacing
   (`ratelimits.wait_seconds(user, provider, model, estimated input, max_tokens)` from what the
-  last response's headers said: a wait of up to 20s that leaves 5s of the `TimeBudget` is slept,
-  a longer one raises `RateLimited` without sending, logged `rate_limited` with error `paced`),
+  last response's headers said: a wait of up to `max_wait` (default 20s) that leaves `reserve`
+  (default 5s) of the `TimeBudget` is slept, after `on_wait(seconds, reason)` is told, a longer
+  one raises `RateLimited` without sending, logged `rate_limited` with error `paced`; its
+  `reason` comes from `wait_reason(provider, bucket)` with the bucket `ratelimits.wait_for`
+  names: "Your Groq plan allows 8,000 tokens a minute, …"),
   then the adapter (`providers.adapter_for(provider)(provider, key, account_id, ProviderRequest)`
   returning a `ProviderReply`; `ProviderRequest.reasoning_effort` is set from `reasoning` only
   where `routing.reasoning_effort` allows: Groq's `openai/gpt-oss-*`). Every reply's and 429's
@@ -875,7 +885,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   remembered in the cache (`ai-ratelimit:<user>:<provider>:<model hash>`, until they reset;
   LocMemCache in development, DatabaseCache in production from Milestone 6); buckets refill
   evenly until their reset, so a call waits only for the tokens it needs. 429s retry twice
-  (Retry-After or 1s/2s, never over 20s or past the caller's `TimeBudget` minus 5s; `_sleep` is
+  (Retry-After or 1s/2s, never over `max_wait` or past the caller's `TimeBudget` minus
+  `reserve`, `on_wait` told first; `_sleep` is
   patched in tests), then `RateLimited(provider, resets_at)`, whose message names the provider
   and the reset time ("Groq's rate limit is used up for this minute. Try again after 10:32
   a.m."); `gateway.route(user, task)` gives the (provider, model) a call would use. A refused key is
@@ -963,8 +974,25 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   find_transactions; strict schemas, none writes) plus the propose tools, and runs each read
   call through `run_tool` (a bad date goes back as `{"error"}`) and each propose call through
   `proposals.draft` (kept as a draft, at most 10 a turn, saved with the answer) for at most 5 rounds, each started only with 65s of the
-  200s `TimeBudget` left. A gateway error (including a scanner block of the question) becomes
-  `ChatError` and nothing is saved; the textarea keeps the text. The saved answer lists the tools
+  200s `TimeBudget` left. Calls ask Groq for max_tokens 2,000 (`routing.Task.provider_max_tokens`)
+  and pass `max_wait=MAX_TURN_WAIT` (15 min), `reserve=SECONDS_PER_CALL` (65s) and the page's
+  `on_wait` (`chat.wait_notifier(user, key)`: cache `ai-chat-wait:<user>:<key>`, read by
+  `current_wait` for `/ai/chat/wait/<key>/`, JSON `{waiting, seconds, reason, words}`, no-store).
+  A `RateLimited` (paced or after retries) ends the request with a `PendingTurn` and returns
+  `Waiting`; running out of time after progress does too, resuming at once. `chat.resume(user,
+  pending, budget, on_wait)` takes a lease (`lease_until`; a held turn returns `Waiting(busy)`),
+  reloads the state (drafts re-checked by `proposals.load_draft`, dropped if they no longer hold)
+  and carries on; `chat.cancel` deletes it and gives the question back. A wait ending more than
+  `MAX_TURN_WAIT` after the question, or any other gateway error, is `ChatError` (with
+  `.question`) and the waiting turn is deleted; nothing is saved; the textarea keeps the text.
+  `ask` refuses a second question while one waits in that chat. Page: the panel shows the
+  waiting question and, instead of the form, the notice (`.chat-wait`, Alpine `chatWait`:
+  reason, a visual countdown, a polite live region updated at the start, every 15s and at the
+  end, "Try now" and "Cancel question" posting to `/ai/chat/turns/<pk>/`, `action=cancel`) and
+  a hidden `hx-post` with `hx-trigger="load delay:Ns"` at the reset (5s when busy). The same
+  notice, hidden, sits above the form; while any htmx request from the panel is open, chat.js
+  polls the wait URL every 2s (the form posts its `turn` key; a resume uses the turn's id) and
+  shows a wait inside that request. `/ai/chat/turns/<pk>/` GET shows the turn's chat. The saved answer lists the tools
   used, any number not found in the profile or tool results (`unverified_numbers`, ignoring
   small whole numbers and years) and an education-only note when the question or answer is
   about investing (`touches_investing`); the page always shows `INVESTMENT_NOTE`. Answers render

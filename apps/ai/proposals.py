@@ -552,6 +552,30 @@ class Draft:
         }
 
 
+def dump_draft(found):
+    """A Draft as JSON-ready data, kept with a chat turn that waits between requests."""
+    return {
+        "tool": found.kind.name,
+        "values": found.kind.dump(found.values),
+        "summary": found.summary,
+        "preview": found.preview,
+    }
+
+
+def load_draft(user, data):
+    """The Draft `dump_draft` kept, checked again against today's data; None when it no
+    longer holds (its category was deleted since, say), so it's left out of the bundle."""
+    kind = KINDS.get(data.get("tool"))
+    if kind is None:
+        return None
+    try:
+        values = kind.load(user, data["values"])
+        obj = kind.check(user, values)
+    except ProposalError:
+        return None
+    return Draft(kind, values, data["summary"], data["preview"], obj)
+
+
 def _on_year(day, year):
     """`day` in `year` (Feb 29 becomes Feb 28)."""
     try:
