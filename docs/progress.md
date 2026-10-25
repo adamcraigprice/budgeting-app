@@ -812,3 +812,10 @@ Files: apps/planning/ (runway.py, views, urls, tests/test_runway.py), templates/
 runway.html, apps/ai/ (chat, prompt_data, tests/test_chat.py), apps/core/navigation.py (+ test),
 static/css/app.css, tests/leak/test_leaks.py, tests/test_cross_user_access.py, docs/
 Next: Optional term mode (Milestone 4 task 7).
+
+## 2026-10-25: Project skill add-chat-tool
+Changed: Added the `add-chat-tool` project skill (you approved it after the runway task): the
+steps used for `get_week_tightening` and `get_runway`, from the Python module and `prompt_data`
+builder to the leak-test case, chat tests and a live check.
+Files: .claude/skills/add-chat-tool/SKILL.md, docs/architecture.md
+Next: Optional term mode (Milestone 4 task 7).
