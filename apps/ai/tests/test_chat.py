@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from apps.ai import chat, gateway, prompt_data, providers
+from apps.ai import chat, gateway, prompt_data, proposals, providers
 from apps.ai.models import ChatMessage, Conversation, FinancialProfile
 from apps.ai.providers import RawToolCall
 from apps.ai.schema import validate
@@ -432,9 +432,11 @@ def test_investing_answers_carry_the_education_note(ready, fake_llm):
     assert chat.touches_investing("What's an ETF?") and not chat.touches_investing("Dining?")
 
 
-def test_every_tool_is_read_only_and_strict():
-    for tool in chat.TOOLS:
+def test_every_tool_is_read_only_or_a_proposal_and_strict():
+    for tool in chat.READ_TOOLS:
         assert tool["name"].startswith(("get_", "find_"))
+    assert chat.TOOLS == chat.READ_TOOLS + proposals.TOOLS
+    for tool in chat.TOOLS:
         assert tool["parameters"]["additionalProperties"] is False
         if not tool["parameters"]["required"]:
             validate(tool["parameters"], {})

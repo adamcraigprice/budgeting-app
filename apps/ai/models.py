@@ -1,3 +1,5 @@
+import json
+
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -263,3 +265,62 @@ class ChatMessage(OwnedModel):
 
     def __str__(self):
         return f"{self.role} message"
+
+
+class ProposalStatus(models.TextChoices):
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    REJECTED = "rejected"
+    # Left pending past `proposals.EXPIRY_DAYS`: it can no longer be confirmed.
+    EXPIRED = "expired"
+
+
+class AIProposal(OwnedModel):
+    """A change the AI proposed with one of the propose tools (`proposals.KINDS`): the
+    validated values, a summary and a Python-computed preview. Nothing changes until the user
+    confirms it; then it's applied through the app's services in one transaction, and each
+    write's AuditEvent is by the AI and links back here. The values, summary and preview hold
+    labels the user typed, so they're encrypted."""
+
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.SET_NULL, null=True, blank=True, related_name="proposals"
+    )
+    # The AI answer it came with.
+    message = models.ForeignKey(
+        ChatMessage, on_delete=models.SET_NULL, null=True, blank=True, related_name="proposals"
+    )
+    tool = models.CharField(max_length=40)
+    summary = EncryptedTextField()
+    # JSON: the model fields it sets ({"amount": "795.00", "category": "<uuid>", ...}).
+    args = EncryptedTextField()
+    # JSON: {"rows": [[label, text]], "months": [[month, payments, total]], "notes": [text]}.
+    preview = EncryptedTextField()
+    status = models.CharField(
+        max_length=10, choices=ProposalStatus.choices, default=ProposalStatus.PENDING
+    )
+    # The user changed the AI's values before deciding.
+    tweaked = models.BooleanField(default=False)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    # What confirming wrote: [{"type": "planning.incomeperiod", "id": "<uuid>", "action"}].
+    applied = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        verbose_name = "AI proposal"
+        indexes = [models.Index(fields=["user", "status"])]
+
+    def __str__(self):
+        return f"AI proposal ({self.status})"
+
+    def get_absolute_url(self):
+        from django.urls import reverse
+
+        return reverse("ai_proposal", kwargs={"pk": self.pk})
+
+    @property
+    def args_data(self):
+        return json.loads(self.args)
+
+    @property
+    def preview_data(self):
+        return json.loads(self.preview)

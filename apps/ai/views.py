@@ -20,13 +20,15 @@ from apps.imports.models import ImportGroup
 from apps.transactions import services as transaction_services
 from apps.transactions.models import MerchantAlias
 
-from . import chat, data_rules, gateway, routing, scanner, services, suggestions
+from . import chat, data_rules, gateway, proposals, routing, scanner, services, suggestions
 from .forms import KeyForm, ModelsForm, TokenCapForm
 from .models import (
+    AIProposal,
     Conversation,
     CredentialStatus,
     LLMCallLog,
     LLMCredential,
+    ProposalStatus,
     Provider,
     Suggestion,
 )
@@ -439,6 +441,7 @@ EXAMPLE_QUESTIONS = (
     "Am I over any budgets this week?",
     "What's my net worth, and how is it split?",
     "How do my income and expenses compare over the last 3 months?",
+    "Set my dining budget to $250 a month.",
 )
 
 
@@ -450,9 +453,18 @@ def _chat_context(request, conversation, text="", error=""):
         if conversation
         else reverse("ai_chat")
     )
+    proposals.expire_stale(user)
+    chat_messages = []
+    if conversation:
+        chat_messages = list(conversation.messages.prefetch_related("proposals"))
+        for message in chat_messages:
+            message.shown_proposals = [proposals.present(p) for p in message.proposals.all()]
     return {
         "conversation": conversation,
-        "chat_messages": list(conversation.messages.all()) if conversation else [],
+        "chat_messages": chat_messages,
+        "pending_proposals": AIProposal.objects.for_user(user)
+        .filter(status=ProposalStatus.PENDING)
+        .count(),
         "conversations": Conversation.objects.for_user(user)[:CHAT_LIST],
         "action": action,
         "text": text,
@@ -518,3 +530,107 @@ class ChatDelete(OwnedObjectMixin, DetailView):
         chat.delete_conversation(Actor.for_user(request.user), self.get_object())
         messages.success(request, "Deleted the chat.")
         return redirect("ai_chat")
+
+
+# --- Proposals ---
+
+# Decided proposals listed under the pending ones.
+DECIDED_LIST = 50
+
+
+def _after_decision(request, proposal):
+    """Back to the chat the proposal came from when the form was in the chat, else its page."""
+    if request.POST.get("back") == "chat" and proposal.conversation_id:
+        return redirect(proposal.conversation)
+    return redirect(proposal)
+
+
+class ProposalList(TemplateView):
+    """request.user's proposals: pending first (checked against today's data), then decided."""
+
+    template_name = "ai/proposals.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        proposals.expire_stale(user)
+        mine = AIProposal.objects.for_user(user)
+        context["pending"] = [
+            proposals.present(p) for p in mine.filter(status=ProposalStatus.PENDING)
+        ]
+        context["decided"] = [
+            proposals.present(p)
+            for p in mine.exclude(status=ProposalStatus.PENDING).order_by("-decided_at")[
+                :DECIDED_LIST
+            ]
+        ]
+        context["expiry_days"] = proposals.EXPIRY_DAYS
+        return context
+
+
+class ProposalDetail(OwnedObjectMixin, DetailView):
+    """GET reviews one proposal against today's data; POST confirms or rejects it."""
+
+    model = AIProposal
+    template_name = "ai/proposal.html"
+
+    def get_object(self, queryset=None):
+        proposals.expire_stale(self.request.user)
+        return proposals.present(super().get_object(queryset))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["expiry_days"] = proposals.EXPIRY_DAYS
+        return context
+
+    def post(self, request, *args, **kwargs):
+        proposal = self.get_object()
+        decision = request.POST.get("decision")
+        try:
+            if decision == "confirm":
+                proposals.confirm(request.user, proposal)
+                messages.success(request, f"Done: {proposal.shown_summary}.")
+            elif decision == "reject":
+                proposals.reject(request.user, proposal)
+                messages.success(request, "Rejected the proposal. Nothing changed.")
+            else:
+                messages.error(request, "Choose Confirm or Reject.")
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        return _after_decision(request, proposal)
+
+
+class ProposalTweak(OwnedObjectMixin, SingleObjectMixin, FormView):
+    """The app's own form for a pending proposal's object, filled with the AI's values;
+    saving keeps it pending until the user confirms."""
+
+    model = AIProposal
+    template_name = "ai/proposal_tweak.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        if self.object.status != ProposalStatus.PENDING:
+            messages.error(request, "Only a pending proposal can be tweaked.")
+            return redirect(self.object)
+        try:
+            proposals.tweak_form(self.object)
+        except proposals.ProposalError as error:
+            messages.error(request, error.message)
+            return redirect(self.object)
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form(self, form_class=None):
+        data = self.request.POST if self.request.method == "POST" else None
+        return proposals.tweak_form(self.object, data)
+
+    def form_valid(self, form):
+        try:
+            proposals.tweak(self.request.user, self.object, form)
+        except proposals.ProposalError as error:
+            form.add_error(None, error.message)
+            return self.form_invalid(form)
+        except ValidationError as error:
+            form.add_error(None, " ".join(error.messages))
+            return self.form_invalid(form)
+        messages.success(self.request, "Saved your changes. Confirm the proposal to apply it.")
+        return redirect(self.object)

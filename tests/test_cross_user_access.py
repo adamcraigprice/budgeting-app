@@ -229,6 +229,31 @@ def make_conversation(owner):
     return conversation
 
 
+def make_proposal(owner):
+    import json
+
+    from apps.ai.models import AIProposal
+
+    return AIProposal.objects.create(
+        user=owner,
+        conversation=make_conversation(owner),
+        tool="add_recurring_expense",
+        summary="Add the expense “Owner's rent”: $795.00 monthly",
+        args=json.dumps(
+            {
+                "label": "Owner's rent",
+                "amount": "795.00",
+                "frequency": "monthly",
+                "start_date": "2027-01-01",
+                "end_date": None,
+                "category": None,
+                "is_subscription": False,
+            }
+        ),
+        preview=json.dumps({"rows": [], "months": [], "notes": []}),
+    )
+
+
 PLAID_KEYS_POST = {
     "client_id": "bbbbbbbbbbbbbbbbbbbb5678",
     "secret": "ttttttttttttttttttttttttttwxyz",
@@ -306,6 +331,17 @@ CASES: dict[str, Case] = {
     # apps/ai/tests/test_chat_views.py also checks B's question reaches no AI.
     "ai_chat_conversation": Case(make_conversation, post_data={"message": "Taken?"}),
     "ai_chat_delete": Case(make_conversation),
+    # apps/ai/tests/test_proposal_views.py also checks B's confirm writes nothing.
+    "ai_proposal": Case(make_proposal, post_data={"decision": "confirm"}),
+    "ai_proposal_tweak": Case(
+        make_proposal,
+        post_data={
+            "label": "Taken",
+            "amount": "1.00",
+            "frequency": "monthly",
+            "start_date": "2027-01-01",
+        },
+    ),
     "plaid_item_disconnect": Case(make_plaid_item),
     "plaid_item_sync": Case(make_plaid_item),
     # plaid_sync/tests/test_reconnect.py also checks B's token step reaches no Plaid.
@@ -357,6 +393,7 @@ EXEMPT_ROUTES = {
     "ai_suggestions": "lists request.user's suggestions only (ai/tests/test_suggestion_views.py)",
     "ai_suggestion_run": "runs request.user's own queue; a group must be theirs (same tests)",
     "ai_suggestion_accept_all": "accepts request.user's own suggestions only (same tests)",
+    "ai_proposals": "lists request.user's proposals only (ai/tests/test_proposal_views.py)",
 }
 
 # Whole includes, by urlconf module (or app_name), and why.

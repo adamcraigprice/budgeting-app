@@ -1,8 +1,10 @@
-"""The read-only chat. A question goes to the large model with the user's cached financial
-profile and a few earlier turns; the model may call read-only tools (accounts and net worth,
-spending, budgets, income and expenses, holdings by type, transactions with cleaned fields
-only), whose answers are computed here in Python (Decimal) through `prompt_data` and sent
-back, until it answers in text. No tool writes anything or moves money.
+"""The chat. A question goes to the large model with the user's cached financial profile and
+a few earlier turns; the model may call read-only tools (accounts and net worth, spending,
+budgets, income and expenses, holdings by type, transactions with cleaned fields only), whose
+answers are computed here in Python (Decimal) through `prompt_data` and sent back, until it
+answers in text. It may also call the propose tools (`proposals.TOOLS`): a valid call becomes
+a pending AIProposal saved with the answer, which changes nothing until the user confirms it.
+No tool deletes anything or moves money.
 
 The question is checked by the gateway's scanner like everything else: a question that looks
 like it holds a card number, email, phone and so on is blocked, not redacted, and nothing is
@@ -31,7 +33,7 @@ from apps.budgets.periods import Period, Span
 from apps.core import services as core_services
 from apps.transactions.models import Category, Transaction, TransactionKind
 
-from . import gateway, prompt_data
+from . import gateway, prompt_data, proposals
 from .models import ChatMessage, ChatRole, Conversation, FinancialProfile
 
 TASK = "chat"
@@ -62,8 +64,13 @@ Rules:
 - Every number you state must appear in the profile or a tool result, written the same way. \
 Never calculate, add up, estimate, convert or round a number yourself. If you need a number \
 you don't have, call a tool; if no tool gives it, say the app doesn't show that yet.
-- You can't change anything: no tool writes data or moves money. If asked to change \
-something, say they can do it themselves in the app.
+- You can't change anything yourself. When the user tells you about a change to their plan \
+(new or different pay, a planned cost such as rent, a budget), you may propose it with a \
+propose tool, using only what they said: if something the tool needs is missing, ask them \
+instead of guessing. A proposal changes nothing until the user confirms it in the app, so \
+never say a change was made; say it's waiting for them to confirm. If a propose tool returns \
+an error, fix the call or ask the user. Nothing can delete data or move money: for that, say \
+they can do it themselves in the app.
 - Investing: general education only (diversification, fees, risk, what TFSA, FHSA and RRSP \
 accounts are). Never recommend buying, selling or holding a specific stock, fund, ETF, \
 cryptocurrency or other security, and never predict prices or returns. If asked for picks, \
@@ -98,7 +105,7 @@ def _tool(name, description, properties=None, required=()):
     }
 
 
-TOOLS = [
+READ_TOOLS = [
     _tool(
         "get_accounts",
         "Net worth in CAD (assets, debt, total, by group) and each account by type with its "
@@ -148,6 +155,8 @@ TOOLS = [
         },
     ),
 ]
+TOOLS = READ_TOOLS + proposals.TOOLS
+PROPOSAL_LABEL = "Proposed a change"
 TOOL_LABELS = {
     "get_accounts": "Accounts and net worth",
     "get_spending": "Spending",
@@ -155,6 +164,7 @@ TOOL_LABELS = {
     "get_income_expenses": "Income and expenses",
     "get_holdings": "Holdings",
     "find_transactions": "Transactions",
+    **{name: PROPOSAL_LABEL for name in proposals.KINDS},
 }
 
 INVESTING = re.compile(
@@ -180,6 +190,7 @@ class Turn:
     conversation: Conversation
     question: ChatMessage
     answer: ChatMessage
+    proposals: list = field(default_factory=list)
 
 
 @dataclass
@@ -188,6 +199,7 @@ class _Context:
 
     texts: list = field(default_factory=list)
     tools_used: list = field(default_factory=list)
+    drafts: list = field(default_factory=list)
     tokens_in: int = 0
     tokens_out: int = 0
 
@@ -338,6 +350,18 @@ def clean_question(text):
     return text
 
 
+def _propose(user, call, context):
+    """Checks one propose call and keeps it as a draft, saved with the answer."""
+    if len(context.drafts) >= proposals.MAX_PER_TURN:
+        raise proposals.ProposalError(
+            f"At most {proposals.MAX_PER_TURN} proposals at a time. Tell the user to confirm "
+            "these first."
+        )
+    found = proposals.draft(user, call.name, call.arguments)
+    context.drafts.append(found)
+    return found.tool_result(), PROPOSAL_LABEL
+
+
 def _converse(user, messages, context, budget, today):
     """Calls the model, runs the tools it asks for and sends their answers back, until it
     answers in text. Raises ChatError when it can't finish in MAX_ROUNDS or the time left."""
@@ -354,11 +378,16 @@ def _converse(user, messages, context, budget, today):
         messages.append(gateway.assistant_message(result))
         for call in result.tool_calls:
             try:
-                data, label = run_tool(user, call.name, call.arguments, today)
+                if call.name in proposals.KINDS:
+                    data, label = _propose(user, call, context)
+                else:
+                    data, label = run_tool(user, call.name, call.arguments, today)
                 if label not in context.tools_used:
                     context.tools_used.append(label)
             except ToolInputError as error:
                 data = {"error": str(error)}
+            except proposals.ProposalError as error:
+                data = {"error": error.message}
             content = json.dumps(data, ensure_ascii=False)
             context.texts.append(content)
             messages.append(gateway.tool_message(call, content))
@@ -408,7 +437,8 @@ def ask(user, conversation, text, budget, today=None):
             unverified_numbers=unverified_numbers(answer, context.texts),
             investment_note=touches_investing(question, answer),
         )
-    return Turn(conversation, asked, answered)
+        saved = proposals.save(user, conversation, answered, context.drafts)
+    return Turn(conversation, asked, answered, saved)
 
 
 def delete_conversation(actor, conversation):
