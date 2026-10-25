@@ -2,7 +2,7 @@
  *
  * Templates stay semantic, so most of this styles plain elements (Django's `as_div` forms,
  * tables, <meter>, <details>, <dl>). A few classes cover the rest: page-header, actions, button
- * (primary, danger, link), segmented, card, linked-item, stats, table-scroll, num, empty, badge,
+ * (primary, danger, link), segmented, card, linked-item, stats, table-scroll, breakdown, num, empty, badge,
  * muted.
  *
  * Colours are tokens written as light-dark(light, dark): the device's setting picks one, and the
@@ -917,6 +917,20 @@ th {
 
 .card th {
   background: transparent;
+}
+
+/* A two-column list of labelled amounts (the net pay breakdown): row labels wrap and read as
+   text, so the amounts stay in view on a phone. */
+.breakdown th {
+  background: transparent;
+  color: var(--text);
+  font-size: inherit;
+  font-weight: 400;
+  white-space: normal;
+}
+
+.breakdown td {
+  white-space: nowrap;
 }
 
 tbody tr:last-child td {

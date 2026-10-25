@@ -127,10 +127,13 @@ apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday
                    or month holding a date, convert between period lengths), summary
                    (spending against budgets for a span), services, pages at /budgets/.
                    Planned: rollover, sinking funds, safe to spend, subscription audit
-apps/planning/     built: IncomePeriod, RecurringExpense, schedule (Frequency, payment dates in
-                   a span), plan (Planner: a month's income, recurring expenses and budgets on
-                   top, left over, 12-month cash flow), services, pages at /planning/.
-                   Planned: Term, net pay estimate (tax tables), runway, goals, scenarios
+apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule (Frequency,
+                   payment dates in a span), plan (Planner: a month's income, recurring expenses
+                   and budgets on top, left over, 12-month cash flow), tax_tables (TaxTable per
+                   year: federal, Ontario, CPP/CPP2, EI), netpay (estimate, NetPay: a user's
+                   yearly estimates with tuition carried forward), services, pages at
+                   /planning/ (the net pay estimate at /planning/net-pay/, tuition at
+                   /planning/tuition/). Planned: Term, runway, goals, scenarios
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
                    in Decimal), serializers, the dashboard at /, the net worth page at
                    /net-worth/ and the chart endpoints at /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
@@ -304,7 +307,20 @@ out. Every amount carries a currency code (CAD or USD).
   day of a shorter month); twice a month on its day and 15 days from it; yearly on its date.
   The monthly plan counts every payment dated in the month, adds each top-level budget minus
   the recurring expenses in its category or subcategories (never below 0), and counts gross
-  income as is until the net pay estimator lands. `Term` (term mode only: kind coop|school, name, dates; a UI layer that
+  income after its estimated deductions. `TuitionYear` (built: year (2000-2100, one per user),
+  eligible tuition in CAD (T2202), optional carried_forward (unused federal tuition from the
+  notice of assessment; overrides what the estimate carries in)).
+  Net pay estimate (`netpay.py`, an estimate, labelled as one): each calendar year's gross income
+  periods are taxed together on what they pay that year (not annualized like payroll), and each
+  payment's net is its gross times the year's net-to-gross ratio. Employee CPP (base 4.95% as a
+  credit, first additional 1% and CPP2 deducted from income) and EI; federal brackets, basic
+  personal amount (shrinking between the 4th and 5th bracket starts), Canada employment amount,
+  CPP/EI credits at the lowest rate, then tuition (claimed up to nil federal tax, the rest carried
+  forward); Ontario brackets, BPA and CPP/EI credits, surtax, the Ontario tax reduction (twice the
+  basic amount less Ontario tax) and the Health Premium. No Ontario tuition credit (ended 2017).
+  Side income is taxed like a job; net income periods aren't added in. Tables in `tax_tables.py`
+  (2025, 2026); a later year uses the latest table and says so. Each amount rounds to the cent
+  once, at the end. `Term` (term mode only: kind coop|school, name, dates; a UI layer that
   links income periods and expenses). `Goal` (name, target amount and date, linked fund or accounts).
   Scenarios are computed on the fly, not stored.
 - **insights**: `InsightCard` (user, kind, computed data JSON, text, period, read_at).

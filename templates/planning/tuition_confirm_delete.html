@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Delete {{ object.label|lower }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Delete {{ object.label|lower }}?</h1>
+    <p>${{ object.tuition|money }} of tuition in {{ object.year }}. Net pay estimates from {{ object.year }} on no longer count it.</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="danger">Delete</button>
+      <a href="{% url 'net_pay' %}">Cancel</a>
+    </form>
+  </section>
+{% endblock %}

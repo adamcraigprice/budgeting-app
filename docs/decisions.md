@@ -1193,3 +1193,20 @@ during /build with auto-continue on; change any of them if you'd like it differe
 Alternatives: monthly-equivalent amounts (hides 3-paycheque months); USD income (no need yet);
 budgets added on top of recurring (double counts); actual spending on the plan page (Budgets
 already shows it).
+
+## 2026-10-25: Net pay estimate: annual tax, standard credits plus tuition, side income as a job
+Decision: Gross income periods are taxed per calendar year on the total they pay that year, with
+the result spread over that year's payments in proportion (your call: annual tax, not payroll
+withholding). Credits are the standard set plus federal tuition from a yearly `TuitionYear`
+(T2202 amount, optional carried-forward override from the notice of assessment), claimed up to
+nil federal tax with the rest carried forward (your call). Gross side income is taxed like
+employment (your call). Tables are hand-written yearly dataclasses in `apps/planning/tax_tables.py`
+(2025 with the blended 14.5% lowest rate, and 2026); a year without a table uses the nearest one,
+with a note. No Ontario tuition credit (eliminated for tuition after 2017). Net income periods
+aren't added to taxable income. The net pay page also has a "try an amount" form (no tuition).
+Why: True after-tax savings for a co-op student, who is over-withheld and refunded. Values were
+checked against KPMG, EY and TaxTips summaries of CRA's T4127, because canada.ca is blocked from
+the cloud container. Tests pin hand-worked examples to the cent.
+Alternatives: payroll (T4127) withholding per payment (matches deposits but understates co-op
+savings); a third-party tax package (another dependency to keep current, for formulas this small); including net income in taxable
+income (net amounts are already after tax, so the gross-up would be a guess).

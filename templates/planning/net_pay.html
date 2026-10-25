@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Net pay estimate · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'plan' %}">← Monthly plan</a></p>
+      <h1>Net pay estimate</h1>
+      <p class="muted">An estimate of tax, CPP and EI on your before-tax income in Ontario. It isn't tax advice, and your paycheques may differ.</p>
+    </div>
+    <div class="actions">
+      <a class="button primary" href="{% url 'tuition_create' %}">Add tuition</a>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <h2>{{ year }}</h2>
+    <p class="pager">
+      <a class="button small" href="{{ previous_url }}" rel="prev">Previous</a>
+      {% if current_url %}<a class="button small" href="{{ current_url }}">Back to this year</a>{% endif %}
+      <a class="button small" href="{{ next_url }}" rel="next">Next</a>
+    </p>
+  </div>
+
+  {% if estimate.uses_other_year %}
+    <p class="note">{{ year }} rates aren't in the app yet, so this uses {{ estimate.table_year }} rates.</p>
+  {% endif %}
+
+  {% if estimate.gross %}
+    <dl class="stats">
+      <div class="stat"><dt>Gross pay</dt><dd>${{ estimate.gross|money }}</dd></div>
+      <div class="stat"><dt>Estimated net pay</dt><dd>${{ estimate.net|money }}</dd></div>
+      <div class="stat"><dt>Deducted</dt><dd>{{ estimate.average_rate }}%</dd></div>
+    </dl>
+    <p class="note">From the income you entered as before tax, paid in {{ year }}:
+      {% for item in gross_items %}<a href="{% url 'income_update' item.pk %}">{{ item.label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.
+      They're taxed together on what they pay this year, so a four-month co-op isn't taxed as if it lasted the whole year. Payroll usually takes more from each cheque and you get the difference back when you file. The monthly plan counts each payment at {{ estimate.average_rate }}% less.</p>
+    {% include "planning/partials/net_pay_breakdown.html" with e=estimate %}
+  {% else %}
+    <div class="empty">
+      <p>No before-tax income is planned for {{ year }}. When you add income, choose “Gross (before tax)” and the plan counts it after estimated deductions.</p>
+      <a class="button primary" href="{% url 'income_create' %}">Add income</a>
+    </div>
+  {% endif %}
+
+  <h2>Tuition</h2>
+  <p class="muted">Eligible tuition from your T2202 lowers federal tax. What a year can't use carries forward. Ontario has no tuition credit.</p>
+  {% if estimate.tuition_available %}
+    <p>{{ year }}: ${{ estimate.tuition_available|money }} available, ${{ estimate.tuition_used|money }} used, ${{ estimate.tuition_carried|money }} carried forward to {{ year|add:1 }}.</p>
+  {% endif %}
+  {% if tuition_years %}
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Year</th><th class="num">Tuition</th><th class="num">Carried in</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {% for row in tuition_years %}
+            <tr>
+              <td><a href="{% url 'net_pay' %}?year={{ row.year }}">{{ row.year }}</a></td>
+              <td class="num">${{ row.tuition|money }}</td>
+              <td class="num">{% if row.carried_forward is not None %}${{ row.carried_forward|money }} <small>(from your notice of assessment)</small>{% else %}<small>from earlier years</small>{% endif %}</td>
+              <td class="row-actions"><a href="{% url 'tuition_update' row.pk %}">Edit</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">No tuition yet.</p>
+  {% endif %}
+
+  <h2>Try an amount</h2>
+  <form method="get" class="card">
+    <input type="hidden" name="year" value="{{ year }}">
+    {{ form.as_div }}
+    <div class="form-actions"><button type="submit">Estimate</button></div>
+  </form>
+  {% if trial %}
+    <h3>${{ trial.gross|money }} in {{ year }} <small>(without tuition)</small></h3>
+    {% include "planning/partials/net_pay_breakdown.html" with e=trial %}
+  {% endif %}
+{% endblock %}
