@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}AI proposals · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'ai_chat' %}">← Ask AI</a></p>
+      <h1>AI proposals</h1>
+    </div>
+  </header>
+  <p>Changes the AI proposed in your chats: new income, planned expenses and budgets. Nothing changes until you confirm one, and the AI can never delete anything or move money. A proposal you don't decide on expires after {{ expiry_days }} days.</p>
+
+  <section aria-labelledby="pending-heading">
+    <h2 id="pending-heading">Waiting for you</h2>
+    {% for proposal in pending %}
+      <div class="card">{% include "ai/partials/proposal.html" %}</div>
+    {% empty %}
+      <div class="empty"><p>No proposals waiting. Tell the AI about a change in <a href="{% url 'ai_chat' %}">Ask AI</a>, like a new job or a budget you want.</p></div>
+    {% endfor %}
+  </section>
+
+  {% if decided %}
+    <section aria-labelledby="decided-heading">
+      <h2 id="decided-heading">Decided</h2>
+      {% for proposal in decided %}
+        <div class="card">{% include "ai/partials/proposal.html" %}</div>
+      {% endfor %}
+    </section>
+  {% endif %}
+{% endblock %}

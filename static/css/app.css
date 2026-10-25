@@ -1387,3 +1387,53 @@ form.card.wide {
 .chat-list li.current > a {
   font-weight: 600;
 }
+
+/* ---------- AI proposals ---------- */
+
+.proposal {
+  margin: 0.6rem 0 0;
+  padding: 0.75rem 0.9rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.card > .proposal {
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.proposal-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  align-items: baseline;
+  margin: 0 0 0.6rem;
+}
+
+.proposal dl.details {
+  margin: 0 0 0.6rem;
+  padding: 0.6rem 0.9rem;
+}
+
+.proposal-months {
+  margin: 0 0 0.6rem;
+}
+
+.proposal .message {
+  margin: 0 0 0.6rem;
+}
+
+.proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.proposal-actions form,
+.proposal-actions .button {
+  margin: 0;
+}

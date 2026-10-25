@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}Tweak AI proposal · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{{ object.get_absolute_url }}">← AI proposal</a></p>
+      <h1>Tweak the proposal</h1>
+    </div>
+  </header>
+  <p>Change anything the AI got wrong. Saving keeps the proposal waiting: you still confirm it on the next page.</p>
+  <section class="card">
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {{ form.as_div }}
+      <div class="form-actions">
+        <button type="submit" class="primary">Save changes</button>
+        <a href="{{ object.get_absolute_url }}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}
