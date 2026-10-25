@@ -4,7 +4,9 @@ size, and a user may pick any offered model of a provider they hold a key for, p
 
 Each task also caps the output tokens of one request (`max_tokens`); a caller may ask for
 less, never more. Reasoning models (GPT-OSS, Claude) spend part of it thinking, so the caps leave
-room for that.
+room for that. A task may cap one provider lower (`provider_max_tokens`): Groq charges a call its
+whole max_tokens against the minute's tokens up front, so the chat asks Groq for 2,000, not
+4,000 (decisions.md, "AI rate limits: pacing").
 
 The model IDs are the providers' own. Groq's were checked against its live model list
 (2026-10-24); Anthropic's against its models overview; Cloudflare's against its 2026-05-08
@@ -29,6 +31,11 @@ class Task:
     label: str
     size: str
     max_tokens: int
+    # (provider, cap) pairs where this task's cap is lower than `max_tokens`.
+    provider_max_tokens: tuple = ()
+
+    def cap_for(self, provider=None):
+        return dict(self.provider_max_tokens).get(provider, self.max_tokens)
 
 
 @dataclass(frozen=True)
@@ -38,10 +45,12 @@ class Model:
     size: str
 
 
+GROQ_CHAT_MAX_TOKENS = 2000
+
 TASKS = (
     Task("categorize", "Category suggestions", SMALL, 2000),
     Task("merchant_names", "Tidier merchant names", SMALL, 2000),
-    Task("chat", "Chat answers", LARGE, 4000),
+    Task("chat", "Chat answers", LARGE, 4000, ((GROQ, GROQ_CHAT_MAX_TOKENS),)),
     Task("proposals", "Proposals from chat", LARGE, 4000),
     Task("scenarios", "Scenarios", LARGE, 3000),
     Task("summaries", "Check-ins and monthly summaries", LARGE, 3000),
@@ -105,10 +114,10 @@ def model_label(provider, model_id):
     return model_id
 
 
-def max_tokens(task_key, requested=None):
-    """The output-token cap for one request of this task: the caller's ask, never above the
-    task's own cap."""
-    cap = TASKS_BY_KEY[task_key].max_tokens
+def max_tokens(task_key, requested=None, provider=None):
+    """The output-token cap for one request of this task on `provider`: the caller's ask,
+    never above the task's own cap (for that provider)."""
+    cap = TASKS_BY_KEY[task_key].cap_for(provider)
     return cap if requested is None else max(1, min(int(requested), cap))
 
 

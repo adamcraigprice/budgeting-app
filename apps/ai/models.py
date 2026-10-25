@@ -267,6 +267,38 @@ class ChatMessage(OwnedModel):
         return f"{self.role} message"
 
 
+class PendingTurn(OwnedModel):
+    """A chat turn waiting for the provider's rate limit to refill, between requests (no
+    background workers). It holds the question and everything the turn did so far (the
+    messages sent and the tools' answers, its draft proposals, tokens and rounds used), so the
+    browser's resume carries on without asking again or redoing a tool call. It's deleted
+    when the turn is answered, fails or is cancelled; only then is anything saved as a chat
+    message (`chat.ask`, `chat.resume`)."""
+
+    # None while the turn is the first question of a new chat.
+    conversation = models.ForeignKey(
+        Conversation,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="pending_turns",
+    )
+    question = EncryptedTextField()
+    # The turn so far as JSON (`chat._TurnState`).
+    state = EncryptedTextField()
+    # When the provider's limit should hold the next call, and why it waits.
+    resume_at = models.DateTimeField()
+    reason = models.CharField(max_length=300, blank=True)
+    # Set while a request is working on the turn, so two tabs can't run it twice.
+    lease_until = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return "Waiting chat turn"
+
+
 class ProposalStatus(models.TextChoices):
     PENDING = "pending"
     CONFIRMED = "confirmed"

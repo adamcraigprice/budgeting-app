@@ -219,6 +219,20 @@ def make_alias(owner):
     return MerchantAlias.objects.create(user=owner, merchant_key="amzn mktp", name="Amazon")
 
 
+def make_pending_turn(owner):
+    from django.utils import timezone
+
+    from apps.ai.models import PendingTurn
+
+    return PendingTurn.objects.create(
+        user=owner,
+        conversation=make_conversation(owner),
+        question="Owner's waiting question",
+        state="{}",
+        resume_at=timezone.now(),
+    )
+
+
 def make_conversation(owner):
     from apps.ai.models import ChatMessage, Conversation
 
@@ -338,6 +352,8 @@ CASES: dict[str, Case] = {
     # apps/ai/tests/test_chat_views.py also checks B's question reaches no AI.
     "ai_chat_conversation": Case(make_conversation, post_data={"message": "Taken?"}),
     "ai_chat_delete": Case(make_conversation),
+    # apps/ai/tests/test_chat_views.py also checks B can't resume or cancel A's waiting turn.
+    "ai_chat_turn": Case(make_pending_turn, post_data={"action": "cancel"}),
     # apps/ai/tests/test_proposal_views.py also checks B's confirm writes nothing.
     "ai_proposal": Case(make_proposal, post_data={"decision": "confirm"}),
     "ai_proposal_bundle": Case(make_proposal_bundle, post_data={"decision": "confirm"}),
@@ -398,6 +414,7 @@ EXEMPT_ROUTES = {
     "ai_activity": "lists request.user's AI calls and usage only (ai/tests/test_activity.py)",
     "ai_token_cap": "saves request.user's own monthly AI limit; no owned object in the URL",
     "ai_chat": "starts a chat for request.user; no owned object in the URL (test_chat_views.py)",
+    "ai_chat_wait": "reads request.user's own wait for a page's key (cache key holds the user)",
     "ai_suggestions": "lists request.user's suggestions only (ai/tests/test_suggestion_views.py)",
     "ai_suggestion_run": "runs request.user's own queue; a group must be theirs (same tests)",
     "ai_suggestion_accept_all": "accepts request.user's own suggestions only (same tests)",

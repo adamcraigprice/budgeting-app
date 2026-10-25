@@ -379,7 +379,9 @@ def test_no_call_starts_without_enough_time_left(ready, fake_llm):
 @pytest.mark.parametrize(
     "error, message",
     [
-        (providers.RateLimited(retry_after=60), "rate limit is used up"),
+        # A daily limit (hours away) is still an error; a minute's limit waits
+        # (test_chat_waits.py).
+        (providers.RateLimited(retry_after=3 * 3600), "rate limit is used up for now"),
         (providers.ProviderError("http_500"), "didn't answer"),
     ],
 )

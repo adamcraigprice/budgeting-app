@@ -1,6 +1,6 @@
 {% load chat_text %}
 <div id="chat-panel" class="chat-panel">
-  {% if chat_messages %}
+  {% if chat_messages or pending %}
     <ol class="chat-log">
       {% for message in chat_messages %}
         <li class="chat-message {{ message.role }}">
@@ -24,6 +24,12 @@
           {% endif %}
         </li>
       {% endfor %}
+      {% if pending %}
+        <li class="chat-message user waiting">
+          <p class="chat-who">You</p>
+          <div class="chat-body">{{ pending.obj.question|linebreaks }}</div>
+        </li>
+      {% endif %}
     </ol>
   {% else %}
     <div class="chat-examples">
@@ -34,6 +40,7 @@
             <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button" hx-indicator="#chat-thinking">
               {% csrf_token %}
               <input type="hidden" name="message" value="{{ example }}">
+              <input type="hidden" name="turn" value="{{ wait_key }}">
               <button type="submit" class="small">{{ example }}</button>
             </form>
           </li>
@@ -44,14 +51,39 @@
 
   {% if error %}<ul class="messages" role="alert"><li class="message error">{{ error }}</li></ul>{% endif %}
 
-  <form id="chat-form" class="chat-form" method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#chat-panel" hx-swap="outerHTML show:#chat-form:bottom" hx-disabled-elt="find button, find textarea" hx-indicator="#chat-thinking">
-    {% csrf_token %}
-    <label for="chat-message">Your question</label>
-    <textarea id="chat-message" name="message" rows="3" maxlength="{{ max_question }}" required aria-describedby="chat-help">{{ text }}</textarea>
-    <p id="chat-help" class="helptext">Don't type names, addresses, emails, phone or account numbers: a question that contains one is blocked and nothing is sent.</p>
-    <div class="form-actions">
-      <button type="submit" class="primary">Ask</button>
-      <span id="chat-thinking" class="htmx-indicator muted" role="status">Thinking… this can take up to a minute.</span>
+  {# Why the AI is waiting and for about how long: a turn kept between requests (pending), or, #}
+  {# while a question is being answered, a wait inside that request (static/js/chat.js polls). #}
+  <div class="chat-wait" x-data="chatWait" data-url="{% url 'ai_chat_wait' wait_key %}"{% if pending %} data-seconds="{{ pending.seconds }}" data-reason="{{ pending.reason|default:pending_note }}"{% endif %}>
+    <div class="chat-wait-box" x-bind:hidden="idle"{% if not pending %} hidden{% endif %}>
+      <p class="chat-wait-title">{% if pending and not pending.reason %}Still working on your question{% else %}Waiting for the AI provider's rate limit{% endif %}</p>
+      <p class="chat-wait-reason" x-text="reason">{% if pending %}{{ pending.reason|default:pending_note }}{% endif %}</p>
+      <p class="chat-wait-time"><span class="chat-wait-count" aria-hidden="true" x-text="words">{% if pending %}{{ pending.words }}{% endif %}</span>
+        {% if pending %}<span class="muted">{{ pending.kept }}</span>{% else %}<span class="muted">Then it carries on with your question.</span>{% endif %}</p>
+      {% if pending %}
+        <form class="chat-wait-actions" method="post" action="{% url 'ai_chat_turn' pending.obj.pk %}" hx-post="{% url 'ai_chat_turn' pending.obj.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button" hx-indicator="#chat-thinking">
+          {% csrf_token %}
+          <button type="submit" name="action" value="resume" class="small">Try now</button>
+          <button type="submit" name="action" value="cancel" class="small">Cancel question</button>
+        </form>
+      {% endif %}
     </div>
-  </form>
+    <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" x-text="announcement"></p>
+  </div>
+
+  {% if pending %}
+    <div hidden hx-post="{% url 'ai_chat_turn' pending.obj.pk %}" hx-trigger="load{% if pending.poll_seconds %} delay:{{ pending.poll_seconds }}s{% endif %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-indicator="#chat-thinking"></div>
+    <p id="chat-thinking" class="htmx-indicator muted" role="status">Thinking… this can take up to a minute.</p>
+  {% else %}
+    <form id="chat-form" class="chat-form" method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#chat-panel" hx-swap="outerHTML show:#chat-form:bottom" hx-disabled-elt="find button, find textarea" hx-indicator="#chat-thinking">
+      {% csrf_token %}
+      <input type="hidden" name="turn" value="{{ wait_key }}">
+      <label for="chat-message">Your question</label>
+      <textarea id="chat-message" name="message" rows="3" maxlength="{{ max_question }}" required aria-describedby="chat-help">{{ text }}</textarea>
+      <p id="chat-help" class="helptext">Don't type names, addresses, emails, phone or account numbers: a question that contains one is blocked and nothing is sent.</p>
+      <div class="form-actions">
+        <button type="submit" class="primary">Ask</button>
+        <span id="chat-thinking" class="htmx-indicator muted" role="status">Thinking… this can take up to a minute.</span>
+      </div>
+    </form>
+  {% endif %}
 </div>
