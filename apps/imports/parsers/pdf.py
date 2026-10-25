@@ -30,6 +30,9 @@ from .mapped import CREDIT_WORDS, DEBIT_WORDS, DESCRIPTION_WORDS, MappedLayout, 
 MAX_PAGES = 60
 # Words whose tops are this close (in points) are on the same line.
 LINE_TOLERANCE = 3
+# Letters further apart than this fraction of the font size are separate words. Some statements
+# (BMO's) have no space characters, only gaps, which pdfplumber's fixed 3pt default joins up.
+WORD_GAP_RATIO = 0.15
 # A gap wider than this many average character widths starts a new cell.
 CELL_GAP_CHARS = 1.6
 # A continuation line starts at most this many line heights below the line it continues.
@@ -41,9 +44,9 @@ PASSWORD = "This PDF is password-protected. Download it again without a password
 DATE_WORDS = ("date",)
 AMOUNT_WORDS = ("amount",)
 # Substrings of a header cell naming money out or in; the mapping form's words plus the
-# PDF statement wordings ("Withdrawals ($)", "Amounts deposited").
-PDF_DEBIT_WORDS = (*DEBIT_WORDS, "withdraw", "charges")
-PDF_CREDIT_WORDS = (*CREDIT_WORDS, "deposit")
+# PDF statement wordings ("Withdrawals ($)", "Amounts deducted from your account ($)").
+PDF_DEBIT_WORDS = (*DEBIT_WORDS, "withdraw", "charges", "deducted")
+PDF_CREDIT_WORDS = (*CREDIT_WORDS, "deposit", "added")
 BALANCE_WORDS = ("balance",)
 # Rows with a date and an amount that aren't transactions.
 SUMMARY_DESCRIPTIONS = (
@@ -55,8 +58,13 @@ SUMMARY_DESCRIPTIONS = (
     "previous statement balance",
     "new balance",
     "total",
+    "totals",
     "subtotal",
+    "opening totals",
+    "closing totals",
 )
+# Minus signs statements print instead of a hyphen (Wealthsimple's "–$12.00").
+MINUS_SIGNS = str.maketrans({"\u2212": "-", "\u2013": "-", "\u2014": "-"})
 
 FULL_DATE_FORMATS = (
     "%Y-%m-%d",
@@ -179,7 +187,7 @@ def read_pages(data):
                     number,
                     [
                         Word(w["text"], w["x0"], w["x1"], w["top"], w["bottom"])
-                        for w in page.extract_words()
+                        for w in page.extract_words(x_tolerance_ratio=WORD_GAP_RATIO)
                     ],
                 )
                 for number, page in enumerate(pdf.pages, start=1)
@@ -223,16 +231,20 @@ def has_any(text, substrings):
     return any(substring in text for substring in substrings)
 
 
-def is_header(line, gap, below=None):
-    """A line with no dates or amounts in it naming a date column and an amount column, or a
-    date column and two more when the line `below` it starts with a date (a table whose amount
-    column has a name we don't know, for the mapping screen)."""
+def is_header(line, gap, below=None, above=None):
+    """A line with no dates or amounts in it naming a date column and an amount column (or
+    with the amount column's name on the line just `above`, a two-line header's first line),
+    or a date column and two more when the line `below` it starts with a date (a table whose
+    amount column has a name we don't know, for the mapping screen)."""
     cells = [text for text, _, _ in line.cells(gap)]
     if len(cells) < 2 or any(parse_date(cell, None) or parse_amount(cell) for cell in cells):
         return False
     if not any(has_any(cell, DATE_WORDS) for cell in cells):
         return False
-    if any(has_any(cell, AMOUNT_WORDS + PDF_DEBIT_WORDS + PDF_CREDIT_WORDS) for cell in cells):
+    names = list(cells)
+    if above is not None and above.page == line.page and line.top - above.bottom <= line.height:
+        names += [text for text, _, _ in above.cells(gap)]
+    if any(has_any(name, AMOUNT_WORDS + PDF_DEBIT_WORDS + PDF_CREDIT_WORDS) for name in names):
         return True
     return (
         len(cells) >= 3
@@ -247,7 +259,12 @@ def headers(lines, gap):
     return {
         index
         for index, line in enumerate(lines)
-        if is_header(line, gap, lines[index + 1] if index + 1 < len(lines) else None)
+        if is_header(
+            line,
+            gap,
+            below=lines[index + 1] if index + 1 < len(lines) else None,
+            above=lines[index - 1] if index else None,
+        )
     }
 
 
@@ -311,7 +328,10 @@ def find_end(lines, today):
 def parse_date(text, end):
     """The date in `text` (the whole of it), or None. A date with no year gets the year that
     puts it on or before `end`; with `end` None, only dates with a year parse."""
-    text = re.sub(r"(?i)\bsept\b", "Sep", " ".join(text.replace(".", " ").split()))
+    text = " ".join(text.replace(".", " ").split())
+    # "Sep26" (no space between month and day), and "Sept" for Python's "Sep".
+    text = re.sub(r"(?<=[A-Za-z])(?=\d)", " ", text)
+    text = re.sub(r"(?i)\bsept\b", "Sep", text)
     for fmt in FULL_DATE_FORMATS:
         try:
             return datetime.strptime(text, fmt).date()
@@ -332,7 +352,7 @@ def parse_date(text, end):
 
 def parse_amount(text):
     """`text` as a plain signed number ("1,234.56 CR" is "-1234.56"), or None."""
-    match = AMOUNT.match(text.strip())
+    match = AMOUNT.match(text.strip().translate(MINUS_SIGNS))
     if match is None or bool(match["open"]) != bool(match["close"]):
         return None
     number = f"{match['number'].replace(',', '')}.{match['cents']}"
@@ -369,7 +389,7 @@ def read(data, today=None):
     table = Table(labels=None, parser=parser, end=find_end(lines, today))
     header_lines = headers(lines, gap)
     header_pages = {lines[index].page for index in header_lines}
-    columns, previous, previous_line, page = None, None, None, 0
+    columns, previous, previous_line, page, last_dates = None, None, None, 0, None
     for index, line in enumerate(lines):
         if line.page != page:
             page, on_page_header, previous = line.page, False, None
@@ -394,6 +414,15 @@ def read(data, today=None):
         if is_data(texts, table.end):
             previous, previous_starts = normalise(texts, table.end), starts
             previous_line = line
+            dates = [i for i, text in enumerate(texts) if text and parse_date(text, table.end)]
+            if dates:
+                last_dates = {i: previous[i] for i in dates}
+            elif last_dates and starts is not None:
+                # A row with an amount but no date has the date of the row above (CIBC prints
+                # each date once).
+                for i, day in last_dates.items():
+                    if i < len(previous) and not previous[i]:
+                        previous[i] = day
             table.lines.append(previous)
         elif (
             previous is not None

@@ -345,6 +345,126 @@ def test_upload_an_unknown_pdf_asks_for_the_columns(client_alice, chequing):
     assert "Details" in response.json()["mapping_html"]
 
 
+# --- Layouts seen in real statements (masked pdf_layout output), with fake values ---
+
+
+def test_statement_without_space_characters():
+    """BMO: no space characters (only gaps), a two-line header whose amount columns are
+    "Amounts deducted from your account ($)" and "Amounts added to your account ($)", the
+    account's name between the header and the rows, and "Closing totals" at the end."""
+    statement = pdf_bytes(
+        [
+            [(62, "Everyday Banking statement")],
+            [(62, "For the period ending October 31, 2026")],
+            None,
+            [(303, "Amounts deducted"), (402, "Amounts added")],
+            [
+                (62, "Date"),
+                (102, "Description"),
+                (-370, "from your account ($)"),
+                (-458, "to your account ($)"),
+                (-534, "Balance ($)"),
+            ],
+            [(102, "Primary Chequing Account #1234 5678-901")],
+            [(62, "Sep 26"), (102, "Opening balance"), (-534, "2,000.00")],
+            [(62, "Sep 27"), (102, "Debit Card Purchase, PIZZA NOVA"), (-370, "45.67")],
+            [(102, "27SEP2026, TORONTO (CANADA) ON")],
+            [(62, "Oct 1"), (102, "Payroll Deposit, ACME CORP/PAY"), (-458, "1,234.56")],
+            [(62, "Oct 2"), (102, "Closing totals"), (-370, "45.67"), (-458, "1,234.56")],
+        ],
+        no_spaces=True,
+    )
+    table = pdf.read(statement)
+    assert table.labels == [
+        "Date",
+        "Description",
+        "Amounts deducted from your account ($)",
+        "Amounts added to your account ($)",
+        "Balance ($)",
+    ]
+    result = parsers.parse(statement)
+    assert [(r.date, r.description, r.amount) for r in result.rows] == [
+        (
+            date(2026, 9, 27),
+            "Debit Card Purchase, PIZZA NOVA 27SEP2026, TORONTO (CANADA) ON",
+            Decimal("-45.67"),
+        ),
+        (date(2026, 10, 1), "Payroll Deposit, ACME CORP/PAY", Decimal("1234.56")),
+    ]
+    assert result.skipped == 2  # the opening balance and the closing totals
+
+
+def test_dates_with_no_space_between_month_and_day():
+    assert pdf.parse_date("Sep26", date(2026, 10, 31)) == date(2026, 9, 26)
+    assert pdf.parse_date("Oct2", date(2026, 10, 31)) == date(2026, 10, 2)
+
+
+def test_a_row_without_a_date_has_the_date_of_the_row_above():
+    """CIBC prints each date once; the rows under it on the same day have none."""
+    statement = pdf_bytes(
+        bank_statement(
+            [
+                [(DATE, "Sep 1"), (DESCRIPTION, "Opening balance"), (BALANCE, "$2,000.00")],
+                [(DATE, "Sep 15"), (DESCRIPTION, "SERVICE CHARGE"), (OUT, "16.95")],
+                [(DESCRIPTION, "SERVICE CHARGE REBATE"), (IN, "16.95")],
+                [(DESCRIPTION, "Closing balance"), (BALANCE, "$2,000.00")],
+            ],
+            preamble=[[(40, "CIBC Account Statement Sep 1 to Sep 30, 2026")], None],
+        )
+    )
+    result = parsers.parse(statement)
+    assert [(r.date, r.amount) for r in result.rows] == [
+        (date(2026, 9, 15), Decimal("-16.95")),
+        (date(2026, 9, 15), Decimal("16.95")),
+    ]
+
+
+@pytest.mark.parametrize("minus", ["\u2013", "\u2212", "\u2014", "-"])
+def test_minus_signs_other_than_a_hyphen(minus):
+    assert pdf.parse_amount(f"{minus}$12.34") == "-12.34"
+
+
+def test_wealthsimple_activity_with_en_dash_amounts():
+    """Wealthsimple: DATE, POSTED DATE, DESCRIPTION, AMOUNT (CAD), BALANCE (CAD), ISO dates,
+    money out written "–$9.99"."""
+    statement = pdf_bytes(
+        [
+            [(307, "Chequing account statement")],
+            [(24, "Wealthsimple"), (357, "Sep 1 - Sep 30, 2026")],
+            [(24, "Activity")],
+            None,
+            [
+                (25, "DATE"),
+                (86, "POSTED DATE"),
+                (146, "DESCRIPTION"),
+                (-371, "AMOUNT (CAD)"),
+                (-434, "BALANCE (CAD)"),
+            ],
+            [
+                (24, "2026-09-01"),
+                (85, "2026-09-02"),
+                (146, "Interest earned"),
+                (-372, "$1.23"),
+                (-435, "$500.00"),
+            ],
+            [
+                (24, "2026-09-03"),
+                (85, "2026-09-03"),
+                (146, "Pizza Nova"),
+                (-372, "\u2013$45.67"),
+                (-435, "$454.33"),
+            ],
+        ],
+        font_size=6,
+    )
+    result = parsers.parse(statement)
+    assert result.layout.name == "wealthsimple_pdf"
+    assert [(r.description, r.amount) for r in result.rows] == [
+        ("Interest earned", Decimal("1.23")),
+        ("Pizza Nova", Decimal("-45.67")),
+    ]
+
+
 # --- pdf_layout ---
 
 
@@ -370,3 +490,31 @@ def test_pdf_layout_refuses_other_files(tmp_path):
         call_command("pdf_layout", str(path))
     with pytest.raises(CommandError, match="Can't read"):
         call_command("pdf_layout", str(tmp_path / "missing.pdf"))
+
+
+def test_pdf_layout_masks_words_that_are_also_names(tmp_path):
+    statement = pdf_bytes(
+        bank_statement(
+            [[(DATE, "Sep 26"), (DESCRIPTION, "E-TRANSFER FROM JUNE PRICE"), (IN, "50.00")]],
+            preamble=[[(40, "May Cash Price"), (300, "Statement period ending Sep 30, 2026")]],
+        )
+    )
+    path = tmp_path / "statement.pdf"
+    path.write_bytes(statement)
+    out = io.StringIO()
+    call_command("pdf_layout", str(path), stdout=out)
+    output = out.getvalue()
+    for name in ("Price", "PRICE", "Cash", "May", "JUNE"):
+        assert name not in output
+    # A month just before a day is kept, to show how dates are written.
+    assert "Sep 99" in output
+
+
+def test_pdf_layout_writes_utf8_to_a_file(tmp_path, bank_pdf):
+    path, output = tmp_path / "statement.pdf", tmp_path / "layout.txt"
+    path.write_bytes(bank_pdf)
+    out = io.StringIO()
+    call_command("pdf_layout", str(path), "--output", str(output), stdout=out)
+    assert "written to" in out.getvalue()
+    text = output.read_text(encoding="utf-8")
+    assert "Bank: BMO (bmo_pdf)." in text and "PIZZA" not in text
