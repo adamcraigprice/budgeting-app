@@ -89,6 +89,18 @@ def make_budget(owner):
     return Budget.objects.create(user=owner, category=make_category(owner), amount="250.00")
 
 
+def make_income(owner):
+    from apps.planning.models import IncomePeriod
+
+    return IncomePeriod.objects.create(user=owner, label="Owner's job", amount="2000.00")
+
+
+def make_recurring_expense(owner):
+    from apps.planning.models import RecurringExpense
+
+    return RecurringExpense.objects.create(user=owner, label="Owner's rent", amount="795.00")
+
+
 def make_group(owner):
     from apps.imports.models import ImportGroup
 
@@ -219,6 +231,17 @@ PLAID_KEYS_POST = {
 
 ACCOUNT_POST = {"name": "taken", "type": "savings", "currency": "CAD", "last4": "9999"}
 
+INCOME_POST = {
+    "label": "taken",
+    "kind": "salary",
+    "amount": "1",
+    "basis": "net",
+    "frequency": "monthly",
+    "start_date": "2026-10-01",
+}
+
+EXPENSE_POST = {"label": "taken", "amount": "1", "frequency": "monthly", "start_date": "2026-10-01"}
+
 # Owned-data routes, by URL name. Each new view over user data adds a case here.
 CASES: dict[str, Case] = {
     "account_detail": Case(make_account),
@@ -254,6 +277,10 @@ CASES: dict[str, Case] = {
         make_budget, post_data={"amount": "1", "period": "daily", "start_date": "2026-10-01"}
     ),
     "budget_delete": Case(make_budget),
+    "income_update": Case(make_income, post_data=INCOME_POST),
+    "income_delete": Case(make_income),
+    "expense_update": Case(make_recurring_expense, post_data=EXPENSE_POST),
+    "expense_delete": Case(make_recurring_expense),
     "plaid_credentials_replace": Case(make_plaid_credentials, post_data=PLAID_KEYS_POST),
     "plaid_credentials_check": Case(make_plaid_credentials),
     "plaid_credentials_delete": Case(make_plaid_credentials),
@@ -302,6 +329,10 @@ EXEMPT_ROUTES = {
     "column_mapping_list": "lists request.user's mappings only (imports/tests/test_mappings.py)",
     "budget_list": "shows request.user's budgets and spending only (budgets/tests/test_views.py)",
     "budget_create": "creates a budget for one of request.user's categories (test_views.py)",
+    "plan": "plans request.user's income, expenses and budgets only (planning/tests/test_views.py)",
+    "plan_items": "lists request.user's income and expenses only (planning/tests/test_views.py)",
+    "income_create": "creates income for request.user (planning/tests/test_views.py)",
+    "expense_create": "creates an expense for request.user's categories (test_views.py)",
     "plaid_connections": "shows request.user's Plaid keys only (plaid_sync/tests/test_views.py)",
     "plaid_credentials_create": "saves keys for request.user; the URL names an environment only",
     "plaid_sync_stale": "syncs request.user's own items only (plaid_sync/tests/test_sync_views.py)",

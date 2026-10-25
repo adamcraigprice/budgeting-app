@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Delete {{ object.label }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Delete {{ object.label }}?</h1>
+    <p>${{ object.amount|money }} {{ object.get_frequency_display|lower }}. It leaves your plan and cash flow; transactions stay as they are. To stop it from a date instead, edit it and set an end date.</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="danger">Delete</button>
+      <a href="{% url 'plan_items' %}">Cancel</a>
+    </form>
+  </section>
+{% endblock %}

@@ -65,6 +65,7 @@ class TestSidebar:
             "Transactions",
             "Import",
             "Bank connections",
+            "Monthly plan",
             "Budgets",
             "Categories",
             "Labels",

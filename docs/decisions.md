@@ -1175,3 +1175,21 @@ Alternatives: fixed per-provider limits in routing (wrong for paid tiers and dri
 delay between batches (slow when there's room, still 429s when there isn't); dropping the
 separate names model pick (a visible settings change, not needed for the default case);
 Groq's json_schema response format (no fewer tokens, and the local strict check stays anyway).
+
+## 2026-10-25: Income periods, recurring expenses and the monthly plan
+Decision: Income periods and recurring expenses are CAD amounts per payment with a frequency
+(once, weekly, every 2 weeks, twice a month, monthly, yearly), a first-payment start date and an
+optional included end date; labels and merchants are encrypted. A month counts the actual
+payment dates in it rather than a monthly average. Twice a month pays on the start day and 15
+days from it. Planned spending is recurring expenses plus each top-level budget minus the
+recurring expenses in its category or subcategories (never below 0), so rent entered as both a
+recurring expense and a budget isn't counted twice. Gross income counts as entered, with a note,
+until net pay estimates exist. The plan page shows planned amounts and links to Budgets for
+actual spending. Items are deleted or ended with an end date; there's no archive. The Term FK
+waits for term mode.
+Why: Matches budgets (CAD only, Decimal, Python) and the dated-period model in architecture.md.
+Real payment dates show the 3-paycheque months a biweekly job really has. Product calls made
+during /build with auto-continue on; change any of them if you'd like it differently.
+Alternatives: monthly-equivalent amounts (hides 3-paycheque months); USD income (no need yet);
+budgets added on top of recurring (double counts); actual spending on the plan page (Budgets
+already shows it).

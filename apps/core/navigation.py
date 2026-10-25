@@ -43,6 +43,7 @@ NAV = (
     Group(
         "Planning",
         (
+            Item("Monthly plan", "plan", section="/planning/"),
             Item("Budgets", "budget_list"),
             Item("Categories", "category_list"),
             Item("Labels", "label_list"),
