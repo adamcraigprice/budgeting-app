@@ -654,3 +654,14 @@ apps/imports/tests/ (pdfs.py, test_pdf.py), docs/architecture.md
 Next: Re-run `pdf_layout` on the three statements to confirm, and on a BMO Mastercard and a
 CIBC Visa statement when you have them. Then Milestone 4 task 1.
 
+## 2026-10-25: PDF reader confirmed on real chequing statements
+Changed: Re-ran `pdf_layout` on your BMO, CIBC and Wealthsimple chequing statements after the
+tuning: BMO finds its two-line header and reads 19 transactions (opening balance and closing
+totals skipped, a wrapped description joined), CIBC reads both transactions including the
+same-day row, Wealthsimple reads all 23 with en dash amounts as money out. Masking held: no
+names came through. Credit card statements are assumed to match chequing (your call), logged
+in decisions.md. Docs only, no code change.
+Files: docs/architecture.md, docs/decisions.md, docs/progress.md
+Next: Milestone 4 task 1 (income periods and dated recurring expenses). Check a credit card
+statement with `pdf_layout --output` whenever you want to.
+
