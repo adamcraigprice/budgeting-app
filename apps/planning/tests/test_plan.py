@@ -29,6 +29,23 @@ def test_gross_income_is_counted_and_reported(alice):
     IncomePeriod.objects.create(user=alice, label="Side", amount="200", basis="net")
     plan = Planner(alice).month(date.today())
     assert (plan.gross_income, plan.net_income) == (Decimal("10000"), Decimal("200"))
+    assert Decimal("0") < plan.gross_income_net < Decimal("10000")
+    assert plan.total_income == plan.gross_income_net + Decimal("200")
+
+
+def test_gross_income_is_taxed_on_what_the_year_pays(alice):
+    """A Sep-Dec co-op at $5,000 is $20,000 for 2026, not $60,000 annualized."""
+    IncomePeriod.objects.create(
+        user=alice,
+        label="Co-op",
+        amount="5000",
+        basis="gross",
+        start_date="2026-09-01",
+        end_date="2026-12-31",
+    )
+    plan = Planner(alice).month(date(2026, 10, 1))
+    assert plan.income[0].net == Decimal("4647.19")  # 5,000 x 18,588.75 / 20,000
+    assert plan.total_income == Decimal("4647.19")
 
 
 def test_ended_and_future_items_are_left_out(alice):

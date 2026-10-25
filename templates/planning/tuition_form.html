@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}{% if object %}Edit {{ object.label|lower }}{% else %}Add tuition{% endif %} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'net_pay' %}">← Net pay estimate</a></p>
+      <h1>{% if object %}Edit {{ object.label|lower }}{% else %}Add tuition{% endif %}</h1>
+      <p class="muted">Tuition lowers your estimated federal tax. What you can't use in a year carries forward.</p>
+    </div>
+    {% if object %}<div class="actions"><a class="button" href="{% url 'tuition_delete' object.pk %}">Delete</a></div>{% endif %}
+  </header>
+  <form method="post" class="card">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% url 'net_pay' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

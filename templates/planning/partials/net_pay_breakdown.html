@@ -1,0 +1,17 @@
+{% load money %}
+<div class="table-scroll">
+  <table class="breakdown">
+    <tbody>
+      <tr><th scope="row">Gross pay</th><td class="num">${{ e.gross|money }}</td></tr>
+      <tr><th scope="row">CPP</th><td class="num">−${{ e.cpp|money }}</td></tr>
+      {% if e.cpp2 %}<tr><th scope="row">CPP2 <small>(second earnings ceiling)</small></th><td class="num">−${{ e.cpp2|money }}</td></tr>{% endif %}
+      <tr><th scope="row">EI</th><td class="num">−${{ e.ei|money }}</td></tr>
+      <tr><th scope="row">Federal tax{% if e.tuition_used %} <small>(after ${{ e.tuition_used|money }} of tuition)</small>{% endif %}</th><td class="num">−${{ e.federal_tax|money }}</td></tr>
+      <tr><th scope="row">Ontario tax</th><td class="num">−${{ e.ontario_tax|money }}</td></tr>
+      <tr><th scope="row">Ontario Health Premium</th><td class="num">−${{ e.health_premium|money }}</td></tr>
+    </tbody>
+    <tfoot>
+      <tr><th scope="row">Estimated net pay <small>({{ e.average_rate }}% deducted)</small></th><td class="num">${{ e.net|money }}</td></tr>
+    </tfoot>
+  </table>
+</div>

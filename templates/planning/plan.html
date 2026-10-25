@@ -11,6 +11,7 @@
     </div>
     <div class="actions">
       <a class="button" href="{% url 'plan_items' %}">All income and expenses</a>
+      <a class="button" href="{% url 'net_pay' %}">Net pay estimate</a>
       <a class="button primary" href="{% url 'income_create' %}">Add income</a>
       <a class="button primary" href="{% url 'expense_create' %}">Add a recurring expense</a>
     </div>
@@ -37,7 +38,7 @@
       <div class="stat"><dt>{% if plan.left_over < 0 %}Short by{% else %}Left over{% endif %}</dt><dd{% if plan.left_over < 0 %} class="over"{% endif %}>${{ plan.left_over|money|cut:"-" }}</dd></div>
     </dl>
     {% if plan.gross_income %}
-      <p class="note">${{ plan.gross_income|money }} of this month's income is before tax and counted as is until net pay estimates are added.</p>
+      <p class="note">${{ plan.gross_income|money }} of this month's income is before tax, counted as an estimated ${{ plan.gross_income_net|money }} after tax, CPP and EI. <a href="{% url 'net_pay' %}?year={{ span.start.year }}">See the net pay estimate</a></p>
     {% endif %}
 
     <h3>Income</h3>
@@ -50,7 +51,7 @@
               <tr>
                 <td>{{ line.item.label }} <small>{{ line.item.get_kind_display }}{% if line.item.basis == "gross" %}, gross{% endif %}</small></td>
                 <td>${{ line.item.amount|money }} {{ line.item.get_frequency_display|lower }}{% if line.payments > 1 %} <small>({{ line.payments }} payments)</small>{% endif %}</td>
-                <td class="num">${{ line.total|money }}</td>
+                <td class="num">{% if line.item.basis == "gross" %}${{ line.net|money }} <small>est. after tax, from ${{ line.total|money }}</small>{% else %}${{ line.total|money }}{% endif %}</td>
                 <td class="row-actions"><a href="{% url 'income_update' line.item.pk %}">Edit</a></td>
               </tr>
             {% endfor %}

@@ -1,9 +1,9 @@
-"""Writes to income periods and recurring expenses. Every function takes an Actor and audits
-through core."""
+"""Writes to income periods, recurring expenses and tuition years. Every function takes an
+Actor and audits through core."""
 
 from apps.core import services
 
-from .models import IncomePeriod, RecurringExpense
+from .models import IncomePeriod, RecurringExpense, TuitionYear
 
 
 def create_income(actor, **fields):
@@ -28,3 +28,15 @@ def update_expense(actor, expense, **fields):
 
 def delete_expense(actor, expense):
     services.delete(actor, expense)
+
+
+def create_tuition(actor, **fields):
+    return services.create(actor, TuitionYear, **fields)
+
+
+def update_tuition(actor, row, **fields):
+    return services.update(actor, row, **fields)
+
+
+def delete_tuition(actor, row):
+    services.delete(actor, row)

@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.urls import reverse
 from django.utils import timezone
@@ -126,3 +126,37 @@ class RecurringExpense(DatedAmount):
 
     def get_absolute_url(self):
         return reverse("expense_update", kwargs={"pk": self.pk})
+
+
+class TuitionYear(OwnedModel):
+    """Eligible tuition for a calendar year (box 23 of the T2202) for the federal tuition credit
+    in the net pay estimate. `carried_forward` overrides the unused amount the estimate carries
+    in from earlier years, from the notice of assessment."""
+
+    year = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(2000), MaxValueValidator(2100)]
+    )
+    tuition = money_field(default=Decimal("0.00"), validators=[MinValueValidator(Decimal("0"))])
+    carried_forward = money_field(
+        null=True, blank=True, validators=[MinValueValidator(Decimal("0"))]
+    )
+
+    class Meta:
+        ordering = ["year"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "year"],
+                name="one_tuition_row_per_year",
+                violation_error_message="You already have tuition for this year.",
+            )
+        ]
+
+    def __str__(self):
+        return f"Tuition {self.year}"
+
+    @property
+    def label(self):
+        return str(self)
+
+    def get_absolute_url(self):
+        return reverse("tuition_update", kwargs={"pk": self.pk})
