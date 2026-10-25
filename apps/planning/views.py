@@ -13,8 +13,9 @@ from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 
 from . import services
-from .forms import IncomePeriodForm, RecurringExpenseForm
-from .models import IncomePeriod, RecurringExpense
+from .forms import IncomePeriodForm, NetPayTryForm, RecurringExpenseForm, TuitionYearForm
+from .models import IncomePeriod, RecurringExpense, TuitionYear
+from .netpay import NetPay, estimate
 from .plan import Planner
 
 
@@ -63,10 +64,47 @@ class PlanItems(TemplateView):
         return context
 
 
+class NetPayEstimate(TemplateView):
+    """`?year=YYYY` (this year by default): the year's gross income periods after estimated
+    tax, CPP and EI, tuition years, and `?gross=` to try any amount for that year."""
+
+    template_name = "planning/net_pay.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        this_year = timezone.localdate().year
+        try:
+            year = int(self.request.GET.get("year", this_year))
+        except ValueError:
+            year = this_year
+        year = min(max(year, 2000), 2100)
+        net_pay = NetPay(self.request.user)
+        form = NetPayTryForm(self.request.GET or None)
+        trial = None
+        if form.is_bound and form.is_valid() and form.cleaned_data["gross"] is not None:
+            trial = estimate(form.cleaned_data["gross"], year)
+        url = reverse("net_pay")
+        context.update(
+            year=year,
+            estimate=net_pay.year(year),
+            gross_items=[
+                i for i in net_pay.incomes if i.total_between(date(year, 1, 1), date(year, 12, 31))
+            ],
+            tuition_years=list(TuitionYear.objects.for_user(self.request.user)),
+            form=form,
+            trial=trial,
+            previous_url=f"{url}?year={year - 1}",
+            next_url=f"{url}?year={year + 1}",
+            current_url=None if year == this_year else url,
+        )
+        return context
+
+
 class ItemFormMixin:
     """Create and edit views for one planning model; subclasses set `noun` and the services."""
 
     template_name = "planning/item_form.html"
+    success_url_name = "plan_items"
 
     def get_context_data(self, **kwargs):
         return {**super().get_context_data(**kwargs), "noun": self.noun}
@@ -78,7 +116,7 @@ class ItemFormMixin:
             form.add_error(None, error)
             return self.form_invalid(form)
         messages.success(self.request, f"Saved {item.label}.")
-        return redirect("plan_items")
+        return redirect(self.success_url_name)
 
 
 class CreateMixin(ItemFormMixin):
@@ -97,6 +135,7 @@ class UpdateMixin(OwnedObjectMixin, ItemFormMixin):
 
 class DeleteMixin(OwnedObjectMixin):
     template_name = "planning/item_confirm_delete.html"
+    success_url_name = "plan_items"
 
     def get_form_class(self):
         return forms.Form  # the confirm button only, not the model form
@@ -107,7 +146,7 @@ class DeleteMixin(OwnedObjectMixin):
     def form_valid(self, form):
         self.delete_item(Actor.for_user(self.request.user), self.object)
         messages.success(self.request, f"Deleted {self.object.label}.")
-        return redirect("plan_items")
+        return redirect(self.success_url_name)
 
 
 class IncomeViews:
@@ -126,6 +165,16 @@ class ExpenseViews:
     create_item = staticmethod(services.create_expense)
     update_item = staticmethod(services.update_expense)
     delete_item = staticmethod(services.delete_expense)
+
+
+class TuitionViews:
+    model = TuitionYear
+    form_class = TuitionYearForm
+    noun = "tuition"
+    success_url_name = "net_pay"
+    create_item = staticmethod(services.create_tuition)
+    update_item = staticmethod(services.update_tuition)
+    delete_item = staticmethod(services.delete_tuition)
 
 
 class IncomeCreate(IncomeViews, CreateMixin, FormView):
@@ -150,3 +199,18 @@ class ExpenseUpdate(ExpenseViews, UpdateMixin, UpdateView):
 
 class ExpenseDelete(ExpenseViews, DeleteMixin, DeleteView):
     pass
+
+
+class TuitionCreate(TuitionViews, CreateMixin, FormView):
+    template_name = "planning/tuition_form.html"
+
+    def get_initial(self):
+        return {"year": timezone.localdate().year}
+
+
+class TuitionUpdate(TuitionViews, UpdateMixin, UpdateView):
+    template_name = "planning/tuition_form.html"
+
+
+class TuitionDelete(TuitionViews, DeleteMixin, DeleteView):
+    template_name = "planning/tuition_confirm_delete.html"

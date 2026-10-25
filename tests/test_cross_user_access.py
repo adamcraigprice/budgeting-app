@@ -95,6 +95,12 @@ def make_income(owner):
     return IncomePeriod.objects.create(user=owner, label="Owner's job", amount="2000.00")
 
 
+def make_tuition(owner):
+    from apps.planning.models import TuitionYear
+
+    return TuitionYear.objects.create(user=owner, year=2026, tuition="6000.00")
+
+
 def make_recurring_expense(owner):
     from apps.planning.models import RecurringExpense
 
@@ -281,6 +287,8 @@ CASES: dict[str, Case] = {
     "income_delete": Case(make_income),
     "expense_update": Case(make_recurring_expense, post_data=EXPENSE_POST),
     "expense_delete": Case(make_recurring_expense),
+    "tuition_update": Case(make_tuition, post_data={"year": "2027", "tuition": "1"}),
+    "tuition_delete": Case(make_tuition),
     "plaid_credentials_replace": Case(make_plaid_credentials, post_data=PLAID_KEYS_POST),
     "plaid_credentials_check": Case(make_plaid_credentials),
     "plaid_credentials_delete": Case(make_plaid_credentials),
@@ -333,6 +341,8 @@ EXEMPT_ROUTES = {
     "plan_items": "lists request.user's income and expenses only (planning/tests/test_views.py)",
     "income_create": "creates income for request.user (planning/tests/test_views.py)",
     "expense_create": "creates an expense for request.user's categories (test_views.py)",
+    "net_pay": "estimates request.user's income and tuition only (planning/tests/test_views.py)",
+    "tuition_create": "creates tuition for request.user (planning/tests/test_views.py)",
     "plaid_connections": "shows request.user's Plaid keys only (plaid_sync/tests/test_views.py)",
     "plaid_credentials_create": "saves keys for request.user; the URL names an environment only",
     "plaid_sync_stale": "syncs request.user's own items only (plaid_sync/tests/test_sync_views.py)",

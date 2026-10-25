@@ -4,6 +4,10 @@ from . import views
 
 urlpatterns = [
     path("", views.MonthlyPlan.as_view(), name="plan"),
+    path("net-pay/", views.NetPayEstimate.as_view(), name="net_pay"),
+    path("tuition/new/", views.TuitionCreate.as_view(), name="tuition_create"),
+    path("tuition/<uuid:pk>/edit/", views.TuitionUpdate.as_view(), name="tuition_update"),
+    path("tuition/<uuid:pk>/delete/", views.TuitionDelete.as_view(), name="tuition_delete"),
     path("items/", views.PlanItems.as_view(), name="plan_items"),
     path("income/new/", views.IncomeCreate.as_view(), name="income_create"),
     path("income/<uuid:pk>/edit/", views.IncomeUpdate.as_view(), name="income_update"),

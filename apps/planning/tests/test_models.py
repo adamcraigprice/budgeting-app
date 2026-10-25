@@ -48,3 +48,23 @@ def test_deleting_a_category_keeps_the_expense(alice):
     rent.delete()
     expense.refresh_from_db()
     assert expense.category is None
+
+
+def test_one_tuition_row_per_year(alice, bob):
+    from apps.planning.models import TuitionYear
+
+    TuitionYear.objects.create(user=alice, year=2026, tuition="100")
+    TuitionYear(user=bob, year=2026, tuition="100").full_clean()  # another user's is fine
+    with pytest.raises(ValidationError) as error:
+        TuitionYear(user=alice, year=2026, tuition="5").full_clean()
+    assert "already have tuition for this year" in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "fields", [{"year": 1999}, {"year": 2101}, {"tuition": "-1"}, {"carried_forward": "-1"}]
+)
+def test_tuition_values_are_checked(alice, fields):
+    from apps.planning.models import TuitionYear
+
+    with pytest.raises(ValidationError):
+        TuitionYear(user=alice, **{"year": 2026, "tuition": "1", **fields}).full_clean()
