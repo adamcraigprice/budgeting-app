@@ -793,3 +793,22 @@ the DEBUG dev user, turn AI on, run a real chat, proposal or suggestions turn (o
 LLMCallLog and report. Six AI tasks had each done this by hand.
 Files: .claude/skills/live-ai-check/SKILL.md, docs/architecture.md
 Next: Runway calculator (Milestone 4 task 6).
+
+## 2026-10-25: Runway calculator
+Changed: `planning/runway.py`: liquid savings (cash accounts less credit cards owed, valued
+today; TFSA and non-registered as a second figure, FHSA/RRSP never), average spending over the
+last 3/6/12 full months the transactions cover, and a 60-month projection from tomorrow with
+planned income periods (gross after net pay) less that average; run-out day and months to one
+decimal, with planned income, with none and counting investments. Runway page at
+/planning/runway/ (Planning sidebar; the sidebar now marks only the longest match) and a
+read-only `get_runway` chat tool (`prompt_data.runway`, totals only, in the leak tests). Key
+choices logged in decisions.md (recurring expenses not added on top of trailing spending).
+2090 tests pass, ruff clean, preflight OK. Browser check clean (desktop light, mobile dark, no
+CSP or page errors, no page overflow). Live Groq GPT-OSS 120B: "how long will my savings last"
+first quoted only the no-income figure; with the headline as the tool result's first key and a
+prompt rule it now leads with the planned-income runway (28.6 months, then 6.9 with no income),
+~3,500 tokens in per call, nothing unverified.
+Files: apps/planning/ (runway.py, views, urls, tests/test_runway.py), templates/planning/
+runway.html, apps/ai/ (chat, prompt_data, tests/test_chat.py), apps/core/navigation.py (+ test),
+static/css/app.css, tests/leak/test_leaks.py, tests/test_cross_user_access.py, docs/
+Next: Optional term mode (Milestone 4 task 7).

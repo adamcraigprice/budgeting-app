@@ -66,6 +66,7 @@ class TestSidebar:
             "Import",
             "Bank connections",
             "Monthly plan",
+            "Runway",
             "Budgets",
             "Categories",
             "Labels",
@@ -86,6 +87,9 @@ class TestSidebar:
             ("budget_create", "Budgets", "true"),
             ("category_list", "Categories", "page"),
             ("label_list", "Labels", "page"),
+            ("plan", "Monthly plan", "page"),
+            ("net_pay", "Monthly plan", "true"),
+            ("runway", "Runway", "page"),
         ],
     )
     def test_section_is_marked(self, signed_in, url_name, label, state):

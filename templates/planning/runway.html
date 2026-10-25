@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Runway · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Runway</h1>
+      <p class="muted">How long your savings last at your current spending, with the income you've planned. In CAD.</p>
+    </div>
+    <div class="actions">
+      <a class="button" href="{% url 'plan' %}">Monthly plan</a>
+      <a class="button" href="{% url 'net_worth' %}">Net worth</a>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <nav class="segmented" aria-label="Average spending over">
+      {% for value, label, url in choices %}
+        {% if value == runway.spending.asked %}<strong aria-current="page">{{ label }}</strong>{% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}
+      {% endfor %}
+    </nav>
+  </div>
+
+  {% if not runway.funds.has_accounts %}
+    <div class="empty">
+      <p>Add your chequing and savings accounts (with a balance) to see how long your savings last.</p>
+      <a class="button primary" href="{% url 'account_list' %}">Accounts</a>
+    </div>
+  {% elif not runway.ready %}
+    <div class="empty">
+      <p>Runway needs at least one full month of transactions to know what you usually spend. Import a statement or connect your bank.</p>
+      <a class="button primary" href="{% url 'import_list' %}">Import</a>
+    </div>
+  {% else %}
+    {% with out=runway.with_income %}
+      <dl class="stats">
+        <div class="stat">
+          <dt>Your savings last</dt>
+          <dd{% if not out.lasts and out.months < 3 %} class="over"{% endif %}>{% if out.lasts %}Over {{ runway.horizon_months }} months{% else %}{{ out.months }} months{% endif %}</dd>
+          <dd class="stat-note">{% if out.lasts %}at your current spending{% else %}until about {{ out.runs_out|date:"j M Y" }}{% endif %}</dd>
+        </div>
+        <div class="stat">
+          <dt>With no income at all</dt>
+          <dd>{% if runway.no_income.lasts %}Over {{ runway.horizon_months }} months{% else %}{{ runway.no_income.months }} months{% endif %}</dd>
+          {% if runway.no_income.runs_out %}<dd class="stat-note">until about {{ runway.no_income.runs_out|date:"j M Y" }}</dd>{% endif %}
+        </div>
+        {% if runway.with_investments %}
+          <div class="stat">
+            <dt>Counting TFSA and non-registered investments</dt>
+            <dd>{% if runway.with_investments.lasts %}Over {{ runway.horizon_months }} months{% else %}{{ runway.with_investments.months }} months{% endif %}</dd>
+            {% if runway.with_investments.runs_out %}<dd class="stat-note">until about {{ runway.with_investments.runs_out|date:"j M Y" }}</dd>{% endif %}
+          </div>
+        {% endif %}
+      </dl>
+      {% if out.start <= 0 %}
+        <p class="note">Your credit card balances are more than your cash, so there's nothing to run down.</p>
+      {% elif runway.income_covers_spending %}
+        <p class="note">Your planned income covers your average spending every month, so your savings don't run down.</p>
+      {% endif %}
+    {% endwith %}
+
+    <h2>What it starts from</h2>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Account</th><th>Balance as of</th><th class="num">CAD</th></tr></thead>
+        <tbody>
+          {% for line in runway.funds.cash %}
+            <tr><td>{{ line.account.name }} <small>{{ line.account.get_type_display }}</small></td><td>{{ line.balance_date|date:"j M Y" }}</td><td class="num">${{ line.cad|money }}</td></tr>
+          {% endfor %}
+          {% for line in runway.funds.cards %}
+            <tr><td>{{ line.account.name }} <small>owed</small></td><td>{{ line.balance_date|date:"j M Y" }}</td><td class="num">−${{ line.cad|money }}</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr><th scope="row" colspan="2">Liquid savings</th><td class="num">{% if runway.funds.liquid < 0 %}−${{ runway.funds.liquid|money|slice:"1:" }}{% else %}${{ runway.funds.liquid|money }}{% endif %}</td></tr></tfoot>
+      </table>
+    </div>
+    {% if runway.funds.investments %}
+      <p class="note">Not counted as liquid: ${{ runway.funds.investments_total|money }} in TFSA and non-registered investments. FHSA and RRSP accounts never count, since withdrawals are taxed or restricted.</p>
+    {% endif %}
+    {% if runway.funds.no_balance or runway.funds.unconverted %}
+      <p class="note">{% if runway.funds.no_balance %}{{ runway.funds.no_balance }} account{{ runway.funds.no_balance|pluralize }} {{ runway.funds.no_balance|pluralize:"has,have" }} no balance yet. {% endif %}{% if runway.funds.unconverted %}{{ runway.funds.unconverted }} USD balance{{ runway.funds.unconverted|pluralize }} {{ runway.funds.unconverted|pluralize:"has,have" }} no exchange rate yet. {% endif %}They're left out.</p>
+    {% endif %}
+
+    <h2>Current spending</h2>
+    <p>${{ runway.spending.average|money }} a month on average{% if runway.spending.spans|length < runway.spending.asked %}, over the {{ runway.spending.spans|length }} full month{{ runway.spending.spans|length|pluralize }} your transactions cover{% endif %}.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Month</th><th class="num">Spent</th></tr></thead>
+        <tbody>
+          {% for span, amount in runway.spending.rows %}
+            <tr><td>{{ span.label }}</td><td class="num">{% if amount < 0 %}−${{ amount|money|slice:"1:" }}{% else %}${{ amount|money }}{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if runway.spending.unconverted %}
+      <p class="note">{{ runway.spending.unconverted }} USD transaction{{ runway.spending.unconverted|pluralize }} {{ runway.spending.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ runway.spending.unconverted|pluralize:"is,are" }} left out.</p>
+    {% endif %}
+
+    <h2>Month by month</h2>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Month</th><th class="num">Planned income</th><th class="num">Spending</th><th class="num">Savings at month end</th></tr></thead>
+        <tbody>
+          {% for month in runway.table %}
+            <tr>
+              <td>{{ month.segment.span.label }}{% if month.segment.first != month.segment.span.start %} <small>from {{ month.segment.first|date:"j M" }}</small>{% endif %}</td>
+              <td class="num">${{ month.segment.income|money }}</td>
+              <td class="num">${{ month.segment.spending|money }}</td>
+              <td class="num{% if month.balance < 0 %} over{% endif %}">{% if month.balance < 0 %}−${{ month.balance|money|slice:"1:" }}{% else %}${{ month.balance|money }}{% endif %}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4" class="muted">Nothing to project.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Planned income comes from your <a href="{% url 'plan_items' %}">income periods</a>, with pay entered before tax counted after its estimated tax, CPP and EI. Recurring expenses and budgets aren't added on top: your recent spending already includes what you pay now. Within a month, savings are counted as falling evenly. This is an estimate.</p>
+  {% endif %}
+{% endblock %}
