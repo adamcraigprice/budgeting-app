@@ -8,7 +8,9 @@ from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
 
-def pdf_bytes(*pages, font_size=9, line_gap=14, password=None):
+def pdf_bytes(*pages, font_size=9, line_gap=14, password=None, no_spaces=False):
+    """`no_spaces` draws each word on its own with a space's width between, and no space
+    characters, the way BMO's statements are made."""
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=letter, encrypt=password)
     width, height = letter
@@ -20,7 +22,12 @@ def pdf_bytes(*pages, font_size=9, line_gap=14, password=None):
                 for x, text in line:
                     if x < 0:
                         # A negative x right-aligns the text at -x, like a statement's amounts.
-                        pdf.drawRightString(-x, y, text)
+                        x = -x - pdf.stringWidth(text, "Helvetica", font_size)
+                    if no_spaces:
+                        space = pdf.stringWidth(" ", "Helvetica", font_size)
+                        for word in text.split(" "):
+                            pdf.drawString(x, y, word)
+                            x += pdf.stringWidth(word, "Helvetica", font_size) + space
                     else:
                         pdf.drawString(x, y, text)
             y -= line_gap

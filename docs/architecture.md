@@ -646,28 +646,35 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   PDF statements (`parsers/pdf.py`, pdfplumber on the bytes in memory, at most 60 pages):
   `parsers.parse` and `preview_of` sniff `%PDF-` and turn the file into lines of cells first
   (`pdf.read` gives a `Table`), so detection, mappings, the row cap and the skipped count work
-  as for a CSV. The reader is generic, since no bank publishes its layout: words are grouped
-  into lines (tops within 3pt) and lines into cells (gaps over 1.6 median character widths).
-  A header is a line without dates or amounts that names a date column and an amount,
-  withdrawal or deposit column (or a date column and two more, with a dated line under it);
-  a two-line header's top words join the labels under them. On each page everything above
+  as for a CSV. The reader is generic, since no bank publishes its layout: letters more than
+  0.15 of the font size apart are separate words (BMO's PDFs have no space characters), words
+  are grouped into lines (tops within 3pt) and lines into cells (gaps over 1.6 median
+  character widths). A header is a line without dates or amounts that names a date column and
+  an amount, withdrawal/deducted or deposit/added column, itself or on the line just above (or
+  a date column and two more, with a dated line under it); a two-line header's top words join
+  the labels under them. On each page everything above
   the header is dropped; a page without one reuses the last columns; with no header anywhere
   only lines starting with a date are kept, split by gaps. Each line's cells go to the column
   they overlap most, else the nearest. A line with one cell that starts where the line
   above's cell in that column did, just under it, continues that description; footers start
-  elsewhere. Dates become ISO (a missing year is the one that puts it on or before the
+  elsewhere. A row with an amount but no date takes the date of the row above (CIBC prints
+  each date once). Dates ("Sep 26", "Sep26", ISO) become ISO (a missing year is the one that puts it on or before the
   latest full date on page 1, at most a year ahead, else today) and amounts plain signed
-  numbers ("12.00 CR", "12.00-", "(12.00)" are negative). `layout_for(table, debt)` builds a
+  numbers ("12.00 CR", "12.00-", "(12.00)", "–$12.00" with an en dash or minus sign are
+  negative). `layout_for(table, debt)` builds a
   `PDFLayout` (a `MappedLayout` with a name and bank, skipping "Opening balance"/"Total"-style
-  rows) from the labels: the transaction date over the posting date, a description column,
+  and "Closing totals"-style rows) from the labels: the transaction date over the posting date, a description column,
   then one amount column (sign flipped for debt accounts, where purchases print positive) or
   money out/in columns; balance columns are never read. No layout means the mapping screen,
   matched next time by the header's blind index. The bank (`bmo_pdf`, `cibc_pdf`,
   `wealthsimple_pdf`, else `pdf_statement`) comes from page 1's text; `parsers.bank_for`
   gives a parser value's bank. Unreadable, password-protected, text-less (scanned) and
   too-long PDFs are plain errors. `manage.py pdf_layout <file>` prints a statement's lines
-  with positions and every digit and letter masked except table words (`KEPT_WORDS`), plus
-  what the reader made of it, so real layouts can be checked without seeing their contents.
+  with positions and every digit and letter masked except table words (`KEPT_WORDS`, none of
+  them common names) and month names just before a day, plus what the reader made of it, so
+  real layouts can be checked without seeing their contents; `--output <file>` writes it as
+  UTF-8 (Windows PowerShell's `>` re-encodes it). Checked so far against real BMO, CIBC and
+  Wealthsimple chequing statements; BMO Mastercard and CIBC Visa layouts are still unseen.
   Test PDFs are drawn by reportlab (dev only) in `apps/imports/tests/pdfs.py`.
 - **Plaid:** `apps/plaid_sync/client.py` is the only module that imports plaid-python, and every
   call takes the owner's own keys (`validate(environment, client_id, secret)`,
