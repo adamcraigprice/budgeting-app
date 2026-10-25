@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Monthly plan · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Monthly plan</h1>
+      <p class="muted">Planned income and spending, in CAD.</p>
+    </div>
+    <div class="actions">
+      <a class="button" href="{% url 'plan_items' %}">All income and expenses</a>
+      <a class="button primary" href="{% url 'income_create' %}">Add income</a>
+      <a class="button primary" href="{% url 'expense_create' %}">Add a recurring expense</a>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <h2>{{ span.label }}{% if span.relative_name %} <small>({{ span.relative_name }})</small>{% endif %}</h2>
+    <p class="pager">
+      <a class="button small" href="{{ previous_url }}" rel="prev">Previous</a>
+      {% if current_url %}<a class="button small" href="{{ current_url }}">Back to this month</a>{% endif %}
+      <a class="button small" href="{{ next_url }}" rel="next">Next</a>
+    </p>
+  </div>
+
+  {% if not has_items and not plan.budgets %}
+    <div class="empty">
+      <p>Nothing planned yet. Add your income and regular costs like rent to see what's left each month.</p>
+      <a class="button primary" href="{% url 'income_create' %}">Add income</a>
+    </div>
+  {% else %}
+    <dl class="stats">
+      <div class="stat"><dt>Income</dt><dd>${{ plan.total_income|money }}</dd></div>
+      <div class="stat"><dt>Planned spending</dt><dd>${{ plan.total_spending|money }}</dd></div>
+      <div class="stat"><dt>{% if plan.left_over < 0 %}Short by{% else %}Left over{% endif %}</dt><dd{% if plan.left_over < 0 %} class="over"{% endif %}>${{ plan.left_over|money|cut:"-" }}</dd></div>
+    </dl>
+    {% if plan.gross_income %}
+      <p class="note">${{ plan.gross_income|money }} of this month's income is before tax and counted as is until net pay estimates are added.</p>
+    {% endif %}
+
+    <h3>Income</h3>
+    {% if plan.income %}
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Source</th><th>Paid</th><th class="num">This month</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>
+            {% for line in plan.income %}
+              <tr>
+                <td>{{ line.item.label }} <small>{{ line.item.get_kind_display }}{% if line.item.basis == "gross" %}, gross{% endif %}</small></td>
+                <td>${{ line.item.amount|money }} {{ line.item.get_frequency_display|lower }}{% if line.payments > 1 %} <small>({{ line.payments }} payments)</small>{% endif %}</td>
+                <td class="num">${{ line.total|money }}</td>
+                <td class="row-actions"><a href="{% url 'income_update' line.item.pk %}">Edit</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No income planned this month.</p>
+    {% endif %}
+
+    <h3>Recurring expenses</h3>
+    {% if plan.expenses %}
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Expense</th><th>Paid</th><th class="num">This month</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>
+            {% for line in plan.expenses %}
+              <tr>
+                <td>{{ line.item.label }}{% if line.item.category %} <small>{{ line.item.category }}</small>{% endif %}{% if line.item.is_subscription %} <small>subscription</small>{% endif %}</td>
+                <td>${{ line.item.amount|money }} {{ line.item.get_frequency_display|lower }}{% if line.payments > 1 %} <small>({{ line.payments }} payments)</small>{% endif %}</td>
+                <td class="num">${{ line.total|money }}</td>
+                <td class="row-actions"><a href="{% url 'expense_update' line.item.pk %}">Edit</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No recurring expenses this month.</p>
+    {% endif %}
+
+    <h3>Budgets</h3>
+    {% if plan.budgets %}
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Category</th><th class="num">Budget</th><th class="num">Already in recurring</th><th class="num">Planned on top</th></tr></thead>
+          <tbody>
+            {% for line in plan.budgets %}
+              <tr>
+                <td><a href="{% url 'budget_update' line.budget.pk %}">{{ line.budget.category }}</a></td>
+                <td class="num">${{ line.amount|money }}</td>
+                <td class="num">{% if line.covered %}${{ line.covered|money }}{% else %}–{% endif %}</td>
+                <td class="num">${{ line.extra|money }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="muted"><a href="{{ budgets_url }}">See spending against these budgets</a></p>
+    {% else %}
+      <p class="muted">No budgets this month. <a href="{% url 'budget_create' %}">Add a budget</a></p>
+    {% endif %}
+
+    <h2>Projected cash flow</h2>
+    <p class="muted">Twelve months from {{ span.label }}, if everything goes to plan.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Planned spending</th><th class="num">Left over</th><th class="num">Running total</th></tr></thead>
+        <tbody>
+          {% for month in cash_flow %}
+            <tr>
+              <td><a href="{% url 'plan' %}?month={{ month.plan.span.start|date:'Y-m' }}">{{ month.plan.span.label }}</a></td>
+              <td class="num">${{ month.plan.total_income|money }}</td>
+              <td class="num">${{ month.plan.total_spending|money }}</td>
+              <td class="num{% if month.plan.left_over < 0 %} over{% endif %}">{% if month.plan.left_over < 0 %}−{% endif %}${{ month.plan.left_over|money|cut:"-" }}</td>
+              <td class="num{% if month.running_total < 0 %} over{% endif %}">{% if month.running_total < 0 %}−{% endif %}${{ month.running_total|money|cut:"-" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}
