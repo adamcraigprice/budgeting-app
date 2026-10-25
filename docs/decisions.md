@@ -867,6 +867,15 @@ Alternatives: building only the masking command and waiting for its output; fake
 from you first; camelot or tabula (Java, or heavier dependencies); pdfplumber's own table
 finder (needs ruling lines, which many statements don't have).
 
+## 2026-10-25: Credit card PDFs assumed to match chequing (refines "PDF statements: one generic reader")
+Decision: The generic PDF reader is confirmed on real BMO, CIBC and Wealthsimple chequing
+statements (masked `pdf_layout` output). BMO Mastercard and CIBC Visa statements are assumed to
+use the same layout as their bank's chequing statement and aren't checked yet; no card-specific
+handling is built beyond the existing debt-account sign flip for a single amount column.
+Why: Your choice; you don't want to check credit card statements yet. An unrecognised card
+layout still falls back to the column-mapping screen, so nothing is imported wrongly unseen.
+Alternatives: checking a card statement of each bank first.
+
 
 ## 2026-10-24: E-transfer labels (refines "E-transfer names never stored in plaintext")
 Decision: Your decision. A label is set from an e-transfer's transaction page with a "Label
