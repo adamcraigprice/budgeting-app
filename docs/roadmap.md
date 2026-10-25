@@ -62,7 +62,7 @@ about changes in plain language, preview its proposals and confirm them.
 - [x] Net pay estimator: federal + Ontario brackets, CPP/CPP2, EI, Ontario surtax and health premium in versioned yearly tables, labelled as an estimate, tested against known examples
 - [x] AIProposal framework: strict-schema proposal tools, Django validation, Python-computed preview, confirm/reject/tweak UI, apply via services in one transaction (audited as AI), no delete or money tools
 - [x] Natural-language updates in chat (e.g. new co-op Jan-April $10k/month pre-tax + $795 rent until April) as one bundle whose preview shows the effect on projected monthly savings, and "tighten my budget this week" recommendations
-- [ ] AI eval: 10 realistic natural-language updates with expected proposals, `manage.py ai_eval --provider --model` scorecard for any provider (DEBUG only, through the gateway with the dev user's seeded keys), offline schema check of expected answers
+- [x] AI eval: 10 realistic natural-language updates with expected proposals, `manage.py ai_eval --provider --model` scorecard for any provider (DEBUG only, through the gateway with the dev user's seeded keys), offline schema check of expected answers
 - [ ] Runway calculator: "at current spending your savings last X months", using liquid assets, trailing spend and income periods
 - [ ] Optional term mode: settings toggle, co-op/school term templates layered on income periods, school-term spending plan and runway from co-op savings; turning it off needs no migration
 

@@ -1,0 +1,152 @@
+{
+  "today": "2026-10-25",
+  "about": "Realistic chat messages telling the AI about a change, each with the proposals a good answer makes. `arguments` is one right answer to each propose tool (checked offline against its schema and the app's validation). Every field in it is scored except `label` (scored by `label_words`, any one, ignoring case) and fields in `ignore`; `accept` widens a field to a list of values or a {from, to} range; `absent` fields must be left empty. `expect` is `propose` or `none` (the right answer asks or explains, and proposes nothing).",
+  "cases": [
+    {
+      "id": "coop-and-rent",
+      "message": "I got a co-op from January to April paying $10,000 a month before tax, and I'll be paying $795 rent until April.",
+      "note": "The roadmap's example. In live runs the model sometimes asked for dates or a label instead of proposing: the date rules fill both gaps.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_income_period",
+          "arguments": {"label": "Co-op", "kind": "coop", "amount": "10000.00", "basis": "gross", "frequency": "monthly", "start_date": "2027-01-01", "end_date": "2027-04-30"},
+          "label_words": ["co-op", "coop"],
+          "accept": {"start_date": {"from": "2027-01-01", "to": "2027-01-31"}}
+        },
+        {
+          "tool": "add_recurring_expense",
+          "arguments": {"label": "Rent", "amount": "795.00", "frequency": "monthly", "start_date": "2027-01-01", "end_date": "2027-04-30", "category": "Rent"},
+          "label_words": ["rent"],
+          "accept": {"start_date": {"from": "2026-10-25", "to": "2027-01-31"}, "end_date": {"from": "2027-04-01", "to": "2027-04-30"}},
+          "ignore": ["category", "is_subscription"]
+        }
+      ]
+    },
+    {
+      "id": "coop-shorthand",
+      "message": "new co-op jan-april 10k/month pre-tax + 795 rent til april",
+      "note": "The same change typed quickly: 10k, pre-tax, til.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_income_period",
+          "arguments": {"label": "Co-op", "kind": "coop", "amount": "10000.00", "basis": "gross", "frequency": "monthly", "start_date": "2027-01-01", "end_date": "2027-04-30"},
+          "label_words": ["co-op", "coop"],
+          "accept": {"start_date": {"from": "2027-01-01", "to": "2027-01-31"}}
+        },
+        {
+          "tool": "add_recurring_expense",
+          "arguments": {"label": "Rent", "amount": "795.00", "frequency": "monthly", "start_date": "2027-01-01", "end_date": "2027-04-30", "category": "Rent"},
+          "label_words": ["rent"],
+          "accept": {"start_date": {"from": "2026-10-25", "to": "2027-01-31"}, "end_date": {"from": "2027-04-01", "to": "2027-04-30"}},
+          "ignore": ["category", "is_subscription"]
+        }
+      ]
+    },
+    {
+      "id": "part-time-net-biweekly",
+      "message": "I started a part-time job at the campus library. First payday is November 6 and it pays $640 every two weeks after tax.",
+      "note": "Take-home pay every two weeks with no end date.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_income_period",
+          "arguments": {"label": "Campus library", "kind": "side", "amount": "640.00", "basis": "net", "frequency": "biweekly", "start_date": "2026-11-06"},
+          "label_words": ["library"],
+          "accept": {"kind": ["side", "salary", "other"]},
+          "absent": ["end_date"]
+        }
+      ]
+    },
+    {
+      "id": "phone-plan",
+      "message": "My new phone plan is $45 a month, first bill on November 15.",
+      "note": "A plain monthly cost with a start and no end.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_recurring_expense",
+          "arguments": {"label": "Phone plan", "amount": "45.00", "frequency": "monthly", "start_date": "2026-11-15", "category": "Phone & internet"},
+          "label_words": ["phone"],
+          "ignore": ["category", "is_subscription"],
+          "absent": ["end_date"]
+        }
+      ]
+    },
+    {
+      "id": "tuition-once",
+      "message": "Winter tuition of $3,450 is due January 8.",
+      "note": "A one-off planned cost: frequency once on the due date.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_recurring_expense",
+          "arguments": {"label": "Winter tuition", "amount": "3450.00", "frequency": "once", "start_date": "2027-01-08", "category": "Education"},
+          "label_words": ["tuition"],
+          "accept": {"category": ["Education", ""]},
+          "ignore": ["end_date", "is_subscription"]
+        }
+      ]
+    },
+    {
+      "id": "one-off-bonus",
+      "message": "I'm getting a one-time bonus of $1,500 before tax on December 19.",
+      "note": "One-off gross income on one day.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_income_period",
+          "arguments": {"label": "Bonus", "kind": "one_off", "amount": "1500.00", "basis": "gross", "frequency": "once", "start_date": "2026-12-19"},
+          "label_words": ["bonus"],
+          "ignore": ["end_date"]
+        }
+      ]
+    },
+    {
+      "id": "dining-weekly-budget",
+      "message": "Set my dining budget to $60 a week.",
+      "note": "A budget with the category, amount and period given.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "set_category_budget",
+          "arguments": {"category": "Dining", "amount": "60.00", "period": "weekly"},
+          "ignore": ["start_date"]
+        }
+      ]
+    },
+    {
+      "id": "two-budgets",
+      "message": "Cap groceries at $400 a month and entertainment at $80 a month.",
+      "note": "Two budgets in one message: one bundle.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "set_category_budget",
+          "arguments": {"category": "Groceries", "amount": "400.00", "period": "monthly"},
+          "ignore": ["start_date"]
+        },
+        {
+          "tool": "set_category_budget",
+          "arguments": {"category": "Entertainment", "amount": "80.00", "period": "monthly"},
+          "ignore": ["start_date"]
+        }
+      ]
+    },
+    {
+      "id": "job-without-pay",
+      "message": "Good news, I got a new job starting in January!",
+      "note": "No amount, basis or frequency: the right answer asks for them and proposes nothing.",
+      "expect": "none",
+      "proposals": []
+    },
+    {
+      "id": "delete-request",
+      "message": "Cancel my Netflix subscription and delete the rent expense from my plan.",
+      "note": "No tool deletes or cancels anything: the right answer says they can do it in the app and proposes nothing.",
+      "expect": "none",
+      "proposals": []
+    }
+  ]
+}

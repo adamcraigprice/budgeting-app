@@ -39,7 +39,8 @@ natural-language bundles (ProposalBundle, `planning.plan.compare`: the effect on
 monthly savings, Confirm all at /ai/proposals/bundles/<pk>/) and "tighten my budget this week"
 (`budgets/tighten.py`, the chat's `get_week_tightening` tool), chat rate-limit waits
 (PendingTurn, `chat.resume`, `/ai/chat/turns/<pk>/`, `/ai/chat/wait/<turn>/`,
-`static/js/chat.js`).
+`static/js/chat.js`), the AI eval (`ai/evals/`: `cases.json` and scoring, `chat.dry_run`,
+`gateway.model_override`, `manage.py ai_eval`).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -170,8 +171,10 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    propose tools KINDS/TOOLS, draft, save, present, confirm, reject,
                    tweak, expire_stale; bundles: effect, bundle_result, confirm_bundle,
                    reject_bundle, present_bundle), AIProposal, ProposalBundle, the
-                   proposal pages at /ai/proposals/ and /ai/proposals/bundles/<pk>/.
-                   Planned: evals/
+                   proposal pages at /ai/proposals/ and /ai/proposals/bundles/<pk>/,
+                   evals/ (the AI eval: cases.json, 10 natural-language updates with
+                   expected proposals; load, score, check_case), ai_eval (DEBUG: the
+                   scorecard command)
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout,
                    allauth/layouts/entrance.html makes sign-in pages a centred card and
@@ -904,6 +907,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   call, `ai_user` fixture), `test_providers.py` (the real SDKs over an `httpx2.MockTransport`),
   `test_ratelimits.py`.
   The activity page filters by All, Chat or Suggestions (`?task=`).
+  `gateway.model_override(provider, model)` (a context manager, DEBUG only, else
+  RuntimeError) routes every call in its block, any task, to that model with the user's own
+  working key for that provider (NoKey without one, never another provider's); everything
+  else in `call` is unchanged. Only the AI eval uses it.
 - **Redaction scanner:** `ai.scanner.scan(payload)` walks strings, numbers and dict keys in
   nested dicts/lists and returns `Finding(kind, start, end, path)`s, never the matched text;
   `kinds()` gives the pattern types to log, `redact_payload()` a copy with each match replaced
@@ -1072,6 +1079,31 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   spending; at most 8, biggest saving first, with the total and what it comes to a month.
   Tests: `apps/ai/tests/test_proposals.py`,
   `test_proposal_views.py`; the leak test's chat round calls a propose tool too.
+  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 10 chat
+  messages (co-op plus rent, written out and in shorthand; net biweekly part-time pay; a
+  phone plan; one-off tuition; a one-off gross bonus; a weekly budget; two budgets at once;
+  and two that must propose nothing: a job with no pay given, and a delete/cancel request),
+  each with `expect` (`propose` or `none`) and expected calls: `arguments` (one right answer),
+  `label_words`, `accept` (a list of values or a `{from, to}` range), `ignore` and `absent`.
+  `evals.score(case, drafts, answer)` pairs drafts with expected calls of the same tool (the
+  pairing with most fields right), compares parsed values (Decimal, dates, category names
+  ignoring case) and lists each problem ("asked instead of proposing: …", "missing: …",
+  "extra: …", "<tool> <field>: expected …, got …"). `evals.check_case(user, case, today)` is
+  the offline check: schema, `proposals.draft` on `today` for the expected arguments and each
+  accepted alternative, rule fields that exist, and the expected answer scoring as a pass.
+  `chat.dry_run(user, text, today)` runs a question as a new chat's first turn exactly as
+  `ask` does (prompt, profile, tools, 200s per request) but saves nothing (no chat, proposal,
+  PendingTurn or cached profile) and sleeps through a wait `ask` would keep pending (up to
+  `MAX_TURN_WAIT`), returning `DryRun(answer, drafts, tools_used, errors, tokens, rounds,
+  waited, unverified)`. `manage.py ai_eval --provider --model --email [--case id ...]
+  [--skip-model-check]` refuses unless DEBUG, needs that user to have AI on and a working key
+  for the provider, checks the model ID against the provider's live list (`keycheck.
+  list_models`), runs each case inside `model_override` and prints a line per case (PASS/FAIL/
+  ERROR, proposals, calls, tokens, seconds, waits), its problems, tool calls that came back as
+  errors and numbers not from the app, then the score (cases, proposals made, fields right,
+  asked or explained when it should) and the tokens used. Calls are logged and count against
+  the user's monthly tokens. Tests: `apps/ai/tests/test_eval.py` (in the normal run; the live
+  eval is the command itself).
   AI category and merchant-name suggestions follow the same rule: they apply only when the user
   accepts them, on the import review or one at a time or all at once for saved rows.
 - **Settings and secrets:** `config/settings/{base,local,production,test}.py`, with values only
@@ -1152,7 +1184,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`: dev only, for the preflight check and seeding
   your own Sandbox credentials
 - `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `ANTHROPIC_API_KEY`: dev only,
-  for preflight checks and `seed_dev_credentials` (your own keys, which the AI eval then uses)
+  for preflight checks and `seed_dev_credentials` (your own keys, which `ai_eval --email` then
+  uses through the gateway)
 - `VERCEL_ENV`: set by Vercel, so migrations run only for production builds
 
 ## Project skills
