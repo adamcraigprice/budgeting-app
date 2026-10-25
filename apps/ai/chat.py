@@ -1,6 +1,6 @@
 """The chat. A question goes to the large model with the user's cached financial profile and
 a few earlier turns; the model may call read-only tools (accounts and net worth, spending,
-budgets, income and expenses, this week's tightening caps, holdings by type,
+budgets, income and expenses, this week's tightening caps, runway, holdings by type,
 transactions with cleaned fields only), whose answers are computed here in Python (Decimal)
 through `prompt_data` and sent back, until it answers in text. It may also call the propose
 tools (`proposals.TOOLS`): a valid call becomes a pending AIProposal saved with the answer,
@@ -44,6 +44,7 @@ from apps.budgets.models import Budget
 from apps.budgets.periods import Period, Span
 from apps.core import services as core_services
 from apps.core.timebudget import TimeBudget
+from apps.planning.runway import DEFAULT_TRAILING, TRAILING_MONTHS
 from apps.transactions.models import Category, Transaction, TransactionKind
 
 from . import gateway, prompt_data, proposals
@@ -94,6 +95,8 @@ they can do it themselves in the app.
 - Several changes in one message: call all their propose tools at once (one bundle; quote \
 its savings effect from the results). Propose rather than ask when the date rules fill a gap.
 - "Tighten my budget": recommend get_week_tightening's caps, biggest saving first.
+- "How long will my savings last" or runway: quote get_runway. Always give \
+runway_with_planned_income first (it is the answer), then the no-income figure.
 - Investing: general education only (diversification, fees, risk, what TFSA, FHSA and RRSP \
 accounts are). Never recommend buying, selling or holding a specific stock, fund, ETF, \
 cryptocurrency or other security, and never predict prices or returns. If asked for picks, \
@@ -163,6 +166,13 @@ READ_TOOLS = [
         "Per category: caps to tighten this week's spending. No arguments.",
     ),
     _tool(
+        "get_runway",
+        "How long liquid savings (cash less credit cards) last at the average monthly "
+        "spending of the last `months` full months (default 3): with planned income, with "
+        "none, and counting TFSA and non-registered investments, plus the months ahead.",
+        {"months": {"type": "integer", "enum": list(TRAILING_MONTHS)}},
+    ),
+    _tool(
         "get_holdings",
         "What the investment accounts hold, in CAD, by security type only (no names or "
         "tickers). No arguments.",
@@ -191,6 +201,7 @@ TOOL_LABELS = {
     "get_budgets": "Budgets",
     "get_income_expenses": "Income and expenses",
     "get_week_tightening": "Tightening this week",
+    "get_runway": "Runway",
     "get_holdings": "Holdings",
     "find_transactions": "Transactions",
     **{name: PROPOSAL_LABEL for name in proposals.KINDS},
@@ -335,6 +346,11 @@ def run_tool(user, name, arguments, today):
         return result, TOOL_LABELS[name]
     if name == "get_week_tightening":
         return prompt_data.week_tightening(user, today), TOOL_LABELS[name]
+    if name == "get_runway":
+        months = arguments.get("months", DEFAULT_TRAILING)
+        if months not in TRAILING_MONTHS:
+            raise ToolInputError("Months must be 3, 6 or 12.")
+        return prompt_data.runway(user, today, months), TOOL_LABELS[name]
     if name == "get_holdings":
         return prompt_data.holdings(user, today), TOOL_LABELS[name]
     if name == "find_transactions":

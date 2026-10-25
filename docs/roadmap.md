@@ -63,7 +63,7 @@ about changes in plain language, preview its proposals and confirm them.
 - [x] AIProposal framework: strict-schema proposal tools, Django validation, Python-computed preview, confirm/reject/tweak UI, apply via services in one transaction (audited as AI), no delete or money tools
 - [x] Natural-language updates in chat (e.g. new co-op Jan-April $10k/month pre-tax + $795 rent until April) as one bundle whose preview shows the effect on projected monthly savings, and "tighten my budget this week" recommendations
 - [x] AI eval: 10 realistic natural-language updates with expected proposals, `manage.py ai_eval --provider --model` scorecard for any provider (DEBUG only, through the gateway with the dev user's seeded keys), offline schema check of expected answers
-- [ ] Runway calculator: "at current spending your savings last X months", using liquid assets, trailing spend and income periods
+- [x] Runway calculator: "at current spending your savings last X months", using liquid assets, trailing spend and income periods
 - [ ] Optional term mode: settings toggle, co-op/school term templates layered on income periods, school-term spending plan and runway from co-op savings; turning it off needs no migration
 
 ## Milestone 5: Insights, goals and the rest of budgeting
