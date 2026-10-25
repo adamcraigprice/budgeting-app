@@ -695,3 +695,19 @@ Cross-user cases added. 1866 tests pass, ruff clean, preflight OK, browser check
 Files: apps/planning/, templates/planning/, config/, apps/core/navigation.py,
 tests/test_cross_user_access.py, docs/
 Next: Net pay estimator (Milestone 4 task 2).
+
+## 2026-10-25: Net pay estimator
+Changed: Federal + Ontario tax, CPP/CPP2, EI, surtax, Ontario tax reduction and Health Premium
+in yearly tables (2025, 2026; later years use 2026 and say so). Your calls: each year's gross
+periods are taxed together on what they pay that year (no co-op over-withholding), standard
+credits plus federal tuition with carry-forward (new `TuitionYear`, migration 0002), side income
+taxed like a job. The monthly plan and cash flow now count gross pay after estimated deductions.
+A Net pay estimate page shows the year's breakdown, tuition used and carried, and a "try an
+amount" form. Tests pin five hand-worked examples (2025 and 2026) to the cent. 1895 tests pass,
+ruff clean, preflight OK, browser check clean (desktop and mobile; the breakdown table now fits a
+phone).
+Files: apps/planning/ (tax_tables, netpay, models, plan, views, forms, services, tests),
+templates/planning/ (net_pay, tuition_*, partials/net_pay_breakdown, plan),
+static/css/app.css, tests/test_cross_user_access.py, docs/
+Next: AIProposal framework (Milestone 4 task 3). Add each new year's table from CRA's January
+T4127 (copy the latest TaxTable).

@@ -5,7 +5,7 @@ Everything is CAD and Decimal, in Python. A month counts each payment dated in i
 weeks paycheque is paid three times in some months). A budget is the most planned for its
 category, so recurring expenses in that category (or a subcategory) count against it: a $900
 groceries budget and a $100 recurring grocery box plan $900 in total, not $1,000. Gross income
-counts as entered until net pay estimates arrive."""
+counts after its estimated tax, CPP and EI (netpay.py)."""
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -14,6 +14,7 @@ from apps.budgets.models import Budget
 from apps.budgets.periods import Period, Span, convert
 
 from .models import Basis, IncomePeriod, RecurringExpense
+from .netpay import NetPay
 
 ZERO = Decimal("0.00")
 
@@ -23,6 +24,7 @@ class Line:
     item: object  # an IncomePeriod or RecurringExpense
     payments: int
     total: Decimal
+    net: Decimal  # after estimated deductions for gross income, else the total
 
 
 @dataclass
@@ -49,8 +51,13 @@ class MonthPlan:
         return sum((line.total for line in self.income if line.item.basis == Basis.GROSS), ZERO)
 
     @property
+    def gross_income_net(self):
+        """Gross income after its estimated deductions."""
+        return sum((line.net for line in self.income if line.item.basis == Basis.GROSS), ZERO)
+
+    @property
     def total_income(self):
-        return self.net_income + self.gross_income
+        return self.net_income + self.gross_income_net
 
     @property
     def total_recurring(self):
@@ -93,6 +100,7 @@ class Planner:
             (b for b in budgets if b.category.parent_id not in budgeted),
             key=lambda b: b.category.name.casefold(),
         )
+        self.net_pay = NetPay(user, self.incomes)
 
     def month(self, day):
         span = Span.containing(Period.MONTHLY, day)
@@ -101,7 +109,11 @@ class Planner:
             for item in items:
                 payments = len(item.payment_dates(span.start, span.end))
                 if payments:
-                    lines.append(Line(item, payments, item.amount * payments))
+                    total = item.amount * payments
+                    net = total
+                    if getattr(item, "basis", None) == Basis.GROSS:
+                        net = self.net_pay.net_of(total, span.start.year)
+                    lines.append(Line(item, payments, total, net))
         for budget in self.budgets:
             if not budget.is_active_during(span):
                 continue

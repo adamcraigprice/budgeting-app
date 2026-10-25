@@ -4,7 +4,7 @@ from apps.core.forms import OwnedModelForm
 from apps.transactions.forms import category_choices
 from apps.transactions.models import CategoryKind
 
-from .models import IncomePeriod, RecurringExpense
+from .models import IncomePeriod, RecurringExpense, TuitionYear
 
 DATE = forms.DateInput(attrs={"type": "date"})
 
@@ -56,3 +56,31 @@ class RecurringExpenseForm(OwnedModelForm):
         self.fields["category"].queryset = category_choices(self.user, current).filter(
             kind=CategoryKind.EXPENSE
         )
+
+
+class TuitionYearForm(OwnedModelForm):
+    class Meta:
+        model = TuitionYear
+        fields = ["year", "tuition", "carried_forward"]
+        labels = {
+            "tuition": "Eligible tuition (CAD)",
+            "carried_forward": "Unused tuition carried in (CAD)",
+        }
+        help_texts = {
+            "tuition": "Box 23 of your T2202 for the year, or your best guess.",
+            "carried_forward": (
+                "Optional. The unused federal tuition carried forward to this year on your notice"
+                " of assessment. Leave empty to use what the estimate carries over from earlier"
+                " years."
+            ),
+        }
+
+
+class NetPayTryForm(forms.Form):
+    gross = forms.DecimalField(
+        label="Gross pay for the year (CAD)",
+        min_value=0,
+        max_value=10_000_000,
+        decimal_places=2,
+        required=False,
+    )
