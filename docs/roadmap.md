@@ -53,6 +53,7 @@ on (with their own free key) get AI category suggestions and a read-only chat.
 - [x] Leak tests: realistic fake statements (CSV/PDF) and Plaid payloads through import, cleanup and every prompt builder; assert no sensitive pattern reaches a prompt
 - [x] AI suggestions: categories (and tidier merchant names) for uncategorized/low-confidence rows from the small model, sent only the cleaned merchant, date, amount and category, in batches with strict JSON output; shown on the import review or as accept/accept-all suggestions for saved rows, applied only when accepted; queued and retried on rate limits, never override user rules
 - [x] Read-only chat Q&A: cached financial profile, read-only tools (accounts by type and net worth, transactions with cleaned fields only, spending, budgets, income/expenses), HTMX chat, AI activity log page, investment-education disclaimer, no stock picks
+- [x] AI rate limits: pace requests against each provider's live limits, lighter suggestion batches, a clear limit message and a progress bar
 
 ## Milestone 4: AI proposals and life-phase planning
 Goal: income and expenses are modelled as dated periods with net pay and runway, and I can tell the AI

@@ -665,3 +665,20 @@ Files: docs/architecture.md, docs/decisions.md, docs/progress.md
 Next: Milestone 4 task 1 (income periods and dated recurring expenses). Check a credit card
 statement with `pdf_layout --output` whenever you want to.
 
+
+## 2026-10-25: AI rate limits: pacing, lighter batches, clear message, progress bar
+Changed: The gateway reads each provider's rate-limit headers (Groq/OpenAI-style, Anthropic,
+retry-after; Groq's confirmed live), remembers them per user, provider and model in the cache
+and, before any call, waits briefly inside the time budget or raises a "used up until 10:32"
+error without sending. Suggestion batches are one compact call (category + allowed names,
+strict schema, low reasoning on Groq gpt-oss, max_tokens 1,200 for 20 rows); processor and
+leak rules unchanged. Live Groq, 20 rows: 197 → ~70-84 tokens a row used, 293 → 103 charged
+against the minute limit. Suggestions page, review and transactions list show "Groq's rate
+limit is used up for this minute. N of M rows done; carrying on at …", a progress bar, and
+resume by htmx polling at the reset; chat shows the same clearer message. Browser check with
+the dev key: paced at first, resumed by itself and finished 45 rows; no CSP or page errors.
+1823 tests pass, ruff clean, preflight OK.
+Files: apps/ai/ (ratelimits, gateway, providers/, routing, suggestions, views, tests),
+templates/ai/partials/ (suggestion_notice, suggestion_progress), static/css/app.css,
+tests/leak/test_leaks.py, tests/test_design.py, docs/
+Next: Milestone 4 task 1 (income periods and dated recurring expenses).

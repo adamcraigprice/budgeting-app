@@ -1,0 +1,1 @@
+{% load l10n %}{% if total %}<p class="ai-progress">{% localize off %}<progress max="{{ total }}" value="{{ done }}" aria-hidden="true">{% endlocalize %}{{ done }} of {{ total }}</progress> {{ done }} of {{ total }} row{{ total|pluralize }} done.</p>{% endif %}

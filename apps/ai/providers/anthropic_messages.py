@@ -1,5 +1,6 @@
 """Anthropic through the official anthropic SDK's Messages API."""
 
+import dataclasses
 import json
 
 import anthropic
@@ -10,10 +11,8 @@ from . import (
     KeyRejected,
     ProviderError,
     ProviderReply,
-    RateLimited,
     RawToolCall,
     Unreachable,
-    retry_after_seconds,
 )
 
 BASE_URL = "https://api.anthropic.com"
@@ -112,9 +111,10 @@ def parse(response):
 
 def complete(provider, api_key, account_id, request):
     try:
-        response = client(api_key).messages.create(**build_kwargs(request))
+        raw = client(api_key).messages.with_raw_response.create(**build_kwargs(request))
+        response = raw.parse()
     except anthropic.RateLimitError as error:
-        raise RateLimited(retry_after_seconds(error.response.headers)) from None
+        raise providers.rate_limited(error.response.headers) from None
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
         raise KeyRejected from None
     except (anthropic.APITimeoutError, anthropic.APIConnectionError):
@@ -123,4 +123,4 @@ def complete(provider, api_key, account_id, request):
         raise ProviderError(f"http_{error.status_code}") from None
     except anthropic.AnthropicError:
         raise ProviderError from None
-    return parse(response)
+    return dataclasses.replace(parse(response), limits=providers.limits_from(raw.headers))

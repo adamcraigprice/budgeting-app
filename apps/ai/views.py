@@ -1,9 +1,13 @@
+import math
+from datetime import timedelta
+
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
+from django.utils import timezone
 from django.views import View
 from django.views.decorators.http import require_POST
 from django.views.generic import DeleteView, DetailView, FormView, TemplateView
@@ -296,16 +300,42 @@ class SuggestionList(TemplateView):
             suggestions=list(suggestions.pending(user)),
             aliases=MerchantAlias.objects.for_user(user),
             ai_enabled=suggestions.is_ready(user),
-            queued=suggestions.queued_transactions(user).count(),
+            queued=suggestions.queued_count(user),
         )
         return context
+
+
+# While the suggestions page, a review or the transactions list is open, a run that a rate
+# limit or a provider outage stopped tries again by itself: when the limit resets, or after
+# RETRY_SECONDS when the provider didn't say.
+RETRY_SECONDS = 60
+MIN_POLL_SECONDS = 2
+
+
+def _done(request):
+    try:
+        return max(0, int(request.POST.get("done", 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def limit_notice(result, done, total, resume_at):
+    """ "Groq's rate limit is used up for this minute. 120 of 340 rows done; carrying on at
+    10:32 a.m." """
+    used_up = gateway.limit_used_up(result.provider_label, result.resets_at)
+    when = gateway.local_time(resume_at)
+    return f"{used_up} {done} of {total} row{pluralize(total)} done; " + gateway.sentence(
+        f"carrying on at {when}"
+    )
 
 
 @require_POST
 def suggestion_run(request):
     """Asks the AI about request.user's queued rows for a few seconds (htmx, on page load): the
     rows of one review (`group`, which must be theirs) or their saved transactions. Answers a
-    short notice, and another trigger while rows remain and the run made progress."""
+    short notice with a progress bar (`done`, posted back each round, of done plus what's still
+    queued), another trigger while rows remain and the run made progress, and, after a rate
+    limit or a provider outage, a delayed trigger for when it should be free again."""
     group = None
     if request.POST.get("group"):
         try:
@@ -318,15 +348,25 @@ def suggestion_run(request):
         group=group,
         saved=group is None,
     )
-    return render(
-        request,
-        "ai/partials/suggestion_notice.html",
-        {
-            "result": result,
-            "group": group,
-            "again": result.remaining and not result.error and result.checked > 0,
-        },
-    )
+    done = _done(request) + result.checked
+    total = done + suggestions.queued_count(request.user, group)
+    context = {
+        "result": result,
+        "group": group,
+        "done": done,
+        "total": total,
+        "again": result.remaining and not result.error and result.checked > 0,
+        "poll_seconds": 0,
+    }
+    if result.retry and result.remaining:
+        now = timezone.now()
+        resume_at = result.resets_at or now + timedelta(seconds=RETRY_SECONDS)
+        seconds = max(MIN_POLL_SECONDS, math.ceil((resume_at - now).total_seconds()) + 1)
+        resume_at = now + timedelta(seconds=seconds)
+        context.update(poll_seconds=seconds, poll_at=gateway.local_time(resume_at))
+        if result.rate_limited:
+            context["limit_notice"] = limit_notice(result, done, total, resume_at)
+    return render(request, "ai/partials/suggestion_notice.html", context)
 
 
 class SuggestionAccept(OwnedObjectMixin, DetailView):

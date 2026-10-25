@@ -353,7 +353,7 @@ def test_no_call_starts_without_enough_time_left(ready, fake_llm):
 @pytest.mark.parametrize(
     "error, message",
     [
-        (providers.RateLimited(retry_after=60), "AI limit reached"),
+        (providers.RateLimited(retry_after=60), "rate limit is used up"),
         (providers.ProviderError("http_500"), "didn't answer"),
     ],
 )

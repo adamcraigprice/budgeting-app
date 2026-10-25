@@ -28,6 +28,9 @@ class ProviderRequest:
     tools: list = field(default_factory=list)
     # Ask for a single JSON object as the answer (OpenAI-compatible providers enforce it).
     json_output: bool = False
+    # "low" / "medium" / "high" for reasoning models whose provider takes `reasoning_effort`
+    # (routing.reasoning_effort decides); "" leaves the provider's default.
+    reasoning_effort: str = ""
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,8 @@ class ProviderReply:
     tokens_in: int
     tokens_out: int
     finish_reason: str = ""
+    # What the response's rate-limit headers said (ratelimits.Limits), when they said anything.
+    limits: object = None
 
 
 class ProviderError(Exception):
@@ -69,10 +74,25 @@ class KeyRejected(ProviderError):
 class RateLimited(ProviderError):
     code = "rate_limited"
 
-    def __init__(self, retry_after=None):
+    def __init__(self, retry_after=None, limits=None):
         super().__init__()
         # Seconds the provider asked us to wait, when it said.
         self.retry_after = retry_after
+        # The 429's rate-limit headers (ratelimits.Limits), when it sent any.
+        self.limits = limits
+
+
+def rate_limited(headers):
+    """A RateLimited for a 429 with these response headers."""
+    from .. import ratelimits
+
+    return RateLimited(retry_after_seconds(headers), ratelimits.parse_headers(headers))
+
+
+def limits_from(headers):
+    from .. import ratelimits
+
+    return ratelimits.parse_headers(headers)
 
 
 def retry_after_seconds(headers):

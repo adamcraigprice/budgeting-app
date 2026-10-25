@@ -29,40 +29,65 @@ from .conftest import reply
 pytestmark = pytest.mark.django_db
 
 
+def sent_rows(prompt):
+    """A suggestion prompt's compact rows as dicts (column name -> value)."""
+    return [dict(zip(prompt["columns"], row, strict=True)) for row in prompt.get("rows", [])]
+
+
+def offered_names(prompt):
+    """[{"id", "merchant"}] the prompt asks a tidier name for: the combined call's `rename`
+    rows, or the separate names call's [id, merchant] pairs."""
+    if "merchants" in prompt:
+        return [{"id": i, "merchant": m} for i, m in prompt["merchants"]]
+    rename = set(prompt.get("rename", []))
+    return [
+        {"id": r["id"], "merchant": r["merchant"]} for r in sent_rows(prompt) if r["id"] in rename
+    ]
+
+
 class SmartLLM:
     """Answers each gateway request from its prompt: `categories` maps a merchant (as sent) to
-    a category name, `names` maps a merchant to a tidier name. `errors` are raised first, in
-    order. Records each request's task prompt (parsed JSON)."""
+    a category name, `names` maps a merchant to a tidier name (answered for every row, so
+    the code must drop names it didn't ask for). `errors` are raised first, in order. Records
+    each request's task prompt (parsed JSON) and ProviderRequest."""
 
     def __init__(self):
         self.categories = {}
         self.names = {}
         self.errors = []
         self.prompts = []
+        self.requests = []
 
     def complete(self, provider, api_key, account_id, request):
         if self.errors:
             raise self.errors.pop(0)
         prompt = json.loads(request.messages[-1]["content"])
         self.prompts.append(prompt)
-        if "transactions" in prompt:
+        self.requests.append(request)
+        if "rows" in prompt:
             answer = {
-                "suggestions": [
-                    {"id": row["id"], "category": self.categories.get(row["merchant"])}
-                    for row in prompt["transactions"]
+                "rows": [
+                    {
+                        "id": row["id"],
+                        "category": self.categories.get(row["merchant"]),
+                        "name": self.names.get(row["merchant"]),
+                    }
+                    for row in sent_rows(prompt)
                 ]
             }
         else:
             answer = {
                 "names": [
                     {"id": row["id"], "name": self.names.get(row["merchant"])}
-                    for row in prompt["merchants"]
+                    for row in offered_names(prompt)
                 ]
             }
         return reply(json.dumps(answer))
 
     def sent(self, key):
-        return [row for prompt in self.prompts for row in prompt.get(key, [])]
+        if key == "merchants":
+            return [row for prompt in self.prompts for row in offered_names(prompt)]
+        return [row for prompt in self.prompts for row in sent_rows(prompt)]
 
 
 @pytest.fixture
@@ -131,8 +156,41 @@ def test_the_ai_sees_only_the_allowed_fields(ai_user, account, llm):
         "category": None,
     }
     assert llm.sent("merchants") == [{"id": 0, "merchant": "Grounds Cafe"}]
-    names = {c["name"] for c in llm.prompts[0]["categories"]}
-    assert "Dining" in names and "Transfer" not in names
+    categories = llm.prompts[0]["categories"]
+    assert set(categories) == {"expense", "income"}
+    assert "Dining" in categories["expense"] and "Pay" in categories["income"]
+    assert "Transfer" not in json.dumps(categories)
+
+
+def test_one_call_per_batch_with_low_reasoning_and_output_sized_to_it(ai_user, account, llm):
+    for merchant in ("Amzn Mktp Ca", "Wdgt Wrld Mkt", "Grounds Cafe"):
+        saved(account, merchant)
+    run(ai_user)
+    (request,) = llm.requests
+    assert request.model == "openai/gpt-oss-20b"
+    assert request.reasoning_effort == "low"
+    assert request.max_tokens == suggestions.OUTPUT_BASE + 3 * suggestions.OUTPUT_PER_ROW
+    assert request.max_tokens < 2000
+    # Compact JSON: no spaces after separators.
+    assert ", " not in request.messages[-1]["content"]
+
+
+def test_a_separate_names_model_gets_its_own_call(ai_user, account, llm):
+    from apps.ai.models import AISettings
+
+    AISettings.objects.filter(user=ai_user).update(
+        task_models={"merchant_names": "groq:openai/gpt-oss-120b"}
+    )
+    row = saved(account, "Amzn Mktp Ca")
+    llm.categories["Amzn Mktp Ca"] = "Shopping"
+    llm.names["Amzn Mktp Ca"] = "Amazon"
+    run(ai_user)
+    first, second = llm.requests
+    assert llm.prompts[0]["rename"] == []
+    assert (first.model, second.model) == ("openai/gpt-oss-20b", "openai/gpt-oss-120b")
+    assert llm.prompts[1]["merchants"] == [[0, "Amzn Mktp Ca"]]
+    suggestion = Suggestion.objects.get(transaction=row)
+    assert (suggestion.category.name, suggestion.merchant_name) == ("Shopping", "Amazon")
 
 
 def test_settled_rows_are_never_queued(ai_user, account, llm):
@@ -212,7 +270,7 @@ def test_rows_go_in_batches(ai_user, account, llm, monkeypatch):
         saved(account, f"Shop {chr(65 + index)}")
     result = run(ai_user)
     assert result.checked == 5
-    assert [len(p["transactions"]) for p in llm.prompts if "transactions" in p] == [2, 2, 1]
+    assert [len(p["rows"]) for p in llm.prompts] == [2, 2, 1]
 
 
 def test_a_short_budget_leaves_rows_queued(ai_user, account, llm):
@@ -227,7 +285,9 @@ def test_a_rate_limit_stops_and_the_rows_are_retried_next_time(ai_user, account,
     llm.categories["Amzn Mktp Ca"] = "Shopping"
     llm.errors = [providers.RateLimited(retry_after=60)]
     result = run(ai_user)
-    assert result.retry and result.remaining and "try later" in result.error
+    assert result.retry and result.remaining and result.rate_limited
+    assert result.provider_label == "Groq" and result.resets_at is not None
+    assert "Groq's rate limit is used up" in result.error
     assert not Suggestion.objects.filter(transaction=row).exists()
     assert LLMCallLog.objects.get(user=ai_user).status == CallStatus.RATE_LIMITED
     result = run(ai_user)
@@ -236,6 +296,11 @@ def test_a_rate_limit_stops_and_the_rows_are_retried_next_time(ai_user, account,
 
 
 def test_a_rate_limit_on_the_names_call_keeps_the_whole_batch_queued(ai_user, account, llm):
+    from apps.ai.models import AISettings
+
+    AISettings.objects.filter(user=ai_user).update(
+        task_models={"merchant_names": "groq:openai/gpt-oss-120b"}
+    )
     row = saved(account, "Amzn Mktp Ca")
     llm.categories["Amzn Mktp Ca"] = "Shopping"
     original = llm.complete
