@@ -2,8 +2,10 @@
 (parsers/pdf.py) against a real statement without anyone seeing what's in it.
 
 Every digit becomes 9 and every letter x or X, except in a short list of words statements use
-for their tables (column names, months, bank names, "Opening balance"). Run it on your own
-computer and paste the output; the file is read in memory and nothing is saved.
+for their tables (column names, bank names, "Opening balance") and month names followed by a
+day. Words that are also common names (Price, Cash, May, June) are never kept on their own.
+Run it on your own computer and paste the output; the statement is read in memory, and only
+the masked output is written (to the screen, or to --output as UTF-8).
 """
 
 import re
@@ -22,12 +24,17 @@ KEPT_WORDS = frozenset(
     payment payments purchase purchases charges charge fees fee interest statement period
     from to ending ended page of reference ref no activity cheques cheque paid in out money
     summary your the and or account type cad usd currency spend categories category
-    quantity price value market symbol cr dr bank montreal bmo cibc wealthsimple card
-    mastercard visa cash chequing savings tfsa rrsp fhsa
+    cr dr bank montreal bmo cibc wealthsimple mastercard visa chequing savings tfsa rrsp fhsa
+    """.split()
+)
+# Kept only just before a day ("Sep 26", "Oct. 2", "Sep26"), since several are also names.
+MONTHS = frozenset(
+    """
     jan feb mar apr may jun jul aug sep sept oct nov dec january february march april june
     july august september october november december
     """.split()
 )
+BEFORE_A_DAY = re.compile(r"\.?\s?\d")
 
 
 def mask(text):
@@ -36,6 +43,8 @@ def mask(text):
     def word(match):
         token = match.group()
         if token.casefold() in KEPT_WORDS:
+            return token
+        if token.casefold() in MONTHS and BEFORE_A_DAY.match(text, match.end()):
             return token
         return re.sub(r"[a-z]", "x", re.sub(r"[A-Z]", "X", re.sub(r"\d", "9", token)))
 
@@ -61,8 +70,14 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("path", type=Path, help="The statement PDF.")
+        parser.add_argument(
+            "--output",
+            type=Path,
+            help="Write the masked output to this file as UTF-8 instead of the screen (avoids "
+            "Windows PowerShell's encoding of redirected output).",
+        )
 
-    def handle(self, *args, path, **options):
+    def handle(self, *args, path, output=None, **options):
         try:
             data = path.read_bytes()
         except OSError as error:
@@ -77,7 +92,8 @@ class Command(BaseCommand):
         lines = [line for number, words in pages for line in pdf.group_lines(number, words)]
         gap = pdf.cell_gap(lines)
         header_lines = pdf.headers(lines, gap)
-        write = self.stdout.write
+        out = []
+        write = out.append
         write(f"Pages: {len(pages)}. Cell gap: {gap:.1f}pt.")
         for index, line in enumerate(lines):
             if line.top == min(other.top for other in lines if other.page == line.page):
@@ -116,3 +132,11 @@ class Command(BaseCommand):
         write(f"Lines read below the header: {len(table.lines)}")
         for cells in table.lines:
             write("  " + " | ".join(shape(text) for text in cells))
+        if output is None:
+            self.stdout.write("\n".join(out))
+            return
+        try:
+            output.write_text("\n".join(out) + "\n", encoding="utf-8")
+        except OSError as error:
+            raise CommandError(f"Can't write {output}: {error.strerror}.") from None
+        self.stdout.write(f"Masked layout written to {output}. Check it before sharing.")
