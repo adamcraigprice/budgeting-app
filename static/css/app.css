@@ -511,6 +511,12 @@ main.entrance input:not([type="checkbox"], [type="radio"]) {
   font-weight: 700;
 }
 
+.stat dd.stat-note {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
 .stat ddprogress {
   display: block;
   width: 100%;

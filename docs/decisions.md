@@ -1305,3 +1305,24 @@ on (which cases, strict kinds such as one_off for a bonus); change any if you'd 
 Alternatives: temporarily editing the user's `task_models` (only offered models, and a crash
 would leave it changed); multi-turn cases (harder to score; later if needed); scoring with an
 LLM judge (not deterministic, and math or judgment outside Python).
+
+## 2026-10-25: Runway: cash less credit cards, trailing average, planned income on top
+Decision: Liquid savings are the cash accounts (chequing, savings, other) counted in net worth,
+valued today, less credit card balances owed. TFSA and non-registered investments give a second
+"counting investments" figure; FHSA and RRSP never count; lines of credit and loans aren't
+subtracted (their payments are in spending). Current spending is the average net spending
+(budgets' and charts' rules) over the last 3 full months by default (6 or 12 on the page and in
+the chat tool), counting only months the transactions cover (they start by the 7th and reach
+the last 7 days). The projection adds planned income periods (gross after the net pay
+estimate, via the Planner's NetPay) month by month from tomorrow; recurring expenses and
+budgets are not added, since the trailing average already holds what's paid now. Savings fall
+evenly within a month, giving a run-out day and months to one decimal; past 60 months it
+"lasts". Three figures: with planned income (the headline), with no income, and counting
+investments. Nothing is stored. A Runway item joins the Planning sidebar group, and the
+sidebar now marks only the longest-matching item. The chat gets a read-only `get_runway`.
+Why: Matches "at current spending your savings last X months" with the roadmap's liquid
+assets, trailing spend and income periods. Product calls made during /build with auto-continue
+on (what counts as liquid, 3 months, no recurring expenses on top); change any if you'd like.
+Alternatives: planned spending from the monthly plan (double counts or misses unplanned
+spending); counting all investments or registered accounts as liquid (taxed or restricted);
+averaging partial months (understates spending, so overstates runway).

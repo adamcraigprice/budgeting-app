@@ -16,6 +16,7 @@ from apps.budgets import tighten
 from apps.budgets.periods import CENT, Period, Span
 from apps.imports.cleaning import p2p_processor
 from apps.insights import charts
+from apps.planning import runway as planning_runway
 from apps.transactions.models import Category, Transaction
 
 __all__ = [
@@ -25,6 +26,7 @@ __all__ = [
     "financial_profile",
     "holdings",
     "income_expenses",
+    "runway",
     "spending",
     "transaction",
     "transaction_search",
@@ -207,6 +209,68 @@ def week_tightening(user, day):
         "saves_per_month_if_kept_cad": _money(result.monthly_saves),
         "left_out_as_fixed_costs": result.fixed,
         "rows_without_exchange_rate": result.unconverted,
+    }
+
+
+def _outcome(outcome):
+    if outcome is None:
+        return None
+    if outcome.lasts:
+        return {"lasts_beyond_months": planning_runway.HORIZON_MONTHS}
+    return {"months": str(outcome.months), "runs_out_around": outcome.runs_out.isoformat()}
+
+
+def runway(user, day, months=planning_runway.DEFAULT_TRAILING):
+    """How long liquid savings last at the average spending of the last `months` full months
+    (planning.runway): totals only (no account names), the months averaged, how long it lasts
+    with planned income, with none, and counting TFSA and non-registered investments, and the
+    first months of the projection."""
+    result = planning_runway.runway(user, day, months)
+    funds = result.funds
+    data = {
+        "today": day.isoformat(),
+        "cash_accounts_cad": _money(funds.cash_total),
+        "credit_cards_owed_cad": _money(funds.cards_owed),
+        "liquid_savings_cad": _money(funds.liquid),
+        "tfsa_and_non_registered_investments_cad": _money(funds.investments_total),
+        "accounts_without_balance_or_rate": funds.no_balance + funds.unconverted,
+        "spending_months_averaged": [
+            span.start.strftime("%Y-%m") for span in result.spending.spans
+        ],
+        "average_monthly_spending_cad": (
+            _money(result.spending.average) if result.spending.average is not None else None
+        ),
+    }
+    if not result.ready:
+        data["error"] = (
+            "Runway needs a cash account with a balance and a full month of transactions."
+        )
+        return data
+    return {
+        # The answer first, under its own name: live runs quoted the alternatives instead.
+        "runway_with_planned_income": {
+            **_outcome(result.with_income),
+            "counts": "liquid savings, average monthly spending and the planned income",
+        },
+        "runway_if_no_income_at_all": _outcome(result.no_income),
+        "runway_if_tfsa_and_non_registered_were_spent_too": _outcome(result.with_investments),
+        "planned_income_covers_spending": result.income_covers_spending,
+        **data,
+        "months": [
+            {
+                "month": month.segment.span.start.strftime("%Y-%m"),
+                "from": month.segment.first.isoformat(),
+                "planned_income_cad": _money(month.segment.income),
+                "spending_cad": _money(month.segment.spending),
+                "savings_at_month_end_cad": _money(month.balance),
+            }
+            for month in result.table
+        ],
+        "note": (
+            "Planned income is the user's income periods, gross pay after estimated tax, CPP "
+            "and EI. Recurring expenses and budgets aren't added: recent spending includes "
+            "them. An estimate."
+        ),
     }
 
 

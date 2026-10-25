@@ -17,6 +17,7 @@ from .forms import IncomePeriodForm, NetPayTryForm, RecurringExpenseForm, Tuitio
 from .models import IncomePeriod, RecurringExpense, TuitionYear
 from .netpay import NetPay, estimate
 from .plan import Planner
+from .runway import DEFAULT_TRAILING, TRAILING_MONTHS, runway
 
 
 def _month(value):
@@ -96,6 +97,30 @@ class NetPayEstimate(TemplateView):
             previous_url=f"{url}?year={year - 1}",
             next_url=f"{url}?year={year + 1}",
             current_url=None if year == this_year else url,
+        )
+        return context
+
+
+class Runway(TemplateView):
+    """`?months=3|6|12` (3 by default): how long liquid savings last at the average spending of
+    that many full months, with planned income, without it, and counting investments too."""
+
+    template_name = "planning/runway.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        try:
+            months = int(self.request.GET.get("months", DEFAULT_TRAILING))
+        except ValueError:
+            months = DEFAULT_TRAILING
+        result = runway(self.request.user, timezone.localdate(), months)
+        url = reverse("runway")
+        context.update(
+            runway=result,
+            choices=[
+                (n, f"{n} months", url if n == DEFAULT_TRAILING else f"{url}?months={n}")
+                for n in TRAILING_MONTHS
+            ],
         )
         return context
 

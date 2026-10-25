@@ -40,7 +40,8 @@ monthly savings, Confirm all at /ai/proposals/bundles/<pk>/) and "tighten my bud
 (`budgets/tighten.py`, the chat's `get_week_tightening` tool), chat rate-limit waits
 (PendingTurn, `chat.resume`, `/ai/chat/turns/<pk>/`, `/ai/chat/wait/<turn>/`,
 `static/js/chat.js`), the AI eval (`ai/evals/`: `cases.json` and scoring, `chat.dry_run`,
-`gateway.model_override`, `manage.py ai_eval`).
+`gateway.model_override`, `manage.py ai_eval`), the runway (`planning/runway.py`, `/planning/runway/`,
+the chat's `get_runway` tool).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -144,7 +145,9 @@ apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule 
                    year: federal, Ontario, CPP/CPP2, EI), netpay (estimate, NetPay: a user's
                    yearly estimates with tuition carried forward), services, pages at
                    /planning/ (the net pay estimate at /planning/net-pay/, tuition at
-                   /planning/tuition/). Planned: Term, runway, goals, scenarios
+                   /planning/tuition/), runway (liquid savings, trailing spending, the
+                   projection with planned income; the Runway page at /planning/runway/).
+                   Planned: Term, goals, scenarios
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
                    in Decimal), serializers, the dashboard at /, the net worth page at
                    /net-worth/ and the chart endpoints at /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
@@ -341,6 +344,19 @@ out. Every amount carries a currency code (CAD or USD).
   once, at the end. `Term` (term mode only: kind coop|school, name, dates; a UI layer that
   links income periods and expenses). `Goal` (name, target amount and date, linked fund or accounts).
   Scenarios are computed on the fly, not stored.
+  Runway (`runway.py`, computed on the fly, nothing stored): liquid savings are the cash-group
+  accounts counted in net worth at today's value (`networth.summary`) less credit card balances
+  owed; TFSA and non-registered accounts give a second figure, FHSA and RRSP never count, lines
+  of credit and loans aren't subtracted. Current spending averages net expense spending (as
+  budgets and charts count it) over the last 3, 6 or 12 full months (`?months=`, default 3),
+  counting only months the transactions cover (first transaction by the 7th, newest from the
+  last 7 days). The projection runs from tomorrow for 60 months: this month's remaining days
+  (spending prorated, only income paid after today), then each month's planned income (income
+  periods, gross after `NetPay`) less the average; recurring expenses and budgets aren't added.
+  The balance falls evenly within a month, so `Outcome` gives the run-out day and months to one
+  decimal (days / (365/12)), or "lasts" past 60 months; with planned income, with none, and
+  counting investments. The page shows the three figures, the accounts, the months averaged and
+  the first 12 months (to the run-out month).
 - **insights**: `InsightCard` (user, kind, computed data JSON, text, period, read_at).
   `CheckIn` (user, weekly|monthly, period, computed numbers JSON, text, written_by
   template|ai).
@@ -545,11 +561,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/` (see Charts).
 - **Layout and styling:** `templates/base.html` draws a left sidebar (signed in) or a top bar
   (signed out) and `<main id="main">` with a skip link. The sidebar's groups come from
-  `core.navigation.NAV` (Overview: Dashboard; Money: Accounts, Transactions, Import, Bank
-  connections; Planning: Budgets, Categories), passed in by the
+  `core.navigation.NAV` (Overview: Dashboard, Net worth, Ask AI; Money: Accounts, Transactions,
+  Import, Bank connections; Planning: Monthly plan, Runway, Budgets, Categories, Labels), passed in by the
   `core.context_processors.layout` context processor; a new page slots in by adding an `Item` (with `section=` when its pages live under a wider prefix, as
   Accounts' do under `/banking/`). The current item gets `aria-current` ("page" on its own URL,
-  "true" elsewhere in its section). Under 900px the sidebar collapses behind a Menu button
+  "true" elsewhere in its section; only one item is current: where sections overlap, as Runway's
+  `/planning/runway/` inside Monthly plan's `/planning/`, the longest match wins). Under 900px the sidebar collapses behind a Menu button
   (`navMenu` in `static/js/layout.js`; without JS the nav shows expanded). The account menu is a
   `<details>`: email, two-factor, password, theme and sign out. Styling is
   `static/css/app.css` only: colour tokens as `light-dark()` pairs, so the device picks the theme
@@ -977,8 +994,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   cached profile (`profile_for`: rebuilt when the day or a fingerprint of counts and newest
   updated_at over accounts, balances, holdings, transactions, categories and budgets changes),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
-  `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_holdings,
-  find_transactions; strict schemas, none writes) plus the propose tools, and runs each read
+  `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway, get_holdings,
+  find_transactions; strict schemas, none writes; `get_runway` sends `prompt_data.runway`'s totals,
+  never account names, with `runway_with_planned_income` as its first key, since live runs
+  quoted the no-income figure instead, and the prompt says to lead with it) plus the propose tools, and runs each read
   call through `run_tool` (a bad date goes back as `{"error"}`) and each propose call through
   `proposals.draft` (kept as a draft, at most 10 a turn, saved with the answer) for at most 5 rounds, each started only with 65s of the
   200s `TimeBudget` left. Calls ask Groq for max_tokens 2,000 (`routing.Task.provider_max_tokens`)
