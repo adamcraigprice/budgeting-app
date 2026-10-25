@@ -1206,3 +1206,6 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - `add-plaid-call`: add a Plaid endpoint (client wrapper on the owner's keys returning
   dataclasses, `fake_plaid` stand-in, service mapping Unreachable/PlaidError, tests with
   `plaid_response`, a real Sandbox run on a scratch DB), copying the Link flow in `apps/plaid_sync/`.
+- `live-ai-check`: check an AI change against a real provider: seed or reuse `dev@example.com`
+  with `seed_dev_credentials`, turn AI on, run `chat.dry_run`, suggestions or `ai_eval`, read
+  LLMCallLog (status, tokens, waits) and report.
