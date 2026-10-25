@@ -7,14 +7,20 @@ request's time budget, or a clear "used up until …" error without sending), ca
 with backoff on 429s inside the request's time budget, checks tool calls
 and JSON answers against strict schemas, and logs a redacted copy of what was sent and
 received. Every call, sent or not, leaves an `LLMCallLog` row the user sees on the AI activity
-page. No key ever comes from settings or the environment."""
+page. No key ever comes from settings or the environment.
 
+`model_override(provider, model)` (DEBUG only, for `manage.py ai_eval`) sends every call in
+its block to that model, still with the user's own key for that provider."""
+
+import contextvars
 import json
 import logging
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import F
 from django.utils import formats, timezone
@@ -264,9 +270,33 @@ def route(user, task):
     return (provider, model) if credential is not None else None
 
 
+# (provider, model) every call goes to inside `model_override`.
+_override = contextvars.ContextVar("ai_model_override", default=None)
+
+
+@contextmanager
+def model_override(provider, model):
+    """DEBUG only (the AI eval): every call in the block, for any task, goes to `model` on
+    `provider` with the user's own working key for that provider (NoKey without one). The
+    rest of `call` (AI on, caps, scanner, pacing, logs) is unchanged."""
+    if not settings.DEBUG:
+        raise RuntimeError("model_override only runs with DEBUG on.")
+    if provider not in Provider.values or not model:
+        raise ValueError("Unknown provider or empty model ID.")
+    token = _override.set((provider, model))
+    try:
+        yield
+    finally:
+        _override.reset(token)
+
+
 def _route(user, current, task):
     """(provider, model, credential): the user's pick when they still hold a working key for
-    its provider, else the default provider's model for the task."""
+    its provider, else the default provider's model for the task (or `model_override`'s)."""
+    forced = _override.get()
+    if forced is not None:
+        provider, model = forced
+        return provider, model, _credential(user, provider)
     provider, model = current.model_for(task)
     credential = _credential(user, provider)
     if credential is None and provider != current.provider:

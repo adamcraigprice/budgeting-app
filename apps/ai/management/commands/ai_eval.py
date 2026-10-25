@@ -1,0 +1,155 @@
+"""DEBUG only: runs the AI eval (`apps/ai/evals/cases.json`) against one provider and model
+and prints a scorecard. Each case is the first turn of a new chat run by `chat.dry_run`: the
+app's own prompt, profile and tools, through the gateway with the given user's own saved key
+for that provider (no key from the environment; `seed_dev_credentials` saves yours), saving no
+chat or proposal. Calls are logged and counted against the user's monthly tokens like any
+other. Waits for the provider's rate limits are slept through, so a run on a free tier takes a
+few minutes."""
+
+import time
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.management.base import BaseCommand, CommandError
+
+from apps.ai import chat, evals, gateway, keycheck, services
+from apps.ai.models import CredentialStatus, LLMCredential, Provider
+from apps.transactions.models import Category, CategoryKind
+from apps.users.models import User
+
+
+class Command(BaseCommand):
+    help = "DEBUG only: score a provider's model on the AI eval's natural-language updates."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--provider", required=True, choices=Provider.values)
+        parser.add_argument("--model", required=True, help="The provider's model ID.")
+        parser.add_argument("--email", required=True, help="The dev user whose keys to use.")
+        parser.add_argument(
+            "--case", action="append", default=[], help="Run only this case (repeatable)."
+        )
+        parser.add_argument(
+            "--skip-model-check",
+            action="store_true",
+            help="Don't check the model ID against the provider's live model list first.",
+        )
+
+    def handle(self, *args, provider, model, email, case, skip_model_check, **options):
+        if not settings.DEBUG:
+            raise CommandError("Refusing to run: ai_eval only runs with DEBUG on.")
+        user = User.objects.filter(email=email.lower()).first()
+        if user is None:
+            raise CommandError(f"No user with the email {email}.")
+        if not services.settings_for(user).enabled:
+            raise CommandError(f"AI is off for {user.email}. Turn it on in AI settings.")
+        label = Provider(provider).label
+        credential = (
+            LLMCredential.objects.for_user(user)
+            .filter(provider=provider, status=CredentialStatus.CONNECTED)
+            .first()
+        )
+        if credential is None:
+            raise CommandError(
+                f"{user.email} has no working {label} key. Save one in AI settings "
+                "(or with seed_dev_credentials)."
+            )
+        if not skip_model_check:
+            self.check_model(provider, label, model, credential)
+
+        today, cases = evals.load()
+        if case:
+            unknown = sorted(set(case) - {c.id for c in cases})
+            if unknown:
+                raise CommandError(f"No case called {', '.join(unknown)}.")
+            cases = [c for c in cases if c.id in case]
+        self.warn_categories(user, cases)
+
+        self.stdout.write(
+            f"AI eval: {label} {model} as {user.email}, {len(cases)} case"
+            f"{'s' * (len(cases) != 1)}, today {today.isoformat()}"
+        )
+        scores, totals = [], {"in": 0, "out": 0, "calls": 0, "seconds": 0.0}
+        with gateway.model_override(provider, model):
+            for number, item in enumerate(cases, 1):
+                scores.append(self.run_case(user, item, today, number, totals))
+        self.summary(scores, totals)
+
+    def check_model(self, provider, label, model, credential):
+        try:
+            live = keycheck.list_models(provider, credential.api_key, credential.account_id)
+        except keycheck.Rejected:
+            raise CommandError(f"{label} rejected the saved key.") from None
+        except keycheck.Unreachable:
+            raise CommandError(
+                f"Couldn't reach {label} to check the model ID (--skip-model-check skips it)."
+            ) from None
+        if model not in live:
+            raise CommandError(f"{label} doesn't offer {model} to this key.")
+
+    def warn_categories(self, user, cases):
+        names = {
+            c.name.casefold()
+            for c in Category.objects.for_user(user).filter(
+                kind=CategoryKind.EXPENSE, archived=False
+            )
+        }
+        for item in cases:
+            for expected in item.proposals:
+                category = expected.arguments.get("category")
+                if (
+                    category
+                    and category.casefold() not in names
+                    and (
+                        expected.tool == "set_category_budget" or "category" not in expected.ignore
+                    )
+                ):
+                    self.stdout.write(
+                        f"Note: {user.email} has no expense category called {category}, "
+                        f"which {item.id} expects."
+                    )
+
+    def run_case(self, user, item, today, number, totals):
+        started = time.monotonic()
+        try:
+            turn = chat.dry_run(user, item.message, today)
+        except (chat.ChatError, ValidationError) as error:
+            message = getattr(error, "message", None) or " ".join(error.messages)
+            self.stdout.write(f"{number:>2} {item.id:<24} ERROR  {message}")
+            return evals.Score(case=item, passed=False, problems=[f"error: {message}"])
+        seconds = time.monotonic() - started
+        result = evals.score(item, turn.drafts, turn.answer)
+        totals["in"] += turn.tokens_in
+        totals["out"] += turn.tokens_out
+        totals["calls"] += turn.rounds
+        totals["seconds"] += seconds
+        verdict = "PASS" if result.passed else "FAIL"
+        waited = f", waited {turn.waited:.0f}s" if turn.waited else ""
+        self.stdout.write(
+            f"{number:>2} {item.id:<24} {verdict}   {len(turn.drafts)} proposed, "
+            f"{turn.rounds} call{'s' * (turn.rounds != 1)}, "
+            f"{turn.tokens_in + turn.tokens_out:,} tokens, {seconds:.1f}s{waited}"
+        )
+        for problem in result.problems:
+            self.stdout.write(f"     - {problem}")
+        for name, error in turn.errors:
+            self.stdout.write(f"     · {name} came back with an error: {error}")
+        if turn.unverified:
+            self.stdout.write(f"     · numbers not from the app: {', '.join(turn.unverified)}")
+        return result
+
+    def summary(self, scores, totals):
+        passed = sum(s.passed for s in scores)
+        expected = sum(len(s.case.proposals) for s in scores)
+        matched = sum(s.matched for s in scores)
+        fields = sum(s.fields for s in scores)
+        right = sum(s.fields_right for s in scores)
+        asks = [s for s in scores if s.case.expect == "none"]
+        self.stdout.write(
+            f"Score: {passed}/{len(scores)} cases passed; proposals made {matched}/{expected}; "
+            f"fields right {right}/{fields}; asked or explained when it should "
+            f"{sum(s.passed for s in asks)}/{len(asks)}."
+        )
+        self.stdout.write(
+            f"Used {totals['in']:,} tokens in and {totals['out']:,} out over "
+            f"{totals['calls']} model calls in {totals['seconds']:.0f}s."
+        )
