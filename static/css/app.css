@@ -1437,3 +1437,41 @@ form.card.wide {
 .proposal-actions .button {
   margin: 0;
 }
+
+/* One chat answer's proposals, decided together, under their effect on projected savings. */
+.bundle-items {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.bundle-items .proposal {
+  background: var(--surface);
+}
+
+.proposal-effect {
+  margin: 0 0 0.6rem;
+}
+
+.proposal-effect h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+}
+
+.proposal-effect .table-scroll {
+  margin: 0 0 0.6rem;
+}
+
+/* The savings effect's four columns fit a phone without scrolling. */
+.effect-months th,
+.effect-months td {
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  .effect-months th,
+  .effect-months td {
+    padding: 0.4rem 0.3rem;
+    font-size: 0.8rem;
+  }
+}

@@ -34,7 +34,10 @@ the Labels page under /labels/, the `backfill_merchants` command), the redaction
 (`ai/suggestions.py`, Suggestion, MerchantAlias, the AI suggestions page at /ai/suggestions/,
 the `ai_suggestions` cron job), AI rate-limit pacing (`ai/ratelimits.py`, one call per
 suggestion batch, the progress bar and auto-resume), AI proposals (`ai/proposals.py`,
-AIProposal, `AuditEvent.proposal`, the propose tools in the chat, pages under /ai/proposals/).
+AIProposal, `AuditEvent.proposal`, the propose tools in the chat, pages under /ai/proposals/),
+natural-language bundles (ProposalBundle, `planning.plan.compare`: the effect on projected
+monthly savings, Confirm all at /ai/proposals/bundles/<pk>/) and "tighten my budget this week"
+(`budgets/tighten.py`, the chat's `get_week_tightening` tool).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -127,11 +130,14 @@ apps/plaid_sync/   built: PlaidCredentials, PlaidItem, client (the plaid-python 
                    reconnect banner), seed_dev_credentials
 apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday-to-Sunday week
                    or month holding a date, convert between period lengths), summary
-                   (spending against budgets for a span), services, pages at /budgets/.
+                   (spending against budgets for a span), tighten (this week's caps per
+                   category: usual week, cut, per day left), services, pages at /budgets/.
                    Planned: rollover, sinking funds, safe to spend, subscription audit
 apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule (Frequency,
                    payment dates in a span), plan (Planner: a month's income, recurring expenses
-                   and budgets on top, left over, 12-month cash flow), tax_tables (TaxTable per
+                   and budgets on top, left over, 12-month cash flow; `Planner(user,
+                   changes)` plans unsaved changes, `compare` sets them against the plan
+                   as it is), tax_tables (TaxTable per
                    year: federal, Ontario, CPP/CPP2, EI), netpay (estimate, NetPay: a user's
                    yearly estimates with tuition carried forward), services, pages at
                    /planning/ (the net pay estimate at /planning/net-pay/, tuition at
@@ -160,7 +166,9 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    ChatMessage, FinancialProfile, the chat pages at /ai/chat/, the
                    `chat_text` template filter (safe answer formatting), proposals (the
                    propose tools KINDS/TOOLS, draft, save, present, confirm, reject,
-                   tweak, expire_stale), AIProposal, the proposal pages at /ai/proposals/.
+                   tweak, expire_stale; bundles: effect, bundle_result, confirm_bundle,
+                   reject_bundle, present_bundle), AIProposal, ProposalBundle, the
+                   proposal pages at /ai/proposals/ and /ai/proposals/bundles/<pk>/.
                    Planned: evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout,
@@ -342,7 +350,11 @@ out. Every amount carries a currency code (CAD or USD).
   tools_used (labels), unverified_numbers, investment_note; only answered turns are saved). `AIProposal` (built: conversation and the answer message it
   came with (both set null), tool name, summary (enc), args (enc, JSON of the model field values:
   money and dates as text, a category by id), preview (enc, JSON `{rows, months, notes}`), status
-  pending|confirmed|rejected|expired, tweaked, decided_at, applied (`[{type, id, action}]`)).
+  pending|confirmed|rejected|expired, tweaked, decided_at, applied (`[{type, id, action}]`),
+  bundle (required, cascade)). `ProposalBundle` (built: one chat answer's proposals, decided
+  together; conversation and message (both set null), effect (enc, JSON `{rows, months:
+  [[month, now, with, change]], notes}`: the effect on projected monthly savings, stored when
+  saved and again when confirmed); status comes from its proposals).
   `LLMCallLog` (built: provider, model, task, status ok|blocked|over_cap|rate_limited|error,
   blocked_kinds (scanner kinds, comma-separated), error code, redacted payload and response
   (enc; empty for blocked calls), tokens in/out, latency_ms; written only by the gateway).
@@ -947,7 +959,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   cached profile (`profile_for`: rebuilt when the day or a fingerprint of counts and newest
   updated_at over accounts, balances, holdings, transactions, categories and budgets changes),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
-  `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_holdings,
+  `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_holdings,
   find_transactions; strict schemas, none writes) plus the propose tools, and runs each read
   call through `run_tool` (a bad date goes back as `{"error"}`) and each propose call through
   `proposals.draft` (kept as a draft, at most 10 a turn, saved with the answer) for at most 5 rounds, each started only with 65s of the
@@ -1010,7 +1022,27 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   and keeps it pending. Pages: under each chat answer (Confirm/Tweak/Reject, back to the chat),
   `/ai/proposals/` (pending, then the last 50 decided), `/ai/proposals/<pk>/` (review, POST
   `decision=confirm|reject`) and `/ai/proposals/<pk>/tweak/`. No tool deletes data or moves
-  money. All math is in Python. Tests: `apps/ai/tests/test_proposals.py`,
+  money. All math is in Python.
+  Bundles: the proposals from one chat answer are one `ProposalBundle` (`save` makes it).
+  `draft(..., earlier, today)` refuses a second budget for the same category in a bundle and,
+  in a chat turn, income or an expense already over before today, naming the dates a year on.
+  After each propose call the model also gets `bundle_result`: the bundle's summaries and its
+  `effect` so far. `effect` runs `planning.plan.compare` (the monthly plan with the unsaved
+  objects added or, for an edited budget, swapped in by pk, so gross pay is taxed with the rest
+  of its year) over 12 months from this month (or from the first change past that window):
+  average projected left over now and with the changes, the change a month and over 12 months,
+  and each month that changes. Pages show it above the items (`present_bundle`: live from
+  today's data for the pending ones that can be applied while any wait, else the stored one).
+  Confirm all (`confirm_bundle`) checks every pending proposal, then applies them in one
+  transaction (any failure rolls all back, naming the one); Reject all; each item keeps Tweak
+  and, while others wait, Leave out (reject). The proposal list shows bundles.
+  Tightening (`budgets/tighten.py`, `prompt_data.week_tightening`): per top-level expense
+  category, the usual week is the average of the 8 full weeks before this one; the cap is the
+  usual week or the week's budget, whichever is lower, less 20%, rounded down to $5, never below
+  what's spent; left per day spreads the rest over the days left (today included). Categories
+  holding a recurring expense active today are fixed costs and left out, as is uncategorized
+  spending; at most 8, biggest saving first, with the total and what it comes to a month.
+  Tests: `apps/ai/tests/test_proposals.py`,
   `test_proposal_views.py`; the leak test's chat round calls a propose tool too.
   AI category and merchant-name suggestions follow the same rule: they apply only when the user
   accepts them, on the import review or one at a time or all at once for saved rows.

@@ -15,8 +15,8 @@
             {% if message.investment_note %}
               <p class="note">{{ investment_note }}</p>
             {% endif %}
-            {% for proposal in message.shown_proposals %}
-              {% include "ai/partials/proposal.html" with back="chat" %}
+            {% for bundle in message.shown_bundles %}
+              {% include "ai/partials/proposal_bundle.html" with back="chat" %}
             {% endfor %}
             {% if message.tools_used %}
               <p class="note">Looked at: {{ message.tools_used|join:"; " }}</p>
