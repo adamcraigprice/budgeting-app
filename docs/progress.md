@@ -638,3 +638,19 @@ templatetags/chat_text, tests), templates/ai/ (chat, chat_confirm_delete, partia
 activity), templates/base.html, static/css/app.css, apps/core/navigation.py, tests/leak/,
 tests/test_cross_user_access.py
 Next: Milestone 3 is done. Milestone 4 task 1: income periods and dated recurring expenses.
+
+## 2026-10-25: PDF reader tuned against real statements
+Changed: From your masked `pdf_layout` output for BMO, CIBC and Wealthsimple chequing: words
+split by gaps as well as spaces (BMO's PDFs have none, so "Sep26" and "Amountsdeducted" ran
+together and no header was found), a two-line header's first line can name the amount columns,
+"deducted"/"added" column names, dates like "Sep26", rows without a date take the date above
+(CIBC dropped same-day rows), en dash and minus-sign amounts (Wealthsimple's "–$9.99" were read
+as text), "Closing totals" skipped. Masking fix: "price", "cash" and other words that are also
+names are no longer kept, and months only just before a day, since your surname came through
+unmasked. `pdf_layout --output <file>` writes UTF-8 (PowerShell's `>` garbled characters).
+Fake-value tests copy each real layout. 1780 tests pass, ruff clean, preflight OK.
+Files: apps/imports/parsers/pdf.py, apps/imports/management/commands/pdf_layout.py,
+apps/imports/tests/ (pdfs.py, test_pdf.py), docs/architecture.md
+Next: Re-run `pdf_layout` on the three statements to confirm, and on a BMO Mastercard and a
+CIBC Visa statement when you have them. Then Milestone 4 task 1.
+
