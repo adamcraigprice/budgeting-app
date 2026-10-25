@@ -33,6 +33,11 @@ urlpatterns = [
     ),
     path("proposals/", views.ProposalList.as_view(), name="ai_proposals"),
     path("proposals/<uuid:pk>/", views.ProposalDetail.as_view(), name="ai_proposal"),
+    path(
+        "proposals/bundles/<uuid:pk>/",
+        views.ProposalBundleDetail.as_view(),
+        name="ai_proposal_bundle",
+    ),
     path("proposals/<uuid:pk>/tweak/", views.ProposalTweak.as_view(), name="ai_proposal_tweak"),
     path("names/<uuid:pk>/delete/", views.AliasDelete.as_view(), name="ai_alias_delete"),
 ]
