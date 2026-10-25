@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}AI proposals · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'ai_proposals' %}">← AI proposals</a></p>
+      <h1>Proposed changes</h1>
+    </div>
+    {% if bundle.conversation %}<div class="actions"><a href="{{ bundle.conversation.get_absolute_url }}">Back to the chat</a></div>{% endif %}
+  </header>
+  {% if bundle.pending %}
+    <p>The AI proposed these from your chat. Nothing changes until you confirm, and confirming applies them all at once. The numbers are worked out by the app from today's data. Proposals you don't decide on expire after {{ expiry_days }} days.</p>
+  {% endif %}
+  <section class="card">
+    {% include "ai/partials/proposal_bundle.html" %}
+  </section>
+{% endblock %}

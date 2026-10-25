@@ -39,6 +39,7 @@ from apps.plaid_sync import services as plaid_services
 from apps.plaid_sync import sync
 from apps.plaid_sync.models import PlaidItem
 from apps.plaid_sync.tests.conftest import make_credentials
+from apps.planning.models import IncomePeriod, RecurringExpense
 from apps.transactions.models import Category, CategoryKind, Transaction
 
 from . import statements
@@ -159,6 +160,32 @@ def with_budgets(user):
     return user
 
 
+def with_plan(user):
+    """Income periods and a recurring expense whose labels carry canaries (the plan and
+    tightening builders send totals and category names only, never these labels)."""
+    if IncomePeriod.objects.filter(user=user).exists():
+        return user
+    first = transaction_days(user)[0]
+    IncomePeriod.objects.create(
+        user=user,
+        label="Co-op at Jordan Quinlan's firm",
+        amount="10000.00",
+        basis="gross",
+        frequency="monthly",
+        start_date=first,
+        kind="coop",
+    )
+    RecurringExpense.objects.create(
+        user=user,
+        label="Rent to Priya Raman",
+        amount="795.00",
+        frequency="monthly",
+        start_date=first,
+        category=Category.objects.for_user(user).filter(kind=CategoryKind.EXPENSE).first(),
+    )
+    return user
+
+
 def with_holdings(user):
     """A holding whose security's name and ticker carry a canary and digits: the holdings
     builder must send its type and value only."""
@@ -216,6 +243,10 @@ BUILDER_CASES = {
         prompt_data.holdings(with_holdings(user), day) for day in transaction_days(user)[-1:]
     ],
     "transaction_search": search_payloads,
+    "week_tightening": lambda user: [
+        prompt_data.week_tightening(with_plan(with_budgets(user)), day)
+        for day in transaction_days(user)
+    ],
     "financial_profile": lambda user: [
         prompt_data.financial_profile(with_holdings(with_budgets(user)), day)
         for day in transaction_days(user)[-1:]
@@ -265,6 +296,7 @@ def every_tool_call(user):
         for name in ("get_spending", "get_budgets"):
             calls.append((name, {"period": span.period, "date": span.start.isoformat()}))
     calls.append(("get_income_expenses", {"months": 12, "end_month": days[-1].strftime("%Y-%m")}))
+    calls.append(("get_week_tightening", {}))
     for span in every_span(user):
         if span.period == Period.MONTHLY:
             calls.append(
@@ -290,7 +322,7 @@ def chat_with_every_tool(user, wire):
     """A chat turn in which the model calls every read-only tool over the planted data, and
     a propose tool, then answers; the question, profile and every tool result are what reach
     the wire."""
-    with_holdings(with_budgets(user))
+    with_plan(with_holdings(with_budgets(user)))
     wire.script = [every_tool_call(user), "You spent $80.00 on dining."]
     chat.ask(
         user, None, "How am I doing this month?", TimeBudget(200), today=transaction_days(user)[-1]

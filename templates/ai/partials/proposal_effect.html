@@ -1,0 +1,21 @@
+{# The bundle's effect on projected monthly savings (proposals.effect), worked out by the monthly plan. #}
+{% if effect %}
+  <section class="proposal-effect" aria-label="Effect on projected monthly savings">
+    <h3>Effect on projected savings{% if not live %} <small class="muted">(when decided)</small>{% endif %}</h3>
+    <dl class="details proposal-preview">
+      {% for row in effect.rows %}<dt>{{ row.0 }}</dt><dd>{{ row.1 }}</dd>{% endfor %}
+    </dl>
+    {% if effect.months %}
+      <div class="table-scroll">
+        <table class="breakdown effect-months">
+          <caption class="visually-hidden">Projected savings by month</caption>
+          <thead><tr><th scope="col">Month</th><th scope="col" class="num">Now</th><th scope="col" class="num">With it</th><th scope="col" class="num">Change</th></tr></thead>
+          <tbody>
+            {% for month in effect.months %}<tr><th scope="row">{{ month.0 }}</th><td class="num">{{ month.1 }}</td><td class="num">{{ month.2 }}</td><td class="num">{{ month.3 }}</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+    {% for note in effect.notes %}<p class="note">{{ note }}</p>{% endfor %}
+  </section>
+{% endif %}

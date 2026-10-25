@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.ai import proposals
-from apps.ai.models import AIProposal, ProposalStatus
+from apps.ai.models import AIProposal, ProposalBundle, ProposalStatus
 from apps.ai.providers import RawToolCall
 from apps.core.models import AuditEvent
 from apps.planning.models import RecurringExpense
@@ -152,4 +152,112 @@ def test_bob_cannot_reach_alices_proposal(client, alice, bob):
         assert client.post(url, {"decision": "confirm", **RENT}).status_code == 404
     proposal.refresh_from_db()
     assert proposal.status == ProposalStatus.PENDING and not proposal.tweaked
+    assert not RecurringExpense.objects.exists()
+
+
+# --- Bundles ---
+
+COOP = {
+    "label": "Co-op",
+    "kind": "coop",
+    "amount": "10000.00",
+    "basis": "gross",
+    "frequency": "monthly",
+    "start_date": "2027-01-01",
+    "end_date": "2027-04-30",
+}
+
+
+def bundle_of(user, *calls):
+    drafts = []
+    for name, arguments in calls:
+        drafts.append(proposals.draft(user, name, arguments, drafts))
+    return proposals.save(user, None, None, drafts)[0].bundle
+
+
+def test_a_chat_answer_shows_one_bundle_with_the_savings_effect(client, ai_user, fake_llm):
+    fake_llm.replies = [
+        reply(
+            tool_calls=[
+                RawToolCall("c1", "add_income_period", json.dumps(COOP)),
+                RawToolCall("c2", "add_recurring_expense", json.dumps(RENT)),
+            ]
+        ),
+        reply("Proposed both. Confirm them below."),
+    ]
+    client.force_login(ai_user)
+    page = text(
+        client.post(
+            reverse("ai_chat"),
+            {"message": "New co-op Jan-April $10k/month pre-tax + $795 rent until April"},
+            **HTMX,
+        )
+    )
+    bundle = ProposalBundle.objects.get()
+    assert "2 proposed changes" in page
+    assert "Effect on projected savings" in page
+    assert "Projected savings a month" in page and "Change over 12 months" in page
+    assert "Jan 2027" in page and "Apr 2027" in page
+    assert ">Confirm all 2</button>" in page and ">Reject all</button>" in page
+    assert page.count(">Leave out</button>") == 2
+    assert reverse("ai_proposal_bundle", kwargs={"pk": bundle.pk}) in page
+    assert 'name="back" value="chat"' in page
+
+
+def test_confirm_all_from_the_chat_applies_both_and_goes_back(client, alice):
+    from apps.ai.models import Conversation
+    from apps.planning.models import IncomePeriod
+
+    bundle = bundle_of(alice, ("add_income_period", COOP), ("add_recurring_expense", RENT))
+    bundle.conversation = Conversation.objects.create(user=alice, title="Co-op")
+    bundle.save()
+    client.force_login(alice)
+    response = client.post(bundle.get_absolute_url(), {"decision": "confirm", "back": "chat"})
+    assert response.url == bundle.conversation.get_absolute_url()
+    assert IncomePeriod.objects.get().source == "ai"
+    assert RecurringExpense.objects.get().source == "ai"
+    page = text(client.get(response.url))
+    assert "Done: Add income “Co-op”" in page and "Add the expense “Rent”" in page
+    page = text(client.get(bundle.get_absolute_url()))
+    assert "(when decided)" in page and "Confirm all" not in page
+
+
+def test_leave_one_out_then_confirm_the_rest(client, alice):
+    bundle = bundle_of(alice, ("add_income_period", COOP), ("add_recurring_expense", RENT))
+    rent = bundle.proposals.get(tool="add_recurring_expense")
+    client.force_login(alice)
+    client.post(reverse("ai_proposal", kwargs={"pk": rent.pk}), {"decision": "reject"})
+    page = text(client.get(bundle.get_absolute_url()))
+    assert "(1 still waiting)" in page and ">Confirm</button>" in page
+    assert ">Leave out</button>" not in page
+    client.post(bundle.get_absolute_url(), {"decision": "confirm"})
+    assert not RecurringExpense.objects.exists()
+    assert AIProposal.objects.get(tool="add_income_period").status == ProposalStatus.CONFIRMED
+
+
+def test_reject_all_and_the_list_groups_bundles(client, alice):
+    bundle = bundle_of(alice, ("add_income_period", COOP), ("add_recurring_expense", RENT))
+    waiting = bundle_of(alice, ("add_recurring_expense", {**RENT, "label": "Phone"}))
+    client.force_login(alice)
+    response = client.post(bundle.get_absolute_url(), {"decision": "reject"})
+    assert "Rejected. Nothing changed." in text(client.get(response.url))
+    assert {p.status for p in bundle.proposals.all()} == {ProposalStatus.REJECTED}
+    page = text(client.get(reverse("ai_proposals")))
+    assert page.index("“Phone”") < page.index("Decided") < page.index("“Co-op”")
+    assert reverse("ai_proposal_bundle", kwargs={"pk": waiting.pk}) in page
+
+
+def test_a_proposal_page_links_its_bundle(client, alice):
+    bundle = bundle_of(alice, ("add_income_period", COOP), ("add_recurring_expense", RENT))
+    client.force_login(alice)
+    page = text(client.get(bundle.proposals.first().get_absolute_url()))
+    assert "See all the changes proposed with this one" in page
+    assert bundle.get_absolute_url() in page
+
+
+def test_bob_cannot_reach_alices_bundle(client, alice, bob):
+    bundle = bundle_of(alice, ("add_recurring_expense", RENT))
+    client.force_login(bob)
+    assert client.get(bundle.get_absolute_url()).status_code == 404
+    assert client.post(bundle.get_absolute_url(), {"decision": "confirm"}).status_code == 404
     assert not RecurringExpense.objects.exists()

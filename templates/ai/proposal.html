@@ -16,4 +16,7 @@
   <section class="card">
     {% include "ai/partials/proposal.html" with proposal=object %}
   </section>
+  {% if object.bundle.proposals.count > 1 %}
+    <p><a href="{{ object.bundle.get_absolute_url }}">See all the changes proposed with this one</a>, with their effect on your projected savings.</p>
+  {% endif %}
 {% endblock %}

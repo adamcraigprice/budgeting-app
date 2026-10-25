@@ -725,3 +725,25 @@ Files: apps/ai/ (proposals, models, forms, chat, views, urls, migration 0005, te
 apps/core/ (audit, models, migration 0003), templates/ai/ (proposal*, partials/proposal*,
 chat, chat_panel), static/css/app.css, tests/test_cross_user_access.py, tests/leak/, docs/
 Next: Natural-language updates in chat (Milestone 4 task 4).
+
+## 2026-10-25: Natural-language updates as one bundle, and tightening this week
+Changed: A chat answer's proposals are now one `ProposalBundle` (migrations 0006 with backfill
+by answer, 0007 required) whose preview is the effect on projected monthly savings, from the
+monthly plan with the unsaved changes (`Planner(user, changes)`, `compare`: gross pay after
+estimated tax; average now vs with, change a month and over 12 months, each changed month).
+Confirm all applies every pending one in one transaction; Reject all; items keep Tweak and
+Leave out; the list groups bundles; the model gets the bundle's effect after each propose call
+to quote. New `budgets/tighten.py` + `get_week_tightening` chat tool: per-category caps for
+this week (usual 8-week average or the budget if lower, less 20%, down to $5, never below
+spent; per day left; fixed costs left out). Chat drafts already over before today are refused
+with the dates a year on; prompt says months without a year are the next ones. 1968 tests
+pass, ruff clean, preflight OK, browser check clean (chat bundle, bundle page, list, Confirm
+all, desktop and mobile). Live Groq: tightening answered; the co-op example proposed 2027 dates
+but the model called the tools one per round and the third call was paced (see Next).
+Files: apps/ai/ (proposals, chat, prompt_data, models, views, urls, migrations 0006-0007,
+tests), apps/budgets/tighten.py (+ tests), apps/planning/plan.py (+ tests),
+templates/ai/ (proposal_bundle, partials/proposal_bundle, partials/proposal_effect, chat_panel,
+proposal, proposals), static/css/app.css, tests/leak/, tests/test_cross_user_access.py, docs/
+Next: Decide the chat pacing on Groq's free 8K tokens/minute: each chat call is charged its
+input plus max_tokens 4,000 up front and the gateway waits at most 20s, so a turn with three
+model calls fails with "rate limit used up". Then AI eval (Milestone 4 task 5).

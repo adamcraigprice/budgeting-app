@@ -275,6 +275,38 @@ class ProposalStatus(models.TextChoices):
     EXPIRED = "expired"
 
 
+class ProposalBundle(OwnedModel):
+    """The proposals the AI made in one chat answer, decided together: Confirm all applies
+    every pending one in one transaction. `effect` is the Python-computed effect on projected
+    monthly savings (`planning.plan.compare`), stored when the bundle is saved and again when
+    it's confirmed; a page recomputes it from today's data while any proposal is pending."""
+
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.SET_NULL, null=True, blank=True, related_name="bundles"
+    )
+    message = models.ForeignKey(
+        ChatMessage, on_delete=models.SET_NULL, null=True, blank=True, related_name="bundles"
+    )
+    # JSON: {"rows": [[label, text]], "months": [[month, now, with, change]], "notes": [text]}.
+    effect = EncryptedTextField(blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        verbose_name = "AI proposal bundle"
+
+    def __str__(self):
+        return "AI proposal bundle"
+
+    def get_absolute_url(self):
+        from django.urls import reverse
+
+        return reverse("ai_proposal_bundle", kwargs={"pk": self.pk})
+
+    @property
+    def effect_data(self):
+        return json.loads(self.effect) if self.effect else None
+
+
 class AIProposal(OwnedModel):
     """A change the AI proposed with one of the propose tools (`proposals.KINDS`): the
     validated values, a summary and a Python-computed preview. Nothing changes until the user
@@ -289,6 +321,8 @@ class AIProposal(OwnedModel):
     message = models.ForeignKey(
         ChatMessage, on_delete=models.SET_NULL, null=True, blank=True, related_name="proposals"
     )
+    # The answer's proposals, decided together.
+    bundle = models.ForeignKey(ProposalBundle, on_delete=models.CASCADE, related_name="proposals")
     tool = models.CharField(max_length=40)
     summary = EncryptedTextField()
     # JSON: the model fields it sets ({"amount": "795.00", "category": "<uuid>", ...}).

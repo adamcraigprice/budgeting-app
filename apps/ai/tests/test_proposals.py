@@ -11,7 +11,7 @@ from django.db import connection
 from django.utils import timezone
 
 from apps.ai import chat, proposals
-from apps.ai.models import AIProposal, ProposalStatus
+from apps.ai.models import AIProposal, ProposalBundle, ProposalStatus
 from apps.ai.providers import RawToolCall
 from apps.ai.schema import validate
 from apps.budgets.models import Budget
@@ -433,3 +433,192 @@ def test_the_ai_actor_writes_only_for_its_user(alice, bob):
         planning_services.create_expense(
             Actor.ai(bob, proposal), user=alice, label="x", amount=Decimal("1.00")
         )
+
+
+# --- Bundles: one answer's proposals, decided together, with the effect on savings ---
+
+
+def bundle_of(user, *calls, today=TODAY):
+    drafts = []
+    for name, arguments in calls:
+        drafts.append(proposals.draft(user, name, arguments, drafts))
+    return proposals.save(user, None, None, drafts, today)
+
+
+def coop_net(user):
+    """What the monthly plan counts for one $10,000 co-op payment in 2027."""
+    from apps.planning.plan import Planner
+
+    coop = proposals.KINDS["add_income_period"]
+    obj = coop.check(user, coop.parse(user, COOP))
+    return Planner(user, [obj]).net_pay.net_of(Decimal("10000.00"), 2027)
+
+
+def test_an_answers_proposals_are_one_bundle_with_the_savings_effect(alice):
+    saved = bundle_of(alice, ("add_income_period", COOP), ("add_recurring_expense", RENT))
+    assert len({p.bundle_id for p in saved}) == 1
+    bundle = saved[0].bundle
+    effect = bundle.effect_data
+    net = coop_net(alice)
+    rows = dict(effect["rows"])
+    # Oct 2026 to Sep 2027: four co-op payments (Jan-Apr), four rent payments (Jan-Apr 1).
+    change = 4 * (net - Decimal("795.00"))
+    assert rows["Change over 12 months"] == proposals.signed(change)
+    assert rows["Change a month"] == proposals.signed((change / 12).quantize(Decimal("0.01")))
+    assert rows["Projected savings a month"].startswith("$0.00 now, ")
+    assert "(average, Oct 2026 to Sep 2027)" in rows["Projected savings a month"]
+    assert [m[0] for m in effect["months"]] == ["Jan 2027", "Feb 2027", "Mar 2027", "Apr 2027"]
+    assert effect["months"][0] == [
+        "Jan 2027",
+        "$0.00",
+        proposals.cad(net - Decimal("795.00")),
+        proposals.signed(net - Decimal("795.00")),
+    ]
+    assert proposals.EFFECT_NOTE in effect["notes"]
+    assert "Other months don't change." in effect["notes"]
+    assert not IncomePeriod.objects.exists() and not RecurringExpense.objects.exists()
+
+
+def test_money_formats_signs():
+    assert proposals.cad(Decimal("-795")) == "-$795.00"
+    assert proposals.signed(Decimal("1234.5")) == "+$1,234.50"
+    assert proposals.signed(Decimal("-1")) == "-$1.00"
+    assert proposals.signed(Decimal("0")) == "$0.00"
+
+
+def test_one_budget_per_category_in_a_bundle(alice):
+    budget = {"category": "Dining", "amount": "250", "period": "monthly"}
+    first = proposals.draft(alice, "set_category_budget", budget)
+    with pytest.raises(proposals.ProposalError, match="already proposed a Dining budget"):
+        proposals.draft(alice, "set_category_budget", budget, [first])
+
+
+def test_a_lower_budget_shows_as_more_savings(alice):
+    Budget.objects.create(
+        user=alice, category=dining(alice), amount="400.00", start_date="2026-01-01"
+    )
+    [saved] = bundle_of(
+        alice, ("set_category_budget", {"category": "Dining", "amount": "300", "period": "monthly"})
+    )
+    rows = dict(saved.bundle.effect_data["rows"])
+    assert rows["Change a month"] == "+$100.00"
+    assert rows["Change over 12 months"] == "+$1,200.00"
+    assert saved.bundle.effect_data["months"] == [
+        [f"{m:%b %Y}", "-$400.00", "-$300.00", "+$100.00"]
+        for m in (date(2026, 10, 1) + timedelta(days=31 * i) for i in range(12))
+    ]
+
+
+def test_confirm_all_applies_every_pending_one_in_one_transaction(alice):
+    saved = bundle_of(alice, ("add_income_period", COOP), ("add_recurring_expense", RENT))
+    bundle = saved[0].bundle
+    done = proposals.confirm_bundle(alice, bundle)
+    assert [p.tool for p in done] == ["add_income_period", "add_recurring_expense"]
+    assert IncomePeriod.objects.get().source == "ai"
+    assert RecurringExpense.objects.get().source == "ai"
+    assert {p.status for p in AIProposal.objects.all()} == {ProposalStatus.CONFIRMED}
+    events = AuditEvent.objects.filter(actor_type="ai")
+    assert {e.proposal_id for e in events} == {p.pk for p in saved}
+    bundle.refresh_from_db()
+    assert bundle.effect_data["months"]  # stored as confirmed
+    with pytest.raises(ValidationError, match="Nothing in this bundle is waiting"):
+        proposals.confirm_bundle(alice, bundle)
+
+
+def test_confirm_all_is_all_or_nothing(alice, monkeypatch):
+    saved = bundle_of(alice, ("add_income_period", COOP), ("add_recurring_expense", RENT))
+
+    def fail(actor, **fields):
+        raise ValidationError("Something went wrong.")
+
+    monkeypatch.setattr(planning_services, "create_expense", fail)
+    with pytest.raises(ValidationError, match="“Add the expense “Rent”: .*Something went wrong"):
+        proposals.confirm_bundle(alice, saved[0].bundle)
+    assert not IncomePeriod.objects.exists()
+    assert not AuditEvent.objects.filter(actor_type="ai").exists()
+    assert {p.status for p in AIProposal.objects.all()} == {ProposalStatus.PENDING}
+
+
+def test_a_left_out_one_drops_from_the_live_effect(alice):
+    saved = bundle_of(alice, ("add_income_period", COOP), ("add_recurring_expense", RENT))
+    proposals.reject(alice, saved[1])
+    bundle = proposals.present_bundle(saved[0].bundle, TODAY)
+    assert (bundle.pending, bundle.problems, bundle.effect_is_live) == (1, 0, True)
+    change = 4 * coop_net(alice)
+    assert dict(bundle.shown_effect["rows"])["Change over 12 months"] == proposals.signed(change)
+    proposals.confirm_bundle(alice, bundle)
+    assert IncomePeriod.objects.exists() and not RecurringExpense.objects.exists()
+    stored = ProposalBundle.objects.get()
+    assert "with this change" in stored.effect_data["rows"][0][1]
+    bundle = proposals.present_bundle(stored, TODAY)
+    assert (bundle.pending, bundle.effect_is_live) == (0, False)
+    assert bundle.shown_effect == stored.effect_data
+
+
+def test_a_problem_is_left_out_of_the_effect_and_blocks_confirm_all(alice):
+    saved = bundle_of(alice, ("add_recurring_expense", RENT), ("add_income_period", COOP))
+    Category.objects.get(user=alice, name="Rent").delete()
+    bundle = proposals.present_bundle(saved[0].bundle, TODAY)
+    assert (bundle.pending, bundle.problems) == (2, 1)
+    assert dict(bundle.shown_effect["rows"])["Change over 12 months"] == proposals.signed(
+        4 * coop_net(alice)
+    )
+    with pytest.raises(ValidationError, match="no longer exists"):
+        proposals.confirm_bundle(alice, bundle)
+    assert not IncomePeriod.objects.exists()
+
+
+def test_reject_all_and_nobody_else_decides(alice, bob):
+    saved = bundle_of(alice, ("add_income_period", COOP), ("add_recurring_expense", RENT))
+    bundle = saved[0].bundle
+    with pytest.raises(ValidationError, match="isn't yours"):
+        proposals.confirm_bundle(bob, bundle)
+    with pytest.raises(ValidationError, match="isn't yours"):
+        proposals.reject_bundle(bob, bundle)
+    proposals.reject_bundle(alice, bundle)
+    assert {p.status for p in AIProposal.objects.all()} == {ProposalStatus.REJECTED}
+    assert not IncomePeriod.objects.exists() and not RecurringExpense.objects.exists()
+
+
+def test_a_chat_turn_bundles_its_proposals_and_tells_the_model_the_effect(ready, fake_llm):
+    fake_llm.replies = [
+        reply(
+            tool_calls=[
+                RawToolCall("c1", "add_income_period", json.dumps(COOP)),
+                RawToolCall("c2", "add_recurring_expense", json.dumps(RENT)),
+            ]
+        ),
+        reply("Proposed both. Confirm them below."),
+    ]
+    turn = ask(ready, "New co-op Jan-April $10k/month pre-tax + $795 rent until April")
+    assert len(turn.proposals) == 2
+    [bundle] = {p.bundle for p in turn.proposals}
+    assert (bundle.message, bundle.conversation) == (turn.answer, turn.conversation)
+    messages = fake_llm.calls[1][3].messages
+    first, second = (json.loads(m["content"]) for m in messages[-2:])
+    assert first["bundle"] == [turn.proposals[0].summary]
+    assert second["bundle"] == [p.summary for p in turn.proposals]
+    assert second["effect_on_projected_monthly_savings"] == {
+        "rows": bundle.effect_data["rows"],
+        "months_changed": bundle.effect_data["months"],
+    }
+    assert set(second["preview"]) == {"rows", "notes"}
+    system = fake_llm.calls[0][3].messages[0]["content"]
+    assert "one bundle" in system and "get_week_tightening" in system
+
+
+def test_a_chat_draft_that_is_already_over_is_refused(alice):
+    past = {**COOP, "start_date": "2026-01-01", "end_date": "2026-04-30"}
+    proposals.draft(alice, "add_income_period", past)  # outside a chat turn: no date check
+    with pytest.raises(proposals.ProposalError) as error:
+        proposals.draft(alice, "add_income_period", past, today=TODAY)
+    assert error.value.message.startswith(
+        "Those dates are over: today is 2026-10-24. The next time they come is 2027-01-01 to "
+        "2027-04-30"
+    )
+    once = {**RENT, "frequency": "once", "start_date": "2026-10-01", "end_date": ""}
+    with pytest.raises(proposals.ProposalError, match="dates are over"):
+        proposals.draft(alice, "add_recurring_expense", once, today=TODAY)
+    proposals.draft(alice, "add_income_period", COOP, today=TODAY)
+    open_ended = {**RENT, "start_date": "2026-01-01", "end_date": ""}
+    proposals.draft(alice, "add_recurring_expense", open_ended, today=TODAY)

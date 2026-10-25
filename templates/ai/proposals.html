@@ -9,12 +9,12 @@
       <h1>AI proposals</h1>
     </div>
   </header>
-  <p>Changes the AI proposed in your chats: new income, planned expenses and budgets. Nothing changes until you confirm one, and the AI can never delete anything or move money. A proposal you don't decide on expires after {{ expiry_days }} days.</p>
+  <p>Changes the AI proposed in your chats: new income, planned expenses and budgets. The changes from one answer are shown together with their effect on your projected monthly savings, and confirming applies them all at once. Nothing changes until you confirm, and the AI can never delete anything or move money. A proposal you don't decide on expires after {{ expiry_days }} days.</p>
 
   <section aria-labelledby="pending-heading">
     <h2 id="pending-heading">Waiting for you</h2>
-    {% for proposal in pending %}
-      <div class="card">{% include "ai/partials/proposal.html" %}</div>
+    {% for bundle in pending %}
+      <div class="card">{% include "ai/partials/proposal_bundle.html" %}</div>
     {% empty %}
       <div class="empty"><p>No proposals waiting. Tell the AI about a change in <a href="{% url 'ai_chat' %}">Ask AI</a>, like a new job or a budget you want.</p></div>
     {% endfor %}
@@ -23,8 +23,8 @@
   {% if decided %}
     <section aria-labelledby="decided-heading">
       <h2 id="decided-heading">Decided</h2>
-      {% for proposal in decided %}
-        <div class="card">{% include "ai/partials/proposal.html" %}</div>
+      {% for bundle in decided %}
+        <div class="card">{% include "ai/partials/proposal_bundle.html" %}</div>
       {% endfor %}
     </section>
   {% endif %}
