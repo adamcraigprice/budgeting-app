@@ -673,8 +673,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   with positions and every digit and letter masked except table words (`KEPT_WORDS`, none of
   them common names) and month names just before a day, plus what the reader made of it, so
   real layouts can be checked without seeing their contents; `--output <file>` writes it as
-  UTF-8 (Windows PowerShell's `>` re-encodes it). Checked so far against real BMO, CIBC and
-  Wealthsimple chequing statements; BMO Mastercard and CIBC Visa layouts are still unseen.
+  UTF-8 (Windows PowerShell's `>` re-encodes it). Confirmed against real BMO, CIBC and
+  Wealthsimple chequing statements; credit card statements are assumed to share their bank's
+  chequing layout until one is checked (a single amount column there flips sign as above).
   Test PDFs are drawn by reportlab (dev only) in `apps/imports/tests/pdfs.py`.
 - **Plaid:** `apps/plaid_sync/client.py` is the only module that imports plaid-python, and every
   call takes the owner's own keys (`validate(environment, client_id, secret)`,
