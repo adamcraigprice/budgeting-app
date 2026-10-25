@@ -2,7 +2,9 @@
 provider and model (routing defaults, then the user's picks), loads the user's own key, caps
 the request's output tokens and the user's monthly tokens, runs the redaction scanner on the
 whole outbound payload (any match blocks the call and is logged with its pattern types only),
-calls the provider with backoff on 429s inside the request's time budget, checks tool calls
+paces the call against the provider's live rate limits (`ratelimits`: a short wait inside the
+request's time budget, or a clear "used up until …" error without sending), calls the provider
+with backoff on 429s inside the request's time budget, checks tool calls
 and JSON answers against strict schemas, and logs a redacted copy of what was sent and
 received. Every call, sent or not, leaves an `LLMCallLog` row the user sees on the AI activity
 page. No key ever comes from settings or the environment."""
@@ -11,20 +13,22 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import F
-from django.utils import timezone
+from django.utils import formats, timezone
 
-from . import providers, routing, scanner, services
+from . import providers, ratelimits, routing, scanner, services
 from .models import AIUsage, CallStatus, CredentialStatus, LLMCallLog, LLMCredential, Provider
 from .schema import SchemaError, validate
 
 logger = logging.getLogger(__name__)
 
 ROLES = {"system", "user", "assistant", "tool"}
-# 429 handling: up to this many retries, each wait at most MAX_WAIT seconds, and never a wait
-# that would leave less than SAFETY_MARGIN seconds of the caller's TimeBudget.
+# 429 handling and pacing: up to this many retries, each wait (or a wait for the provider's
+# limits to refill before sending) at most MAX_WAIT seconds, and never a wait that would leave
+# less than SAFETY_MARGIN seconds of the caller's TimeBudget.
 MAX_RETRIES = 2
 MAX_WAIT = 20.0
 SAFETY_MARGIN = 5.0
@@ -72,7 +76,44 @@ class Blocked(GatewayError):
 
 
 class RateLimited(GatewayError):
-    message = "AI limit reached at your provider, try later."
+    """The provider's rate limit is used up. `provider_label` names the provider and
+    `resets_at` (an aware datetime, or None when it didn't say) is when it should be free
+    again."""
+
+    message = "Your AI provider's rate limit is used up for now. Try again in a minute or two."
+
+    def __init__(self, provider="", resets_at=None):
+        self.provider_label = Provider(provider).label if provider else "Your AI provider"
+        self.resets_at = resets_at
+        super().__init__(limit_message(self.provider_label, resets_at))
+
+
+def local_time(moment):
+    """A reset time as people read it here: "10:32 a.m.", with the date when it isn't today."""
+    local = timezone.localtime(moment)
+    shown = formats.time_format(local, "TIME_FORMAT")
+    if local.date() != timezone.localdate():
+        shown = f"{formats.date_format(local, 'MONTH_DAY_FORMAT')}, {shown}"
+    return shown
+
+
+def limit_used_up(label, resets_at):
+    """ "Groq's rate limit is used up for this minute." (or "for now" for a longer wait)."""
+    soon = resets_at is not None and (resets_at - timezone.now()).total_seconds() <= 90
+    return f"{label}'s rate limit is used up {'for this minute' if soon else 'for now'}."
+
+
+def sentence(text):
+    """Ends text with one full stop ("10:32 a.m." already has one)."""
+    return text if text.endswith(".") else f"{text}."
+
+
+def limit_message(label, resets_at):
+    if resets_at is None:
+        return f"{limit_used_up(label, None)} Try again in a minute or two."
+    return f"{limit_used_up(label, resets_at)} " + sentence(
+        f"Try again after {local_time(resets_at)}"
+    )
 
 
 class KeyRejected(GatewayError):
@@ -175,6 +216,16 @@ def _credential(user, provider):
     )
 
 
+def route(user, task):
+    """(provider, model) a call for `task` would use for this user, or None (AI off or no
+    working key)."""
+    current = services.settings_for(user)
+    if not current.enabled:
+        return None
+    provider, model, credential = _route(user, current, task)
+    return (provider, model) if credential is not None else None
+
+
 def _route(user, current, task):
     """(provider, model, credential): the user's pick when they still hold a working key for
     its provider, else the default provider's model for the task."""
@@ -236,22 +287,53 @@ def _dump(value):
     return json.dumps(scanner.redact_payload(value), ensure_ascii=False)
 
 
-def _send(provider, credential, request, deadline):
-    """The provider's reply, retrying 429s while the wait fits the time budget."""
+def _can_wait(wait, deadline):
+    return wait <= MAX_WAIT and (deadline is None or deadline.remaining() - wait > SAFETY_MARGIN)
+
+
+def _resets_at(wait):
+    return timezone.now() + timedelta(seconds=wait) if wait > 0 else None
+
+
+class _Paced(Exception):
+    """The provider's limits won't refill in time for this request; nothing was sent."""
+
+    def __init__(self, wait):
+        super().__init__()
+        self.wait = wait
+
+
+def _pace(user, provider, model, input_tokens, output_tokens, deadline):
+    """Waits for the provider's limits to hold this call when that's a short wait inside the
+    time budget; raises _Paced when it isn't."""
+    wait = ratelimits.wait_seconds(user, provider, model, input_tokens, output_tokens)
+    if wait <= 0:
+        return
+    if not _can_wait(wait, deadline):
+        raise _Paced(wait)
+    _sleep(wait)
+
+
+def _send(user, provider, credential, request, deadline):
+    """The provider's reply, retrying 429s while the wait fits the time budget. What every
+    response (429s too) says about the limits is remembered for pacing the next call."""
     adapter = providers.adapter_for(provider)
     attempt = 0
     while True:
         try:
-            return adapter(provider, credential.api_key, credential.account_id, request)
+            reply = adapter(provider, credential.api_key, credential.account_id, request)
         except providers.RateLimited as error:
+            ratelimits.remember(user, provider, request.model, error.limits)
             # Exponential (1s, 2s) unless the provider said how long; a longer ask than
             # MAX_WAIT (a daily limit) isn't worth holding the request for.
             wait = 2**attempt if error.retry_after is None else error.retry_after
-            fits = deadline is None or deadline.remaining() - wait > SAFETY_MARGIN
-            if attempt >= MAX_RETRIES or wait > MAX_WAIT or not fits:
+            if attempt >= MAX_RETRIES or not _can_wait(wait, deadline):
                 raise
             attempt += 1
             _sleep(wait)
+            continue
+        ratelimits.remember(user, provider, request.model, reply.limits)
+        return reply
 
 
 def _parse_tool_calls(raw_calls, tools):
@@ -293,6 +375,7 @@ def call(
     json_output=False,
     response_schema=None,
     deadline=None,
+    reasoning=None,
 ):
     """Sends one request for `task` with the user's own key and returns a `Result`, or raises
     a `GatewayError` (its `message` is fit to show). `messages` are
@@ -300,7 +383,8 @@ def call(
     `assistant_message(result)` and `tool_message(call, content)` turns); `tools` are
     `{"name", "description", "parameters"}` with strict JSON Schemas; `json_output` (or a
     `response_schema`) asks for one JSON object and checks it; `deadline` is the request's
-    `core.timebudget.TimeBudget`, so 429 backoff never outlives it."""
+    `core.timebudget.TimeBudget`, so pacing and 429 backoff never outlive it; `reasoning`
+    ("low", "medium", "high") sets a reasoning model's effort where its provider takes one."""
     if task not in routing.TASKS_BY_KEY:
         raise ValueError(f"Unknown AI task: {task}")
     tools = list(tools or [])
@@ -316,8 +400,9 @@ def call(
         raise NoKey
     limit = routing.max_tokens(task, max_tokens)
     payload = {"messages": messages, "tools": tools}
+    estimate = _estimate_tokens(payload)
 
-    if tokens_this_month(user) + _estimate_tokens(payload) + limit > current.monthly_token_cap:
+    if tokens_this_month(user) + estimate + limit > current.monthly_token_cap:
         _log(user, provider, model, task, CallStatus.OVER_CAP)
         raise OverCap
 
@@ -328,8 +413,18 @@ def call(
         raise Blocked(kinds)
 
     request = providers.ProviderRequest(
-        model=model, messages=messages, max_tokens=limit, tools=tools, json_output=json_output
+        model=model,
+        messages=messages,
+        max_tokens=limit,
+        tools=tools,
+        json_output=json_output,
+        reasoning_effort=routing.reasoning_effort(provider, model, reasoning),
     )
+    try:
+        _pace(user, provider, model, estimate, limit, deadline)
+    except _Paced as paced:
+        _log(user, provider, model, task, CallStatus.RATE_LIMITED, error="paced")
+        raise RateLimited(provider, _resets_at(paced.wait)) from None
     started = _clock()
     sent = _dump(payload)
 
@@ -341,10 +436,13 @@ def call(
         )
 
     try:
-        reply = _send(provider, credential, request, deadline)
-    except providers.RateLimited:
+        reply = _send(user, provider, credential, request, deadline)
+    except providers.RateLimited as error:
         failed(CallStatus.RATE_LIMITED, "rate_limited")
-        raise RateLimited from None
+        wait = ratelimits.wait_seconds(user, provider, model, estimate, limit)
+        if not wait and error.retry_after:
+            wait = error.retry_after
+        raise RateLimited(provider, _resets_at(wait)) from None
     except providers.KeyRejected as error:
         failed(CallStatus.ERROR, error.code)
         services.mark_invalid(credential)

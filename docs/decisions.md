@@ -1140,3 +1140,38 @@ Checking numbers after the fact is the only way to hold an LLM's prose to "all m
 Alternatives: purging chats after N days (easy to add as a cron job if you prefer); not storing
 chats at all (no follow-up questions); sending security names (closer to picks, not in the
 approved list); trusting the prompt alone for numbers.
+
+## 2026-10-25: AI rate limits: pacing and lighter suggestion batches (refines "AI rate limits and caps", "LLM gateway" and "AI suggestions")
+Decision: The gateway paces every task against the provider's live limits. Each response
+(429s too) is read for `x-ratelimit-{limit,remaining,reset}-{requests,tokens}` (Groq,
+Cloudflare: durations like "1m26.4s"), `anthropic-ratelimit-{requests,tokens,input-tokens,
+output-tokens}-{limit,remaining,reset}` (RFC 3339) and `retry-after`, and remembered in the
+cache per user, provider and model until it resets. Before sending, a call needs one request
+and its estimated input plus max_tokens; buckets are treated as refilling evenly until their
+reset, so it waits only for what it needs. A wait of up to 20s inside the `TimeBudget` (5s
+spare) is slept; a longer one raises `RateLimited` without sending (logged `paced`), carrying the
+provider and reset time: "Groq's rate limit is used up for this minute. Try again after 10:32
+a.m." Groq's names were confirmed on a live response (requests are per day, tokens per minute,
+and a call is charged prompt + its whole max_tokens up front: 104 + 300 took 404); the
+providers' docs weren't reachable here, so Anthropic's follow its documented scheme and
+anything missing or malformed is ignored. Suggestion batches are one `categorize` call that
+returns category and, for `rename` ids only, a tidier name (strict `{"rows": [{"id",
+"category", "name"}]}`), sent as compact JSON (categories by kind, rows as arrays), reasoning
+effort low (Groq's `reasoning_effort` for `openai/gpt-oss-*` only: Cloudflare's endpoint isn't
+confirmed to take it and Claude doesn't reason unless asked) and max_tokens 600 + 30 a row
+(1,200 for 20). The processor-handle and `wants_name` rules are unchanged. If the user picked a
+different model for "Tidier merchant names", names still go to that model in a second call.
+Measured live on Groq gpt-oss-20b, 20 rows: before 197 tokens a row used (2 calls; names
+reasoning alone 1,224 tokens) and 293 a row charged against the minute limit; after 68-84
+used and 103 charged (1 call), and 45 rows took 3 calls at 76 a row in the browser check. The
+suggestions page, review and transactions list show the reason with "120 of 340 rows done;
+carrying on at 10:32 a.m.", a progress bar (done of done + still queued), and resume by htmx
+`load delay:Ns` at the reset (60s after an outage) while the page is open.
+Why: Two calls per batch, each repeating the instructions and category list, default reasoning
+and max_tokens 2,000 reached ~12.7K tokens a minute against Groq's free 8K, so suggestions
+stalled after ~120 rows with a vague message. Reading the live headers adapts to any tier
+without hard-coding limits.
+Alternatives: fixed per-provider limits in routing (wrong for paid tiers and drifts); a fixed
+delay between batches (slow when there's room, still 429s when there isn't); dropping the
+separate names model pick (a visible settings change, not needed for the default case);
+Groq's json_schema response format (no fewer tokens, and the local strict check stays anyway).
