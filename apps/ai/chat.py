@@ -28,6 +28,7 @@ import hashlib
 import json
 import math
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -42,6 +43,7 @@ from apps.banking.models import Account, BalanceSnapshot, HoldingSnapshot
 from apps.budgets.models import Budget
 from apps.budgets.periods import Period, Span
 from apps.core import services as core_services
+from apps.core.timebudget import TimeBudget
 from apps.transactions.models import Category, Transaction, TransactionKind
 
 from . import gateway, prompt_data, proposals
@@ -244,6 +246,8 @@ class _Context:
     tokens_out: int = 0
     # Model calls made so far (across requests, for a turn that waited).
     rounds: int = 0
+    # (tool name, error) for each call sent back as an error this request (the AI eval).
+    errors: list = field(default_factory=list)
 
 
 class _Wait(Exception):
@@ -464,10 +468,28 @@ def _converse(user, messages, context, budget, today, on_wait=None):
                 data = {"error": str(error)}
             except proposals.ProposalError as error:
                 data = {"error": error.message}
+            if "error" in data:
+                context.errors.append((call.name, data["error"]))
             content = json.dumps(data, ensure_ascii=False)
             context.texts.append(content)
             messages.append(gateway.tool_message(call, content))
     raise ChatError("The AI couldn't finish looking that up in time. Try a narrower question.")
+
+
+def _first_messages(user, conversation, question, today, profile):
+    """The system prompt (with the profile), earlier turns and the question, and the
+    turn's context holding every text the app sent."""
+    context = _Context(texts=[profile])
+    messages = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT.format(today=today.isoformat(), profile=profile),
+        },
+        *_history(conversation),
+        {"role": "user", "content": question},
+    ]
+    context.texts += [m["content"] for m in messages[1:]]
+    return messages, context
 
 
 def pending_for(user, conversation):
@@ -492,17 +514,62 @@ def ask(user, conversation, text, budget, today=None, on_wait=None):
             "The AI is still working on your last question. Wait for it, or cancel it."
         )
     profile = json.dumps(profile_for(user, today), ensure_ascii=False)
-    context = _Context(texts=[profile])
-    messages = [
-        {
-            "role": "system",
-            "content": SYSTEM_PROMPT.format(today=today.isoformat(), profile=profile),
-        },
-        *_history(conversation),
-        {"role": "user", "content": question},
-    ]
-    context.texts += [m["content"] for m in messages[1:]]
+    messages, context = _first_messages(user, conversation, question, today, profile)
     return _run(user, conversation, question, messages, context, budget, today, None, on_wait)
+
+
+@dataclass
+class DryRun:
+    """One turn run by `dry_run`: the answer, the drafts its propose calls made (unsaved),
+    the read tools used, tool calls sent back as errors, tokens, model calls and seconds spent
+    waiting between requests."""
+
+    answer: str
+    drafts: list
+    tools_used: list
+    errors: list
+    tokens_in: int
+    tokens_out: int
+    rounds: int
+    waited: float = 0.0
+    unverified: list = field(default_factory=list)
+
+
+def dry_run(user, text, today, seconds=TURN_SECONDS, sleep=time.sleep, on_wait=None):
+    """Runs a question as the first turn of a new chat, exactly as `ask` would (same prompt,
+    profile, tools, checks and request time), but saves nothing: no chat, messages,
+    proposals, pending turn or cached profile. A wait that `ask` would keep as a PendingTurn
+    is slept through here (`sleep`) and the turn carries on with a new request's time, as the
+    page's resume would. For the AI eval. Raises ValidationError or ChatError like `ask`."""
+    question = clean_question(text)
+    profile = json.dumps(prompt_data.financial_profile(user, today), ensure_ascii=False)
+    messages, context = _first_messages(user, None, question, today, profile)
+    asked_at, waited = timezone.now(), 0.0
+    while True:
+        try:
+            answer = _converse(user, messages, context, TimeBudget(seconds), today, on_wait)
+            break
+        except _Wait as wait:
+            if wait.resume_at > asked_at + timedelta(seconds=MAX_TURN_WAIT):
+                raise ChatError(wait.message) from None
+            pause = max(0.0, (wait.resume_at - timezone.now()).total_seconds())
+            if on_wait is not None and pause:
+                on_wait(pause, wait.reason)
+            sleep(pause)
+            waited += pause
+        except gateway.GatewayError as error:
+            raise ChatError(error.message) from None
+    return DryRun(
+        answer=answer,
+        drafts=context.drafts,
+        tools_used=context.tools_used,
+        errors=context.errors,
+        tokens_in=context.tokens_in,
+        tokens_out=context.tokens_out,
+        rounds=context.rounds,
+        waited=waited,
+        unverified=unverified_numbers(answer, context.texts),
+    )
 
 
 def resume(user, pending, budget, on_wait=None):

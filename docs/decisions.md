@@ -1280,3 +1280,28 @@ $5 rounding, 8-week usual, fixed costs out, Leave out per item); change any if y
 Alternatives: one preview per proposal (no combined effect); confirm one by one only (the
 co-op and its rent half-applied); the AI choosing caps (math outside Python); a stored
 "suggested budget" page (the chat already explains the caps).
+
+## 2026-10-25: AI eval details (refines "AI eval harness" and "Enforcing no global keys")
+Decision: `apps/ai/evals/cases.json` holds 10 chat messages on a fixed today (2026-10-25):
+eight that should propose (co-op plus rent written out and in shorthand, the case where live
+runs asked for dates or a label; net biweekly part-time pay; a phone plan; one-off tuition; a
+one-off gross bonus; a weekly budget; two budgets at once) and two that should propose nothing
+(a job with no pay given, and a cancel/delete request). Each expected call is one right answer
+plus rules (label words, accepted lists or date ranges, ignored and must-be-empty fields); a
+case passes only when every expected proposal is made with every field right and nothing
+else is proposed. Each case runs as a new chat's first turn through `chat.dry_run`: the real
+prompt, profile, tools and checks, saving nothing, with rate-limit waits slept through as the
+page's resume would. The command picks the model with a DEBUG-only
+`gateway.model_override(provider, model)` (the user's own key for that provider, never
+another) instead of changing the user's saved model picks, takes `--email` (like
+`check_ai_models`), and accepts any model ID the provider's live list offers that key, so
+candidates not yet in `routing.py` can be compared. The offline check (normal test run)
+validates every expected answer and accepted alternative against the tool schema and
+`proposals.draft`.
+Why: Faithful to what users get (same code path and limits) while leaving no chats or
+proposals behind; the override keeps the eval inside the gateway with no global-key path;
+fixed dates keep the expected answers stable. Choices made during /build with auto-continue
+on (which cases, strict kinds such as one_off for a bonus); change any if you'd like.
+Alternatives: temporarily editing the user's `task_models` (only offered models, and a crash
+would leave it changed); multi-turn cases (harder to score; later if needed); scoring with an
+LLM judge (not deterministic, and math or judgment outside Python).
