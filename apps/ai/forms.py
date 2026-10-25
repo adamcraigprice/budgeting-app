@@ -1,6 +1,8 @@
 from django import forms
 from django.core.validators import RegexValidator
 
+from apps.budgets.models import Budget
+from apps.core.forms import OwnedModelForm
 from apps.plaid_sync.forms import KEY_ATTRS
 
 from . import routing
@@ -82,3 +84,14 @@ class TokenCapForm(forms.Form):
         help_text="Tokens sent and received per calendar month, across every AI feature. "
         "When it's reached, AI waits until next month or until you raise it.",
     )
+
+
+class BudgetProposalForm(OwnedModelForm):
+    """Tweaking a proposed budget: its amount, period and start (the category is what the
+    proposal is about, so it stays)."""
+
+    class Meta:
+        model = Budget
+        fields = ["amount", "period", "start_date"]
+        widgets = {"start_date": forms.DateInput(attrs={"type": "date"})}
+        labels = {"amount": "Amount (CAD)", "period": "Per"}

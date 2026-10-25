@@ -33,7 +33,9 @@ the Labels page under /labels/, the `backfill_merchants` command), the redaction
 `check_ai_models`), the leak tests (`tests/leak/`, `ai/prompt_data.py`), AI suggestions
 (`ai/suggestions.py`, Suggestion, MerchantAlias, the AI suggestions page at /ai/suggestions/,
 the `ai_suggestions` cron job), AI rate-limit pacing (`ai/ratelimits.py`, one call per
-suggestion batch, the progress bar and auto-resume). Update each section as roadmap tasks land.
+suggestion batch, the progress bar and auto-resume), AI proposals (`ai/proposals.py`,
+AIProposal, `AuditEvent.proposal`, the propose tools in the chat, pages under /ai/proposals/).
+Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -156,8 +158,10 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    AI suggestions pages at /ai/suggestions/, chat (the read-only chat:
                    TOOLS, run_tool, profile_for, ask, unverified_numbers), Conversation,
                    ChatMessage, FinancialProfile, the chat pages at /ai/chat/, the
-                   `chat_text` template filter (safe answer formatting). Planned:
-                   propose tools, AIProposal, evals/
+                   `chat_text` template filter (safe answer formatting), proposals (the
+                   propose tools KINDS/TOOLS, draft, save, present, confirm, reject,
+                   tweak, expire_stale), AIProposal, the proposal pages at /ai/proposals/.
+                   Planned: evals/
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout,
                    allauth/layouts/entrance.html makes sign-in pages a centred card and
@@ -198,8 +202,8 @@ out. Every amount carries a currency code (CAD or USD).
 
 - **core**: `AuditEvent` (built, an `OwnedModel`: actor_type user|ai|system, action
   create|update|delete or an app-specific verb, object_type `app.model`, object_id, `changes` JSON
-  `{field: {old, new}}` with encrypted and blind-index fields as `{changed: true}` only; the
-  proposal FK arrives in Milestone 4). `ExchangeRate` (built: date unique, rate CAD per USD
+  `{field: {old, new}}` with encrypted and blind-index fields as `{changed: true}` only;
+  proposal: the confirmed `ai.AIProposal` behind an AI write, set null if it goes). `ExchangeRate` (built: date unique, rate CAD per USD
   (6 places), source "boc", created/updated; global, not user-owned, written only by `core.fx`
   with no audit trail; business days only).
 - **users**: `User` (built: custom, UUID primary key, unique email stored lowercase, no username;
@@ -335,8 +339,10 @@ out. Every amount carries a currency code (CAD or USD).
   monthly_token_cap (default 1,000,000); `model_for(task)`). `Conversation` (built: title (enc,
   the first question's first 60 characters), ordered by updated_at; kept until the user deletes
   it) and `ChatMessage` (built: conversation, role user|assistant, content (enc), tokens in/out,
-  tools_used (labels), unverified_numbers, investment_note; only answered turns are saved). `AIProposal` (user, conversation, tool name, validated args JSON, preview
-  JSON, status pending|confirmed|rejected|expired|failed, decided_at, applied object refs).
+  tools_used (labels), unverified_numbers, investment_note; only answered turns are saved). `AIProposal` (built: conversation and the answer message it
+  came with (both set null), tool name, summary (enc), args (enc, JSON of the model field values:
+  money and dates as text, a category by id), preview (enc, JSON `{rows, months, notes}`), status
+  pending|confirmed|rejected|expired, tweaked, decided_at, applied (`[{type, id, action}]`)).
   `LLMCallLog` (built: provider, model, task, status ok|blocked|over_cap|rate_limited|error,
   blocked_kinds (scanner kinds, comma-separated), error code, redacted payload and response
   (enc; empty for blocked calls), tokens in/out, latency_ms; written only by the gateway).
@@ -458,8 +464,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   404/403/405; A's object unchanged) or an `EXEMPT_ROUTES`/`EXEMPT_INCLUDES` reason, so a new
   endpoint can't skip it. Unnamed routes fail too.
 - **Services and audit:** all writes go through `apps/<app>/services.py` functions that take an
-  `actor` (`core.audit.Actor.for_user(user)` or `Actor.system()`; the AI actor comes with
-  proposals) and wrap `core.services.create/update/delete`. Those validate (`full_clean`), save
+  `actor` (`core.audit.Actor.for_user(user)` or `Actor.system()`; `Actor.ai(user,
+  proposal)` only in `ai.proposals.confirm`, and its AuditEvents carry `proposal`) and wrap `core.services.create/update/delete`. Those validate (`full_clean`), save
   and record an `AuditEvent` in one transaction; a user actor writing another user's row raises
   `PermissionDenied`, and the owner can never change. `update` takes its "before" values and owner
   from the stored row (locked), because a bound ModelForm has already changed the instance, and
@@ -942,8 +948,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   updated_at over accounts, balances, holdings, transactions, categories and budgets changes),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
   `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_holdings,
-  find_transactions; strict schemas, none writes) and runs each tool call through `run_tool`
-  (a bad date goes back as `{"error"}`) for at most 5 rounds, each started only with 65s of the
+  find_transactions; strict schemas, none writes) plus the propose tools, and runs each read
+  call through `run_tool` (a bad date goes back as `{"error"}`) and each propose call through
+  `proposals.draft` (kept as a draft, at most 10 a turn, saved with the answer) for at most 5 rounds, each started only with 65s of the
   200s `TimeBudget` left. A gateway error (including a scanner block of the question) becomes
   `ChatError` and nothing is saved; the textarea keeps the text. The saved answer lists the tools
   used, any number not found in the profile or tool results (`unverified_numbers`, ignoring
@@ -983,11 +990,28 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   no row. Keys use `KeyForm` (password inputs, never echoed). Tests: `apps/ai/tests/` (the
   `fake_keycheck` fixture stands in for `keycheck.validate`; the root conftest makes
   `keycheck._get` raise).
-- **AI proposals:** read tools return Python-computed aggregates. Propose tools (strict schemas,
-  e.g. `add_income_period`, `add_recurring_expense`, `set_category_budget`) produce a pending
-  `AIProposal` with a Python-computed preview. Invalid or incomplete calls are rejected with a clear
-  message, never filled in by guessing. Confirm applies the proposal through services in one
-  transaction, audited as actor=ai. No tool deletes data or moves money. All math is in Python.
+- **AI proposals:** read tools return Python-computed aggregates. `apps/ai/proposals.py` has the
+  propose tools (`KINDS`: `add_income_period`, `add_recurring_expense`, `set_category_budget`;
+  strict schemas, money as text like "795.00", categories by the user's own expense category
+  name). `draft` parses the call (Decimal, dates, the category), builds the unsaved object and
+  runs its `full_clean`; any problem goes back to the model as `{"error"}` (an unknown
+  category lists the user's expense categories), never filled in by guessing. A valid call is
+  a draft whose summary and preview (each payment, frequency, dates, total and payments by month
+  for up to 12 months; a budget's old and new amount) are computed in Python and sent back as
+  the tool result, so its numbers count as the app's. Drafts are saved as pending `AIProposal`s
+  with the answer (a failed turn saves none). Pending ones are re-checked against today's data
+  wherever they're shown (`present`: fresh preview, or `problem` with Confirm hidden) and expire
+  after 7 days (`expire_stale`, run when proposals are shown or confirmed). `confirm` locks the
+  row, re-validates and applies it through the app services in one transaction as
+  `Actor.ai(user, proposal)` (income and expenses get source ai; a budget is created or its
+  amount, period and start changed), then records the user's confirm (an audited update with
+  `applied`). `reject` and `tweak` are audited user updates; tweak uses the app's own form
+  (IncomePeriodForm, RecurringExpenseForm, `ai.forms.BudgetProposalForm` without the category)
+  and keeps it pending. Pages: under each chat answer (Confirm/Tweak/Reject, back to the chat),
+  `/ai/proposals/` (pending, then the last 50 decided), `/ai/proposals/<pk>/` (review, POST
+  `decision=confirm|reject`) and `/ai/proposals/<pk>/tweak/`. No tool deletes data or moves
+  money. All math is in Python. Tests: `apps/ai/tests/test_proposals.py`,
+  `test_proposal_views.py`; the leak test's chat round calls a propose tool too.
   AI category and merchant-name suggestions follow the same rule: they apply only when the user
   accepts them, on the import review or one at a time or all at once for saved rows.
 - **Settings and secrets:** `config/settings/{base,local,production,test}.py`, with values only

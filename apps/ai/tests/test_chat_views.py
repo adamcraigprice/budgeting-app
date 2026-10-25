@@ -44,7 +44,7 @@ def test_new_chat_page(client, ai_user):
     assert 'id="chat-form"' in page and "How much did I spend on dining this month?" in page
     assert (
         "Education only, not financial advice." in page
-        and "can't change anything or move money" in page
+        and "Nothing changes until you do, and it can never delete anything or move money" in page
     )
     assert "kept, encrypted, until you delete them" in page
     assert 'href="/ai/chat/"' in page and "Ask AI" in page  # the sidebar item

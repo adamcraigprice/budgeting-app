@@ -1,0 +1,17 @@
+<dl class="details proposal-preview">
+  {% for row in preview.rows %}<dt>{{ row.0 }}</dt><dd>{{ row.1 }}</dd>{% endfor %}
+</dl>
+{% if preview.months %}
+  <details class="proposal-months">
+    <summary>Payments by month</summary>
+    <div class="table-scroll">
+      <table class="breakdown">
+        <thead><tr><th>Month</th><th class="num">Payments</th><th class="num">Total</th></tr></thead>
+        <tbody>
+          {% for month in preview.months %}<tr><td>{{ month.0 }}</td><td class="num">{{ month.1 }}</td><td class="num">{{ month.2 }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+{% endif %}
+{% for note in preview.notes %}<p class="note">{{ note }}</p>{% endfor %}
