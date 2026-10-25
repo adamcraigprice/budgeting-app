@@ -1,6 +1,11 @@
-{% if result.error %}
-  <ul class="messages" role="status"><li class="message {% if result.retry %}warning{% else %}error{% endif %}">{{ result.error }}{% if result.retry %} The rest stay queued and are tried again on your next visit or tonight.{% endif %}</li></ul>
-{% elif result.suggested %}
-  <ul class="messages" role="status"><li class="message success">The AI suggested something for {{ result.suggested }} {% if group %}row{% else %}transaction{% endif %}{{ result.suggested|pluralize }}. <a href="{% if group %}{{ group.get_absolute_url }}{% else %}{% url 'ai_suggestions' %}{% endif %}">{% if group %}Refresh to see{% else %}Review{% endif %} {{ result.suggested|pluralize:"it,them" }}</a></li></ul>
-{% endif %}
-{% if again %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML"{% if group %} hx-vals='{"group": "{{ group.pk }}"}'{% endif %}><p class="muted" role="status">Still asking the AI…</p></div>{% endif %}
+{% if result.error or result.suggested or again or poll_seconds %}<div class="ai-run"{% if again or poll_seconds %} hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load{% if poll_seconds %} delay:{{ poll_seconds }}s{% endif %}" hx-swap="outerHTML" hx-vals='{"done": "{{ done }}"{% if group %}, "group": "{{ group.pk }}"{% endif %}}'{% endif %}>
+  {% if result.rate_limited %}
+    <ul class="messages" role="status"><li class="message warning">{{ limit_notice }}</li></ul>
+  {% elif result.error %}
+    <ul class="messages" role="status"><li class="message {% if result.retry %}warning{% else %}error{% endif %}">{{ result.error }}{% if result.retry %} The rest stay queued{% if poll_seconds %}; trying again at {{ poll_at }} while this page is open{% else %} and are tried again on your next visit or tonight{% endif %}.{% endif %}</li></ul>
+  {% elif result.suggested %}
+    <ul class="messages" role="status"><li class="message success">The AI suggested something for {{ result.suggested }} {% if group %}row{% else %}transaction{% endif %}{{ result.suggested|pluralize }}. <a href="{% if group %}{{ group.get_absolute_url }}{% else %}{% url 'ai_suggestions' %}{% endif %}">{% if group %}Refresh to see{% else %}Review{% endif %} {{ result.suggested|pluralize:"it,them" }}</a></li></ul>
+  {% endif %}
+  {% if again or poll_seconds %}{% include "ai/partials/suggestion_progress.html" %}{% endif %}
+  {% if again %}<p class="muted" role="status">Still asking the AI…</p>{% endif %}
+</div>{% endif %}

@@ -32,7 +32,8 @@ the Labels page under /labels/, the `backfill_merchants` command), the redaction
 `ai/providers/`, `ai/schema.py`, LLMCallLog, AIUsage, the AI activity page at /ai/activity/,
 `check_ai_models`), the leak tests (`tests/leak/`, `ai/prompt_data.py`), AI suggestions
 (`ai/suggestions.py`, Suggestion, MerchantAlias, the AI suggestions page at /ai/suggestions/,
-the `ai_suggestions` cron job). Update each section as roadmap tasks land.
+the `ai_suggestions` cron job), AI rate-limit pacing (`ai/ratelimits.py`, one call per
+suggestion batch, the progress bar and auto-resume). Update each section as roadmap tasks land.
 
 ## Stack
 <!-- Language, framework, database, hosting. One line each, with the reason in decisions.md. -->
@@ -137,7 +138,9 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    defaults per provider, resolve), data_rules (the allowed/never lists and
                    the no-training rule, word for word), services (keys, toggle, models),
                    the AI settings pages at /ai/, gateway (call: route, caps, scanner,
-                   429 backoff, schema checks, call log, usage), providers/ (adapters:
+                   pacing, 429 backoff, schema checks, call log, usage), ratelimits (the
+                   providers' live rate-limit headers, remembered in the cache per user,
+                   provider and model, and how long a call waits), providers/ (adapters:
                    openai_compatible for Groq and Cloudflare, anthropic_messages; the only
                    SDK imports), schema (strict JSON Schema subset checker), LLMCallLog,
                    AIUsage, the AI activity page and monthly limit at /ai/activity/,
@@ -804,7 +807,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `WebhookEvent`; a new ngrok URL means relinking (or `/item/webhook/update`, not built yet).
   Tests: `apps/plaid_sync/tests/test_webhooks.py` signs tokens with a throwaway P-256 key.
 - **AI gateway:** `ai.gateway.call(user, task, messages, tools=, max_tokens=, json_output=,
-  response_schema=, deadline=)` is the only path to an LLM; `tests/test_import_guards.py` fails if
+  response_schema=, deadline=, reasoning=)` is the only path to an LLM; `tests/test_import_guards.py` fails if
   anything outside `apps/ai/providers/` imports an LLM SDK. Messages are
   `{"role": system|user|assistant, "content": str}`, tools `{"name", "description", "parameters"}`;
   a tool conversation adds `gateway.assistant_message(result)` (an assistant turn with
@@ -817,10 +820,22 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   key falls back to the default provider; no key: `NoKey`), `routing.max_tokens(task, asked)`
   (never above the task's cap), monthly cap (used + estimated input + max_tokens; `OverCap`),
   scanner on messages and tools (`Blocked(kinds)`: an `LLMCallLog` with the kinds only, no
-  payload, and one warning line with user ID, task and kinds), then the adapter
-  (`providers.adapter_for(provider)(provider, key, account_id, ProviderRequest)` returning a
-  `ProviderReply`). 429s retry twice (Retry-After or 1s/2s, never over 20s or past the caller's
-  `TimeBudget` minus 5s; `_sleep` is patched in tests), then `RateLimited`. A refused key is
+  payload, and one warning line with user ID, task and kinds), pacing
+  (`ratelimits.wait_seconds(user, provider, model, estimated input, max_tokens)` from what the
+  last response's headers said: a wait of up to 20s that leaves 5s of the `TimeBudget` is slept,
+  a longer one raises `RateLimited` without sending, logged `rate_limited` with error `paced`),
+  then the adapter (`providers.adapter_for(provider)(provider, key, account_id, ProviderRequest)`
+  returning a `ProviderReply`; `ProviderRequest.reasoning_effort` is set from `reasoning` only
+  where `routing.reasoning_effort` allows: Groq's `openai/gpt-oss-*`). Every reply's and 429's
+  `limits` (`ratelimits.parse_headers`: `x-ratelimit-{limit,remaining,reset}-{requests,tokens}`,
+  `anthropic-ratelimit-{requests,tokens,input-tokens,output-tokens}-*`, `retry-after`) are
+  remembered in the cache (`ai-ratelimit:<user>:<provider>:<model hash>`, until they reset;
+  LocMemCache in development, DatabaseCache in production from Milestone 6); buckets refill
+  evenly until their reset, so a call waits only for the tokens it needs. 429s retry twice
+  (Retry-After or 1s/2s, never over 20s or past the caller's `TimeBudget` minus 5s; `_sleep` is
+  patched in tests), then `RateLimited(provider, resets_at)`, whose message names the provider
+  and the reset time ("Groq's rate limit is used up for this minute. Try again after 10:32
+  a.m."); `gateway.route(user, task)` gives the (provider, model) a call would use. A refused key is
   marked invalid (`services.mark_invalid`, system actor) and raises `KeyRejected`; other failures
   `ProviderFailed`. Tool-call arguments and JSON answers go through `ai/schema.py`
   (`InvalidOutput`). Every call logs an `LLMCallLog` (redacted payload/response) and counts in
@@ -832,7 +847,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   month's tokens against the limit (editable there) and the last 50 calls, with blocked ones
   as "Looked like: card number, …" (`scanner.LABELS`), never payloads. Tests:
   `apps/ai/tests/test_gateway.py` (`fake_llm` fixture: scripted replies or provider errors per
-  call, `ai_user` fixture), `test_providers.py` (the real SDKs over an `httpx2.MockTransport`).
+  call, `ai_user` fixture), `test_providers.py` (the real SDKs over an `httpx2.MockTransport`),
+  `test_ratelimits.py`.
   The activity page filters by All, Chat or Suggestions (`?task=`).
 - **Redaction scanner:** `ai.scanner.scan(payload)` walks strings, numbers and dict keys in
   nested dicts/lists and returns `Finding(kind, start, end, path)`s, never the matched text;
@@ -866,15 +882,21 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   linked transfers, or user, learned or AI categories. `run(user, budget, group=, saved=)`
   takes `BATCH_SIZE` (20) rows at a time while at least 10s of the budget are left: rows whose
   merchant now has an exact learned rule, or whose `prompt_data` the scanner flags, are marked
-  looked at without asking; the rest go to `categorize` (prompt_data rows plus the user's
-  expense/income category names, strict `{"suggestions": [{"id", "category"}]}`) and
-  `merchant_names` (merchant only, `wants_name`: not processor rows, transfers between people
-  or "Unknown"; `{"names": [{"id", "name"}]}`, `tidy_name` checks each). Results are keyed by
+  looked at without asking; the rest go in one `categorize` call (`_suggest`: compact JSON with
+  `categories` as `{"expense": [names], "income": [names]}`, `columns` and `rows` as arrays of
+  prompt_data fields, and `rename`, the ids that may get a name per `wants_name`: not processor
+  rows, transfers between people or "Unknown"; strict `{"rows": [{"id", "category", "name"}]}`,
+  `tidy_name` checks each name; reasoning low; max_tokens `OUTPUT_BASE` 600 + 30 a row). Only
+  when the user's `merchant_names` pick routes to another model is `rename` empty and `_names`
+  asked separately on that model (`{"merchants": [[id, merchant]]}`). Results are keyed by
   row. RateLimited/ProviderFailed stop with the batch still queued (`retry`), InvalidOutput or
   Blocked mark the batch looked at, other gateway errors stop with their message. Triggers:
   htmx `hx-post` to `/ai/suggestions/run/` on load of the review (`group`), the suggestions page
-  and the transactions list (25s, `ai/partials/suggestion_notice.html` re-triggers while a run
-  makes progress), and the `ai_suggestions` cron job. Import rows: the review starts on
+  and the transactions list (25s, `ai/partials/suggestion_notice.html`, one `.ai-run` container
+  swapped whole: re-triggers at once while a run makes progress; after a rate limit or a
+  provider outage it shows the reason and re-triggers with `hx-trigger="load delay:Ns"` at the
+  reset time, or 60s when unknown; a progress bar `ai/partials/suggestion_progress.html` shows
+  `done` (posted back each round) of done + `queued_count`), and the `ai_suggestions` cron job. Import rows: the review starts on
   `ai_category` (AI badge, the rule's pick named) and offers `rename_<row>` ticked;
   `confirm_batch(..., categories, renames)` makes a kept AI pick source ai with an AI rule, and
   a kept name the merchant plus a `MerchantAlias`. Saved rows: `/ai/suggestions/` lists

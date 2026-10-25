@@ -84,6 +84,8 @@ PAIRS = [
     ("border-strong", "bg", UI),
     ("focus", "bg", UI),
     ("focus", "surface", UI),
+    # the AI suggestions progress bar
+    ("accent", "surface-2", UI),
     ("chart-text", "surface", TEXT),
     *[(mark, "surface", UI) for mark in ("chart-income", "chart-expenses", "chart-net")],
 ]

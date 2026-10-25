@@ -345,3 +345,54 @@ def test_anthropic_tool_calls_without_text_have_no_empty_text_block(wire):
         "tool_use",
         "tool_use",
     ]
+
+
+# --- Rate-limit headers and reasoning effort ---
+
+GROQ_LIMIT_HEADERS = {
+    "x-ratelimit-limit-tokens": "8000",
+    "x-ratelimit-remaining-tokens": "7596",
+    "x-ratelimit-reset-tokens": "3.03s",
+    "x-ratelimit-limit-requests": "1000",
+    "x-ratelimit-remaining-requests": "999",
+    "x-ratelimit-reset-requests": "1m26.4s",
+}
+
+
+def test_a_replys_rate_limit_headers_come_back(wire):
+    wire.body = chat_completion({"role": "assistant", "content": "ok"})
+    wire.headers = GROQ_LIMIT_HEADERS
+    result = openai_call()
+    kinds = {bucket.kind: bucket.remaining for bucket in result.limits.buckets}
+    assert kinds == {"requests": 999, "tokens": 7596}
+
+
+def test_anthropic_rate_limit_headers_come_back(wire):
+    wire.body = anthropic_message([{"type": "text", "text": "ok"}])
+    wire.headers = {
+        "anthropic-ratelimit-output-tokens-limit": "10000",
+        "anthropic-ratelimit-output-tokens-remaining": "9000",
+        "anthropic-ratelimit-output-tokens-reset": "2027-01-15T08:00:06Z",
+    }
+    result = anthropic_call()
+    assert [bucket.kind for bucket in result.limits.buckets] == ["output_tokens"]
+
+
+@pytest.mark.parametrize("call", [openai_call, anthropic_call])
+def test_a_429s_rate_limit_headers_come_back(wire, call):
+    wire.status, wire.body = 429, ERROR_BODY
+    wire.headers = {**GROQ_LIMIT_HEADERS, "x-ratelimit-remaining-tokens": "0", "retry-after": "9"}
+    with pytest.raises(providers.RateLimited) as caught:
+        call()
+    assert caught.value.retry_after == 9
+    assert caught.value.limits.retry_at is not None
+    assert {b.kind: b.remaining for b in caught.value.limits.buckets}["tokens"] == 0
+
+
+def test_reasoning_effort_is_sent_only_when_asked(wire):
+    wire.body = chat_completion({"role": "assistant", "content": "ok"})
+    openai_compatible.complete("groq", GROQ_KEY, "", request(reasoning_effort="low"))
+    openai_compatible.complete("groq", GROQ_KEY, "", request())
+    first, second = (json.loads(r.content) for r in wire.requests)
+    assert first["reasoning_effort"] == "low"
+    assert "reasoning_effort" not in second
