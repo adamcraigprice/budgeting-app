@@ -12,6 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from apps.banking import networth
 from apps.banking.models import AccountType, BalanceSnapshot
 from apps.budgets import summary as budget_summary
+from apps.budgets import tighten
 from apps.budgets.periods import CENT, Period, Span
 from apps.imports.cleaning import p2p_processor
 from apps.insights import charts
@@ -27,6 +28,7 @@ __all__ = [
     "spending",
     "transaction",
     "transaction_search",
+    "week_tightening",
 ]
 
 # Rows `transaction_search` lists at most; its totals still count every matching row.
@@ -175,6 +177,35 @@ def income_expenses(user, span, months):
         "average_income_cad": _money(sum(result.income, Decimal(0)) / count),
         "average_expenses_cad": _money(sum(result.expenses, Decimal(0)) / count),
         "average_net_cad": _money(sum(result.net, Decimal(0)) / count),
+        "rows_without_exchange_rate": result.unconverted,
+    }
+
+
+def week_tightening(user, day):
+    """Caps for the rest of the week holding `day` in the categories that can be cut back
+    (budgets.tighten): spent so far, the usual week, the cap, what's left of it and per day,
+    and what it saves against a usual week."""
+    result = tighten.week(user, day)
+    return {
+        **_span(result.span),
+        "days_left_including_today": result.days_left,
+        "categories": [
+            {
+                "category": cap.category.name,
+                "spent_this_week_cad": _money(cap.spent),
+                "usual_week_cad": _money(cap.usual),
+                "budget_this_week_cad": _money(cap.budget) if cap.budget is not None else None,
+                "over_budget_pace": cap.over_pace,
+                "suggested_weekly_cap_cad": _money(cap.cap),
+                "left_this_week_cad": _money(cap.left),
+                "per_day_left_cad": _money(result.per_day(cap)),
+                "saves_vs_usual_week_cad": _money(cap.saves),
+            }
+            for cap in result.caps
+        ],
+        "total_saves_vs_usual_week_cad": _money(result.total_saves),
+        "saves_per_month_if_kept_cad": _money(result.monthly_saves),
+        "left_out_as_fixed_costs": result.fixed,
         "rows_without_exchange_rate": result.unconverted,
     }
 

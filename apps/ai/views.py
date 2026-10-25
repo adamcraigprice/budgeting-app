@@ -28,6 +28,7 @@ from .models import (
     CredentialStatus,
     LLMCallLog,
     LLMCredential,
+    ProposalBundle,
     ProposalStatus,
     Provider,
     Suggestion,
@@ -442,6 +443,7 @@ EXAMPLE_QUESTIONS = (
     "What's my net worth, and how is it split?",
     "How do my income and expenses compare over the last 3 months?",
     "Set my dining budget to $250 a month.",
+    "Tighten my budget this week.",
 )
 
 
@@ -456,9 +458,9 @@ def _chat_context(request, conversation, text="", error=""):
     proposals.expire_stale(user)
     chat_messages = []
     if conversation:
-        chat_messages = list(conversation.messages.prefetch_related("proposals"))
+        chat_messages = list(conversation.messages.prefetch_related("bundles__proposals"))
         for message in chat_messages:
-            message.shown_proposals = [proposals.present(p) for p in message.proposals.all()]
+            message.shown_bundles = [proposals.present_bundle(b) for b in message.bundles.all()]
     return {
         "conversation": conversation,
         "chat_messages": chat_messages,
@@ -546,7 +548,8 @@ def _after_decision(request, proposal):
 
 
 class ProposalList(TemplateView):
-    """request.user's proposals: pending first (checked against today's data), then decided."""
+    """request.user's proposal bundles: those with proposals waiting first (checked against
+    today's data), then the decided ones."""
 
     template_name = "ai/proposals.html"
 
@@ -554,18 +557,56 @@ class ProposalList(TemplateView):
         context = super().get_context_data(**kwargs)
         user = self.request.user
         proposals.expire_stale(user)
-        mine = AIProposal.objects.for_user(user)
-        context["pending"] = [
-            proposals.present(p) for p in mine.filter(status=ProposalStatus.PENDING)
-        ]
+        mine = ProposalBundle.objects.for_user(user).prefetch_related("proposals")
+        waiting = mine.filter(proposals__status=ProposalStatus.PENDING).distinct()
+        context["pending"] = [proposals.present_bundle(b) for b in waiting]
         context["decided"] = [
-            proposals.present(p)
-            for p in mine.exclude(status=ProposalStatus.PENDING).order_by("-decided_at")[
+            proposals.present_bundle(b)
+            for b in mine.exclude(pk__in=waiting.values("pk")).order_by("-created_at")[
                 :DECIDED_LIST
             ]
         ]
         context["expiry_days"] = proposals.EXPIRY_DAYS
         return context
+
+
+class ProposalBundleDetail(OwnedObjectMixin, DetailView):
+    """GET reviews one bundle against today's data with its effect on projected savings;
+    POST confirms or rejects every proposal in it that's still waiting."""
+
+    model = ProposalBundle
+    template_name = "ai/proposal_bundle.html"
+    context_object_name = "bundle"
+
+    def get_object(self, queryset=None):
+        proposals.expire_stale(self.request.user)
+        return proposals.present_bundle(super().get_object(queryset))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["expiry_days"] = proposals.EXPIRY_DAYS
+        return context
+
+    def post(self, request, *args, **kwargs):
+        bundle = self.get_object()
+        decision = request.POST.get("decision")
+        try:
+            if decision == "confirm":
+                done = proposals.confirm_bundle(request.user, bundle)
+                messages.success(
+                    request,
+                    "Done: " + "; ".join(p.shown_summary for p in bundle.shown if p in done) + ".",
+                )
+            elif decision == "reject":
+                proposals.reject_bundle(request.user, bundle)
+                messages.success(request, "Rejected. Nothing changed.")
+            else:
+                messages.error(request, "Choose Confirm or Reject.")
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        if request.POST.get("back") == "chat" and bundle.conversation_id:
+            return redirect(bundle.conversation)
+        return redirect(bundle)
 
 
 class ProposalDetail(OwnedObjectMixin, DetailView):

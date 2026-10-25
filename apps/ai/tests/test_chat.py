@@ -181,6 +181,32 @@ def test_transaction_search_includes_subcategories(money):
     assert data["count"] == 2 and data["totals"] == {"CAD": "-50.17"}
 
 
+def test_week_tightening_tool(money):
+    data, label = chat.run_tool(money, "get_week_tightening", {}, TODAY)
+    assert label == "Tightening this week"
+    assert (data["start"], data["end"], data["days_left_including_today"]) == (
+        "2026-10-19",
+        "2026-10-25",
+        2,
+    )
+    # Dining's usual week is Sep 10's $30.00 over 8 weeks; less 20% rounds down to $0, so the
+    # cap is what's already spent. Groceries has no usual week and no budget: no cap.
+    assert data["categories"] == [
+        {
+            "category": "Dining",
+            "spent_this_week_cad": "45.67",
+            "usual_week_cad": "3.75",
+            "budget_this_week_cad": "69.04",
+            "over_budget_pace": False,
+            "suggested_weekly_cap_cad": "45.67",
+            "left_this_week_cad": "0.00",
+            "per_day_left_cad": "0.00",
+            "saves_vs_usual_week_cad": "0.00",
+        }
+    ]
+    assert set(data) >= {"total_saves_vs_usual_week_cad", "saves_per_month_if_kept_cad"}
+
+
 def test_financial_profile(money):
     profile = prompt_data.financial_profile(money, TODAY)
     assert profile["net_worth"]["net_worth_cad"] == "1300.00"

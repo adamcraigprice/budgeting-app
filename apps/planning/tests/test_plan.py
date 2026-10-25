@@ -114,3 +114,69 @@ def test_cash_flow_runs_twelve_months_with_a_running_total(alice):
 def test_planner_sees_only_my_rows(alice, bob):
     IncomePeriod.objects.create(user=bob, label="Bob's job", amount="9")
     assert Planner(alice).month(date.today()).income == []
+
+
+# --- Unsaved changes and the comparison (the AI bundle's effect on projected savings) ---
+
+
+def test_changes_are_planned_as_if_saved_without_saving(alice):
+    from apps.planning.plan import compare
+
+    coop = IncomePeriod(
+        user=alice,
+        label="Co-op",
+        amount=Decimal("10000.00"),
+        basis="gross",
+        frequency="monthly",
+        start_date=date(2027, 1, 1),
+        end_date=date(2027, 4, 30),
+    )
+    rent = RecurringExpense(
+        user=alice,
+        label="Rent",
+        amount=Decimal("795.00"),
+        frequency="monthly",
+        start_date=date(2027, 1, 1),
+        end_date=date(2027, 4, 30),
+    )
+    result = compare(alice, [coop, rent], date(2026, 10, 25))
+    assert [m.span.start for m in result.months][:3] == [
+        date(2026, 10, 1),
+        date(2026, 11, 1),
+        date(2026, 12, 1),
+    ]
+    assert len(result.months) == 12
+    changed = result.changed
+    assert [m.span.start.month for m in changed] == [1, 2, 3, 4]
+    # $40,000 gross in 2027, each month's net the same share; less $795 rent.
+    net = Planner(alice, [coop]).net_pay.net_of(Decimal("10000.00"), 2027)
+    assert all(m.before == 0 and m.after == net - Decimal("795.00") for m in changed)
+    assert result.total_change == 4 * (net - Decimal("795.00"))
+    assert result.average_before == 0
+    assert result.average_change == (result.total_change / 12).quantize(Decimal("0.01"))
+    assert not IncomePeriod.objects.exists() and not RecurringExpense.objects.exists()
+
+
+def test_an_edited_budget_replaces_the_saved_one(alice):
+    from apps.planning.plan import compare
+
+    dining = Category.objects.get(user=alice, name="Dining")
+    budget = Budget.objects.create(
+        user=alice, category=dining, amount="400.00", start_date="2026-01-01"
+    )
+    edited = Budget.objects.get(pk=budget.pk)
+    edited.amount = Decimal("300.00")
+    result = compare(alice, [edited], date(2026, 10, 25))
+    assert all(m.change == Decimal("100.00") for m in result.months)
+    assert Budget.objects.get().amount == Decimal("400.00")
+
+
+def test_the_window_moves_to_a_change_past_it(alice):
+    from apps.planning.plan import compare
+
+    later = RecurringExpense(
+        user=alice, label="Later", amount=Decimal("50.00"), start_date=date(2028, 3, 5)
+    )
+    result = compare(alice, [later], date(2026, 10, 25))
+    assert result.months[0].span.start == date(2028, 3, 1)
+    assert result.months[0].change == Decimal("-50.00")

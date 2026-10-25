@@ -1,0 +1,33 @@
+{# One chat answer's proposals, decided together, with their effect on projected savings. #}
+<article class="proposal proposal-bundle" aria-labelledby="bundle-{{ bundle.pk }}">
+  <p class="proposal-head">
+    {% if bundle.pending %}<span class="badge warning">Waiting for you</span>{% endif %}
+    <strong id="bundle-{{ bundle.pk }}">{% with count=bundle.shown|length %}{% if count == 1 %}1 proposed change{% else %}{{ count }} proposed changes{% endif %}{% endwith %}</strong>
+    {% if bundle.pending and bundle.pending < bundle.shown|length %}<small class="muted">({{ bundle.pending }} still waiting)</small>{% endif %}
+  </p>
+  {% include "ai/partials/proposal_effect.html" with effect=bundle.shown_effect live=bundle.effect_is_live %}
+  <ol class="bundle-items">
+    {% for proposal in bundle.shown %}
+      <li>{% include "ai/partials/proposal.html" with in_bundle=True %}</li>
+    {% endfor %}
+  </ol>
+  {% if bundle.pending %}
+    {% if bundle.problems %}<p class="message error" role="alert">{% if bundle.problems == 1 %}One change can't{% else %}{{ bundle.problems }} changes can't{% endif %} be applied as it is. Tweak it or leave it out, then confirm the rest.</p>{% endif %}
+    <div class="proposal-actions">
+      {% if not bundle.problems %}
+        <form method="post" action="{% url 'ai_proposal_bundle' bundle.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="decision" value="confirm">
+          {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+          <button type="submit" class="primary small">{% if bundle.pending == 1 %}Confirm{% else %}Confirm all {{ bundle.pending }}{% endif %}</button>
+        </form>
+      {% endif %}
+      <form method="post" action="{% url 'ai_proposal_bundle' bundle.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="decision" value="reject">
+        {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+        <button type="submit" class="small">{% if bundle.pending == 1 %}Reject{% else %}Reject all{% endif %}</button>
+      </form>
+    </div>
+  {% endif %}
+</article>

@@ -9,6 +9,11 @@ as an error to ask the user about, never filled in by guessing. A valid call bec
 app's own form) or rejects it. Confirming applies it through the app's services in one
 transaction, audited with actor AI and a link to the proposal.
 
+The proposals from one chat answer form a `ProposalBundle` ("new co-op Jan-April plus rent until
+April" is two proposals, one bundle) whose preview is the effect on projected monthly savings,
+worked out by the monthly plan (`planning.plan.compare`: gross pay after estimated deductions)
+as if they were all confirmed. Confirm all applies every pending one in one transaction.
+
 No tool deletes anything or moves money: the kinds only add income periods and recurring
 expenses and create or change a budget's amount, period and start."""
 
@@ -36,10 +41,11 @@ from apps.planning.models import (
     IncomeSource,
     RecurringExpense,
 )
+from apps.planning.plan import compare
 from apps.planning.schedule import Frequency
 from apps.transactions.models import Category, CategoryKind
 
-from .models import AIProposal, ProposalStatus
+from .models import AIProposal, ProposalBundle, ProposalStatus
 
 # Proposals one chat turn may make.
 MAX_PER_TURN = 10
@@ -55,8 +61,7 @@ AMOUNT = re.compile(r"^\d{1,12}(\.\d{1,2})?$")
 MONEY = {
     "type": "string",
     "maxLength": 20,
-    "description": 'CAD as digits with up to 2 decimals, e.g. "795.00". Only an amount the '
-    "user gave.",
+    "description": 'CAD, digits with up to 2 decimals: "795.00".',
 }
 DATE = {"type": "string", "maxLength": 10, "description": "A date as YYYY-MM-DD."}
 LABEL = {"type": "string", "minLength": 1, "maxLength": 80}
@@ -123,8 +128,14 @@ def _errors(error):
 
 
 def cad(amount):
-    """$1,234.50 (Decimal, never through float)."""
-    return f"${amount.quantize(Decimal('0.01')):,}"
+    """$1,234.50, or -$1,234.50 (Decimal, never through float)."""
+    amount = amount.quantize(Decimal("0.01"))
+    return f"-${-amount:,}" if amount < 0 else f"${amount:,}"
+
+
+def signed(amount):
+    """+$1,234.50 or -$1,234.50; $0.00 for no change."""
+    return f"+{cad(amount)}" if amount > 0 else cad(amount)
 
 
 def _day(value):
@@ -268,8 +279,9 @@ class AddIncomePeriod(Kind):
     description = (
         "Propose adding pay the user told you about (a job, co-op term, side work or a "
         "one-off) to their plan. It's only a proposal: the user confirms it in the app. Use "
-        "only what the user said; if the amount, whether it's gross or net, how often it's "
-        "paid or the first payday is missing, ask them instead of guessing."
+        "only what the user said; if the amount, gross or net (pre-tax is gross) or how often "
+        "is missing, ask. Only months given (Jan-April): the 1st of the first to the last day "
+        "of the last, their next time after today."
     )
     properties = {
         "label": {**LABEL, "description": 'What the pay is, e.g. "Co-op at Shopify".'},
@@ -348,8 +360,8 @@ class AddRecurringExpense(Kind):
     description = (
         "Propose adding a planned cost that repeats (rent, a phone plan, tuition) or a one-off "
         "planned cost to the user's plan. It's only a proposal: the user confirms it in the "
-        "app. Use only what the user said; if the amount, how often or the first payment date "
-        "is missing, ask them instead of guessing."
+        "app. Use only what the user said; if the amount or how often is missing, ask. A cost "
+        "with no dates that goes with another change (rent while on a co-op) uses its dates."
     )
     properties = {
         "label": {**LABEL, "description": 'What it is, e.g. "Rent".'},
@@ -431,7 +443,7 @@ class SetCategoryBudget(Kind):
     description = (
         "Propose a budget for one expense category: a new one, or a new amount or period for "
         "the one it has. It's only a proposal: the user confirms it in the app. Use only an "
-        "amount the user gave or agreed to."
+        "amount the user gave or agreed to (or a get_week_tightening cap they want kept)."
     )
     properties = {
         "category": {
@@ -528,6 +540,7 @@ class Draft:
     values: dict
     summary: str
     preview: dict
+    obj: object = None  # the unsaved object it describes
 
     def tool_result(self):
         """What the model is told: the proposal waits for the user, with its preview."""
@@ -535,26 +548,122 @@ class Draft:
             "status": "Proposed. Nothing has changed yet: the user confirms, tweaks or "
             "rejects it in the app.",
             "summary": self.summary,
-            "preview": self.preview,
+            "preview": {"rows": self.preview["rows"], "notes": self.preview["notes"]},
         }
 
 
-def draft(user, name, arguments):
-    """A Draft for one propose call, or ProposalError saying what's wrong."""
+def _on_year(day, year):
+    """`day` in `year` (Feb 29 becomes Feb 28)."""
+    try:
+        return day.replace(year=year)
+    except ValueError:
+        return day.replace(year=year, day=28)
+
+
+def _last_payment(obj):
+    if obj.frequency == Frequency.ONCE:
+        return obj.start_date
+    return obj.end_date
+
+
+def draft(user, name, arguments, earlier=(), today=None):
+    """A Draft for one propose call, or ProposalError saying what's wrong. `earlier` holds the
+    turn's drafts so far (one bundle): a second budget for the same category is refused. With
+    `today` (a chat turn), income or an expense that's over before today is refused too: it's
+    almost always the wrong year."""
     kind = KINDS.get(name)
     if kind is None:
         raise ProposalError("Unknown tool.")
     values = kind.parse(user, arguments)
     obj = kind.check(user, values)
-    return Draft(kind, values, kind.summary(obj), kind.preview(obj))
+    if today is not None and isinstance(obj, IncomePeriod | RecurringExpense):
+        last = _last_payment(obj)
+        if last is not None and last < today:
+            years = today.year - last.year + (_on_year(last, today.year) < today)
+            start, end = _on_year(obj.start_date, obj.start_date.year + years), None
+            if obj.end_date:
+                end = _on_year(obj.end_date, obj.end_date.year + years)
+            moved = start.isoformat() + (f" to {end.isoformat()}" if end else "")
+            raise ProposalError(
+                f"Those dates are over: today is {today.isoformat()}. The next time they come "
+                f"is {moved}: propose again with those dates, unless the user meant otherwise."
+            )
+    if isinstance(obj, Budget) and any(
+        isinstance(d.obj, Budget) and d.obj.category_id == obj.category_id for d in earlier
+    ):
+        raise ProposalError(
+            f"You already proposed a {obj.category.name} budget in this answer. Propose each "
+            "budget once."
+        )
+    return Draft(kind, values, kind.summary(obj), kind.preview(obj), obj)
 
 
-def save(user, conversation, message, drafts):
-    """Saves a turn's drafts as pending proposals (written by the system, not audited: they
-    change nothing until confirmed)."""
+# --- The bundle's effect on projected monthly savings ---
+
+EFFECT_NOTE = (
+    "Projected savings is what the monthly plan leaves over each month: income after "
+    "estimated tax, CPP and EI, less recurring expenses and budgets."
+)
+
+
+def effect(user, objects, today=None):
+    """What confirming `objects` (unsaved, validated) would do to the monthly plan's projected
+    left over, month by month and on average, as preview rows; None when there's nothing."""
+    if not objects:
+        return None
+    result = compare(user, objects, today or timezone.localdate())
+    months = result.months
+    window = f"{months[0].span.start:%b %Y} to {months[-1].span.start:%b %Y}"
+    rows = [
+        [
+            "Projected savings a month",
+            f"{cad(result.average_before)} now, {cad(result.average_after)} with "
+            f"{'this change' if len(objects) == 1 else 'these changes'} (average, {window})",
+        ],
+        ["Change a month", signed(result.average_change)],
+        [f"Change over {len(months)} months", signed(result.total_change)],
+    ]
+    notes = [EFFECT_NOTE]
+    changed = result.changed
+    if not changed:
+        notes.insert(0, "This doesn't change projected savings in these months.")
+    elif len(changed) < len(months):
+        notes.append("Other months don't change.")
+    return {
+        "rows": rows,
+        "months": [
+            [f"{m.span.start:%b %Y}", cad(m.before), cad(m.after), signed(m.change)]
+            for m in changed
+        ],
+        "notes": notes,
+    }
+
+
+def bundle_result(user, drafts, today=None):
+    """The turn's bundle so far, for the model after each propose call: the summaries and the
+    effect of confirming them all (without the page's explanatory notes)."""
+    found = effect(user, [d.obj for d in drafts], today)
+    if found:
+        found = {"rows": found["rows"], "months_changed": found["months"]}
+    return {"bundle": [d.summary for d in drafts], "effect_on_projected_monthly_savings": found}
+
+
+def save(user, conversation, message, drafts, today=None):
+    """Saves a turn's drafts as one bundle of pending proposals, with the bundle's effect
+    (written by the system, not audited: they change nothing until confirmed)."""
+    if not drafts:
+        return []
+    found = effect(user, [d.obj or d.kind.check(user, d.values) for d in drafts], today)
+    bundle = ProposalBundle.objects.create(
+        user=user,
+        conversation=conversation,
+        message=message,
+        effect=json.dumps(found) if found else "",
+    )
     return [
         AIProposal.objects.create(
             user=user,
+            bundle=bundle,
             conversation=conversation,
             message=message,
             tool=d.kind.name,
@@ -602,6 +711,28 @@ def _decide(proposal, user):
     return locked
 
 
+def _apply(user, locked):
+    """Applies one locked pending proposal as the AI and records the user's confirmation;
+    returns the object it describes (as checked just before)."""
+    kind = kind_of(locked)
+    values = kind.load(user, locked.args_data)
+    obj = kind.check(user, values)
+    written = kind.apply(Actor.ai(user, locked), user, values)
+    core_services.update(
+        Actor.for_user(user),
+        locked,
+        status=ProposalStatus.CONFIRMED,
+        decided_at=timezone.now(),
+        summary=kind.summary(obj),
+        preview=json.dumps(kind.preview(obj)),
+        applied=[
+            {"type": o._meta.label_lower, "id": str(o.pk), "action": action}
+            for action, o in written
+        ],
+    )
+    return obj
+
+
 def confirm(user, proposal):
     """Applies the proposal through the services in one transaction, as the AI (each write's
     AuditEvent links the proposal), and records the user's confirmation. Raises
@@ -610,22 +741,7 @@ def confirm(user, proposal):
     try:
         with transaction.atomic():
             locked = _decide(proposal, user)
-            kind = kind_of(locked)
-            values = kind.load(user, locked.args_data)
-            obj = kind.check(user, values)
-            written = kind.apply(Actor.ai(user, locked), user, values)
-            core_services.update(
-                Actor.for_user(user),
-                locked,
-                status=ProposalStatus.CONFIRMED,
-                decided_at=timezone.now(),
-                summary=kind.summary(obj),
-                preview=json.dumps(kind.preview(obj)),
-                applied=[
-                    {"type": o._meta.label_lower, "id": str(o.pk), "action": action}
-                    for action, o in written
-                ],
-            )
+            _apply(user, locked)
     except ProposalError as error:
         raise ValidationError(error.message) from None
     except ValidationError as error:
@@ -675,11 +791,89 @@ def present(proposal):
     data (`shown_summary`, `shown_preview`, or `problem` when it can't be applied as it is);
     a decided one shows what was stored."""
     proposal.problem = ""
+    proposal.reviewed = None
     proposal.shown_summary = proposal.summary
     proposal.shown_preview = proposal.preview_data
     if proposal.status == ProposalStatus.PENDING:
         try:
-            _obj, proposal.shown_summary, proposal.shown_preview = review(proposal)
+            proposal.reviewed, proposal.shown_summary, proposal.shown_preview = review(proposal)
         except ProposalError as error:
             proposal.problem = error.message
     return proposal
+
+
+# --- Bundles ---
+
+
+def _pending_in(bundle, user):
+    """The bundle's pending proposals, locked, oldest first; ValidationError when none."""
+    if bundle.user_id != user.pk:
+        raise ValidationError("This proposal isn't yours.")
+    pending = list(
+        AIProposal.objects.select_for_update()
+        .filter(bundle=bundle, user=user, status=ProposalStatus.PENDING)
+        .order_by("created_at")
+    )
+    if not pending:
+        raise ValidationError("Nothing in this bundle is waiting for you.")
+    return pending
+
+
+def confirm_bundle(user, bundle):
+    """Applies every pending proposal in the bundle in one transaction (all or none), as
+    `confirm` does each, and stores the bundle's effect as confirmed. Returns the confirmed
+    proposals; raises ValidationError naming the one that can't be applied."""
+    expire_stale(user)
+    with transaction.atomic():
+        pending = _pending_in(bundle, user)
+        objects = []
+        for locked in pending:
+            try:
+                kind = kind_of(locked)
+                objects.append(kind.check(user, kind.load(user, locked.args_data)))
+            except ProposalError as error:
+                raise ValidationError(f"“{locked.summary}”: {error.message}") from None
+        found = effect(user, objects)
+        for locked in pending:
+            try:
+                _apply(user, locked)
+            except ProposalError as error:
+                raise ValidationError(f"“{locked.summary}”: {error.message}") from None
+            except ValidationError as error:
+                raise ValidationError(f"“{locked.summary}”: {_errors(error)}") from None
+        ProposalBundle.objects.filter(pk=bundle.pk).update(
+            effect=json.dumps(found) if found else ""
+        )
+    return pending
+
+
+def reject_bundle(user, bundle):
+    """Rejects every pending proposal in the bundle (audited user updates)."""
+    with transaction.atomic():
+        pending = _pending_in(bundle, user)
+        for locked in pending:
+            core_services.update(
+                Actor.for_user(user),
+                locked,
+                status=ProposalStatus.REJECTED,
+                decided_at=timezone.now(),
+            )
+    return pending
+
+
+def present_bundle(bundle, today=None):
+    """Sets what a page shows for the bundle: each proposal `present`ed (`shown`), `pending`
+    (how many wait), `problems` (pending ones that can't be applied as they are) and
+    `shown_effect`: while any wait, the effect of confirming the ones that can be applied,
+    from today's data; once none wait, the effect stored when it was saved or confirmed."""
+    bundle.shown = [present(p) for p in bundle.proposals.all()]
+    waiting = [p for p in bundle.shown if p.status == ProposalStatus.PENDING]
+    bundle.pending = len(waiting)
+    bundle.problems = sum(1 for p in waiting if p.problem)
+    bundle.effect_is_live = bool(waiting)
+    if waiting:
+        objects = [p.reviewed for p in waiting if not p.problem]
+        bundle.shown_effect = effect(bundle.user, objects, today)
+    else:
+        bundle.shown_effect = bundle.effect_data
+    return bundle

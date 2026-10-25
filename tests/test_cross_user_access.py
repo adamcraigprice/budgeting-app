@@ -232,11 +232,14 @@ def make_conversation(owner):
 def make_proposal(owner):
     import json
 
-    from apps.ai.models import AIProposal
+    from apps.ai.models import AIProposal, ProposalBundle
 
+    conversation = make_conversation(owner)
+    bundle = ProposalBundle.objects.create(user=owner, conversation=conversation)
     return AIProposal.objects.create(
         user=owner,
-        conversation=make_conversation(owner),
+        bundle=bundle,
+        conversation=conversation,
         tool="add_recurring_expense",
         summary="Add the expense “Owner's rent”: $795.00 monthly",
         args=json.dumps(
@@ -252,6 +255,10 @@ def make_proposal(owner):
         ),
         preview=json.dumps({"rows": [], "months": [], "notes": []}),
     )
+
+
+def make_proposal_bundle(owner):
+    return make_proposal(owner).bundle
 
 
 PLAID_KEYS_POST = {
@@ -333,6 +340,7 @@ CASES: dict[str, Case] = {
     "ai_chat_delete": Case(make_conversation),
     # apps/ai/tests/test_proposal_views.py also checks B's confirm writes nothing.
     "ai_proposal": Case(make_proposal, post_data={"decision": "confirm"}),
+    "ai_proposal_bundle": Case(make_proposal_bundle, post_data={"decision": "confirm"}),
     "ai_proposal_tweak": Case(
         make_proposal,
         post_data={

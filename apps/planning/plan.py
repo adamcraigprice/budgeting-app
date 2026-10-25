@@ -5,10 +5,14 @@ Everything is CAD and Decimal, in Python. A month counts each payment dated in i
 weeks paycheque is paid three times in some months). A budget is the most planned for its
 category, so recurring expenses in that category (or a subcategory) count against it: a $900
 groceries budget and a $100 recurring grocery box plan $900 in total, not $1,000. Gross income
-counts after its estimated tax, CPP and EI (netpay.py)."""
+counts after its estimated tax, CPP and EI (netpay.py).
+
+`Planner(user, changes=...)` plans as if unsaved changes (new or edited income periods,
+recurring expenses and budgets) were saved, and `compare` sets that against the plan as it is:
+the effect of an AI proposal bundle on projected monthly savings."""
 
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from apps.budgets.models import Budget
 from apps.budgets.periods import Period, Span, convert
@@ -17,6 +21,7 @@ from .models import Basis, IncomePeriod, RecurringExpense
 from .netpay import NetPay
 
 ZERO = Decimal("0.00")
+CENT = Decimal("0.01")
 
 
 @dataclass
@@ -85,15 +90,20 @@ class CashFlowMonth:
 class Planner:
     """Loads a user's income periods, recurring expenses and budgets once, then plans any month."""
 
-    def __init__(self, user):
-        self.incomes = sorted(
-            IncomePeriod.objects.for_user(user), key=lambda i: (i.start_date, i.label.casefold())
-        )
-        self.expenses = sorted(
-            RecurringExpense.objects.for_user(user).select_related("category"),
-            key=lambda e: (e.label.casefold(), e.start_date),
-        )
+    def __init__(self, user, changes=()):
+        incomes = list(IncomePeriod.objects.for_user(user))
+        expenses = list(RecurringExpense.objects.for_user(user).select_related("category"))
         budgets = list(Budget.objects.for_user(user).select_related("category", "category__parent"))
+        for change in changes:
+            for model, rows in (
+                (IncomePeriod, incomes),
+                (RecurringExpense, expenses),
+                (Budget, budgets),
+            ):
+                if isinstance(change, model):
+                    rows[:] = [row for row in rows if row.pk != change.pk] + [change]
+        self.incomes = sorted(incomes, key=lambda i: (i.start_date, i.label.casefold()))
+        self.expenses = sorted(expenses, key=lambda e: (e.label.casefold(), e.start_date))
         budgeted = {budget.category_id for budget in budgets}
         # A subcategory's budget sits inside its parent's, so only the top one counts.
         self.budgets = sorted(
@@ -140,3 +150,77 @@ class Planner:
             result.append(CashFlowMonth(plan, running))
             span = span.next()
         return result
+
+
+@dataclass
+class MonthChange:
+    span: Span
+    before: Decimal  # left over as planned now
+    after: Decimal  # left over with the changes
+
+    @property
+    def change(self):
+        return self.after - self.before
+
+
+@dataclass
+class Comparison:
+    """Projected left over (savings) per month, now and with some unsaved changes."""
+
+    months: list  # MonthChange for every month in the window
+
+    @property
+    def changed(self):
+        return [month for month in self.months if month.change]
+
+    @property
+    def total_before(self):
+        return sum((month.before for month in self.months), ZERO)
+
+    @property
+    def total_after(self):
+        return sum((month.after for month in self.months), ZERO)
+
+    @property
+    def total_change(self):
+        return self.total_after - self.total_before
+
+    def _average(self, total):
+        return (total / len(self.months)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+    @property
+    def average_before(self):
+        return self._average(self.total_before)
+
+    @property
+    def average_after(self):
+        return self._average(self.total_after)
+
+    @property
+    def average_change(self):
+        return self.average_after - self.average_before
+
+
+def _first_day(change):
+    return getattr(change, "start_date", None)
+
+
+def compare(user, changes, today, months=12):
+    """The plan now and with `changes` (unsaved IncomePeriod, RecurringExpense and Budget
+    objects; an edited one keeps its pk) over `months` months: from this month, or from the
+    month the earliest change starts when that's past the window."""
+    first = Span.containing(Period.MONTHLY, today)
+    starts = [day for day in map(_first_day, changes) if day is not None]
+    last = first
+    for _ in range(months - 1):
+        last = last.next()
+    if starts and min(starts) > last.end:
+        first = Span.containing(Period.MONTHLY, min(starts))
+    before = Planner(user).cash_flow(first.start, months)
+    after = Planner(user, changes).cash_flow(first.start, months)
+    return Comparison(
+        [
+            MonthChange(old.plan.span, old.plan.left_over, new.plan.left_over)
+            for old, new in zip(before, after, strict=True)
+        ]
+    )

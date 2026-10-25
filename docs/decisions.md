@@ -1232,3 +1232,33 @@ auto-continue on; change any of them if you'd like it differently.
 Alternatives: proposals only from a separate "propose" page (no way to try them before the next
 task); JSON numbers for money (floats); a "failed" status (a dead end the user can't tweak out
 of); no expiry (stale previews confirmed weeks later).
+
+## 2026-10-25: Natural-language bundles and tightening this week (refines "AI proposals")
+Decision: The proposals from one chat answer form a `ProposalBundle`, decided together:
+Confirm all applies every pending one in one transaction (all or none), Reject all rejects
+them, and each item keeps Tweak and, while others wait, Leave out. The bundle's preview is the
+effect on projected monthly savings, computed by the monthly plan with the unsaved changes
+swapped in (`planning.plan.compare`, so gross pay is taxed with the rest of its year): the
+average left over a month now and with the changes over 12 months from this month (or from the
+first change if it starts later), the change a month and over the 12 months, and each month
+that changes. It's stored on the bundle when saved and when confirmed, and recomputed from
+today's data while anything waits (a proposal that can't be applied is left out of it and
+blocks Confirm all). The model gets the bundle's effect after each propose call, to quote.
+In a chat turn, an income or expense draft already over before today is refused with the same
+dates a year on; the prompt says a month without a year is its next one and to propose rather
+than ask when the tools' date rules fill a gap (only months given: the 1st of the first to the
+last day of the last; a cost with no dates that goes with another change uses its dates). One
+budget per category per bundle. "Tighten my budget this week" is a read tool,
+`get_week_tightening` (`budgets/tighten.py`): per top-level expense category, a cap for the
+week from the usual week (average of the 8 full weeks before) or its budget for the week when
+lower, less 20%, rounded down to $5, never below what's spent, with what's left per day and
+what it saves; categories holding an active recurring expense are fixed costs and left out.
+A cap the user wants kept is proposed as a weekly budget. Prompt and tool text were kept short
+(no separate monthly-plan tool) because every chat call on Groq's free tier waits for its
+tokens.
+Why: The roadmap's bundle preview, with all money math in Python and the net pay estimator
+behind the savings figure. Product calls made during /build with auto-continue on (20% trim,
+$5 rounding, 8-week usual, fixed costs out, Leave out per item); change any if you'd like.
+Alternatives: one preview per proposal (no combined effect); confirm one by one only (the
+co-op and its rent half-applied); the AI choosing caps (math outside Python); a stored
+"suggested budget" page (the chat already explains the caps).

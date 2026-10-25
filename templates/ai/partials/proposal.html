@@ -1,12 +1,24 @@
 <article class="proposal" aria-labelledby="proposal-{{ proposal.pk }}">
   <p class="proposal-head">
-    <span class="badge{% if proposal.status == 'pending' %} warning{% elif proposal.status == 'confirmed' %} success{% endif %}">{% if proposal.status == "pending" %}Waiting for you{% else %}{{ proposal.get_status_display }}{% endif %}</span>
+    {% if not in_bundle or proposal.status != "pending" %}<span class="badge{% if proposal.status == 'pending' %} warning{% elif proposal.status == 'confirmed' %} success{% endif %}">{% if proposal.status == "pending" %}Waiting for you{% else %}{{ proposal.get_status_display }}{% endif %}</span>{% endif %}
     <strong id="proposal-{{ proposal.pk }}">{{ proposal.shown_summary }}</strong>
     {% if proposal.tweaked %}<small class="muted">(changed by you)</small>{% endif %}
   </p>
   {% include "ai/partials/proposal_preview.html" with preview=proposal.shown_preview %}
   {% if proposal.problem %}<p class="message error" role="alert">This can't be applied as it is: {{ proposal.problem }}</p>{% endif %}
-  {% if proposal.status == "pending" %}
+  {% if proposal.status == "pending" and in_bundle %}
+    <div class="proposal-actions">
+      <a class="button small" href="{% url 'ai_proposal_tweak' proposal.pk %}">Tweak</a>
+      {% if bundle.pending > 1 %}
+        <form method="post" action="{% url 'ai_proposal' proposal.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="decision" value="reject">
+          {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+          <button type="submit" class="small">Leave out</button>
+        </form>
+      {% endif %}
+    </div>
+  {% elif proposal.status == "pending" %}
     <div class="proposal-actions">
       {% if not proposal.problem %}
         <form method="post" action="{% url 'ai_proposal' proposal.pk %}">
