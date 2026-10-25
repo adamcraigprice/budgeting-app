@@ -127,8 +127,10 @@ apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday
                    or month holding a date, convert between period lengths), summary
                    (spending against budgets for a span), services, pages at /budgets/.
                    Planned: rollover, sinking funds, safe to spend, subscription audit
-apps/planning/     IncomePeriod, RecurringExpense, Term, net pay estimate (tax tables), runway,
-                   goals, scenarios
+apps/planning/     built: IncomePeriod, RecurringExpense, schedule (Frequency, payment dates in
+                   a span), plan (Planner: a month's income, recurring expenses and budgets on
+                   top, left over, 12-month cash flow), services, pages at /planning/.
+                   Planned: Term, net pay estimate (tax tables), runway, goals, scenarios
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
                    in Decimal), serializers, the dashboard at /, the net worth page at
                    /net-worth/ and the chart endpoints at /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
@@ -292,10 +294,17 @@ out. Every amount carries a currency code (CAD or USD).
   in Milestone 5). `RolloverEntry` (budget, period start,
   budgeted, spent, carried). `SinkingFund` (name, target amount and date, linked account, saved
   so far).
-- **planning**: `IncomePeriod` (label, kind salary|coop|side|one_off|other, amount, basis
-  gross|net, frequency, start date, optional end date, source user|ai, term FK). `RecurringExpense`
-  (label, amount, frequency, start date, optional end date, category, merchant, is_subscription,
-  source detected|user|ai). `Term` (term mode only: kind coop|school, name, dates; a UI layer that
+- **planning**: `IncomePeriod` (built: label (enc), kind salary|coop|side|one_off|other, amount
+  per payment in CAD (at least 0.01), basis gross|net (default net), frequency
+  once|weekly|biweekly|semimonthly|monthly|yearly, start date (first payment), optional end date
+  (included), source user|ai; the term FK arrives with term mode). `RecurringExpense` (built:
+  label (enc), amount per payment in CAD, frequency, start/end dates, optional expense category
+  (set null when deleted), merchant (enc, optional), is_subscription, source detected|user|ai).
+  Payment dates: weekly and every 2 weeks step from the start date; monthly on its day (last
+  day of a shorter month); twice a month on its day and 15 days from it; yearly on its date.
+  The monthly plan counts every payment dated in the month, adds each top-level budget minus
+  the recurring expenses in its category or subcategories (never below 0), and counts gross
+  income as is until the net pay estimator lands. `Term` (term mode only: kind coop|school, name, dates; a UI layer that
   links income periods and expenses). `Goal` (name, target amount and date, linked fund or accounts).
   Scenarios are computed on the fly, not stored.
 - **insights**: `InsightCard` (user, kind, computed data JSON, text, period, read_at).

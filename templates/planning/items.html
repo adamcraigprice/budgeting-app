@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Income and recurring expenses · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'plan' %}">← Monthly plan</a></p>
+      <h1>Income and recurring expenses</h1>
+      <p class="muted">Amounts are in CAD.</p>
+    </div>
+    <div class="actions">
+      <a class="button primary" href="{% url 'income_create' %}">Add income</a>
+      <a class="button primary" href="{% url 'expense_create' %}">Add a recurring expense</a>
+    </div>
+  </header>
+
+  <h2>Income</h2>
+  {% if incomes %}
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Source</th><th>Amount</th><th>Dates</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {% for item in incomes %}
+            <tr>
+              <td>{{ item.label }} <small>{{ item.get_kind_display }}</small>{% if item.has_ended %} <small>(ended)</small>{% endif %}</td>
+              <td>${{ item.amount|money }} {{ item.get_frequency_display|lower }} <small>{{ item.get_basis_display|lower }}</small></td>
+              <td>{% include "planning/partials/dates.html" %}</td>
+              <td class="row-actions"><a href="{% url 'income_update' item.pk %}">Edit</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty"><p>No income yet. Add a job, co-op term or other income.</p></div>
+  {% endif %}
+
+  <h2>Recurring expenses</h2>
+  {% if expenses %}
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Expense</th><th>Amount</th><th>Dates</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {% for item in expenses %}
+            <tr>
+              <td>{{ item.label }}{% if item.category %} <small>{{ item.category }}</small>{% endif %}{% if item.is_subscription %} <small>subscription</small>{% endif %}{% if item.has_ended %} <small>(ended)</small>{% endif %}</td>
+              <td>${{ item.amount|money }} {{ item.get_frequency_display|lower }}</td>
+              <td>{% include "planning/partials/dates.html" %}</td>
+              <td class="row-actions"><a href="{% url 'expense_update' item.pk %}">Edit</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty"><p>No recurring expenses yet. Add rent, a phone plan or tuition.</p></div>
+  {% endif %}
+{% endblock %}

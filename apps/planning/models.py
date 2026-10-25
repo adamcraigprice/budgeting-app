@@ -1,0 +1,128 @@
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
+from django.db import models
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.core.fields import EncryptedTextField
+from apps.core.models import OwnedModel
+from apps.core.money import money_field
+from apps.core.validators import no_account_numbers
+from apps.transactions.models import Category, CategoryKind
+
+from .schedule import Frequency, dates_between
+
+
+class IncomeKind(models.TextChoices):
+    SALARY = "salary"
+    COOP = "coop", "Co-op"
+    SIDE = "side", "Side income"
+    ONE_OFF = "one_off", "One-off"
+    OTHER = "other"
+
+
+class Basis(models.TextChoices):
+    GROSS = "gross", "Gross (before tax)"
+    NET = "net", "Net (take-home)"
+
+
+class IncomeSource(models.TextChoices):
+    USER = "user"
+    AI = "ai", "AI"
+
+
+class ExpenseSource(models.TextChoices):
+    DETECTED = "detected"
+    USER = "user"
+    AI = "ai", "AI"
+
+
+class DatedAmount(OwnedModel):
+    """A CAD amount paid at a frequency from `start_date` until `end_date` (open-ended when
+    empty). The label is encrypted, so lists sort in Python."""
+
+    label = EncryptedTextField(validators=[no_account_numbers])
+    amount = money_field(validators=[MinValueValidator(Decimal("0.01"))])
+    frequency = models.CharField(
+        max_length=12, choices=Frequency.choices, default=Frequency.MONTHLY
+    )
+    start_date = models.DateField(default=timezone.localdate)
+    end_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+    def __str__(self):
+        return self.label
+
+    def clean(self):
+        errors = {}
+        if self.end_date and self.start_date and self.end_date < self.start_date:
+            errors["end_date"] = "The end date can't be before the start date."
+        if errors:
+            raise ValidationError(errors)
+
+    def payment_dates(self, start, end):
+        return dates_between(self.frequency, self.start_date, self.end_date, start, end)
+
+    def total_between(self, start, end):
+        return self.amount * len(self.payment_dates(start, end))
+
+    def is_active_on(self, day):
+        """Started by `day` and not yet ended (a one-off counts only until its date)."""
+        last = self.start_date if self.frequency == Frequency.ONCE else self.end_date
+        return self.start_date <= day and (last is None or last >= day)
+
+    def has_ended(self, today=None):
+        today = today or timezone.localdate()
+        last = self.start_date if self.frequency == Frequency.ONCE else self.end_date
+        return last is not None and last < today
+
+
+class IncomePeriod(DatedAmount):
+    """Pay from a job, co-op term, side work or a one-off. Gross amounts get a net pay estimate
+    when the estimator lands; a `term` link arrives with term mode."""
+
+    kind = models.CharField(max_length=10, choices=IncomeKind.choices, default=IncomeKind.SALARY)
+    basis = models.CharField(max_length=5, choices=Basis.choices, default=Basis.NET)
+    source = models.CharField(max_length=4, choices=IncomeSource.choices, default=IncomeSource.USER)
+
+    def get_absolute_url(self):
+        return reverse("income_update", kwargs={"pk": self.pk})
+
+
+class RecurringExpense(DatedAmount):
+    """A planned cost that repeats (rent, a phone plan, tuition) with optional expense category
+    and merchant. Detection from transactions (source detected) arrives in Milestone 5."""
+
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="recurring_expenses",
+    )
+    merchant = EncryptedTextField(blank=True, validators=[no_account_numbers])
+    is_subscription = models.BooleanField("subscription", default=False)
+    source = models.CharField(
+        max_length=8, choices=ExpenseSource.choices, default=ExpenseSource.USER
+    )
+
+    def clean(self):
+        errors = {}
+        try:
+            super().clean()
+        except ValidationError as error:
+            errors.update(error.message_dict)
+        if self.category_id:
+            if self.category.user_id != self.user_id:
+                errors["category"] = "Pick one of your own categories."
+            elif self.category.kind != CategoryKind.EXPENSE:
+                errors["category"] = "Pick an expense category."
+        if errors:
+            raise ValidationError(errors)
+
+    def get_absolute_url(self):
+        return reverse("expense_update", kwargs={"pk": self.pk})
