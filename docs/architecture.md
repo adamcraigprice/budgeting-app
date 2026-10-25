@@ -1228,3 +1228,6 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - `live-ai-check`: check an AI change against a real provider: seed or reuse `dev@example.com`
   with `seed_dev_credentials`, turn AI on, run `chat.dry_run`, suggestions or `ai_eval`, read
   LLMCallLog (status, tokens, waits) and report.
+- `add-chat-tool`: add a read-only chat tool (Decimal module in its app, `prompt_data` builder
+  with string amounts and no names, `READ_TOOLS`/`TOOL_LABELS`/`run_tool` entries, leak-test
+  case and call, chat tests, live check), copying `get_runway`.
