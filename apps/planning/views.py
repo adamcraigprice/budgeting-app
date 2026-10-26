@@ -58,7 +58,8 @@ class MonthlyPlan(TemplateView):
             next_url=f"{url}?month={span.next().start:%Y-%m}",
             current_url=None if span.relative_name else url,
             budgets_url=f"{reverse('budget_list')}?view=monthly&date={span.start.isoformat()}",
-            has_items=bool(planner.incomes or planner.expenses),
+            has_items=bool(planner.incomes or planner.expenses or planner.funds.active),
+            today=today,
         )
         return context
 

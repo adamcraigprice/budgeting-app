@@ -174,6 +174,12 @@ READ_TOOLS = [
         {"months": {"type": "integer", "enum": list(TRAILING_MONTHS)}},
     ),
     _tool(
+        "get_sinking_funds",
+        "Sinking funds for planned big costs: this month's total to put by, then each fund's "
+        "target, date, saved, required per month and per week, progress and status. Answer "
+        "with amounts and dates, not key names. No arguments.",
+    ),
+    _tool(
         "get_holdings",
         "What the investment accounts hold, in CAD, by security type only (no names or "
         "tickers). No arguments.",
@@ -214,6 +220,7 @@ TOOL_LABELS = {
     "get_week_tightening": "Tightening this week",
     "get_runway": "Runway",
     "get_terms": "Terms",
+    "get_sinking_funds": "Sinking funds",
     "get_holdings": "Holdings",
     "find_transactions": "Transactions",
     **{name: PROPOSAL_LABEL for name in proposals.KINDS},
@@ -375,6 +382,8 @@ def run_tool(user, name, arguments, today):
         if not term_mode_on(user):
             raise ToolInputError("Term mode is off, so there are no terms to read.")
         return prompt_data.terms(user, today), TOOL_LABELS[name]
+    if name == "get_sinking_funds":
+        return prompt_data.sinking_funds(user, today), TOOL_LABELS[name]
     if name == "get_holdings":
         return prompt_data.holdings(user, today), TOOL_LABELS[name]
     if name == "find_transactions":

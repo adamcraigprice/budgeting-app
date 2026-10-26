@@ -1387,3 +1387,46 @@ from rewriting carry already earned.
 Alternatives: re-settling right after each write (an import would re-settle once per row);
 recomputing every period on every page view with no stored entries (daily budgets grow without
 bound); re-settling with the budget's current amount; a negative carry in to_savings mode.
+
+## 2026-10-26: Sinking funds (refines "Rollover and safe to spend")
+Decision: `SinkingFund` in apps/budgets (encrypted name, CAD target, start and target dates,
+frequency once|monthly|quarterly|half_yearly|yearly, optional linked account, starting amount,
+archived) and `FundAdjustment` ("Add to fund" / "Take out", audited). Your answers: saved so
+far is the linked account's balance in CAD as net worth values it, else the starting amount plus
+adjustments; required per month and per week = (target − saved) ÷ periods left until the target
+date, the current one included, rounded up to the cent; progress is saved ÷ target with
+on-track/behind against an even path from the fund's (cycle's) start date; each active fund's
+monthly amount is a "Sinking funds" line in the monthly plan that reduces left over, and safe to
+spend today's headline takes off the contributions still needed this month spread over the
+days left in it (never below $0); runway is unchanged; repeating funds are in scope; no link to
+rollover's set-aside tally; a read-only `get_sinking_funds` chat tool, no proposal tool. Where this
+differs from the planned design (architecture.md had `SinkingFund` with a stored "saved so
+far"): saved so far is now computed from the account or the adjustments, never stored; funds can
+repeat; and they feed safe to spend as well as the plan. (The earlier recommendation itself
+wasn't written into the docs, so it isn't compared line by line here.)
+My calls: (1) Several funds on one account split its balance by target date: the fund needed
+soonest takes up to its target, then the next, and the last takes whatever is left (excess
+included), so no dollar counts twice; each fund's page says when it shares. (2) "Saved" in
+the formula is what the fund held when the current month (week) began, or at the fund's or
+cycle's start if later, so the amount stays put all month; "still needed this month" is that
+amount less what was added since (between $0 and what's left). The plan counts that amount
+this month, and later months what's left after it spread evenly to the target month. (3)
+Frequencies every month, 3 months, 6 months, year; the date moves on by that many months on
+the original day. (4) A repeating fund's new cycle starts the day after its target date; with no
+linked account the target is taken from what's saved then: a surplus carries into the next
+cycle, a shortfall doesn't (it starts at $0). A linked account already shows what was spent.
+Later cycles plan at target ÷ months per cycle. (5) A one-off fund shows Reached once saved
+meets the target and Due from its target date; past the date it stops counting in the plan and
+safe to spend until you move the date (edit) or archive it. (6) Adjustments only on funds with
+no linked account, dated today or earlier and not before the fund's start, and a take-out can't
+exceed what the fund holds; linking an account keeps the tally for if it's unlinked. (7) No
+linked balance yet (or a USD one with no rate) counts $0, with a note; an overdrawn account
+counts $0; debt accounts can't be linked. (8) The funds' per-day amount rounds up (the budgets'
+rounds down), so the headline errs low. (9) The chat tool sends no names: funds are told apart
+by target and date.
+Why: Splitting by date funds the nearest cost first without asking for an allocation per fund;
+a month-start basis stops the required amount drifting as you save and makes "still needed this
+month" exact. Not carrying a shortfall avoids a fund that starts every cycle in debt.
+Alternatives: a warning only on shared accounts (still double-counts); an amount allocated per
+fund (more input); recomputing per month from today's saved (double-counts this month's saving);
+carrying shortfalls as negative saved.

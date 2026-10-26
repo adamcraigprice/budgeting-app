@@ -6,8 +6,11 @@ from django.db import models
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.banking.models import Account
+from apps.core.fields import EncryptedTextField
 from apps.core.models import OwnedModel
 from apps.core.money import money_field
+from apps.core.validators import no_account_numbers
 from apps.transactions.models import Category, CategoryKind
 
 from .periods import Period, Span
@@ -126,3 +129,107 @@ class RolloverEntry(OwnedModel):
 
     def __str__(self):
         return f"{self.budget_id} {self.period_start} {self.mode}"
+
+
+class FundFrequency(models.TextChoices):
+    ONCE = "once", "One-off"
+    MONTHLY = "monthly", "Every month"
+    QUARTERLY = "quarterly", "Every 3 months"
+    HALF_YEARLY = "half_yearly", "Every 6 months"
+    YEARLY = "yearly", "Every year"
+
+
+# How many months a repeating fund's target date moves on after each cycle.
+FUND_STEP_MONTHS = {
+    FundFrequency.MONTHLY: 1,
+    FundFrequency.QUARTERLY: 3,
+    FundFrequency.HALF_YEARLY: 6,
+    FundFrequency.YEARLY: 12,
+}
+
+
+class SinkingFund(OwnedModel):
+    """Money put by for a planned big cost (a trip, a laptop, tuition): a CAD target by a date.
+
+    Saved so far is the linked account's balance in CAD (shared fairly when several funds link
+    the same account, see `funds.py`), or with no account, `starting_amount` plus the fund's
+    adjustments ("Add to fund", "Take out"). A repeating fund starts a new cycle the day after
+    each target date, its date moving on by the frequency. The name is encrypted, so lists sort
+    by date, then name in Python. Archived funds count nowhere."""
+
+    name = EncryptedTextField(validators=[no_account_numbers])
+    target_amount = money_field(
+        verbose_name="Target (CAD)", validators=[MinValueValidator(Decimal("0.01"))]
+    )
+    start_date = models.DateField("Saving from", default=timezone.localdate)
+    target_date = models.DateField("Needed by")
+    frequency = models.CharField(
+        "Repeats", max_length=12, choices=FundFrequency.choices, default=FundFrequency.ONCE
+    )
+    account = models.ForeignKey(
+        Account,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="sinking_funds",
+        verbose_name="Linked account",
+    )
+    starting_amount = money_field(
+        verbose_name="Already saved (CAD)",
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    archived = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["target_date", "start_date"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def repeats(self):
+        return self.frequency != FundFrequency.ONCE
+
+    @property
+    def step_months(self):
+        return FUND_STEP_MONTHS.get(self.frequency)
+
+    def clean(self):
+        errors = {}
+        if self.target_date and self.start_date and self.target_date < self.start_date:
+            errors["target_date"] = "The date it's needed by can't be before saving starts."
+        if self.account_id:
+            if self.account.user_id != self.user_id:
+                errors["account"] = "Pick one of your own accounts."
+            elif self.account.is_debt:
+                errors["account"] = "Link a savings, chequing or investment account, not a debt."
+        if errors:
+            raise ValidationError(errors)
+
+    def get_absolute_url(self):
+        return reverse("fund_detail", kwargs={"pk": self.pk})
+
+
+class FundAdjustment(OwnedModel):
+    """Money added to (positive) or taken out of (negative) a fund with no linked account, on a
+    date. Only the fund's own record: nothing moves money."""
+
+    fund = models.ForeignKey(SinkingFund, on_delete=models.CASCADE, related_name="adjustments")
+    date = models.DateField(default=timezone.localdate)
+    amount = money_field()
+
+    class Meta:
+        ordering = ["date", "created_at"]
+
+    def __str__(self):
+        return f"{self.fund_id} {self.date} {self.amount}"
+
+    def clean(self):
+        errors = {}
+        if self.fund_id and self.fund.user_id != self.user_id:
+            errors["fund"] = "Pick one of your own funds."
+        if self.amount is not None and self.amount == 0:
+            errors["amount"] = "Enter an amount."
+        if errors:
+            raise ValidationError(errors)
