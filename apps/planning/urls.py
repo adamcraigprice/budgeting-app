@@ -5,6 +5,14 @@ from . import views
 urlpatterns = [
     path("", views.MonthlyPlan.as_view(), name="plan"),
     path("runway/", views.Runway.as_view(), name="runway"),
+    path("recurring/", views.Recurring.as_view(), name="recurring"),
+    path("recurring/confirm/", views.RecurringConfirm.as_view(), name="recurring_confirm"),
+    path("recurring/dismiss/", views.RecurringDismiss.as_view(), name="recurring_dismiss"),
+    path(
+        "recurring/dismissed/<uuid:pk>/restore/",
+        views.RecurringRestore.as_view(),
+        name="recurring_restore",
+    ),
     path("net-pay/", views.NetPayEstimate.as_view(), name="net_pay"),
     path("tuition/new/", views.TuitionCreate.as_view(), name="tuition_create"),
     path("tuition/<uuid:pk>/edit/", views.TuitionUpdate.as_view(), name="tuition_update"),

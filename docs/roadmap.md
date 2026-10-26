@@ -71,7 +71,7 @@ Goal: the app coaches me: safe to spend, rollover, sinking funds, goals, scenari
 proactive insights, weekly check-ins, monthly summaries and every planned graph.
 - [x] Safe to spend today (remaining budget / days left) and rollover (carry forward or move to savings), settled at period close
 - [x] Sinking funds for planned big costs (trip, laptop, tuition): target, date, required contribution, progress
-- [ ] Recurring expense detection from transactions and subscription audit ("6 subscriptions totaling $87/mo")
+- [x] Recurring expense detection from transactions and subscription audit ("6 subscriptions totaling $87/mo")
 - [ ] Contribution room tracker (TFSA, FHSA, RRSP): CRA room entered yearly, contributions in CAD at contribution-date FX, TFSA withdrawal and FHSA carryforward rules, overcontribution warnings
 - [ ] Goal planning ("$10k by August": required per week/month in Python, progress) + an AI proposal tool for goals
 - [ ] Scenario simulator ("eat out 3x a week" shows savings over 6 months), computed in Python, can be set up from chat

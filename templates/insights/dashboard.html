@@ -25,6 +25,14 @@
     </section>
   {% endif %}
 
+  {% if subscriptions.subscriptions or subscriptions.detected_subscriptions %}
+    <section class="card" aria-labelledby="subscriptions-heading">
+      <h2 id="subscriptions-heading">Subscriptions</h2>
+      {% include "planning/partials/subscription_headline.html" with audit=subscriptions %}
+      <p><a href="{% url 'recurring' %}">See recurring &amp; subscriptions</a></p>
+    </section>
+  {% endif %}
+
   <div class="toolbar">
     <h2>{{ span.label }}{% if is_this_month %} <small>(this month)</small>{% endif %}</h2>
     <p class="pager">
