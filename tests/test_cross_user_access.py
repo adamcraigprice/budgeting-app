@@ -135,6 +135,14 @@ def make_recurring_expense(owner):
     return RecurringExpense.objects.create(user=owner, label="Owner's rent", amount="795.00")
 
 
+def make_dismissal(owner):
+    from apps.planning.models import RecurringDismissal
+
+    return RecurringDismissal.objects.create(
+        user=owner, merchant_key="netflix", merchant_name="Netflix"
+    )
+
+
 def make_group(owner):
     from apps.imports.models import ImportGroup
 
@@ -367,6 +375,7 @@ CASES: dict[str, Case] = {
     "income_delete": Case(make_income),
     "expense_update": Case(make_recurring_expense, post_data=EXPENSE_POST),
     "expense_delete": Case(make_recurring_expense),
+    "recurring_restore": Case(make_dismissal),
     "tuition_update": Case(make_tuition, post_data={"year": "2027", "tuition": "1"}),
     "tuition_delete": Case(make_tuition),
     "term_detail": Case(make_term),
@@ -449,6 +458,9 @@ EXEMPT_ROUTES = {
     "income_create": "creates income for request.user (planning/tests/test_views.py)",
     "expense_create": "creates an expense for request.user's categories (test_views.py)",
     "net_pay": "estimates request.user's income and tuition only (planning/tests/test_views.py)",
+    "recurring": "audits request.user's transactions and expenses only (test_recurring.py)",
+    "recurring_confirm": "POST only; finds the merchant in request.user's own charges (same)",
+    "recurring_dismiss": "POST only; finds the merchant in request.user's own charges (same)",
     "runway": "counts request.user's accounts, spending and income only (test_runway.py)",
     "tuition_create": "creates tuition for request.user (planning/tests/test_views.py)",
     "terms": "plans request.user's terms only (planning/tests/test_term_views.py)",

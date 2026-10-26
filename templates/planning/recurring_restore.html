@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Offer {{ dismissal.merchant_name }} again · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Offer {{ dismissal.merchant_name }} again?</h1>
+    <p>If its charges still look recurring, it shows up again under “Detected from your transactions” to confirm or dismiss. Nothing is added to your plan.</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="primary">Offer again</button>
+      <a href="{% url 'recurring' %}">Cancel</a>
+    </form>
+  </section>
+{% endblock %}
