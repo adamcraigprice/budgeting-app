@@ -10,7 +10,7 @@ from django.views.generic import DeleteView, FormView, TemplateView, UpdateView
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 
-from . import services, summary
+from . import rollover, services, summary
 from .forms import BudgetForm
 from .models import Budget
 from .periods import Period, Span
@@ -44,6 +44,7 @@ class BudgetOverview(TemplateView):
             current_url=None if span.relative_name else f"{url}?view={period}",
             current_name=Span.containing(period, timezone.localdate()).relative_name,
             has_budgets=Budget.objects.for_user(self.request.user).exists(),
+            today=rollover.today_for(self.request.user),
         )
         return context
 

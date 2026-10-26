@@ -1356,3 +1356,34 @@ Alternatives: counting only linked items (a forgotten link would hide rent from 
 terms that own their items and move or delete them (a migration-free off switch is simpler with
 a plain link); savings at the start from the plan's left over instead of the runway (the plan's
 budgets aren't what's spent now); a per-term savings target (not asked for yet).
+
+## 2026-10-26: Rollover and safe to spend (refines "Budget details")
+Decision: `Budget.rollover_mode` none (default) | carry_forward | to_savings. carry_forward
+carries both ways: leftover adds to the next period, overspend comes off it ($40 over a $300
+month leaves $260); what a period can spend never goes below $0 and the rest of a deficit keeps
+carrying; no cap. to_savings moves nothing: each closed period's leftover (never below $0) is
+tallied as set aside, per budget and in total, on the budgets page as a reminder to transfer it
+yourself; overspending is absorbed. Rollover counts from the period in which the mode was turned
+on (`rollover_since`, no backdating); changing the mode or the period length starts a new run
+and resets the carry (a new length drops the old run's entries that overlap the new run).
+The daily cron (`settle_rollovers`) saves a `RolloverEntry` per closed period. A transaction
+added, edited (date, amount, currency, kind or category), deleted or undone in a settled period,
+from any path, marks the budget through model signals (`Budget.resettle_from`); that period and
+every later one are worked out again from the data, in memory for the pages at once and saved by
+the next cron run. A category moving under another parent re-settles everything; a period with
+USD rows lacking a rate re-settles until they have one. A settled period keeps the amount it was
+first settled with (`budgeted`), so editing an amount changes the views of past periods (as
+"Budget details" says) but not carry already earned; a net refund counts as $0 spent.
+Safe to spend today: per budget active today, (its current period's amount + carry − spent) ÷
+days left in its own period, today included, never below $0, rounded down to the cent; the
+headline adds them up, counting a subcategory's budget only when its parent has none (as the
+budget totals do). Shown on the budgets page and the dashboard.
+Why: Your answers on overspend, to_savings, the safe-to-spend formula and late transactions;
+the defaults (mode none, no backdating, no cap, a mode change resets the carry) were given with
+them. Signals catch every write path (imports, Plaid sync, manual edits, merges, category
+deletes) without touching each service; marking is one UPDATE, and the work stays inside a
+request or the cron, idempotent and resumable. Keeping the settled amount stops an amount edit
+from rewriting carry already earned.
+Alternatives: re-settling right after each write (an import would re-settle once per row);
+recomputing every period on every page view with no stored entries (daily budgets grow without
+bound); re-settling with the budget's current amount; a negative carry in to_savings mode.

@@ -69,7 +69,7 @@ about changes in plain language, preview its proposals and confirm them.
 ## Milestone 5: Insights, goals and the rest of budgeting
 Goal: the app coaches me: safe to spend, rollover, sinking funds, goals, scenarios, contribution room,
 proactive insights, weekly check-ins, monthly summaries and every planned graph.
-- [ ] Safe to spend today (remaining budget / days left) and rollover (carry forward or move to savings), settled at period close
+- [x] Safe to spend today (remaining budget / days left) and rollover (carry forward or move to savings), settled at period close
 - [ ] Sinking funds for planned big costs (trip, laptop, tuition): target, date, required contribution, progress
 - [ ] Recurring expense detection from transactions and subscription audit ("6 subscriptions totaling $87/mo")
 - [ ] Contribution room tracker (TFSA, FHSA, RRSP): CRA room entered yearly, contributions in CAD at contribution-date FX, TFSA withdrawal and FHSA carryforward rules, overcontribution warnings

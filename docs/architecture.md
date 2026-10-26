@@ -42,7 +42,9 @@ monthly savings, Confirm all at /ai/proposals/bundles/<pk>/) and "tighten my bud
 `static/js/chat.js`), the AI eval (`ai/evals/`: `cases.json` and scoring, `chat.dry_run`,
 `gateway.model_override`, `manage.py ai_eval`), the runway (`planning/runway.py`, `/planning/runway/`,
 the chat's `get_runway` tool), term mode (UserSettings and the Settings page at /settings/, Term,
-`planning/terms.py`, the Terms pages at /planning/terms/, the chat's `get_terms` tool).
+`planning/terms.py`, the Terms pages at /planning/terms/, the chat's `get_terms` tool), rollover
+and safe to spend (RolloverEntry, `budgets/rollover.py`, `budgets/signals.py`, the
+`settle_rollovers` cron job, the safe-to-spend and set-aside cards on /budgets/ and the dashboard).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -138,8 +140,12 @@ apps/plaid_sync/   built: PlaidCredentials, PlaidItem, client (the plaid-python 
 apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday-to-Sunday week
                    or month holding a date, convert between period lengths), summary
                    (spending against budgets for a span), tighten (this week's caps per
-                   category: usual week, cut, per day left), services, pages at /budgets/.
-                   Planned: rollover, sinking funds, safe to spend, subscription audit
+                   category: usual week, cut, per day left), services, pages at /budgets/,
+                   RolloverEntry, rollover (settle, settlements, today_for: safe to spend
+                   and the set-aside tally, mark_changed), signals (transaction and
+                   category writes mark settled periods for re-settling), cron (the
+                   `settle_rollovers` daily job), templates/budgets/partials/
+                   safe_to_spend.html. Planned: sinking funds, subscription audit
 apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule (Frequency,
                    payment dates in a span), plan (Planner: a month's income, recurring expenses
                    and budgets on top, left over, 12-month cash flow; `Planner(user,
@@ -321,9 +327,15 @@ out. Every amount carries a currency code (CAD or USD).
   body; purged after 90 days by the daily cron).
 - **budgets**: `Budget` (built: category (an expense category, cascade; one budget per
   category), period daily|weekly|monthly, amount in CAD (at least 0.01), start_date (default
-  today), optional end_date; `rollover_mode` none|carry_forward|to_savings arrives with rollover
-  in Milestone 5). `RolloverEntry` (budget, period start,
-  budgeted, spent, carried). `SinkingFund` (name, target amount and date, linked account, saved
+  today), optional end_date, rollover_mode none|carry_forward|to_savings (default none),
+  rollover_since (not editable: the first day of the period in which the mode or period length
+  last changed; empty with no rollover), resettle_from (not editable: the earliest transaction
+  date changed in a settled period since the last settle)). `RolloverEntry` (built: budget
+  (cascade), run_start (the budget's rollover_since when settled; carry flows only within a
+  run), period, period_start (unique per budget), period_end, mode, budgeted (the amount when
+  first settled), carried_in, spent (net, never below 0), carried_out (carry_forward: budgeted +
+  carried_in − spent, either sign; else 0), set_aside (to_savings: the leftover, never below 0;
+  else 0), unconverted (USD rows with no rate), settled_at). `SinkingFund` (name, target amount and date, linked account, saved
   so far).
 - **planning**: `IncomePeriod` (built: label (enc), kind salary|coop|side|one_off|other, amount
   per payment in CAD (at least 0.01), basis gross|net (default net), frequency
@@ -476,6 +488,28 @@ Planned patterns get an example file path once they're built.
   with "≈". Totals count a subcategory's budget only when its parent has none, and each
   transaction once; spending in no budgeted category is shown separately. Progress bars are
   `<meter>` (amber from 80%, red once used up), so no inline styles.
+- **Rollover and safe to spend** (`apps/budgets/rollover.py`): a budget with rollover on settles
+  each closed period of its current run (from `rollover_since`, or its start date if later, to
+  yesterday, not past its end date). `settlements(budget)` returns every settled period as the
+  data says now: stored entries are kept up to the first one that is missing, holds unconverted
+  USD rows, or ends on or after `resettle_from`; from there it reads spending once (net expense
+  rows in the category and its subcategories, USD at the date's rate, bucketed by period) and
+  walks the carry in memory. `settle(actor, user)` (the `settle_rollovers` cron job, as
+  `Actor.system()`) saves the settlements that differ through `services.save_rollover_entry`
+  (audited), deletes current-run entries that no longer hold a closed period, and clears the
+  mark it read only if it hasn't moved. `signals.py`: pre_save/post_save/post_delete on
+  Transaction call `mark_changed(user, earliest date)` when the date, amount, currency, kind or
+  category changed (one UPDATE, only budgets with an entry ending on or after the date); a
+  Category moving to another parent marks from the beginning. `services.update_budget` sets
+  `rollover_since` to the current period's start when the mode or period changes (a new run),
+  and a new period length deletes old entries that overlap it. `today_for(user)`: per budget
+  active today, its own current period, carry in (carry_forward, from the previous period of the
+  same run), spent, days left (today included) and `per_day` = max(amount + carry, 0) − spent,
+  never below 0, ÷ days left, rounded down; the headline `total_per_day` counts a subcategory's
+  budget only when its parent has none; plus the set-aside tally (last settled period and total
+  per to_savings budget). The budgets page and the dashboard include it
+  (`templates/budgets/partials/safe_to_spend.html`; the dashboard shows the headline only).
+  Tests: `apps/budgets/tests/test_rollover.py`.
 - **Charts:** `apps/insights/charts.py` computes everything in Python and Decimal, counting
   spending as budgets do (net expense rows in CAD, USD converted, rows with no rate counted in
   `unconverted` for a note) and
@@ -625,8 +659,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   Jobs: `fx_rates` (global, `apps/core/fx.py`: from a week before the newest stored rate to
   today, two years back on the first run; Valet down counts as a failure), `purge_stale_imports` (`apps/imports/cron.py`) and `plaid_sync` (`apps/plaid_sync/cron.py`,
   `atomic=False`: `sync_stale` with a 12-hour threshold, since Vercel's cron drifts within its
-  hour, then purges webhook events older than 90 days) and `ai_suggestions` (`apps/ai/cron.py`,
-  `atomic=False`, at most 60s per user). When the budget runs out, the remaining
+  hour, then purges webhook events older than 90 days), `ai_suggestions` (`apps/ai/cron.py`,
+  `atomic=False`, at most 60s per user) and `settle_rollovers` (`apps/budgets/cron.py`: settles
+  closed periods and re-settles marked ones). When the budget runs out, the remaining
   users wait for the next run, so jobs are idempotent and write through services as
   `Actor.system()`. Tests: `apps/core/tests/test_cron.py`.
 - **Statement import:** one file per request (4 MB max, under Vercel's 4.5 MB body limit) with only
