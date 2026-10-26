@@ -1529,3 +1529,43 @@ Alternatives: a manual contribution log (double entry); computing flows on the f
 override stored (no stored flag to show in lists); estimating TFSA room from a birth year
 (asks for more personal data); counting both Plaid investment rows and transactions (double
 counts).
+
+## 2026-10-26: Goal planning: goals are sinking funds of kind goal (refines "Sinking funds"; replaces the planned `Goal` model in architecture.md)
+Decision: Your answers: a savings goal is a `SinkingFund` row with a new `kind` (fund | goal,
+default fund, migration budgets 0004), so goals reuse the funds' maths, the split of a shared
+account (a dollar counts once across funds and goals), Add/Take out and the detail page. Goals
+are savings only (no debt payoff or net worth targets), linked like funds (one non-debt account
+or a manual tally, never several accounts), one-off only (no Repeats; Reached once saved meets
+the target, Due from the date). Goals have their own page at /planning/goals/ under Planning;
+the Sinking funds page lists funds only. Goals count like funds: a "Goals" line (and cash-flow
+column) in the monthly plan that reduces left over, and this month's still-needed amount off
+safe to spend today (one combined per-day figure, worded "sinking funds and goals"); runway is
+unchanged. The chat's `get_sinking_funds` became `get_goals_and_funds` (no names; items told
+apart by kind, target and date). Two propose tools: `add_goal` (name, target as text money,
+target date, optional start date and amount already saved; no account, linked via Tweak) and
+`update_goal` (new target amount and/or date); both join bundles, with previews of required
+per month and week and the savings effect through `plan.compare`. No archive or delete tools,
+nothing for sinking funds. This replaces architecture.md's planned separate `Goal` model
+("name, target amount and date, linked fund or accounts").
+My calls: (1) `update_goal` names a goal by an opaque `goal_ref` that `get_goals_and_funds`
+returns: "goal-" plus 8 letters (no digits, so the scanner never mistakes it for a number)
+from a keyed hash (`crypto.blind_index`, purpose `ai.goal_ref`) of the goal's id. It's stable
+across turns, reveals nothing, and `find_goal` accepts it only for the user's own active goal
+(another user's, an archived goal or a fund's ref is "no goal with that goal_ref"); the
+proposal stores the goal by id and is re-checked when shown and confirmed. (2) The model never
+sees a goal's name: the user's summary names it, the model gets a separate summary with the
+ref (`Kind.model_summary`), and previews carry no names (a linked account shows as "your
+linked account's balance"). (3) `add_goal`'s name is checked with `scanner.scan_text` and
+refused with the finding's kind (the model's validator also refuses account numbers). (4) In a
+chat turn a target date already past is refused with its next date, and a goal is changed at
+most once per bundle. (5) `add_goal`'s argument is `starting_amount` (what the user already
+saved, $0 allowed), so eval scoring compares it directly; the AI eval gained an 11th case,
+"I want to save $10k for a car by August" (a goal's `name` scored by `label_words`). No
+`update_goal` eval case: it needs a seeded goal, which the eval's new-chat cases don't have.
+(6) The fund views serve both kinds (`kind` on the view; a row of the other kind is a 404) and
+the URLs come from one `fund_patterns(prefix, kind)`.
+Why: One engine means no second set of numbers and no double counting between funds and goals;
+an opaque keyed ref lets the AI pick a goal it can't name without exposing ids or names.
+Alternatives: a separate `Goal` model (duplicate maths and a second shared-account split);
+positional refs like "G1" (shift when a goal is added mid-chat); the goal's UUID (an internal
+id in prompts); matching goals by target and date (ambiguous when two match).

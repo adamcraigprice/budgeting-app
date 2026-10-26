@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Goals · Planning{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Goals</h1>
+      <p class="muted">Savings goals, like $10,000 by August, in CAD. Planned big costs are on <a href="{% url 'fund_list' %}">Sinking funds</a>.</p>
+    </div>
+    <div class="actions"><a class="button primary" href="{% url 'goal_create' %}">Add a goal</a></div>
+  </header>
+
+  {% if active %}
+    <dl class="stats">
+      <div class="stat"><dt>To put by this month</dt><dd>${{ month_total|money }}</dd></div>
+      <div class="stat"><dt>Still needed this month</dt><dd>${{ this_month|money }}</dd></div>
+    </dl>
+    <p class="muted">Each goal's monthly amount is in your <a href="{% url 'plan' %}">monthly plan</a>, and what's still needed this month comes off safe to spend today. Nothing moves money: transfer it yourself.</p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Goal</th><th>Target date</th><th>Saved</th><th class="num">Per month</th><th class="num">Per week</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          {% for status in active %}
+            <tr>
+              <td>
+                <a href="{{ status.fund.get_absolute_url }}">{{ status.fund.name }}</a>
+                {% if status.fund.account %}<small>{{ status.fund.account.name }}</small>{% endif %}
+              </td>
+              <td>{{ status.due|date:"j M Y" }}</td>
+              <td>{% include "budgets/partials/fund_progress.html" %}</td>
+              <td class="num">{% if status.overdue %}–{% else %}${{ status.per_month|money }}{% endif %}</td>
+              <td class="num">{% if status.overdue %}–{% else %}${{ status.per_week|money }}{% endif %}</td>
+              <td>{% include "budgets/partials/fund_badge.html" %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% for status in active %}
+      {% if status.overdue and not status.reached %}<p class="note">{{ status.fund.name }} was due by {{ status.due|date:"j M Y" }} and is ${{ status.remaining|money }} short. It no longer counts in your plan: <a href="{{ status.fund.update_url }}">move its date</a> or <a href="{{ status.fund.archive_url }}">archive it</a>.</p>{% endif %}
+    {% endfor %}
+  {% else %}
+    <div class="empty">
+      <p>No goals yet. Add one, like an emergency fund or $10,000 by August, to see what to save each month and week.</p>
+      <a class="button primary" href="{% url 'goal_create' %}">Add a goal</a>
+    </div>
+  {% endif %}
+
+  {% if archived %}
+    <h2>Archived</h2>
+    <ul>
+      {% for status in archived %}
+        <li><a href="{{ status.fund.get_absolute_url }}">{{ status.fund.name }}</a> <small>${{ status.target|money }} by {{ status.due|date:"j M Y" }}</small></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+{% endblock %}

@@ -117,6 +117,18 @@ def make_fund(owner):
     )
 
 
+def make_goal(owner):
+    from apps.budgets.models import FundKind, SinkingFund
+
+    return SinkingFund.objects.create(
+        user=owner,
+        kind=FundKind.GOAL,
+        name="Owner's car",
+        target_amount="10000.00",
+        target_date="2027-08-31",
+    )
+
+
 FUND_POST = {
     "name": "taken",
     "target_amount": "1",
@@ -396,6 +408,12 @@ CASES: dict[str, Case] = {
     "fund_take_out": Case(make_fund, post_data={"amount": "5", "date": "2026-10-01"}),
     "fund_archive": Case(make_fund),
     "fund_delete": Case(make_fund),
+    "goal_detail": Case(make_goal),
+    "goal_update": Case(make_goal, post_data={**FUND_POST, "start_date": "2026-10-01"}),
+    "goal_add": Case(make_goal, post_data={"amount": "5", "date": "2026-10-01"}),
+    "goal_take_out": Case(make_goal, post_data={"amount": "5", "date": "2026-10-01"}),
+    "goal_archive": Case(make_goal),
+    "goal_delete": Case(make_goal),
     "income_update": Case(make_income, post_data=INCOME_POST),
     "income_delete": Case(make_income),
     "expense_update": Case(make_recurring_expense, post_data=EXPENSE_POST),
@@ -478,6 +496,8 @@ EXEMPT_ROUTES = {
     "budget_create": "creates a budget for one of request.user's categories (test_views.py)",
     "fund_list": "lists request.user's sinking funds only (budgets/tests/test_funds.py)",
     "fund_create": "creates a fund for request.user, own accounts only (test_funds.py)",
+    "goal_list": "lists request.user's goals only (budgets/tests/test_goals.py)",
+    "goal_create": "creates a goal for request.user, own accounts only (test_goals.py)",
     "plan": "plans request.user's income, expenses and budgets only (planning/tests/test_views.py)",
     "plan_items": "lists request.user's income and expenses only (planning/tests/test_views.py)",
     "income_create": "creates income for request.user (planning/tests/test_views.py)",

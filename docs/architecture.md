@@ -53,7 +53,10 @@ chat's `get_subscriptions` tool), the contribution room tracker (ContributionRoo
 `Transaction.registered_flow`, the FHSA settings, `planning/contributions.py` and
 `contribution_limits.py`, the Contribution room page at /planning/contributions/, the
 dashboard's Contribution room card, the account page's room note, the chat's
-`get_contribution_room` tool).
+`get_contribution_room` tool), goal planning (savings goals as `SinkingFund` kind goal, the
+Goals page at /planning/goals/, a Goals line in the plan and safe to spend, the chat's
+`get_goals_and_funds` tool replacing `get_sinking_funds`, and the `add_goal`/`update_goal`
+propose tools).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -155,9 +158,11 @@ apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday
                    and the set-aside tally, mark_changed), signals (transaction and
                    category writes mark settled periods for re-settling), cron (the
                    `settle_rollovers` daily job), templates/budgets/partials/
-                   safe_to_spend.html, SinkingFund and FundAdjustment, funds (Book: saved so
-                   far, cycles, per month/week, still needed this month, status), the
-                   Sinking funds pages at /budgets/funds/
+                   safe_to_spend.html, SinkingFund (kind fund|goal) and FundAdjustment, funds
+                   (Book: saved so far, cycles, per month/week, still needed this month,
+                   status; goal_ref/find_goal for the AI), the Sinking funds pages at
+                   /budgets/funds/ and the same views as the Goals pages at /planning/goals/
+                   (goal_urls.py, `fund_patterns(prefix, kind)`)
 apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule (Frequency,
                    payment dates in a span), plan (Planner: a month's income, recurring expenses
                    and budgets on top, left over, 12-month cash flow; `Planner(user,
@@ -178,7 +183,7 @@ apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule 
                    and RRSP constants), contributions (Book: room per type and year,
                    entered or estimated, contributed, left, warnings; the Contribution room
                    pages at /planning/contributions/).
-                   Planned: goals, scenarios
+                   Planned: scenarios (goals are `budgets.SinkingFund` rows of kind goal)
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
                    in Decimal), serializers, the dashboard at /, the net worth page at
                    /net-worth/ and the chart endpoints at /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
@@ -363,7 +368,10 @@ out. Every amount carries a currency code (CAD or USD).
   start_date (default today; the even path starts here), target_date (not before the start),
   frequency once|monthly|quarterly|half_yearly|yearly (a repeating fund's date moves on by 1, 3,
   6 or 12 months, on the original day), account (nullable FK, set null; not a debt account; the
-  owner's own), starting_amount (CAD, default 0; used only without an account), archived).
+  owner's own), starting_amount (CAD, default 0; used only without an account), archived,
+  kind fund|goal (not editable in forms, default fund; migration budgets 0004): a savings goal
+  is a row of kind goal, one-off only (`clean` refuses a repeating goal), with its own pages
+  at /planning/goals/; `get_absolute_url` and the `*_url` properties follow the kind).
   `FundAdjustment` (built: fund (cascade), date (not in the future, not before the fund's
   start), amount (signed: "Add to fund" positive, "Take out" negative, never more than the fund
   holds); only for funds with no linked account; nothing moves money). Saved so far, required
@@ -411,7 +419,8 @@ out. Every amount carries a currency code (CAD or USD).
   run-out day. A school term's weekly allowance is (savings at start + income − recurring
   expenses) × 7 / days; it shows the co-op term that ended last before it. Term mode off
   (`UserSettings.term_mode`) hides the Terms menu item, the item forms' term field and the
-  chat's `get_terms` tool; terms and links stay and no number changes. `Goal` (name, target amount and date, linked fund or accounts).
+  chat's `get_terms` tool; terms and links stay and no number changes. Savings goals are
+  `budgets.SinkingFund` rows of kind goal (see budgets), not a separate model.
   Scenarios are computed on the fly, not stored.
   Runway (`runway.py`, computed on the fly, nothing stored): liquid savings are the cash-group
   accounts counted in net worth at today's value (`networth.summary`) less credit card balances
@@ -566,8 +575,17 @@ Planned patterns get an example file path once they're built.
   `left_over`; this month's per-month amount, later months what's left spread evenly, later
   cycles target ÷ step months; nothing before this month). `rollover.today_for` takes
   `Book.per_day` (still needed this month ÷ days left in it, rounded up) off the headline,
-  never below 0 (`Today.budgets_per_day` is the figure before). Runway ignores funds. Tests:
-  `apps/budgets/tests/test_funds.py`.
+  never below 0 (`Today.budgets_per_day` is the figure before). Runway ignores funds.
+  Goals (kind goal) go through the same `Book`: they share a linked account's split with the
+  funds, `Book.per_day` covers both, and the plan puts their `FundLine`s in `MonthPlan.goals`
+  (`total_goals`, also off `left_over`; a "Goals" line and cash-flow column). `Book(user,
+  today, changes)` and `Planner(user, changes)` take unsaved or edited `SinkingFund`s (the AI's
+  goal proposals). `active_of(kind)`, `month_total(span, kind)` and `this_month_of(kind)`
+  split by kind for each page. `goal_ref(fund)` is "goal-" plus 8 letters from a keyed hash
+  (`crypto.blind_index`, purpose `ai.goal_ref`) of the id, and `find_goal(user, ref)` returns
+  only the user's own active goal with that ref. The fund views take `kind` (`KindMixin`: a
+  row of the other kind is a 404, GoalForm has no Repeats). Tests:
+  `apps/budgets/tests/test_funds.py`, `test_goals.py`.
 - **Recurring detection and the subscription audit** (`apps/planning/recurring.py`, computed
   per page view; only dismissals are stored): `audit(user, today)` reads 13 months
   (`LOOKBACK_MONTHS`, `months_before`) of the user's expense rows with money out (never
@@ -736,7 +754,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   (signed out) and `<main id="main">` with a skip link. The sidebar's groups come from
   `core.navigation.NAV` (Overview: Dashboard, Net worth, Ask AI; Money: Accounts, Transactions,
   Import, Bank connections; Planning: Monthly plan, Runway, Terms (term mode), Recurring &
-  subscriptions, Budgets, Sinking funds, Contribution room, Categories, Labels), passed in by the
+  subscriptions, Budgets, Sinking funds, Goals, Contribution room, Categories, Labels), passed in by the
   `core.context_processors.layout` context processor; a new page slots in by adding an `Item` (with `section=` when its pages live under a wider prefix, as
   Accounts' do under `/banking/`). The current item gets `aria-current` ("page" on its own URL,
   "true" elsewhere in its section; only one item is current: where sections overlap, as Runway's
@@ -1170,7 +1188,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   updated_at over accounts, balances, holdings, transactions, categories and budgets changes),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
   `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
-  get_sinking_funds, get_subscriptions, get_contribution_room, get_holdings, find_transactions;
+  get_goals_and_funds, get_subscriptions, get_contribution_room, get_holdings, find_transactions;
   strict schemas, none writes; `get_contribution_room` (optional `year`, 2009 to next year)
   sends `prompt_data.contribution_room`: per type shown, left first, then room, its basis in
   words, contributed, the warning's text, TFSA withdrawals, the RRSP period and FHSA lifetime
@@ -1179,9 +1197,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   frequency, monthly equivalent, dates, price change and no-charge-lately flag, then the
   detected candidates; a merchant name comes only from a matching charge as `transaction`
   sends it (a processor's name alone), never a recurring expense's typed label or merchant;
-  `get_sinking_funds` sends `prompt_data.sinking_funds`: this month's and this week's totals
-  first, then each active fund's target, date, frequency, saved, per month and week, status
-  and the even-path amount, never a fund's or account's name; `get_runway` sends `prompt_data.runway`'s totals,
+  `get_goals_and_funds` sends `prompt_data.goals_and_funds`: this month's and this week's
+  totals first, then each active goal and fund (soonest first) with its kind first (a goal
+  then its `goal_ref`), target, date, saved, per month and week, status and the even-path
+  amount (a fund's frequency last), never a goal's, fund's or account's name; `get_runway` sends `prompt_data.runway`'s totals,
   never account names, with `runway_with_planned_income` as its first key, since live runs
   quoted the no-income figure instead, and the prompt says to lead with it; with term mode on,
   `tools_for(user)` adds `get_terms`: `prompt_data.terms`, kinds, dates and totals only, never a
@@ -1246,9 +1265,17 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `fake_keycheck` fixture stands in for `keycheck.validate`; the root conftest makes
   `keycheck._get` raise).
 - **AI proposals:** read tools return Python-computed aggregates. `apps/ai/proposals.py` has the
-  propose tools (`KINDS`: `add_income_period`, `add_recurring_expense`, `set_category_budget`;
-  strict schemas, money as text like "795.00", categories by the user's own expense category
-  name). `draft` parses the call (Decimal, dates, the category), builds the unsaved object and
+  propose tools (`KINDS`: `add_income_period`, `add_recurring_expense`, `set_category_budget`,
+  `add_goal`, `update_goal`; strict schemas, money as text like "795.00", categories by the
+  user's own expense category name). `add_goal` (name, target_amount, target_date, optional
+  start_date and starting_amount; no account, which Tweak's GoalForm can link) checks the
+  name with `scanner.scan_text` like chat text; `update_goal` (goal_ref, new target_amount
+  and/or target_date) resolves the ref with `funds.find_goal`, stores the goal by id, and its
+  tweak form is `ai.forms.GoalChangeForm`. A goal's name is in the user's summary only: the
+  model gets `Kind.model_summary` (`Draft.model_summary`, "Change goal goal-…"), and goal
+  previews (target, date, saved, per month and week, now vs new) carry no names. In a chat
+  turn a target date already past is refused with its next date, and one goal is changed
+  once per bundle. `draft` parses the call (Decimal, dates, the category), builds the unsaved object and
   runs its `full_clean`; any problem goes back to the model as `{"error"}` (an unknown
   category lists the user's expense categories), never filled in by guessing. A valid call is
   a draft whose summary and preview (each payment, frequency, dates, total and payments by month
@@ -1287,8 +1314,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   spending; at most 8, biggest saving first, with the total and what it comes to a month.
   Tests: `apps/ai/tests/test_proposals.py`,
   `test_proposal_views.py`; the leak test's chat round calls a propose tool too.
-  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 10 chat
-  messages (co-op plus rent, written out and in shorthand; net biweekly part-time pay; a
+  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 11 chat
+  messages (a savings goal, `add_goal`, is the 11th; a goal's `name` is scored by
+  `label_words` like a label) (co-op plus rent, written out and in shorthand; net biweekly part-time pay; a
   phone plan; one-off tuition; a one-off gross bonus; a weekly budget; two budgets at once;
   and two that must propose nothing: a job with no pay given, and a delete/cancel request),
   each with `expect` (`propose` or `none`) and expected calls: `arguments` (one right answer),

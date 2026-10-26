@@ -1,21 +1,25 @@
 """AI proposals: the only way the AI can change anything, and only once the user confirms.
 
-The chat model may call a propose tool (`KINDS`: add an income period, add a recurring
-expense, set a category's budget) with arguments under a strict schema. Here they're parsed
-(money as text into Decimal, dates, category names into the user's own categories) and
-validated by the model's own `full_clean`; anything missing or invalid goes back to the model
-as an error to ask the user about, never filled in by guessing. A valid call becomes a pending
-`AIProposal` with a summary and a preview computed in Python. The user confirms, tweaks (the
-app's own form) or rejects it. Confirming applies it through the app's services in one
-transaction, audited with actor AI and a link to the proposal.
+The chat model may call a propose tool (`KINDS`: add an income period, add a recurring expense,
+set a category's budget, add a savings goal, change a goal's target or date) with arguments
+under a strict schema. Here they're parsed (money as text into Decimal, dates, category names
+into the user's own categories) and validated by the model's own `full_clean`; anything missing
+or invalid goes back to the model as an error to ask the user about, never filled in by
+guessing. A valid call becomes a pending `AIProposal` with a summary and a preview computed in
+Python. The user confirms, tweaks (the app's own form) or rejects it. Confirming applies it
+through the app's services in one transaction, audited with actor AI and a link to the proposal.
 
 The proposals from one chat answer form a `ProposalBundle` ("new co-op Jan-April plus rent until
 April" is two proposals, one bundle) whose preview is the effect on projected monthly savings,
 worked out by the monthly plan (`planning.plan.compare`: gross pay after estimated deductions)
 as if they were all confirmed. Confirm all applies every pending one in one transaction.
 
-No tool deletes anything or moves money: the kinds only add income periods and recurring
-expenses and create or change a budget's amount, period and start."""
+No tool deletes anything or moves money: the kinds only add income periods, recurring
+expenses and savings goals, create or change a budget's amount, period and start, and change a
+goal's target amount and date. The AI never sees a goal's name: `update_goal` names the goal by
+the opaque `goal_ref` the read tool `get_goals_and_funds` gives (`budgets.funds.goal_ref`),
+checked here to be one of the user's own active goals. A new goal's name comes from what the
+user typed in chat, and is checked by the redaction scanner like chat text."""
 
 import json
 import re
@@ -27,8 +31,10 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from apps.banking.models import Account
+from apps.budgets import funds as budget_funds
 from apps.budgets import services as budget_services
-from apps.budgets.models import Budget
+from apps.budgets.models import Budget, FundFrequency, FundKind, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core import services as core_services
 from apps.core.audit import Actor
@@ -45,6 +51,7 @@ from apps.planning.plan import compare
 from apps.planning.schedule import Frequency
 from apps.transactions.models import Category, CategoryKind
 
+from . import scanner
 from .models import AIProposal, ProposalBundle, ProposalStatus
 
 # Proposals one chat turn may make.
@@ -193,7 +200,8 @@ class Kind:
     description = ""
     properties = {}
     required = ()
-    # Field name -> "money" | "date" | "category" | "text" | "bool", for storing values.
+    # Field name -> "money" | "date" | "category" | "account" | "goal" | "text" | "bool", for
+    # storing values (a category, account or goal by its id).
     fields = {}
 
     def tool(self):
@@ -219,6 +227,10 @@ class Kind:
 
     def preview(self, obj):
         raise NotImplementedError
+
+    def model_summary(self, obj):
+        """The summary as the model is told it (without anything it mustn't see)."""
+        return self.summary(obj)
 
     def apply(self, actor, user, values):
         raise NotImplementedError
@@ -247,7 +259,7 @@ class Kind:
                 out[name] = str(value)
             elif kind == "date":
                 out[name] = value.isoformat()
-            elif kind == "category":
+            elif kind in ("category", "account", "goal"):
                 out[name] = str(value.pk)
             else:
                 out[name] = value
@@ -268,6 +280,21 @@ class Kind:
                 if category is None:
                     raise ProposalError("Its category no longer exists.")
                 values[name] = category
+            elif kind == "account":
+                account = Account.objects.for_user(user).filter(pk=value).first()
+                if account is None:
+                    raise ProposalError("Its linked account no longer exists.")
+                values[name] = account
+            elif kind == "goal":
+                goal = (
+                    SinkingFund.objects.for_user(user)
+                    .filter(pk=value, kind=FundKind.GOAL, archived=False)
+                    .select_related("account")
+                    .first()
+                )
+                if goal is None:
+                    raise ProposalError("The goal no longer exists or is archived.")
+                values[name] = goal
             else:
                 values[name] = value
         return values
@@ -523,8 +550,255 @@ class SetCategoryBudget(Kind):
         return BudgetProposalForm(data, instance=obj, user=user)
 
 
+def _saved_money(value):
+    """An amount already saved: like `_money`, but $0 is fine."""
+    text = value.strip().removeprefix("$").replace(",", "").strip()
+    if not AMOUNT.match(text):
+        raise ProposalError(
+            "Amounts are CAD as digits with up to 2 decimals, like 795.00. Ask the user for "
+            "the amount if they didn't give one."
+        )
+    return Decimal(text).quantize(Decimal("0.01"))
+
+
+def _goal_name(value):
+    """A goal's name from the chat: what the user typed, so the scanner checks it like chat
+    text (and the model's validator refuses account numbers)."""
+    name = value.strip()
+    found = sorted({finding.kind for finding in scanner.scan_text(name)})
+    if found:
+        what = ", ".join(scanner.LABELS[kind] for kind in found)
+        raise ProposalError(
+            f"The goal's name looks like it holds a {what}. Use a short name without it, or "
+            "ask the user what to call the goal."
+        )
+    return name
+
+
+def _goal_rows(status, saved=True):
+    """What a goal needs, as preview rows: saved so far (unless shown already), left, per
+    month and per week."""
+    rows = [["Saved so far", cad(status.saved)]] if saved else []
+    rows.append(["Left to save", cad(status.remaining)])
+    if status.overdue:
+        return rows
+    months, weeks = status.months_left, status.weeks_left
+    rows.append(
+        ["Per month", f"{cad(status.per_month)} ({months} month{'s' * (months != 1)} left)"]
+    )
+    rows.append(["Per week", f"{cad(status.per_week)} ({weeks} week{'s' * (weeks != 1)} left)"])
+    return rows
+
+
+GOAL_NOTE = (
+    "Per month and per week are worked out by the app: what's left to save over the months "
+    "(weeks) to the target date, this one included. Goals are a line of their own in the "
+    "monthly plan, and what's still needed this month comes off safe to spend today."
+)
+
+
+def _goal_status(user, goal, changed=True):
+    """The goal's status today, as if `goal` (unsaved or edited) were saved when `changed`."""
+    book = budget_funds.Book(user, timezone.localdate(), (goal,) if changed else ())
+    return book.status_of(goal)
+
+
+class AddGoal(Kind):
+    name = "add_goal"
+    label = "Add a goal"
+    description = (
+        'Propose a savings goal the user told you about ("$10k by August", an emergency '
+        "fund). It's only a proposal: the user confirms it in the app, where they can link an "
+        "account. Use only what the user said; if the amount or date is missing, ask. A month "
+        "without a day is its last day."
+    )
+    properties = {
+        "name": {**LABEL, "description": 'What the goal is for, in the user\'s words, e.g. "Car".'},
+        "target_amount": {**MONEY, "description": f"The goal. {MONEY['description']}"},
+        "target_date": {**DATE, "description": "When it's wanted by (YYYY-MM-DD)."},
+        "start_date": {
+            **DATE,
+            "description": "Optional. When saving starts (YYYY-MM-DD, default today).",
+        },
+        "starting_amount": {
+            **MONEY,
+            "description": "Optional. What the user has already saved toward it (CAD).",
+        },
+    }
+    required = ("name", "target_amount", "target_date")
+    fields = {
+        "name": "text",
+        "target_amount": "money",
+        "target_date": "date",
+        "start_date": "date",
+        "starting_amount": "money",
+        "account": "account",
+    }
+
+    def parse(self, user, arguments):
+        values = {
+            "name": _goal_name(arguments["name"]),
+            "target_amount": _money(arguments["target_amount"]),
+            "target_date": _date(arguments["target_date"], "target_date"),
+            "start_date": (
+                _date(arguments["start_date"], "start_date")
+                if arguments.get("start_date")
+                else None
+            ),
+            "starting_amount": (
+                _saved_money(arguments["starting_amount"])
+                if arguments.get("starting_amount")
+                else None
+            ),
+        }
+        return values
+
+    def _fields(self, values):
+        return {k: v for k, v in values.items() if v is not None}
+
+    def build(self, user, values):
+        return SinkingFund(
+            user=user, kind=FundKind.GOAL, frequency=FundFrequency.ONCE, **self._fields(values)
+        )
+
+    def summary(self, obj):
+        return f"Add the goal “{obj.name}”: {cad(obj.target_amount)} by {_day(obj.target_date)}"
+
+    def preview(self, obj):
+        status = _goal_status(obj.user, obj)
+        rows = [
+            ["Goal", obj.name],
+            ["Target", cad(obj.target_amount)],
+            ["Target date", _day(obj.target_date)],
+            ["Saving from", _day(obj.start_date)],
+        ]
+        if obj.account_id:
+            rows.append(["Saved so far follows", "your linked account's balance"])
+        else:
+            rows.append(["Already saved", cad(obj.starting_amount)])
+        rows += _goal_rows(status, saved=bool(obj.account_id))
+        notes = [GOAL_NOTE]
+        if status.unknown:
+            notes.append("The linked account has no balance yet, so it counts $0 saved.")
+        if status.shared_with:
+            notes.append(
+                "Its linked account is shared with other funds or goals: its balance goes to "
+                "whichever is needed soonest first, so nothing counts twice."
+            )
+        return {"rows": rows, "months": [], "notes": notes}
+
+    def apply(self, actor, user, values):
+        fund = budget_services.create_fund(
+            actor, kind=FundKind.GOAL, frequency=FundFrequency.ONCE, **self._fields(values)
+        )
+        return [("create", fund)]
+
+    def form(self, user, obj, data=None):
+        from apps.budgets.forms import GoalForm
+
+        return GoalForm(data, instance=obj, user=user)
+
+
+class UpdateGoal(Kind):
+    name = "update_goal"
+    label = "Change a goal"
+    description = (
+        "Propose a new target amount and/or target date for one of the user's savings goals, "
+        "named by its goal_ref from get_goals_and_funds (call it first). It's only a "
+        "proposal: the user confirms it in the app. Use only what the user said."
+    )
+    properties = {
+        "goal_ref": {
+            "type": "string",
+            "maxLength": 20,
+            "description": 'The goal\'s goal_ref from get_goals_and_funds, e.g. "goal-abcdefgh".',
+        },
+        "target_amount": {
+            **MONEY,
+            "description": f"Optional. The new target. {MONEY['description']}",
+        },
+        "target_date": {**DATE, "description": "Optional. The new target date (YYYY-MM-DD)."},
+    }
+    required = ("goal_ref",)
+    fields = {"goal": "goal", "target_amount": "money", "target_date": "date"}
+
+    def parse(self, user, arguments):
+        goal = budget_funds.find_goal(user, arguments["goal_ref"])
+        if goal is None:
+            raise ProposalError(
+                "There's no goal with that goal_ref. Call get_goals_and_funds for the goals' "
+                "refs, or ask the user which goal they mean."
+            )
+        values = {
+            "goal": goal,
+            "target_amount": (
+                _money(arguments["target_amount"]) if arguments.get("target_amount") else None
+            ),
+            "target_date": (
+                _date(arguments["target_date"], "target_date")
+                if arguments.get("target_date")
+                else None
+            ),
+        }
+        if values["target_amount"] is None and values["target_date"] is None:
+            raise ProposalError("Give a new target_amount, a new target_date or both.")
+        return values
+
+    def build(self, user, values):
+        goal = values["goal"]
+        goal.current = (goal.target_amount, goal.target_date)
+        for name in ("target_amount", "target_date"):
+            if values.get(name) is not None:
+                setattr(goal, name, values[name])
+        return goal
+
+    def _change(self, obj):
+        amount, day = obj.current
+        parts = []
+        if obj.target_amount != amount:
+            parts.append(f"target {cad(obj.target_amount)} (was {cad(amount)})")
+        if obj.target_date != day:
+            parts.append(f"target date {_day(obj.target_date)} (was {_day(day)})")
+        return " and ".join(parts) or "no change"
+
+    def summary(self, obj):
+        return f"Change the goal “{obj.name}”: {self._change(obj)}"
+
+    def model_summary(self, obj):
+        return f"Change goal {budget_funds.goal_ref(obj)}: {self._change(obj)}"
+
+    def preview(self, obj):
+        amount, day = obj.current
+        before = budget_funds.Book(obj.user, timezone.localdate()).status_of(obj)
+        after = _goal_status(obj.user, obj)
+        rows = [
+            ["Target", f"{cad(obj.target_amount)} (now {cad(amount)})"],
+            ["Target date", f"{_day(obj.target_date)} (now {_day(day)})"],
+        ]
+        rows += _goal_rows(after)
+        if not before.overdue:
+            rows.append(["Now", f"{cad(before.per_month)} a month, {cad(before.per_week)} a week"])
+        return {"rows": rows, "months": [], "notes": [GOAL_NOTE]}
+
+    def apply(self, actor, user, values):
+        fields = {k: v for k, v in values.items() if k in ("target_amount", "target_date") and v}
+        return [("update", budget_services.update_fund(actor, values["goal"], **fields))]
+
+    def form(self, user, obj, data=None):
+        from .forms import GoalChangeForm
+
+        return GoalChangeForm(data, instance=obj, user=user)
+
+
 KINDS = {
-    kind.name: kind for kind in (AddIncomePeriod(), AddRecurringExpense(), SetCategoryBudget())
+    kind.name: kind
+    for kind in (
+        AddIncomePeriod(),
+        AddRecurringExpense(),
+        SetCategoryBudget(),
+        AddGoal(),
+        UpdateGoal(),
+    )
 }
 TOOLS = [kind.tool() for kind in KINDS.values()]
 
@@ -541,13 +815,14 @@ class Draft:
     summary: str
     preview: dict
     obj: object = None  # the unsaved object it describes
+    model_summary: str = ""  # the summary as the model is told it (no goal names)
 
     def tool_result(self):
         """What the model is told: the proposal waits for the user, with its preview."""
         return {
             "status": "Proposed. Nothing has changed yet: the user confirms, tweaks or "
             "rejects it in the app.",
-            "summary": self.summary,
+            "summary": self.model_summary or self.summary,
             "preview": {"rows": self.preview["rows"], "notes": self.preview["notes"]},
         }
 
@@ -573,7 +848,7 @@ def load_draft(user, data):
         obj = kind.check(user, values)
     except ProposalError:
         return None
-    return Draft(kind, values, data["summary"], data["preview"], obj)
+    return Draft(kind, values, data["summary"], data["preview"], obj, kind.model_summary(obj))
 
 
 def _on_year(day, year):
@@ -599,6 +874,15 @@ def draft(user, name, arguments, earlier=(), today=None):
     if kind is None:
         raise ProposalError("Unknown tool.")
     values = kind.parse(user, arguments)
+    target = values.get("target_date") if isinstance(kind, AddGoal | UpdateGoal) else None
+    if today is not None and target is not None and target < today:
+        moved = _on_year(target, today.year)
+        if moved < today:
+            moved = _on_year(target, today.year + 1)
+        raise ProposalError(
+            f"That target date is over: today is {today.isoformat()}. The next time it comes "
+            f"is {moved.isoformat()}: propose again with it, unless the user meant otherwise."
+        )
     obj = kind.check(user, values)
     if today is not None and isinstance(obj, IncomePeriod | RecurringExpense):
         last = _last_payment(obj)
@@ -619,14 +903,23 @@ def draft(user, name, arguments, earlier=(), today=None):
             f"You already proposed a {obj.category.name} budget in this answer. Propose each "
             "budget once."
         )
-    return Draft(kind, values, kind.summary(obj), kind.preview(obj), obj)
+    if (
+        isinstance(obj, SinkingFund)
+        and obj.pk
+        and any(isinstance(d.obj, SinkingFund) and d.obj.pk == obj.pk for d in earlier)
+    ):
+        raise ProposalError(
+            "You already proposed a change to this goal in this answer. Propose each goal's "
+            "change once, with both the amount and the date if both change."
+        )
+    return Draft(kind, values, kind.summary(obj), kind.preview(obj), obj, kind.model_summary(obj))
 
 
 # --- The bundle's effect on projected monthly savings ---
 
 EFFECT_NOTE = (
     "Projected savings is what the monthly plan leaves over each month: income after "
-    "estimated tax, CPP and EI, less recurring expenses and budgets."
+    "estimated tax, CPP and EI, less recurring expenses, budgets, sinking funds and goals."
 )
 
 
@@ -669,7 +962,10 @@ def bundle_result(user, drafts, today=None):
     found = effect(user, [d.obj for d in drafts], today)
     if found:
         found = {"rows": found["rows"], "months_changed": found["months"]}
-    return {"bundle": [d.summary for d in drafts], "effect_on_projected_monthly_savings": found}
+    return {
+        "bundle": [d.model_summary or d.summary for d in drafts],
+        "effect_on_projected_monthly_savings": found,
+    }
 
 
 def save(user, conversation, message, drafts, today=None):

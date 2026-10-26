@@ -29,7 +29,8 @@ from apps.ai.tests.conftest import (
 )
 from apps.banking import services as banking
 from apps.banking.models import Account, HoldingSnapshot, Security
-from apps.budgets.models import Budget, FundAdjustment, SinkingFund
+from apps.budgets import funds
+from apps.budgets.models import Budget, FundAdjustment, FundKind, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
@@ -219,9 +220,10 @@ def with_terms(user):
 
 
 def with_funds(user):
-    """Sinking funds whose names carry canaries and digits: a manual one with an adjustment,
-    and two linked to one planted account (the funds builder sends amounts, dates and states
-    only, never a fund's or account's name)."""
+    """Sinking funds and goals whose names carry canaries and digits: a manual fund with an
+    adjustment, two funds and a goal linked to one planted account, and a manual goal (the
+    goals and funds builder sends kinds, opaque goal refs, amounts, dates and states only,
+    never a goal's, fund's or account's name)."""
     if SinkingFund.objects.filter(user=user).exists():
         return user
     days = transaction_days(user)
@@ -244,6 +246,17 @@ def with_funds(user):
             target_date=days[-1] + timedelta(days=90),
             frequency=frequency,
             account=account,
+        )
+    for name, linked in (("Priya Raman's car 4519 0300 1234 5678", account), ("Wedding", None)):
+        SinkingFund.objects.create(
+            user=user,
+            kind=FundKind.GOAL,
+            name=name,
+            target_amount="10000.00",
+            start_date=days[0],
+            target_date=days[-1] + timedelta(days=120),
+            account=linked,
+            starting_amount="400.00",
         )
     return user
 
@@ -420,8 +433,8 @@ BUILDER_CASES = {
         prompt_data.terms(with_terms(user), day)
         for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
     ],
-    "sinking_funds": lambda user: [
-        prompt_data.sinking_funds(with_funds(user), day)
+    "goals_and_funds": lambda user: [
+        prompt_data.goals_and_funds(with_funds(user), day)
         for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
     ],
     "subscriptions": lambda user: [
@@ -486,7 +499,7 @@ def every_tool_call(user):
     calls.append(("get_runway", {}))
     calls.append(("get_runway", {"months": 12}))
     calls.append(("get_terms", {}))
-    calls.append(("get_sinking_funds", {}))
+    calls.append(("get_goals_and_funds", {}))
     calls.append(("get_subscriptions", {}))
     calls.append(("get_contribution_room", {}))
     calls.append(("get_contribution_room", {"year": days[-1].year - 1}))
@@ -508,6 +521,13 @@ def every_tool_call(user):
         ("set_category_budget", {"category": "Dining", "amount": "250", "period": "weekly"})
     )
     calls.append(("set_category_budget", {"category": "Nope", "amount": "1", "period": "daily"}))
+    calls.append(
+        ("add_goal", {"name": "Car", "target_amount": "10000", "target_date": "2099-08-31"})
+    )
+    for goal in SinkingFund.objects.for_user(user).filter(kind=FundKind.GOAL):
+        ref = funds.goal_ref(goal)
+        calls.append(("update_goal", {"goal_ref": ref, "target_date": "2099-12-31"}))
+    calls.append(("update_goal", {"goal_ref": "goal-nope", "target_amount": "5"}))
     return calls
 
 

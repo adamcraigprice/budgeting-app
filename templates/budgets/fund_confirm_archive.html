@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{% if fund.archived %}Restore{% else %}Archive{% endif %} {{ fund.name }} · Budget{% endblock %}
+{% block title %}{% if fund.archived %}Restore{% else %}Archive{% endif %} {{ fund.name }} · {{ list_title }}{% endblock %}
 
 {% block content %}
   <section class="card confirm">

@@ -148,8 +148,22 @@ FUND_STEP_MONTHS = {
 }
 
 
+class FundKind(models.TextChoices):
+    FUND = "fund", "Sinking fund"
+    GOAL = "goal", "Savings goal"
+
+
+# Each kind's pages: (URL name prefix, singular noun, list page title).
+KIND_PAGES = {
+    FundKind.FUND: ("fund", "fund", "Sinking funds"),
+    FundKind.GOAL: ("goal", "goal", "Goals"),
+}
+
+
 class SinkingFund(OwnedModel):
     """Money put by for a planned big cost (a trip, a laptop, tuition): a CAD target by a date.
+    A savings goal ("$10k by August") is a row of kind goal: the same maths, the same split of
+    a shared account and the same tally, but one-off only and on its own Goals page.
 
     Saved so far is the linked account's balance in CAD (shared fairly when several funds link
     the same account, see `funds.py`), or with no account, `starting_amount` plus the fund's
@@ -180,6 +194,9 @@ class SinkingFund(OwnedModel):
         validators=[MinValueValidator(Decimal("0.00"))],
     )
     archived = models.BooleanField(default=False)
+    kind = models.CharField(
+        max_length=4, choices=FundKind.choices, default=FundKind.FUND, editable=False
+    )
 
     class Meta:
         ordering = ["target_date", "start_date"]
@@ -195,10 +212,51 @@ class SinkingFund(OwnedModel):
     def step_months(self):
         return FUND_STEP_MONTHS.get(self.frequency)
 
+    @property
+    def is_goal(self):
+        return self.kind == FundKind.GOAL
+
+    @property
+    def noun(self):
+        return KIND_PAGES[self.kind][1]
+
+    @property
+    def list_title(self):
+        return KIND_PAGES[self.kind][2]
+
+    def _url(self, action):
+        return reverse(f"{KIND_PAGES[self.kind][0]}_{action}", kwargs={"pk": self.pk})
+
+    @property
+    def list_url(self):
+        return reverse(f"{KIND_PAGES[self.kind][0]}_list")
+
+    @property
+    def update_url(self):
+        return self._url("update")
+
+    @property
+    def add_url(self):
+        return self._url("add")
+
+    @property
+    def take_out_url(self):
+        return self._url("take_out")
+
+    @property
+    def archive_url(self):
+        return self._url("archive")
+
+    @property
+    def delete_url(self):
+        return self._url("delete")
+
     def clean(self):
         errors = {}
         if self.target_date and self.start_date and self.target_date < self.start_date:
             errors["target_date"] = "The date it's needed by can't be before saving starts."
+        if self.kind == FundKind.GOAL and self.frequency != FundFrequency.ONCE:
+            errors["frequency"] = "A goal is one-off: it doesn't repeat."
         if self.account_id:
             if self.account.user_id != self.user_id:
                 errors["account"] = "Pick one of your own accounts."
@@ -208,7 +266,7 @@ class SinkingFund(OwnedModel):
             raise ValidationError(errors)
 
     def get_absolute_url(self):
-        return reverse("fund_detail", kwargs={"pk": self.pk})
+        return self._url("detail")
 
 
 class FundAdjustment(OwnedModel):

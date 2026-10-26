@@ -8,7 +8,7 @@ from unittest.mock import ANY
 
 import pytest
 
-from apps.ai import chat, gateway, prompt_data, proposals, providers
+from apps.ai import chat, gateway, prompt_data, proposals, providers, scanner
 from apps.ai.models import ChatMessage, Conversation, FinancialProfile
 from apps.ai.providers import RawToolCall
 from apps.ai.schema import validate
@@ -620,10 +620,12 @@ def test_runway_tool_without_data(alice):
     assert data["error"] and data["average_monthly_spending_cad"] is None
 
 
-def test_sinking_funds_tool(alice):
+def test_goals_and_funds_tool(alice):
     """A $1,200 trip by 31 March with $50 added on 10 October (October needs $200, $150 still),
-    and a $500 laptop fund linked to a $2,000 chequing account (reached)."""
-    from apps.budgets.models import FundAdjustment, SinkingFund
+    a $500 laptop fund linked to a $2,000 chequing account (reached), and a $10,000 car goal by
+    31 August with $1,000 already saved, linked to nothing."""
+    from apps.budgets import funds
+    from apps.budgets.models import FundAdjustment, FundKind, SinkingFund
 
     chequing = banking.create_account(
         Actor.for_user(alice),
@@ -651,26 +653,35 @@ def test_sinking_funds_tool(alice):
         frequency="yearly",
         account=chequing,
     )
-    data, label = chat.run_tool(alice, "get_sinking_funds", {}, TODAY)
-    assert label == "Sinking funds"
+    car = SinkingFund.objects.create(
+        user=alice,
+        kind=FundKind.GOAL,
+        name="Jordan's car",
+        target_amount="10000.00",
+        start_date=date(2026, 10, 1),
+        target_date=date(2027, 8, 31),
+        starting_amount="1000.00",
+    )
+    data, label = chat.run_tool(alice, "get_goals_and_funds", {}, TODAY)
+    assert label == "Goals and sinking funds"
     assert list(data) == [
         "to_put_by_this_month_cad",
         "still_needed_this_month_cad",
         "to_put_by_this_week_cad",
-        "funds",
+        "items",
         "note",
     ]
-    # The laptop's month began with no balance yet: $500 / 3 months; the balance covers it.
-    assert data["to_put_by_this_month_cad"] == "366.67"
-    assert data["still_needed_this_month_cad"] == "150.00"
-    assert data["to_put_by_this_week_cad"] == "93.38"  # laptop 500 / 11 weeks + trip 47.92
-    laptop, trip_data = data["funds"]
+    # The laptop's month began with no balance yet: $500 / 3 months; the car $9,000 / 11.
+    assert data["to_put_by_this_month_cad"] == "1184.86"
+    assert data["still_needed_this_month_cad"] == "968.19"
+    laptop, trip_data, car_data = data["items"]
+    assert laptop["kind"] == "sinking_fund" and "goal_ref" not in laptop
     assert laptop["status"] == "reached" and laptop["saved_cad"] == "2000.00"
     assert laptop["repeats"] == "yearly" and laptop["saved_from"] == "linked account balance"
     assert trip_data == {
+        "kind": "sinking_fund",
         "target_cad": "1200.00",
         "needed_by": "2027-03-31",
-        "repeats": "once",
         "saved_cad": "50.00",
         "progress_percent": "4",
         "status": "behind",
@@ -681,16 +692,24 @@ def test_sinking_funds_tool(alice):
         "should_have_saved_by_today_cad": "152.49",
         "saving_from": "2026-10-01",
         "saved_from": "own tally",
+        "repeats": "once",
     }
+    assert list(car_data)[:2] == ["kind", "goal_ref"]
+    assert car_data["kind"] == "goal" and car_data["goal_ref"] == funds.goal_ref(car)
+    assert car_data["goal_ref"].startswith("goal-") and "repeats" not in car_data
+    assert car_data["per_month_cad"] == "818.19" and car_data["saved_cad"] == "1000.00"
     text = json.dumps(data)
     assert "Jordan" not in text and "4567" not in text and "Laptop" not in text
-    tool = chat.TOOLS[[t["name"] for t in chat.TOOLS].index("get_sinking_funds")]
+    assert "car" not in text.lower().replace("cad", "") and str(car.pk) not in text
+    assert scanner.scan(data) == []
+    tool = chat.TOOLS[[t["name"] for t in chat.TOOLS].index("get_goals_and_funds")]
     validate(tool["parameters"], {})
+    assert "get_sinking_funds" not in [t["name"] for t in chat.TOOLS]
 
 
-def test_sinking_funds_tool_without_funds(alice):
-    data, _ = chat.run_tool(alice, "get_sinking_funds", {}, TODAY)
-    assert "No sinking funds" in data["error"]
+def test_goals_and_funds_tool_without_any(alice):
+    data, _ = chat.run_tool(alice, "get_goals_and_funds", {}, TODAY)
+    assert "No savings goals or sinking funds" in data["error"]
 
 
 def test_subscriptions_tool(alice):
