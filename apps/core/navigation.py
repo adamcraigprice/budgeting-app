@@ -48,6 +48,7 @@ NAV = (
             Item("Runway", "runway"),
             Item("Terms", "terms", flag="term_mode"),
             Item("Budgets", "budget_list"),
+            Item("Sinking funds", "fund_list", section="/budgets/funds/"),
             Item("Categories", "category_list"),
             Item("Labels", "label_list"),
         ),

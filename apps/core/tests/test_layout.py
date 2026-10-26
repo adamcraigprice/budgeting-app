@@ -68,6 +68,7 @@ class TestSidebar:
             "Monthly plan",
             "Runway",
             "Budgets",
+            "Sinking funds",
             "Categories",
             "Labels",
         ]

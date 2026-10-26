@@ -618,3 +618,76 @@ def test_terms_tool_only_with_term_mode(alice):
 def test_runway_tool_without_data(alice):
     data, _ = chat.run_tool(alice, "get_runway", {}, TODAY)
     assert data["error"] and data["average_monthly_spending_cad"] is None
+
+
+def test_sinking_funds_tool(alice):
+    """A $1,200 trip by 31 March with $50 added on 10 October (October needs $200, $150 still),
+    and a $500 laptop fund linked to a $2,000 chequing account (reached)."""
+    from apps.budgets.models import FundAdjustment, SinkingFund
+
+    chequing = banking.create_account(
+        Actor.for_user(alice),
+        user=alice,
+        name="Jordan's chequing",
+        type="chequing",
+        last4="4567",
+        opening_balance=Decimal("2000.00"),
+        balance_date=TODAY,
+    )
+    trip = SinkingFund.objects.create(
+        user=alice,
+        name="Jordan's Japan trip",
+        target_amount="1200.00",
+        start_date=date(2026, 10, 1),
+        target_date=date(2027, 3, 31),
+    )
+    FundAdjustment.objects.create(user=alice, fund=trip, date=date(2026, 10, 10), amount="50.00")
+    SinkingFund.objects.create(
+        user=alice,
+        name="Laptop 4567",
+        target_amount="500.00",
+        start_date=date(2026, 10, 1),
+        target_date=date(2026, 12, 31),
+        frequency="yearly",
+        account=chequing,
+    )
+    data, label = chat.run_tool(alice, "get_sinking_funds", {}, TODAY)
+    assert label == "Sinking funds"
+    assert list(data) == [
+        "to_put_by_this_month_cad",
+        "still_needed_this_month_cad",
+        "to_put_by_this_week_cad",
+        "funds",
+        "note",
+    ]
+    # The laptop's month began with no balance yet: $500 / 3 months; the balance covers it.
+    assert data["to_put_by_this_month_cad"] == "366.67"
+    assert data["still_needed_this_month_cad"] == "150.00"
+    assert data["to_put_by_this_week_cad"] == "93.38"  # laptop 500 / 11 weeks + trip 47.92
+    laptop, trip_data = data["funds"]
+    assert laptop["status"] == "reached" and laptop["saved_cad"] == "2000.00"
+    assert laptop["repeats"] == "yearly" and laptop["saved_from"] == "linked account balance"
+    assert trip_data == {
+        "target_cad": "1200.00",
+        "needed_by": "2027-03-31",
+        "repeats": "once",
+        "saved_cad": "50.00",
+        "progress_percent": "4",
+        "status": "behind",
+        "per_month_cad": "200.00",
+        "per_week_cad": "47.92",
+        "still_needed_this_month_cad": "150.00",
+        "left_to_save_cad": "1150.00",
+        "should_have_saved_by_today_cad": "152.49",
+        "saving_from": "2026-10-01",
+        "saved_from": "own tally",
+    }
+    text = json.dumps(data)
+    assert "Jordan" not in text and "4567" not in text and "Laptop" not in text
+    tool = chat.TOOLS[[t["name"] for t in chat.TOOLS].index("get_sinking_funds")]
+    validate(tool["parameters"], {})
+
+
+def test_sinking_funds_tool_without_funds(alice):
+    data, _ = chat.run_tool(alice, "get_sinking_funds", {}, TODAY)
+    assert "No sinking funds" in data["error"]
