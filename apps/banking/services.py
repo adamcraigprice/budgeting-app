@@ -33,7 +33,15 @@ def update_account(actor, account, **fields):
             raise ValidationError(
                 {"currency": "This account has balances in its currency, so it can't change."}
             )
-    return services.update(actor, account, **fields)
+    old_type = Account.objects.filter(pk=account.pk).values_list("type", flat=True).first()
+    account = services.update(actor, account, **fields)
+    if account.type != old_type:
+        # A row's contribution-room flow depends on its account's type (and its transfer
+        # half's): imported here, since transactions depends on banking.
+        from apps.transactions.services import refresh_registered_flows
+
+        refresh_registered_flows(account.user)
+    return account
 
 
 def set_archived(actor, account, archived):

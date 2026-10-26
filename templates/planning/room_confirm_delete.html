@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Delete {{ object.label }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Delete {{ object.label }}?</h1>
+    <p>{{ object.room|signed_money }} of {{ object.get_kind_display }} room in {{ object.year }}. The app goes back to its estimate for that year, if it can make one.</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="danger">Delete</button>
+      <a href="{% url 'contribution_room' %}">Cancel</a>
+    </form>
+  </section>
+{% endblock %}

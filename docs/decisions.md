@@ -1480,3 +1480,52 @@ Alternatives: storing detected candidates (stale as transactions change); mappin
 monthly (overstates a month) or yearly; counting every candidate in "N more" (mixes rent-like
 costs into a subscriptions headline); sending typed labels to the chat (the data rules send
 merchants only as cleaned from transactions).
+
+## 2026-10-26: Contribution room tracker (refines "Investments depth", "Balances and investments" and "Currency: CAD budgets, USD accounts converted")
+Decision: Your answers: (1) a new `Transaction.registered_flow` (contribution | withdrawal |
+none), set automatically for rows in TFSA, FHSA and RRSP accounts (money in a contribution,
+money out a withdrawal, except income-category rows and transfers linked to another of the
+user's accounts of the same type) and editable per transaction; Plaid's investment rows keep
+`is_contribution`, and their cash withdrawals count as withdrawals; no manual "add contribution"
+entry. (2) One `ContributionRoom` per type per year (TFSA room on January 1, FHSA participation
+room, RRSP deduction limit less unused contributions) with an optional note. (3) Estimates for
+years not entered, labelled "estimate", an entered figure always wins: TFSA unused room + last
+year's withdrawals + the yearly limit (`planning/contribution_limits.py`, $7,000 for 2025 and
+2026); FHSA $8,000 + unused carryforward (at most $8,000), never past $40,000 in all, from the
+year the first FHSA opened (a setting) with optional contributions before tracking; RRSP no
+estimate, last year's unused room shown as a minimum, asking for the NOA figure. (4) RRSP
+contributions from day 61 of a year to day 60 of the next count toward that year. (5) TFSA and
+FHSA warn on any excess, RRSP past $2,000 with a softer notice up to $2,000, a near-limit notice
+under $500 left; shown on the Contribution room page (/planning/contributions/, Planning), a
+dashboard card only with a warning, and a note on the registered account's page. (6) Accounts of
+a type are pooled; moves between own same-type accounts are neither. (7) The Bank of Canada rate
+on the contribution date; a USD row with no rate is left out with a note. (8) A read-only
+`get_contribution_room` chat tool, no proposal tool.
+My calls: (1) The flow is derived in `Transaction.save()` like `merchant_key` (so imports, Plaid
+sync, edits, transfer links and category moves all keep it current without touching each
+service), with `registered_flow_set_by_user` marking the user's pick; the pick is audited, the
+derived value isn't. A changed account type re-derives the user's rows
+(`refresh_registered_flows`); leaving a registered type drops the pick. The flow page offers
+"Work it out automatically" to hand it back. (2) `ContributionRoom` lives in `apps/planning`
+(next to `TuitionYear` and the tax tables, and the page is under Planning), not in banking as
+first sketched. (3) An account with Plaid investment activity counts that from its first row
+on and its transactions only before it, so a movement read both ways never counts twice. (4) A
+TFSA estimate needs one entered year to start from (the app doesn't know when the user turned
+18); the TFSA limits table goes back to 2009 and a later year uses the latest limit, saying
+so. (5) The FHSA excess carries as negative unused room (CRA's excess persists until new room
+absorbs it); contributions before tracking count in the year before the first tracked FHSA
+year (or the opening year), the cautious choice for carryforward. (6) Warnings are for this
+year's room (the RRSP's current NOA period); past years show in the "Every year" table. A
+passed RRSP minimum gives a notice asking for the NOA figure, not a penalty warning. (7) FHSA
+details (opening year, earlier contributions) are `UserSettings` fields edited at
+/settings/fhsa/, linked from Settings and the room page. (8) The chat tool takes an optional
+`year` and sends per type: left first, then room and its basis in words, contributed, the
+warning text, TFSA withdrawals, the RRSP period and FHSA lifetime totals; never account names
+or the note. (9) Plaid-reported contributions on the account page are relabelled as Plaid's,
+beside the pooled room note.
+Why: Your approval of the recommendations. Deriving the flow on save keeps one rule in one
+place; pooling and the CRA-figure-wins rule match how CRA tracks room per person.
+Alternatives: a manual contribution log (double entry); computing flows on the fly with only an
+override stored (no stored flag to show in lists); estimating TFSA room from a birth year
+(asks for more personal data); counting both Plaid investment rows and transactions (double
+counts).

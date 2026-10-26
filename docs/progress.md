@@ -933,3 +933,34 @@ edited template's old version until the server restarts. You approved it after t
 expenses task.
 Files: .claude/skills/browser-check/SKILL.md
 Next: Contribution room tracker (Milestone 5 task 4).
+
+## 2026-10-26: Contribution room tracker
+Changed: `Transaction.registered_flow` (contribution/withdrawal/none, derived on save for TFSA,
+FHSA and RRSP rows unless the user picked it; migration transactions 0006 backfills),
+`ContributionRoom` (planning 0005) and FHSA settings on `UserSettings` (users 0004).
+`planning/contributions.py` pools each type's accounts and Plaid investment rows, converts USD
+at the contribution-date rate, and gives each year's room (CRA's figure, else a labelled
+estimate: TFSA from the yearly limits table, FHSA with carryforward and the $40,000 cap, RRSP
+a minimum on the 61st-day NOA period), what's left and warnings (TFSA/FHSA any excess, RRSP
+past $2,000 with a softer notice, under $500 left). Contribution room page at
+/planning/contributions/ (enter, edit, delete CRA's figure), FHSA details at /settings/fhsa/,
+a dashboard card only with a warning, a note on registered account pages, and a per-transaction
+"Contribution room" picker at /transactions/<pk>/room/. Chat tool `get_contribution_room`
+(leak case, chat tests). Built to your answers; my calls logged in decisions.md (flow derived
+on save, model in planning, Plaid coverage rule, TFSA needs one entered year, FHSA excess and
+earlier contributions, this year's warnings only, chat tool's year). 2322 tests pass, ruff
+clean, preflight OK, backfill checked on a scratch database. Browser check clean (room page,
+room form, FHSA details, settings, dashboard, transactions, account page, flow page; desktop
+light and mobile dark; no CSP or page errors, no overflow). Live Groq GPT-OSS 120B: "How much
+TFSA room do I have left?" and "Have I overcontributed to my RRSP?" both called
+get_contribution_room and quoted its numbers, nothing unverified (~2,580 tokens in on the first
+call, ~2,940 on the second; the tool adds ~60 to every call).
+Files: apps/transactions/ (models, services, forms, views, urls, migration 0006,
+tests/test_registered_flow.py), apps/planning/ (models, contributions.py,
+contribution_limits.py, forms, services, views, urls, migration 0005,
+tests/test_contributions.py), apps/users/ (models, services, views, migration 0004),
+apps/banking/ (services, views), apps/insights/views.py, apps/ai/ (chat, prompt_data,
+tests/test_chat.py), apps/core/ (navigation, money filter), templates/, static/css/app.css,
+tests/leak/test_leaks.py, tests/test_cross_user_access.py, config/urls.py, docs/
+Next: Goal planning (Milestone 5 task 5). Possible follow-ups: a `get_safe_to_spend` chat tool;
+FHSA's 15-year participation limit and RRSP-to-FHSA transfers aren't modelled.
