@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}FHSA details · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'contribution_room' %}">← Contribution room</a></p>
+      <h1>FHSA details</h1>
+      <p class="muted">For the FHSA room estimate. Room you enter from CRA always wins over it.</p>
+    </div>
+  </header>
+  <form method="post" class="card">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% url 'contribution_room' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

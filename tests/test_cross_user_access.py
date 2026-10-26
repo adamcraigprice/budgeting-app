@@ -57,6 +57,26 @@ def make_transaction(owner):
     )
 
 
+def make_tfsa_deposit(owner):
+    from apps.banking.models import Account
+    from apps.transactions.models import Transaction
+
+    return Transaction.objects.create(
+        user=owner,
+        account=Account.objects.create(user=owner, name="TFSA", type="tfsa"),
+        date="2026-10-01",
+        amount="500.00",
+        merchant_name="Deposit",
+        kind="income",
+    )
+
+
+def make_room(owner):
+    from apps.planning.models import ContributionRoom
+
+    return ContributionRoom.objects.create(user=owner, kind="tfsa", year=2026, room="7000.00")
+
+
 def make_e_transfer(owner):
     from apps.transactions.labels import counterparty_hash
     from apps.transactions.models import Transaction
@@ -352,6 +372,11 @@ CASES: dict[str, Case] = {
     "transaction_transfer": Case(make_transaction),
     "transaction_unmark_transfer": Case(make_transaction),
     "transaction_label": Case(make_e_transfer, post_data={"label": "Taken"}),
+    "transaction_registered_flow": Case(make_tfsa_deposit, post_data={"flow": "none"}),
+    "room_update": Case(
+        make_room, post_data={"kind": "tfsa", "year": "2026", "room": "1.00", "note": ""}
+    ),
+    "room_delete": Case(make_room),
     "label_update": Case(make_label, post_data={"label": "Taken"}),
     "label_delete": Case(make_label),
     # apps/imports/tests/test_services.py also checks B can't confirm, discard or undo.
@@ -467,6 +492,9 @@ EXEMPT_ROUTES = {
     "term_create": "creates a term and its items for request.user; the URL names a kind only",
     "settings": "shows request.user's own settings only (users/tests/test_settings.py)",
     "term_mode_toggle": "turns request.user's own term mode on or off; no owned object in the URL",
+    "fhsa_settings": "edits request.user's own FHSA settings; no owned object in the URL",
+    "contribution_room": "request.user's room and contributions only (test_contributions.py)",
+    "room_create": "creates room for request.user (planning/tests/test_contributions.py)",
     "plaid_connections": "shows request.user's Plaid keys only (plaid_sync/tests/test_views.py)",
     "plaid_credentials_create": "saves keys for request.user; the URL names an environment only",
     "plaid_sync_stale": "syncs request.user's own items only (plaid_sync/tests/test_sync_views.py)",

@@ -248,7 +248,7 @@ def test_contributions_this_year_and_recent_activity(client, alice, tfsa):
     assert response.context["contributions"] == [("CAD", Decimal(500))]
     assert len(response.context["investment_transactions"]) == 3
     page = response.content.decode()
-    assert f"Contributions in {today.year}" in page
+    assert f"Contributions Plaid reported for this account in {today.year}" in page
     assert "Contribution</span>" in page and "VFV.TO" in page
 
 

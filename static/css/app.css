@@ -1524,3 +1524,8 @@ form.card.wide {
 .chat-message.user.waiting {
   border-style: dashed;
 }
+
+/* A warning inside a card (contribution room). */
+.card > .message {
+  margin: 0 0 1rem;
+}

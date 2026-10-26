@@ -8,7 +8,17 @@ from apps.core.validators import no_account_numbers
 from apps.transactions.forms import category_choices
 from apps.transactions.models import CategoryKind
 
-from .models import Basis, IncomePeriod, RecurringExpense, Term, TermKind, TuitionYear
+from .models import (
+    ROOM_HELP,
+    Basis,
+    ContributionRoom,
+    IncomePeriod,
+    RecurringExpense,
+    RoomKind,
+    Term,
+    TermKind,
+    TuitionYear,
+)
 from .schedule import Frequency
 
 DATE = forms.DateInput(attrs={"type": "date"})
@@ -101,6 +111,46 @@ class TuitionYearForm(OwnedModelForm):
                 " years."
             ),
         }
+
+
+class ContributionRoomForm(OwnedModelForm):
+    class Meta:
+        model = ContributionRoom
+        fields = ["kind", "year", "room", "note"]
+        labels = {"room": "Room (CAD)", "note": "Note (optional)"}
+        widgets = {"note": forms.TextInput}
+        help_texts = {"note": "Where the figure came from, say. No account numbers."}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        kind = self.data.get("kind") or self.initial.get("kind") or self.instance.kind
+        if kind in RoomKind.values:
+            self.fields["room"].help_text = ROOM_HELP[kind]
+        else:
+            self.fields["room"].help_text = " ".join(
+                f"{RoomKind(k).label}: {text}" for k, text in ROOM_HELP.items()
+            )
+
+
+class FhsaSettingsForm(forms.Form):
+    opened_year = forms.IntegerField(
+        label="Year your first FHSA opened",
+        required=False,
+        min_value=2023,
+        max_value=2100,
+        help_text="FHSA room starts that year: $8,000 a year, up to $40,000 in all.",
+    )
+    contributed_before = forms.DecimalField(
+        label="Contributed before the app's records start (CAD)",
+        required=False,
+        min_value=0,
+        max_digits=14,
+        decimal_places=2,
+        help_text=(
+            "Optional. Everything you put into an FHSA before the earliest FHSA transaction the"
+            " app has, so the estimate counts it toward the yearly and lifetime limits."
+        ),
+    )
 
 
 class NetPayTryForm(forms.Form):

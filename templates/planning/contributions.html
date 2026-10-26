@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Contribution room · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Contribution room</h1>
+      <p class="muted">What CRA lets you put into a TFSA, FHSA or RRSP, what's gone in and what's left, in CAD. Room is per person, so all your accounts of one type share it.</p>
+    </div>
+    <div class="actions">
+      <a class="button primary" href="{% url 'room_create' %}">Enter CRA's figure</a>
+      <a class="button" href="{% url 'fhsa_settings' %}">FHSA details</a>
+    </div>
+  </header>
+
+  {% if not sections %}
+    <div class="empty">
+      <p>No TFSA, FHSA or RRSP accounts yet. Add one to track its contributions, or enter the room CRA gives you.</p>
+      <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+      <a class="button" href="{% url 'room_create' %}">Enter CRA's figure</a>
+    </div>
+  {% endif %}
+
+  {% for section in sections %}
+    {% with year=section.current %}
+      <section class="card" aria-labelledby="room-{{ section.kind }}">
+        <h2 id="room-{{ section.kind }}">{{ section.label }} · {{ year.year }}{% if year.basis == "estimate" %} <span class="badge warning">Estimate</span>{% elif year.basis == "minimum" %} <span class="badge warning">At least</span>{% elif year.basis == "entered" %} <span class="badge success">From CRA</span>{% endif %}</h2>
+        {% if section.kind == "rrsp" %}<p class="muted">This year's deduction limit covers contributions from {{ year.period.0|date:"j M Y" }} to {{ year.period.1|date:"j M Y" }}.</p>{% endif %}
+        {% include "planning/partials/room_warning.html" with warning=year.warning label=section.label %}
+        <dl class="stats">
+          <div class="stat">
+            <dt>{% if year.basis == "minimum" %}Room, at least{% else %}Room{% endif %}</dt>
+            <dd>{% if year.room is None %}Not known yet{% else %}{{ year.room|signed_money }}{% endif %}</dd>
+            {% if section.kind == "tfsa" %}<dd class="stat-note">on January 1</dd>{% endif %}
+          </div>
+          <div class="stat">
+            <dt>Contributed</dt>
+            <dd>${{ year.contributed|money }}</dd>
+            {% if year.before_tracking %}<dd class="stat-note">including ${{ year.before_tracking|money }} from before the app's records</dd>{% endif %}
+          </div>
+          <div class="stat">
+            <dt>Left</dt>
+            <dd{% if year.over %} class="over"{% endif %}>{% if year.left is None %}—{% elif year.over %}Over by ${{ year.over|money }}{% else %}${{ year.left|money }}{% endif %}</dd>
+          </div>
+        </dl>
+
+        {% if section.needs == "room" %}
+          <p>{% if section.kind == "tfsa" %}Enter your TFSA room on January 1 from CRA My Account and the app keeps it up to date from there.{% elif section.kind == "fhsa" %}Enter your FHSA participation room from CRA My Account.{% else %}Enter the RRSP deduction limit from your latest notice of assessment, less any unused contributions it shows.{% if year.basis == "minimum" %} Until then, the room shown is last year's unused room: the least you have.{% endif %}{% endif %}</p>
+          <p><a class="button" href="{% url 'room_create' %}?kind={{ section.kind }}&amp;year={{ year.year }}">Enter {{ section.label }} room for {{ year.year }}</a></p>
+        {% elif section.needs == "opened_year" %}
+          <p>Tell the app the year your first FHSA opened, and it estimates your room: $8,000 a year plus up to $8,000 you didn't use, up to $40,000 in all. Or enter CRA's figure.</p>
+          <p><a class="button" href="{% url 'fhsa_settings' %}">FHSA details</a> <a class="button" href="{% url 'room_create' %}?kind=fhsa&amp;year={{ year.year }}">Enter FHSA room for {{ year.year }}</a></p>
+        {% elif year.basis == "estimate" %}
+          <p class="muted">An estimate{% if section.kind == "tfsa" %}: last year's unused room, plus last year's withdrawals, plus this year's ${% if year.limit_assumed %} limit (CRA hasn't published it yet, so it's last year's){% else %} limit{% endif %}{% else %}: $8,000 plus last year's unused room (up to $8,000){% endif %}. CRA's figure is the one that counts: <a href="{% url 'room_create' %}?kind={{ section.kind }}&amp;year={{ year.year }}">enter it</a> and it replaces the estimate.</p>
+        {% endif %}
+
+        {% if section.kind == "tfsa" and year.withdrawn %}<p>Withdrawn in {{ year.year }}: ${{ year.withdrawn|money }}. It's added back to your room on January 1, {{ year.year|add:1 }}, not before.</p>{% endif %}
+        {% if section.kind == "fhsa" %}<p>Lifetime: ${{ section.lifetime_contributed|money }} of $40,000 contributed{% if section.opened_year %}, since {{ section.opened_year }}{% endif %}.</p>{% endif %}
+        {% if year.unconverted %}<p class="note">{{ year.unconverted }} USD transaction{{ year.unconverted|pluralize }} {{ year.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ year.unconverted|pluralize:"is,are" }} left out.</p>{% endif %}
+
+        <details>
+          <summary>Every year</summary>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Year</th><th class="num">Room</th><th class="num">Contributed</th>{% if section.kind == "tfsa" %}<th class="num">Withdrawn</th>{% endif %}<th class="num">Left</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+              <tbody>
+                {% for row in section.years reversed %}
+                  <tr>
+                    <td>{{ row.year }}{% if row.entry.note %} <small>{{ row.entry.note }}</small>{% endif %}</td>
+                    <td class="num">{% if row.room is None %}—{% else %}{{ row.room|signed_money }}{% if row.basis == "estimate" %} <small>estimate</small>{% elif row.basis == "minimum" %} <small>at least</small>{% endif %}{% endif %}</td>
+                    <td class="num">${{ row.contributed|money }}</td>
+                    {% if section.kind == "tfsa" %}<td class="num">${{ row.withdrawn|money }}</td>{% endif %}
+                    <td class="num{% if row.over %} over{% endif %}">{% if row.left is None %}—{% else %}{{ row.left|signed_money }}{% endif %}</td>
+                    <td class="row-actions">{% if row.entry %}<a href="{% url 'room_update' row.entry.pk %}">Edit CRA's figure</a>{% else %}<a href="{% url 'room_create' %}?kind={{ section.kind }}&amp;year={{ row.year }}">Enter CRA's figure</a>{% endif %}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+    {% endwith %}
+  {% endfor %}
+
+  {% if sections and others %}
+    <p class="muted">{% for section in others %}{% if not forloop.first %} · {% endif %}<a href="{% url 'room_create' %}?kind={{ section.kind }}">Enter {{ section.label }} room</a>{% endfor %}</p>
+  {% endif %}
+
+  <section class="card" aria-labelledby="room-how">
+    <h2 id="room-how">How contributions are counted</h2>
+    <p>Money into a TFSA, FHSA or RRSP is a contribution and money out a withdrawal, except interest and dividends (income categories) and moves between two of your own accounts of the same type. A transfer in from another institution isn't a contribution: open it and set it to Neither. Every transaction's page shows how it counts and lets you change it.</p>
+    <p>USD contributions count at the Bank of Canada rate on the day. RRSP contributions in the first 60 days of a year count toward the year before. TFSA withdrawals come back as room the next January 1; FHSA and RRSP withdrawals don't.</p>
+  </section>
+{% endblock %}

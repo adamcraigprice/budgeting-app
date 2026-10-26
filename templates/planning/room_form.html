@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}{% if object %}Edit {{ object.label }}{% else %}Enter contribution room{% endif %} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'contribution_room' %}">← Contribution room</a></p>
+      <h1>{% if object %}Edit {{ object.label }}{% else %}Enter contribution room{% endif %}</h1>
+      <p class="muted">The figure CRA gives you for one account type and year. It replaces the app's estimate for that year, and later estimates start from it.</p>
+    </div>
+    {% if object %}<div class="actions"><a class="button" href="{% url 'room_delete' object.pk %}">Delete</a></div>{% endif %}
+  </header>
+  <form method="post" class="card">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% url 'contribution_room' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

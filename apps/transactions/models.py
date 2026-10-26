@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -6,7 +7,7 @@ from django.db.models import F, Q
 from django.db.models.functions import Coalesce, Lower
 from django.urls import reverse
 
-from apps.banking.models import Account
+from apps.banking.models import Account, AccountType
 from apps.core.fields import BlindIndexField, EncryptedTextField
 from apps.core.models import OwnedModel, OwnedQuerySet
 from apps.core.money import currency_field, money_field
@@ -120,6 +121,39 @@ class CategorySource(models.TextChoices):
     AI = "ai", "AI"
 
 
+class RegisteredFlow(models.TextChoices):
+    """How a row in a TFSA, FHSA or RRSP counts toward contribution room."""
+
+    CONTRIBUTION = "contribution"
+    WITHDRAWAL = "withdrawal"
+    NONE = "none", "Neither"
+
+
+# Account types whose rows count toward contribution room (planning/contributions.py).
+REGISTERED_TYPES = frozenset({AccountType.TFSA, AccountType.FHSA, AccountType.RRSP})
+
+
+def auto_registered_flow(transaction):
+    """The flow a row gets unless the user picked one: in a TFSA, FHSA or RRSP, money in is a
+    contribution and money out a withdrawal, except rows in an income category (interest,
+    dividends) and a transfer linked to another of the user's accounts of the same type
+    (moving money between two TFSAs is neither). Every other account's rows are neither."""
+    amount = Decimal(str(transaction.amount or 0))  # a create() may pass a string
+    if transaction.account.type not in REGISTERED_TYPES or not amount:
+        return RegisteredFlow.NONE
+    if transaction.category_id and transaction.category.kind == CategoryKind.INCOME:
+        return RegisteredFlow.NONE
+    if transaction.transfer_pair_id:
+        pair_type = (
+            Transaction.objects.filter(pk=transaction.transfer_pair_id)
+            .values_list("account__type", flat=True)
+            .first()
+        )
+        if pair_type == transaction.account.type:
+            return RegisteredFlow.NONE
+    return RegisteredFlow.CONTRIBUTION if amount > 0 else RegisteredFlow.WITHDRAWAL
+
+
 class TransactionSource(models.TextChoices):
     MANUAL = "manual"
     IMPORT = "import"
@@ -130,8 +164,9 @@ class Transaction(OwnedModel):
     """Money in (positive) or out (negative) of an account, in the account's currency.
 
     `kind` follows the category (a transfer category makes a transfer), or the sign when
-    uncategorized. Imported rows point at their batch, so undoing it deletes them. Plaid IDs,
-    pending and contributions arrive with their tasks.
+    uncategorized. Imported rows point at their batch, so undoing it deletes them.
+    `registered_flow` (TFSA, FHSA and RRSP rows) is worked out on every save
+    (`auto_registered_flow`) unless the user picked it (`registered_flow_set_by_user`).
     """
 
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="transactions")
@@ -171,6 +206,16 @@ class Transaction(OwnedModel):
     # Plaid's ID for a synced row; a pending row takes its posted ID when it posts.
     plaid_transaction_id = models.CharField(max_length=100, blank=True, editable=False)
     pending = models.BooleanField(default=False, editable=False)
+    # Contribution room: set on save from the account, sign, category and transfer link, or
+    # the user's pick (only in a registered account).
+    registered_flow = models.CharField(
+        "counts toward room as",
+        max_length=12,
+        choices=RegisteredFlow.choices,
+        default=RegisteredFlow.NONE,
+        editable=False,
+    )
+    registered_flow_set_by_user = models.BooleanField(default=False, editable=False)
 
     class Meta:
         ordering = ["-date", "-created_at"]
@@ -188,7 +233,15 @@ class Transaction(OwnedModel):
 
     def save(self, *args, **kwargs):
         self.merchant_key = merchant_key(self.merchant_name)
+        if self.account.type not in REGISTERED_TYPES:
+            self.registered_flow_set_by_user = False
+        if not self.registered_flow_set_by_user:
+            self.registered_flow = auto_registered_flow(self)
         super().save(*args, **kwargs)
+
+    @property
+    def is_registered(self):
+        return self.account.type in REGISTERED_TYPES
 
     def clean(self):
         errors = {}
