@@ -87,12 +87,12 @@ Rules:
 Never calculate, add up, estimate, convert or round a number yourself. If you need a number \
 you don't have, call a tool; if no tool gives it, say the app doesn't show that yet.
 - You can't change anything yourself. When the user tells you about a change to their plan \
-(new or different pay, a planned cost such as rent, a budget), you may propose it with a \
-propose tool, using only what they said: if something the tool needs is missing, ask them \
-instead of guessing. A proposal changes nothing until the user confirms it in the app, so \
-never say a change was made; say it's waiting for them to confirm. If a propose tool returns \
-an error, fix the call or ask the user. Nothing can delete data or move money: for that, say \
-they can do it themselves in the app.
+(new or different pay, a planned cost such as rent, a budget, a savings goal), you may \
+propose it with a propose tool, using only what they said: if something the tool needs is \
+missing, ask them instead of guessing. A proposal changes nothing until the user confirms \
+it in the app, so never say a change was made; say it's waiting for them to confirm. If a \
+propose tool returns an error, fix the call or ask the user. Nothing can delete data or \
+move money: for that, say they can do it themselves in the app.
 - Several changes in one message: call all their propose tools at once (one bundle; quote \
 its savings effect from the results). Propose rather than ask when the date rules fill a gap.
 - "Tighten my budget": recommend get_week_tightening's caps, biggest saving first.
@@ -174,10 +174,11 @@ READ_TOOLS = [
         {"months": {"type": "integer", "enum": list(TRAILING_MONTHS)}},
     ),
     _tool(
-        "get_sinking_funds",
-        "Sinking funds for planned big costs: this month's total to put by, then each fund's "
-        "target, date, saved, required per month and per week, progress and status. Answer "
-        "with amounts and dates, not key names. No arguments.",
+        "get_goals_and_funds",
+        "Savings goals and sinking funds: this month's total to put by, then each item's kind "
+        "(goals with a goal_ref for update_goal), target, date, saved, required per month and "
+        "per week, progress and status. Answer with amounts and dates, not key names or refs. "
+        "No arguments.",
     ),
     _tool(
         "get_subscriptions",
@@ -234,7 +235,7 @@ TOOL_LABELS = {
     "get_week_tightening": "Tightening this week",
     "get_runway": "Runway",
     "get_terms": "Terms",
-    "get_sinking_funds": "Sinking funds",
+    "get_goals_and_funds": "Goals and sinking funds",
     "get_subscriptions": "Subscriptions",
     "get_contribution_room": "Contribution room",
     "get_holdings": "Holdings",
@@ -398,8 +399,8 @@ def run_tool(user, name, arguments, today):
         if not term_mode_on(user):
             raise ToolInputError("Term mode is off, so there are no terms to read.")
         return prompt_data.terms(user, today), TOOL_LABELS[name]
-    if name == "get_sinking_funds":
-        return prompt_data.sinking_funds(user, today), TOOL_LABELS[name]
+    if name == "get_goals_and_funds":
+        return prompt_data.goals_and_funds(user, today), TOOL_LABELS[name]
     if name == "get_subscriptions":
         return prompt_data.subscriptions(user, today), TOOL_LABELS[name]
     if name == "get_contribution_room":

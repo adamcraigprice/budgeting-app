@@ -10,12 +10,12 @@ expected call must match its tool's strict schema and pass the app's own validat
 on `TODAY`, and every accepted alternative too.
 
 How a case is scored: proposals are paired with the expected ones of the same tool (the pairing
-that matches the most fields). Every field in `arguments` is compared on its parsed value
-(money as Decimal, dates, category names ignoring case) except `label` (any of `label_words`,
-ignoring case) and the fields in `ignore`; `accept` widens a field to a list of values or a
-{"from", "to"} range; `absent` fields must be empty. A case passes when every expected
-proposal is made with every field right and nothing else is proposed. `expect: "none"` cases
-pass when nothing is proposed (the right answer asks or explains)."""
+that matches the most fields). Every field in `arguments` is compared on its parsed value (money
+as Decimal, dates, category names ignoring case) except `label` (or a goal's `name`: any of
+`label_words`, ignoring case) and the fields in `ignore`; `accept` widens a field to a list of
+values or a {"from", "to"} range; `absent` fields must be empty. A case passes when every
+expected proposal is made with every field right and nothing else is proposed. `expect: "none"`
+cases pass when nothing is proposed (the right answer asks or explains)."""
 
 import itertools
 import json
@@ -170,13 +170,12 @@ def _compare(expected, found):
     total = len(names)
     if expected.label_words:
         total += 1
-        if label_ok(expected, values.get("label")):
+        label = values.get("label", values.get("name"))  # a goal's label is its name
+        if label_ok(expected, label):
             right += 1
         else:
             words = " or ".join(f'"{w}"' for w in expected.label_words)
-            problems.append(
-                f'{expected.tool} label: expected one with {words}, got "{values.get("label")}"'
-            )
+            problems.append(f'{expected.tool} label: expected one with {words}, got "{label}"')
     return total, right, problems
 
 
@@ -283,7 +282,7 @@ def check_case(user, case, today):
         for name in expected.accept:
             if name not in expected.arguments:
                 problems.append(f"{expected.tool}: accept names {name}, not in arguments")
-        if "label" in properties and not expected.label_words:
+        if ("label" in properties or "name" in properties) and not expected.label_words:
             problems.append(f"{expected.tool}: label_words missing")
         try:
             found = proposals.draft(user, expected.tool, expected.arguments, drafts, today)

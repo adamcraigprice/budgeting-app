@@ -267,7 +267,7 @@ class Today:
     day: date
     rows: list = field(default_factory=list)
     set_aside: list = field(default_factory=list)
-    funds_this_month: Decimal = ZERO  # sinking fund contributions still needed this month
+    funds_this_month: Decimal = ZERO  # fund and goal contributions still needed this month
     funds_per_day: Decimal = ZERO  # that, over the days left in the month
 
     @property
@@ -276,7 +276,7 @@ class Today:
 
     @property
     def total_per_day(self):
-        """The headline: the budgets' per-day amounts less the sinking funds' (never below
+        """The headline: the budgets' per-day amounts less the funds' and goals' (never below
         $0)."""
         return max(self.budgets_per_day - self.funds_per_day, ZERO)
 
@@ -295,8 +295,8 @@ class Today:
 
 def today_for(user, today=None):
     """Safe to spend today for every budget active today, and the set-aside tally. The headline
-    takes off the sinking fund contributions still needed this month, spread over its days
-    left (`funds.Book.per_day`)."""
+    takes off the sinking fund and goal contributions still needed this month, spread over its
+    days left (`funds.Book.per_day`)."""
     from .funds import Book
     from .summary import _tree_key
 

@@ -29,10 +29,10 @@ __all__ = [
     "budgets",
     "contribution_room",
     "financial_profile",
+    "goals_and_funds",
     "holdings",
     "income_expenses",
     "runway",
-    "sinking_funds",
     "spending",
     "subscriptions",
     "terms",
@@ -346,21 +346,30 @@ def terms(user, day):
 
 
 def _fund(status):
-    data = {
-        "target_cad": _money(status.target),
-        "needed_by": status.due.isoformat(),
-        "repeats": status.fund.frequency,
-        "saved_cad": _money(status.saved),
-        "progress_percent": str(status.progress),
-        "status": status.state,
-        "per_month_cad": None if status.overdue else _money(status.per_month),
-        "per_week_cad": None if status.overdue else _money(status.per_week),
-        "still_needed_this_month_cad": _money(status.this_month),
-        "left_to_save_cad": _money(status.remaining),
-        "should_have_saved_by_today_cad": _money(status.expected),
-        "saving_from": status.cycle_start.isoformat(),
-        "saved_from": "linked account balance" if status.fund.account_id else "own tally",
-    }
+    """One goal or fund: its kind first (goals with the `goal_ref` update_goal takes), then
+    the numbers. Never its name or its linked account's name."""
+    fund = status.fund
+    data = {"kind": "goal" if fund.is_goal else "sinking_fund"}
+    if fund.is_goal:
+        data["goal_ref"] = budget_funds.goal_ref(fund)
+    data.update(
+        {
+            "target_cad": _money(status.target),
+            "needed_by": status.due.isoformat(),
+            "saved_cad": _money(status.saved),
+            "progress_percent": str(status.progress),
+            "status": status.state,
+            "per_month_cad": None if status.overdue else _money(status.per_month),
+            "per_week_cad": None if status.overdue else _money(status.per_week),
+            "still_needed_this_month_cad": _money(status.this_month),
+            "left_to_save_cad": _money(status.remaining),
+            "should_have_saved_by_today_cad": _money(status.expected),
+            "saving_from": status.cycle_start.isoformat(),
+            "saved_from": "linked account balance" if fund.account_id else "own tally",
+        }
+    )
+    if not fund.is_goal:
+        data["repeats"] = fund.frequency
     if status.unknown:
         data["note"] = "Its linked account has no balance yet, so it counts $0 saved."
     if status.overdue:
@@ -368,13 +377,19 @@ def _fund(status):
     return data
 
 
-def sinking_funds(user, day):
-    """Active sinking funds (budgets.funds): the month's totals first, then each fund's target,
-    date, saved so far, required per month and per week, progress and status. Never a fund's
-    name or its linked account's name."""
+def goals_and_funds(user, day):
+    """Active savings goals and sinking funds (budgets.funds): the month's totals first, then
+    each item's kind (goals with their goal_ref), target, date, saved so far, required per
+    month and per week, progress and status, soonest first. Never a goal's or fund's name or
+    its linked account's name: items are told apart by kind, target and date."""
     book = budget_funds.Book(user, day)
     if not book.active:
-        return {"error": "No sinking funds are set up yet (the Sinking funds page adds them)."}
+        return {
+            "error": (
+                "No savings goals or sinking funds are set up yet (the Goals and Sinking "
+                "funds pages add them; add_goal can propose a goal)."
+            )
+        }
     month = Span.containing(Period.MONTHLY, day)
     return {
         "to_put_by_this_month_cad": _money(book.month_total(month)),
@@ -382,13 +397,15 @@ def sinking_funds(user, day):
         "to_put_by_this_week_cad": _money(
             sum((s.per_week for s in book.active if s.counts and s.started), Decimal("0.00"))
         ),
-        "funds": [_fund(status) for status in book.active],
+        "items": [_fund(status) for status in book.active],
         "note": (
-            "Per month and per week are (target - saved when the month or week began) over the "
-            "months or weeks left, this one included, rounded up. The plan counts each per-month "
-            "amount, and safe to spend today takes off what's still needed this month. Status: "
-            "reached, due, not_started, on_track or behind (saved_cad against an even path from "
-            "saving_from: should_have_saved_by_today_cad)."
+            "Goals and sinking funds share the same maths. Per month and per week are (target "
+            "- saved when the month or week began) over the months or weeks left, this one "
+            "included, rounded up. The plan counts each per-month amount, and safe to spend "
+            "today takes off what's still needed this month. Status: reached, due, "
+            "not_started, on_track or behind (saved_cad against an even path from "
+            "saving_from: should_have_saved_by_today_cad). Name a goal to update_goal by its "
+            "goal_ref only."
         ),
     }
 

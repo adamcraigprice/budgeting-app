@@ -60,12 +60,21 @@ def test_usd_rows_count_at_the_rate_on_their_date(alice, dining, spend, usd_rate
     assert result.unconverted == 0
 
 
+OCT_1 = date(2026, 10, 1)
+
+
 def test_converted_amounts_and_totals(alice, dining, spend):
     groceries = Category.objects.get(user=alice, name="Groceries")
     coffee = Category.objects.create(user=alice, name="Coffee", parent=dining)
-    Budget.objects.create(user=alice, category=dining, amount="300.00", period="monthly")
-    Budget.objects.create(user=alice, category=coffee, amount="5.00", period="daily")
-    Budget.objects.create(user=alice, category=groceries, amount="100.00", period="weekly")
+    Budget.objects.create(
+        user=alice, category=dining, amount="300.00", period="monthly", start_date=OCT_1
+    )
+    Budget.objects.create(
+        user=alice, category=coffee, amount="5.00", period="daily", start_date=OCT_1
+    )
+    Budget.objects.create(
+        user=alice, category=groceries, amount="100.00", period="weekly", start_date=OCT_1
+    )
     shopping = Category.objects.get(user=alice, name="Shopping")
     spend(dining, "50", day=date(2026, 10, 20))
     spend(coffee, "10", day=date(2026, 10, 21))

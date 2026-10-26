@@ -12,8 +12,8 @@ from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 
 from . import funds, rollover, services, summary
-from .forms import BudgetForm, FundAdjustForm, FundForm
-from .models import Budget, SinkingFund
+from .forms import BudgetForm, FundAdjustForm, FundForm, GoalForm
+from .models import KIND_PAGES, Budget, FundKind, SinkingFund
 from .periods import Period, Span
 
 
@@ -92,32 +92,66 @@ class BudgetDelete(OwnedObjectMixin, DeleteView):
         return redirect("budget_list")
 
 
-class FundList(TemplateView):
-    """Every sinking fund of the user with its status; archived ones last."""
+class KindMixin:
+    """The fund views serve sinking funds (`kind` fund, /budgets/funds/) and savings goals
+    (`kind` goal, /planning/goals/): the same pages over rows of one kind. A row of the other
+    kind is a 404 here."""
 
-    template_name = "budgets/fund_list.html"
+    kind = FundKind.FUND
+
+    def get_queryset(self):
+        return super().get_queryset().filter(kind=self.kind)
+
+    def get_form_class(self):
+        return GoalForm if self.kind == FundKind.GOAL else FundForm
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        prefix, noun, title = KIND_PAGES[self.kind]
+        context.update(
+            kind=self.kind,
+            is_goal=self.kind == FundKind.GOAL,
+            noun=noun,
+            list_title=title,
+            list_url=reverse(f"{prefix}_list"),
+            create_url=reverse(f"{prefix}_create"),
+        )
+        return context
+
+
+class FundList(KindMixin, TemplateView):
+    """Every sinking fund (or goal) of the user with its status; archived ones last."""
+
+    def get_template_names(self):
+        name = "goal_list" if self.kind == FundKind.GOAL else "fund_list"
+        return [f"budgets/{name}.html"]
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         book = funds.book_for(self.request.user)
         context.update(
             book=book,
-            month_total=book.month_total(Span.containing(Period.MONTHLY, book.today)),
+            active=book.active_of(self.kind),
+            archived=book.archived_of(self.kind),
+            month_total=book.month_total(Span.containing(Period.MONTHLY, book.today), self.kind),
+            this_month=book.this_month_of(self.kind),
         )
         return context
 
 
-class FundCreate(FormView):
-    form_class = FundForm
+class FundCreate(KindMixin, FormView):
     template_name = "budgets/fund_form.html"
 
     def get_form_kwargs(self):
         user = self.request.user
-        return {**super().get_form_kwargs(), "user": user, "instance": SinkingFund(user=user)}
+        fund = SinkingFund(user=user, kind=self.kind)
+        return {**super().get_form_kwargs(), "user": user, "instance": fund}
 
     def form_valid(self, form):
         try:
-            fund = services.create_fund(Actor.for_user(self.request.user), **form.model_data())
+            fund = services.create_fund(
+                Actor.for_user(self.request.user), kind=self.kind, **form.model_data()
+            )
         except ValidationError as error:
             form.add_error(None, error)
             return self.form_invalid(form)
@@ -125,7 +159,7 @@ class FundCreate(FormView):
         return redirect(fund)
 
 
-class FundDetail(OwnedObjectMixin, DetailView):
+class FundDetail(KindMixin, OwnedObjectMixin, DetailView):
     model = SinkingFund
     template_name = "budgets/fund_detail.html"
     context_object_name = "fund"
@@ -142,9 +176,8 @@ class FundDetail(OwnedObjectMixin, DetailView):
         return context
 
 
-class FundUpdate(OwnedObjectMixin, UpdateView):
+class FundUpdate(KindMixin, OwnedObjectMixin, UpdateView):
     model = SinkingFund
-    form_class = FundForm
     template_name = "budgets/fund_form.html"
 
     def form_valid(self, form):
@@ -159,15 +192,17 @@ class FundUpdate(OwnedObjectMixin, UpdateView):
         return redirect(fund)
 
 
-class FundAdjust(OwnedObjectMixin, SingleObjectMixin, FormView):
-    """Add to fund (`direction` "add") or Take out ("take_out") for a fund with no linked
-    account. GET shows the form on its own page."""
+class FundAdjust(KindMixin, OwnedObjectMixin, SingleObjectMixin, FormView):
+    """Add to fund (`direction` "add") or Take out ("take_out") for a fund or goal with no
+    linked account. GET shows the form on its own page."""
 
     model = SinkingFund
-    form_class = FundAdjustForm
     template_name = "budgets/fund_adjust.html"
     direction = "add"
     context_object_name = "fund"
+
+    def get_form_class(self):
+        return FundAdjustForm
 
     def dispatch(self, request, *args, **kwargs):
         self.object = self.get_object()
@@ -198,7 +233,7 @@ class FundAdjust(OwnedObjectMixin, SingleObjectMixin, FormView):
         return redirect(self.object)
 
 
-class FundArchive(OwnedObjectMixin, DetailView):
+class FundArchive(KindMixin, OwnedObjectMixin, DetailView):
     """GET confirms, POST toggles: an archived fund counts nowhere but keeps its history."""
 
     model = SinkingFund
@@ -210,15 +245,18 @@ class FundArchive(OwnedObjectMixin, DetailView):
         services.set_fund_archived(Actor.for_user(request.user), fund, not fund.archived)
         verb = "Archived" if fund.archived else "Restored"
         messages.success(request, f"{verb} {fund.name}.")
-        return redirect("fund_list") if fund.archived else redirect(fund)
+        return redirect(fund.list_url) if fund.archived else redirect(fund)
 
 
-class FundDelete(OwnedObjectMixin, DeleteView):
+class FundDelete(KindMixin, OwnedObjectMixin, DeleteView):
     model = SinkingFund
     template_name = "budgets/fund_confirm_delete.html"
     context_object_name = "fund"
 
+    def get_form_class(self):
+        return DeleteView.form_class
+
     def form_valid(self, form):
         services.delete_fund(Actor.for_user(self.request.user), self.object)
         messages.success(self.request, f"Deleted {self.object.name}.")
-        return redirect("fund_list")
+        return redirect(self.object.list_url)

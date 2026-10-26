@@ -50,6 +50,7 @@ NAV = (
             Item("Recurring & subscriptions", "recurring", section="/planning/recurring/"),
             Item("Budgets", "budget_list"),
             Item("Sinking funds", "fund_list", section="/budgets/funds/"),
+            Item("Goals", "goal_list", section="/planning/goals/"),
             Item("Contribution room", "contribution_room", section="/planning/contributions/"),
             Item("Categories", "category_list"),
             Item("Labels", "label_list"),

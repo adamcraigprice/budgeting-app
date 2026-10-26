@@ -1,7 +1,7 @@
 from django import forms
 from django.core.validators import RegexValidator
 
-from apps.budgets.models import Budget
+from apps.budgets.models import Budget, SinkingFund
 from apps.core.forms import OwnedModelForm
 from apps.plaid_sync.forms import KEY_ATTRS
 
@@ -95,3 +95,13 @@ class BudgetProposalForm(OwnedModelForm):
         fields = ["amount", "period", "start_date"]
         widgets = {"start_date": forms.DateInput(attrs={"type": "date"})}
         labels = {"amount": "Amount (CAD)", "period": "Per"}
+
+
+class GoalChangeForm(OwnedModelForm):
+    """Tweaking a proposed change to a goal: its new target and date (the goal stays)."""
+
+    class Meta:
+        model = SinkingFund
+        fields = ["target_amount", "target_date"]
+        widgets = {"target_date": forms.DateInput(attrs={"type": "date"})}
+        labels = {"target_date": "Target date"}

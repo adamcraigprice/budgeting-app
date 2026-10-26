@@ -1,21 +1,21 @@
 {% extends "base.html" %}
 {% load money %}
 
-{% block title %}Sinking funds · Budget{% endblock %}
+{% block title %}Sinking funds · Planning{% endblock %}
 
 {% block content %}
   <header class="page-header">
     <div>
       <h1>Sinking funds</h1>
-      <p class="muted">Money put by for planned big costs, in CAD.</p>
+      <p class="muted">Money put by for planned big costs, in CAD. Savings goals are on <a href="{% url 'goal_list' %}">Goals</a>.</p>
     </div>
     <div class="actions"><a class="button primary" href="{% url 'fund_create' %}">Add a fund</a></div>
   </header>
 
-  {% if book.active %}
+  {% if active %}
     <dl class="stats">
       <div class="stat"><dt>To put by this month</dt><dd>${{ month_total|money }}</dd></div>
-      <div class="stat"><dt>Still needed this month</dt><dd>${{ book.this_month|money }}</dd></div>
+      <div class="stat"><dt>Still needed this month</dt><dd>${{ this_month|money }}</dd></div>
     </dl>
     <p class="muted">Each fund's monthly amount is in your <a href="{% url 'plan' %}">monthly plan</a>, and what's still needed this month comes off safe to spend today. Nothing moves money: transfer it yourself.</p>
     <div class="table-scroll">
@@ -24,7 +24,7 @@
           <tr><th>Fund</th><th>Needed by</th><th>Saved</th><th class="num">Per month</th><th class="num">Per week</th><th>Status</th></tr>
         </thead>
         <tbody>
-          {% for status in book.active %}
+          {% for status in active %}
             <tr>
               <td>
                 <a href="{{ status.fund.get_absolute_url }}">{{ status.fund.name }}</a>
@@ -40,8 +40,8 @@
         </tbody>
       </table>
     </div>
-    {% for status in book.active %}
-      {% if status.overdue and not status.reached %}<p class="note">{{ status.fund.name }} was needed by {{ status.due|date:"j M Y" }} and is ${{ status.remaining|money }} short. It no longer counts in your plan: <a href="{% url 'fund_update' status.fund.pk %}">move its date</a> or <a href="{% url 'fund_archive' status.fund.pk %}">archive it</a>.</p>{% endif %}
+    {% for status in active %}
+      {% if status.overdue and not status.reached %}<p class="note">{{ status.fund.name }} was needed by {{ status.due|date:"j M Y" }} and is ${{ status.remaining|money }} short. It no longer counts in your plan: <a href="{{ status.fund.update_url }}">move its date</a> or <a href="{{ status.fund.archive_url }}">archive it</a>.</p>{% endif %}
     {% endfor %}
   {% else %}
     <div class="empty">
@@ -50,10 +50,10 @@
     </div>
   {% endif %}
 
-  {% if book.archived %}
+  {% if archived %}
     <h2>Archived</h2>
     <ul>
-      {% for status in book.archived %}
+      {% for status in archived %}
         <li><a href="{{ status.fund.get_absolute_url }}">{{ status.fund.name }}</a> <small>${{ status.target|money }} by {{ status.due|date:"j M Y" }}</small></li>
       {% endfor %}
     </ul>
