@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Delete {{ fund.name }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Delete {{ fund.name }}?</h1>
+    <p>${{ fund.target_amount|money }} by {{ fund.target_date|date:"j M Y" }}. Its tally of what you added and took out goes too. Archive it instead to keep the history.</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="danger">Delete</button>
+      <a href="{{ fund.get_absolute_url }}">Cancel</a>
+    </form>
+  </section>
+{% endblock %}

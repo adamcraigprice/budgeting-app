@@ -4,9 +4,9 @@
   <section class="card" aria-labelledby="safe-heading">
     <h2 id="safe-heading">Safe to spend today</h2>
     <dl class="stats">
-      <div class="stat"><dt>Across your budgets</dt><dd>${{ today.total_per_day|money }}</dd></div>
+      <div class="stat"><dt>Across your budgets</dt><dd>${{ today.total_per_day|money }}</dd>{% if today.funds_per_day %}<dd class="stat-note">after ${{ today.funds_per_day|money }} a day for <a href="{% url 'fund_list' %}">sinking funds</a></dd>{% endif %}</div>
     </dl>
-    <p class="muted">What's left of each budget's current period (with any carry), spread over the days left in it, today included.</p>
+    <p class="muted">What's left of each budget's current period (with any carry), spread over the days left in it, today included{% if today.funds_per_day %}, less the ${{ today.funds_this_month|money }} your sinking funds still need this month spread over the days left in the month (${{ today.budgets_per_day|money }} before that){% endif %}.</p>
     <div class="table-scroll">
       <table>
         <thead>

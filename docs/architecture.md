@@ -44,7 +44,9 @@ monthly savings, Confirm all at /ai/proposals/bundles/<pk>/) and "tighten my bud
 the chat's `get_runway` tool), term mode (UserSettings and the Settings page at /settings/, Term,
 `planning/terms.py`, the Terms pages at /planning/terms/, the chat's `get_terms` tool), rollover
 and safe to spend (RolloverEntry, `budgets/rollover.py`, `budgets/signals.py`, the
-`settle_rollovers` cron job, the safe-to-spend and set-aside cards on /budgets/ and the dashboard).
+`settle_rollovers` cron job, the safe-to-spend and set-aside cards on /budgets/ and the dashboard),
+sinking funds (SinkingFund, FundAdjustment, `budgets/funds.py`, pages under /budgets/funds/, the
+plan's Sinking funds line, the funds' share of safe to spend, the chat's `get_sinking_funds` tool).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -145,7 +147,9 @@ apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday
                    and the set-aside tally, mark_changed), signals (transaction and
                    category writes mark settled periods for re-settling), cron (the
                    `settle_rollovers` daily job), templates/budgets/partials/
-                   safe_to_spend.html. Planned: sinking funds, subscription audit
+                   safe_to_spend.html, SinkingFund and FundAdjustment, funds (Book: saved so
+                   far, cycles, per month/week, still needed this month, status), the
+                   Sinking funds pages at /budgets/funds/. Planned: subscription audit
 apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule (Frequency,
                    payment dates in a span), plan (Planner: a month's income, recurring expenses
                    and budgets on top, left over, 12-month cash flow; `Planner(user,
@@ -335,8 +339,15 @@ out. Every amount carries a currency code (CAD or USD).
   run), period, period_start (unique per budget), period_end, mode, budgeted (the amount when
   first settled), carried_in, spent (net, never below 0), carried_out (carry_forward: budgeted +
   carried_in − spent, either sign; else 0), set_aside (to_savings: the leftover, never below 0;
-  else 0), unconverted (USD rows with no rate), settled_at). `SinkingFund` (name, target amount and date, linked account, saved
-  so far).
+  else 0), unconverted (USD rows with no rate), settled_at). `SinkingFund` (built: name (enc), target_amount in CAD (at least 0.01),
+  start_date (default today; the even path starts here), target_date (not before the start),
+  frequency once|monthly|quarterly|half_yearly|yearly (a repeating fund's date moves on by 1, 3,
+  6 or 12 months, on the original day), account (nullable FK, set null; not a debt account; the
+  owner's own), starting_amount (CAD, default 0; used only without an account), archived).
+  `FundAdjustment` (built: fund (cascade), date (not in the future, not before the fund's
+  start), amount (signed: "Add to fund" positive, "Take out" negative, never more than the fund
+  holds); only for funds with no linked account; nothing moves money). Saved so far, required
+  amounts and status are computed on the fly (`budgets/funds.py`), never stored.
 - **planning**: `IncomePeriod` (built: label (enc), kind salary|coop|side|one_off|other, amount
   per payment in CAD (at least 0.01), basis gross|net (default net), frequency
   once|weekly|biweekly|semimonthly|monthly|yearly, start date (first payment), optional end date
@@ -510,6 +521,25 @@ Planned patterns get an example file path once they're built.
   per to_savings budget). The budgets page and the dashboard include it
   (`templates/budgets/partials/safe_to_spend.html`; the dashboard shows the headline only).
   Tests: `apps/budgets/tests/test_rollover.py`.
+- **Sinking funds** (`apps/budgets/funds.py`): `Book(user, today)` loads a user's funds, their
+  adjustments and the linked accounts' balance history once, then a `FundStatus` per fund.
+  Saved: a linked account's balance in CAD on the day (newest snapshot on or before it, USD at
+  that day's rate, never below 0); active funds sharing an account split it by target date
+  (soonest first, up to each target, the rest to the last), so a dollar counts once; with no
+  account, `manual_saved` walks the starting amount (dated the start date) and adjustments,
+  taking a repeating fund's target as each new cycle begins (surplus carries, shortfall
+  doesn't). `cycle_on(fund, day)` gives the cycle's start and target date. Per month = (target
+  − saved when the month began, or at the fund's or cycle's start if later) ÷ months left
+  including this one, rounded up to the cent; per week the same with Monday weeks;
+  `this_month` = per month − what was added since, between 0 and what's left. Status: reached,
+  due (from the target date), not_started, on_track (saved ≥ the even path from the cycle start)
+  or behind. A one-off fund past its date (`overdue`) stops counting. `month_amount(span)` feeds
+  `planning.plan.Planner` (a `FundLine` per fund in `MonthPlan.funds`, `total_funds` off
+  `left_over`; this month's per-month amount, later months what's left spread evenly, later
+  cycles target ÷ step months; nothing before this month). `rollover.today_for` takes
+  `Book.per_day` (still needed this month ÷ days left in it, rounded up) off the headline,
+  never below 0 (`Today.budgets_per_day` is the figure before). Runway ignores funds. Tests:
+  `apps/budgets/tests/test_funds.py`.
 - **Charts:** `apps/insights/charts.py` computes everything in Python and Decimal, counting
   spending as budgets do (net expense rows in CAD, USD converted, rows with no rate counted in
   `unconverted` for a note) and
@@ -1047,8 +1077,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   cached profile (`profile_for`: rebuilt when the day or a fingerprint of counts and newest
   updated_at over accounts, balances, holdings, transactions, categories and budgets changes),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
-  `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway, get_holdings,
-  find_transactions; strict schemas, none writes; `get_runway` sends `prompt_data.runway`'s totals,
+  `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
+  get_sinking_funds, get_holdings, find_transactions; strict schemas, none writes;
+  `get_sinking_funds` sends `prompt_data.sinking_funds`: this month's and this week's totals
+  first, then each active fund's target, date, frequency, saved, per month and week, status
+  and the even-path amount, never a fund's or account's name; `get_runway` sends `prompt_data.runway`'s totals,
   never account names, with `runway_with_planned_income` as its first key, since live runs
   quoted the no-income figure instead, and the prompt says to lead with it; with term mode on,
   `tools_for(user)` adds `get_terms`: `prompt_data.terms`, kinds, dates and totals only, never a

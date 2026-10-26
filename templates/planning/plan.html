@@ -35,6 +35,7 @@
     <dl class="stats">
       <div class="stat"><dt>Income</dt><dd>${{ plan.total_income|money }}</dd></div>
       <div class="stat"><dt>Planned spending</dt><dd>${{ plan.total_spending|money }}</dd></div>
+      {% if plan.funds %}<div class="stat"><dt>Sinking funds</dt><dd>${{ plan.total_funds|money }}</dd></div>{% endif %}
       <div class="stat"><dt>{% if plan.left_over < 0 %}Short by{% else %}Left over{% endif %}</dt><dd{% if plan.left_over < 0 %} class="over"{% endif %}>${{ plan.left_over|money|cut:"-" }}</dd></div>
     </dl>
     {% if plan.gross_income %}
@@ -105,17 +106,40 @@
       <p class="muted">No budgets this month. <a href="{% url 'budget_create' %}">Add a budget</a></p>
     {% endif %}
 
+    <h3>Sinking funds</h3>
+    {% if plan.funds %}
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Fund</th><th>Needed by</th><th class="num">This month</th></tr></thead>
+          <tbody>
+            {% for line in plan.funds %}
+              <tr>
+                <td><a href="{{ line.status.fund.get_absolute_url }}">{{ line.status.fund.name }}</a> <small>${{ line.status.target|money }}{% if line.status.fund.repeats %}, {{ line.status.fund.get_frequency_display|lower }}{% endif %}</small></td>
+                <td>{% if line.status.due >= span.start %}{{ line.status.due|date:"j M Y" }}{% else %}next round{% endif %}</td>
+                <td class="num">${{ line.amount|money }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% elif not span.relative_name and span.end < today %}
+      <p class="muted">Sinking funds count from this month on.</p>
+    {% else %}
+      <p class="muted">No sinking fund contributions this month. <a href="{% url 'fund_list' %}">See your sinking funds</a></p>
+    {% endif %}
+
     <h2>Projected cash flow</h2>
     <p class="muted">Twelve months from {{ span.label }}, if everything goes to plan.</p>
     <div class="table-scroll">
       <table>
-        <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Planned spending</th><th class="num">Left over</th><th class="num">Running total</th></tr></thead>
+        <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Planned spending</th><th class="num">Sinking funds</th><th class="num">Left over</th><th class="num">Running total</th></tr></thead>
         <tbody>
           {% for month in cash_flow %}
             <tr>
               <td><a href="{% url 'plan' %}?month={{ month.plan.span.start|date:'Y-m' }}">{{ month.plan.span.label }}</a></td>
               <td class="num">${{ month.plan.total_income|money }}</td>
               <td class="num">${{ month.plan.total_spending|money }}</td>
+              <td class="num">{% if month.plan.total_funds %}${{ month.plan.total_funds|money }}{% else %}–{% endif %}</td>
               <td class="num{% if month.plan.left_over < 0 %} over{% endif %}">{% if month.plan.left_over < 0 %}−{% endif %}${{ month.plan.left_over|money|cut:"-" }}</td>
               <td class="num{% if month.running_total < 0 %} over{% endif %}">{% if month.running_total < 0 %}−{% endif %}${{ month.running_total|money|cut:"-" }}</td>
             </tr>

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}{% if object %}Edit {{ object.name }}{% else %}Add a sinking fund{% endif %} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb">{% if object %}<a href="{{ object.get_absolute_url }}">← {{ object.name }}</a>{% else %}<a href="{% url 'fund_list' %}">← All sinking funds</a>{% endif %}</p>
+      <h1>{% if object %}Edit {{ object.name }}{% else %}Add a sinking fund{% endif %}</h1>
+    </div>
+  </header>
+  <form method="post" class="card">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'fund_list' %}{% endif %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}
