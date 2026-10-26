@@ -925,3 +925,11 @@ chat, tests/test_chat.py), apps/core/ (navigation, tests/test_layout.py), templa
 static/css/app.css, tests/leak/test_leaks.py, tests/test_cross_user_access.py, docs/
 Next: Contribution room tracker (Milestone 5 task 4). Possible follow-up: a `get_safe_to_spend`
 chat tool.
+
+## 2026-10-26: Project skill browser-check updated
+Changed: `browser-check` now looks up the Chromium path under /opt/pw-browsers (it had moved from
+chromium-1194 to chromium-1243/chrome-linux64) and warns that `runserver --noreload` serves an
+edited template's old version until the server restarts. You approved it after the recurring
+expenses task.
+Files: .claude/skills/browser-check/SKILL.md
+Next: Contribution room tracker (Milestone 5 task 4).
