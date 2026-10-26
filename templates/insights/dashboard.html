@@ -15,6 +15,16 @@
 
   {% if has_plaid_items %}<div hx-post="{% url 'plaid_sync_stale' %}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
 
+  {% if today.rows %}
+    <section class="card" aria-labelledby="safe-heading">
+      <h2 id="safe-heading">Safe to spend today</h2>
+      <dl class="stats">
+        <div class="stat"><dt>Across your budgets</dt><dd>${{ today.total_per_day|money }}</dd></div>
+      </dl>
+      <p><a href="{% url 'budget_list' %}">See each budget</a></p>
+    </section>
+  {% endif %}
+
   <div class="toolbar">
     <h2>{{ span.label }}{% if is_this_month %} <small>(this month)</small>{% endif %}</h2>
     <p class="pager">
