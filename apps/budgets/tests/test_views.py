@@ -9,7 +9,9 @@ from apps.transactions.models import Category
 
 
 def test_overview_shows_my_budgets_and_progress(client, alice, bob, dining, spend):
-    Budget.objects.create(user=alice, category=dining, amount="250.00", period="weekly")
+    Budget.objects.create(
+        user=alice, category=dining, amount="250.00", period="weekly", start_date=date(2026, 10, 1)
+    )
     bob_dining = Category.objects.get(user=bob, name="Dining")
     Budget.objects.create(user=bob, category=bob_dining, amount="999.00")
     spend(dining, "180.00", day=date(2026, 10, 20))
@@ -27,7 +29,9 @@ def test_overview_shows_my_budgets_and_progress(client, alice, bob, dining, spen
 
 
 def test_overview_converts_and_flags_over_budget(client, alice, dining, spend):
-    Budget.objects.create(user=alice, category=dining, amount="300.00", period="monthly")
+    Budget.objects.create(
+        user=alice, category=dining, amount="300.00", period="monthly", start_date=date(2026, 10, 1)
+    )
     spend(dining, "80", day=date(2026, 10, 20))
     client.force_login(alice)
     page = client.get(reverse("budget_list") + "?view=weekly&date=2026-10-21").content.decode()

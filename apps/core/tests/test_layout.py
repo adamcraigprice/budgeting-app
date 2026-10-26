@@ -70,6 +70,7 @@ class TestSidebar:
             "Recurring &amp; subscriptions",
             "Budgets",
             "Sinking funds",
+            "Goals",
             "Contribution room",
             "Categories",
             "Labels",

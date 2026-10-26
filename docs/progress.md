@@ -964,3 +964,31 @@ tests/test_chat.py), apps/core/ (navigation, money filter), templates/, static/c
 tests/leak/test_leaks.py, tests/test_cross_user_access.py, config/urls.py, docs/
 Next: Goal planning (Milestone 5 task 5). Possible follow-ups: a `get_safe_to_spend` chat tool;
 FHSA's 15-year participation limit and RRSP-to-FHSA transfers aren't modelled.
+
+## 2026-10-26: Goal planning
+Changed: Built to your answers. A savings goal is a `SinkingFund` with `kind` goal (migration
+budgets 0004, default fund), one-off only, sharing the funds' maths, shared-account split,
+Add/Take out and detail page; Goals page at /planning/goals/ (Planning sidebar), Sinking funds
+lists funds only. Plan: a "Goals" line and cash-flow column off left over; safe to spend takes
+off funds and goals together. Chat: `get_sinking_funds` became `get_goals_and_funds` (kinds,
+opaque `goal_ref`, no names); propose tools `add_goal` (name scanner-checked) and `update_goal`
+(by `goal_ref`, checked as the user's own active goal; the model's summary carries the ref,
+not the name), both in bundles with per month/week previews and the `plan.compare` effect. AI
+eval: 11th case (a $10k car goal). My calls logged in decisions.md (letter-only keyed ref,
+model_summary, past-date and once-per-bundle checks, `starting_amount` argument, no
+update_goal eval case). Also pinned start dates in three budget tests that broke when the
+clock reached Monday 26 October. 2357 tests pass, ruff clean, preflight OK, migration forwards/
+back/forwards on a scratch database. Browser check clean (goals list, goal detail, add goal,
+add to goal, sinking funds, plan, budgets, dashboard; desktop light and mobile dark; no CSP or
+page errors, no overflow). Live Groq GPT-OSS 120B: "How are my savings goals doing?" quoted
+get_goals_and_funds; "$5,000 emergency fund by June" proposed add_goal (Jun 30, $555.56/month);
+"push my $10,000 goal to December 2027" read the ref then proposed update_goal ($600/month),
+nothing unverified (~2,930 tokens in on the first call, ~350 more than before from the two new
+tool schemas).
+Files: apps/budgets/ (models, migrations/0004_fund_kind.py, funds, forms, views, urls,
+goal_urls.py, rollover, tests/test_goals.py), apps/planning/plan.py, apps/ai/ (proposals,
+prompt_data, chat, forms, evals/, tests/test_goal_proposals.py, test_chat, test_proposals,
+test_eval), apps/core/navigation.py, config/urls.py, templates/budgets/, templates/planning/
+plan.html, templates/insights/dashboard.html, tests/leak/test_leaks.py,
+tests/test_cross_user_access.py, docs/
+Next: Scenario simulator (Milestone 5 task 6).

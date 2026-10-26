@@ -93,3 +93,27 @@ class FundAdjustForm(forms.Form):
         decimal_places=2,
     )
     date = forms.DateField(initial=timezone.localdate, widget=DATE)
+
+
+class GoalForm(FundForm):
+    """A savings goal: a fund that doesn't repeat."""
+
+    class Meta(FundForm.Meta):
+        fields = [
+            "name",
+            "target_amount",
+            "target_date",
+            "start_date",
+            "account",
+            "starting_amount",
+        ]
+        labels = {"target_date": "Target date"}
+        help_texts = {
+            **FundForm.Meta.help_texts,
+            "name": "For example “Emergency fund”, “Car down payment” or “$10k by August”.",
+            "account": (
+                "Optional. Saved so far follows this account's balance (in CAD), shared with any "
+                "funds and goals that link it too. Leave empty to keep your own tally with Add "
+                "and Take out."
+            ),
+        }

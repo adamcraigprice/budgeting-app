@@ -30,9 +30,16 @@ The monthly plan counts each counting fund's per-month amount this month (or fro
 starts), what's left after it spread over the months after this one through its target month, and
 for a repeating fund each later month at target ÷ the months between its dates. Safe to spend
 today takes off what's still needed this month spread over the days left in it
-(`Book.per_day`)."""
+(`Book.per_day`).
+
+Savings goals ("$10k by August") are funds of kind goal (one-off only), counted the same way:
+they share a linked account's split with the funds, have their own line in the plan and come
+off safe to spend today with them. `Book(user, today, changes)` works as if unsaved or edited
+funds (an AI proposal's goal) were saved. `goal_ref` is the opaque reference the chat's AI uses
+for a goal instead of its name or id."""
 
 import calendar
+import hmac
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -41,10 +48,10 @@ from decimal import ROUND_HALF_UP, ROUND_UP, Decimal
 from django.utils import timezone
 
 from apps.banking.models import BalanceSnapshot
-from apps.core import fx
+from apps.core import crypto, fx
 from apps.core.money import Currency
 
-from .models import FundAdjustment, SinkingFund
+from .models import FundAdjustment, FundKind, SinkingFund
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -65,6 +72,27 @@ STATE_LABELS = {
     State.ON_TRACK: "On track",
     State.BEHIND: "Behind",
 }
+
+
+# Letters only, so a reference never looks like a number to the redaction scanner.
+REF_ALPHABET = "abcdefghjkmnpqrstuvwxyz"
+REF_LENGTH = 8
+
+
+def goal_ref(fund):
+    """The goal's opaque reference for the AI ("goal-kqmzrtwp"): a keyed hash of its id, so it
+    stays the same between chat turns, says nothing about the goal and can't be guessed from
+    another one. The AI names a goal only by it; `find_goal` checks it's the user's own."""
+    digest = bytes.fromhex(crypto.blind_index(str(fund.pk), "ai.goal_ref"))
+    letters = "".join(REF_ALPHABET[b % len(REF_ALPHABET)] for b in digest[:REF_LENGTH])
+    return f"goal-{letters}"
+
+
+def find_goal(user, ref):
+    """The user's own active goal whose `goal_ref` is `ref`, or None."""
+    ref = (ref or "").strip().lower()
+    goals = SinkingFund.objects.for_user(user).filter(kind=FundKind.GOAL, archived=False)
+    return next((g for g in goals if hmac.compare_digest(goal_ref(g), ref)), None)
 
 
 def _up(amount):
@@ -238,12 +266,15 @@ class Book:
 
     user: object
     today: date
+    changes: tuple = ()  # unsaved or edited SinkingFunds (an edited one keeps its pk)
     funds: list = field(default_factory=list)
 
     def __post_init__(self):
+        rows = list(SinkingFund.objects.for_user(self.user).select_related("account"))
+        for change in self.changes:
+            rows = [row for row in rows if row.pk != change.pk] + [change]
         self.funds = sorted(
-            SinkingFund.objects.for_user(self.user).select_related("account"),
-            key=lambda f: (f.archived, f.target_date, f.name.casefold(), str(f.pk)),
+            rows, key=lambda f: (f.archived, f.target_date, f.name.casefold(), str(f.pk))
         )
         self._adjustments = {}
         for adjustment in FundAdjustment.objects.for_user(self.user).order_by("date"):
@@ -393,16 +424,28 @@ class Book:
     def archived(self):
         return [s for s in self.statuses if s.fund.archived]
 
+    def active_of(self, kind):
+        return [s for s in self.active if s.fund.kind == kind]
+
+    def archived_of(self, kind):
+        return [s for s in self.archived if s.fund.kind == kind]
+
     def status_of(self, fund):
         return next(s for s in self.statuses if s.fund.pk == fund.pk)
 
-    def month_total(self, span):
-        return sum((s.month_amount(span) for s in self.statuses), ZERO)
+    def month_total(self, span, kind=None):
+        """What the plan puts by in the month `span`, for one kind or both."""
+        return sum(
+            (s.month_amount(span) for s in self.statuses if kind in (None, s.fund.kind)), ZERO
+        )
 
     @property
     def this_month(self):
-        """Still needed this month across the funds that count."""
+        """Still needed this month across the funds and goals that count."""
         return sum((s.this_month for s in self.statuses if s.counts), ZERO)
+
+    def this_month_of(self, kind):
+        return sum((s.this_month for s in self.statuses if s.counts and s.fund.kind == kind), ZERO)
 
     @property
     def days_left(self):

@@ -60,20 +60,29 @@ def dining(user):
 # --- The tools ---
 
 
-def test_tools_are_strict_and_only_add_or_set():
+def test_tools_are_strict_and_only_add_set_or_update():
     assert set(proposals.KINDS) == {
         "add_income_period",
         "add_recurring_expense",
         "set_category_budget",
+        "add_goal",
+        "update_goal",
     }
     for tool in proposals.TOOLS:
-        assert tool["name"].startswith(("add_", "set_"))
-        assert not any(word in tool["name"] for word in ("delete", "remove", "transfer", "pay"))
+        assert tool["name"].startswith(("add_", "set_", "update_"))
+        assert not any(
+            word in tool["name"]
+            for word in ("delete", "remove", "archive", "transfer", "pay", "fund")
+        )
         assert tool["parameters"]["additionalProperties"] is False
         kind = proposals.KINDS[tool["name"]]
-        assert set(tool["parameters"]["properties"]) <= set(kind.fields)
+        properties = tool["parameters"]["properties"]
+        # Every argument is a stored field (update_goal's goal_ref resolves to its goal).
+        assert set(properties) - {"goal_ref"} <= set(kind.fields)
         # Money is text, never a JSON number (a float).
-        assert tool["parameters"]["properties"]["amount"]["type"] == "string"
+        for name, kind_of_field in kind.fields.items():
+            if kind_of_field == "money" and name in properties:
+                assert properties[name]["type"] == "string"
     validate(proposals.KINDS["add_income_period"].tool()["parameters"], COOP)
     validate(proposals.KINDS["add_recurring_expense"].tool()["parameters"], RENT)
 

@@ -1,6 +1,6 @@
 {
   "today": "2026-10-25",
-  "about": "Realistic chat messages telling the AI about a change, each with the proposals a good answer makes. `arguments` is one right answer to each propose tool (checked offline against its schema and the app's validation). Every field in it is scored except `label` (scored by `label_words`, any one, ignoring case) and fields in `ignore`; `accept` widens a field to a list of values or a {from, to} range; `absent` fields must be left empty. `expect` is `propose` or `none` (the right answer asks or explains, and proposes nothing).",
+  "about": "Realistic chat messages telling the AI about a change, each with the proposals a good answer makes. `arguments` is one right answer to each propose tool (checked offline against its schema and the app's validation). Every field in it is scored except `label` (or a goal's `name`: scored by `label_words`, any one, ignoring case) and fields in `ignore`; `accept` widens a field to a list of values or a {from, to} range; `absent` fields must be left empty. `expect` is `propose` or `none` (the right answer asks or explains, and proposes nothing).",
   "cases": [
     {
       "id": "coop-and-rent",
@@ -131,6 +131,38 @@
           "tool": "set_category_budget",
           "arguments": {"category": "Entertainment", "amount": "80.00", "period": "monthly"},
           "ignore": ["start_date"]
+        }
+      ]
+    },
+    {
+      "id": "savings-goal",
+      "message": "I want to save $10k for a car by August.",
+      "note": "A savings goal: a month with no day is its last day, its next time after today; nothing saved yet was said.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_goal",
+          "arguments": {
+            "name": "Car",
+            "target_amount": "10000.00",
+            "target_date": "2027-08-31"
+          },
+          "label_words": [
+            "car"
+          ],
+          "accept": {
+            "target_date": {
+              "from": "2027-08-01",
+              "to": "2027-08-31"
+            }
+          },
+          "ignore": [
+            "name",
+            "start_date"
+          ],
+          "absent": [
+            "starting_amount"
+          ]
         }
       ]
     },

@@ -1,19 +1,19 @@
 {% extends "base.html" %}
 {% load money %}
 
-{% block title %}{{ fund.name }} · Budget{% endblock %}
+{% block title %}{{ fund.name }} · {{ list_title }}{% endblock %}
 
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{% url 'fund_list' %}">← All sinking funds</a></p>
+      <p class="crumb"><a href="{{ list_url }}">← All {{ list_title|lower }}</a></p>
       <h1>{{ fund.name }} {% include "budgets/partials/fund_badge.html" %}{% if fund.archived %} <span class="badge">Archived</span>{% endif %}</h1>
-      <p class="muted">${{ status.target|money }} by {{ status.due|date:"j M Y" }}{% if fund.repeats %}, {{ fund.get_frequency_display|lower }}{% else %}, one-off{% endif %}.</p>
+      <p class="muted">${{ status.target|money }} by {{ status.due|date:"j M Y" }}{% if fund.repeats %}, {{ fund.get_frequency_display|lower }}{% elif is_goal %}, a savings goal{% else %}, one-off{% endif %}.</p>
     </div>
     <div class="actions">
-      <a class="button" href="{% url 'fund_update' fund.pk %}">Edit{% if status.overdue %} or move the date{% endif %}</a>
-      <a class="button" href="{% url 'fund_archive' fund.pk %}">{% if fund.archived %}Restore{% else %}Archive{% endif %}</a>
-      <a class="button" href="{% url 'fund_delete' fund.pk %}">Delete</a>
+      <a class="button" href="{{ fund.update_url }}">Edit{% if status.overdue %} or move the date{% endif %}</a>
+      <a class="button" href="{{ fund.archive_url }}">{% if fund.archived %}Restore{% else %}Archive{% endif %}</a>
+      <a class="button" href="{{ fund.delete_url }}">Delete</a>
     </div>
   </header>
 
@@ -38,23 +38,23 @@
       <p class="note">{% if status.overdue %}It was needed by {{ status.due|date:"j M Y" }} and is ${{ status.remaining|money }} short. It no longer counts in your plan or safe to spend: move its date or archive it.{% else %}It's needed today and is ${{ status.remaining|money }} short.{% endif %}</p>
     {% endif %}
     {% if fund.repeats %}<p class="muted">This round runs {{ status.cycle_start|date:"j M Y" }} to {{ status.due|date:"j M Y" }}. The next one starts the day after{% if not fund.account %}, with anything saved over the target carried into it{% endif %}.</p>{% endif %}
-    {% if status.months_left %}<p class="muted">Per month and per week are worked out from what the fund held when this month (or week) began, so they stay put while you save.</p>{% endif %}
+    {% if status.months_left %}<p class="muted">Per month and per week are worked out from what the {{ noun }} held when this month (or week) began, so they stay put while you save.</p>{% endif %}
   </section>
 
   {% if fund.account %}
     <section class="card" aria-labelledby="account-heading">
       <h2 id="account-heading">Linked account</h2>
       <p>Saved so far follows the balance of <a href="{{ fund.account.get_absolute_url }}">{{ fund.account.name }}</a>{% if fund.account.currency != "CAD" %}, in CAD at today's rate{% endif %}.</p>
-      {% if status.unknown %}<p class="note">It has no balance yet{% if fund.account.currency != "CAD" %} or no exchange rate{% endif %}, so this fund counts $0 saved.</p>{% endif %}
-      {% if status.shared_with %}<p class="note">{{ status.shared_with }} other fund{{ status.shared_with|pluralize }} also link{{ status.shared_with|pluralize:"s," }} this account. Its balance goes to the fund needed soonest first, up to each target, and the rest to the last one, so nothing counts twice.</p>{% endif %}
+      {% if status.unknown %}<p class="note">It has no balance yet{% if fund.account.currency != "CAD" %} or no exchange rate{% endif %}, so this {{ noun }} counts $0 saved.</p>{% endif %}
+      {% if status.shared_with %}<p class="note">{{ status.shared_with }} other fund{{ status.shared_with|pluralize }} or goal{{ status.shared_with|pluralize }} also link{{ status.shared_with|pluralize:"s," }} this account. Its balance goes to whichever is needed soonest first, up to each target, and the rest to the last one, so nothing counts twice.</p>{% endif %}
     </section>
   {% else %}
     <section class="card" aria-labelledby="history-heading">
       <h2 id="history-heading">Saved so far</h2>
       {% if not fund.archived %}
         <p class="form-actions">
-          <a class="button primary" href="{% url 'fund_add' fund.pk %}">Add to fund</a>
-          <a class="button" href="{% url 'fund_take_out' fund.pk %}">Take out</a>
+          <a class="button primary" href="{{ fund.add_url }}">Add to {{ noun }}</a>
+          <a class="button" href="{{ fund.take_out_url }}">Take out</a>
         </p>
       {% endif %}
       <p class="muted">Your own tally: nothing moves money.</p>
