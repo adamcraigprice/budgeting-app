@@ -12,8 +12,9 @@ recurring expenses and budgets) were saved, and `compare` sets that against the 
 the effect of an AI proposal bundle on projected monthly savings.
 
 Each active sinking fund's monthly contribution (`budgets.funds`) is its own line, from this month
-on, and comes off what's left over. Earlier months show none: a fund's contribution is worked
-out from today."""
+on, and comes off what's left over; savings goals (funds of kind goal) are a "Goals" line of
+their own the same way. Earlier months show none: a fund's contribution is worked out from
+today. `changes` may hold unsaved or edited goals and funds too (an AI goal proposal)."""
 
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
@@ -21,7 +22,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from django.utils import timezone
 
 from apps.budgets.funds import Book
-from apps.budgets.models import Budget
+from apps.budgets.models import Budget, FundKind, SinkingFund
 from apps.budgets.periods import Period, Span, convert
 
 from .models import Basis, IncomePeriod, RecurringExpense
@@ -60,6 +61,7 @@ class MonthPlan:
     expenses: list = field(default_factory=list)
     budgets: list = field(default_factory=list)
     funds: list = field(default_factory=list)
+    goals: list = field(default_factory=list)
 
     @property
     def net_income(self):
@@ -95,8 +97,12 @@ class MonthPlan:
         return sum((line.amount for line in self.funds), ZERO)
 
     @property
+    def total_goals(self):
+        return sum((line.amount for line in self.goals), ZERO)
+
+    @property
     def left_over(self):
-        return self.total_income - self.total_spending - self.total_funds
+        return self.total_income - self.total_spending - self.total_funds - self.total_goals
 
 
 @dataclass
@@ -129,7 +135,8 @@ class Planner:
             key=lambda b: b.category.name.casefold(),
         )
         self.net_pay = NetPay(user, self.incomes)
-        self.funds = Book(user, today or timezone.localdate())
+        funds = tuple(change for change in changes if isinstance(change, SinkingFund))
+        self.funds = Book(user, today or timezone.localdate(), funds)
 
     def month(self, day):
         span = Span.containing(Period.MONTHLY, day)
@@ -160,7 +167,8 @@ class Planner:
         for status in self.funds.statuses:
             amount = status.month_amount(span)
             if amount:
-                plan.funds.append(FundLine(status, amount))
+                lines = plan.goals if status.fund.kind == FundKind.GOAL else plan.funds
+                lines.append(FundLine(status, amount))
         return plan
 
     def cash_flow(self, first_day, months=12):
@@ -229,9 +237,9 @@ def _first_day(change):
 
 
 def compare(user, changes, today, months=12):
-    """The plan now and with `changes` (unsaved IncomePeriod, RecurringExpense and Budget
-    objects; an edited one keeps its pk) over `months` months: from this month, or from the
-    month the earliest change starts when that's past the window."""
+    """The plan now and with `changes` (unsaved IncomePeriod, RecurringExpense, Budget and
+    SinkingFund objects; an edited one keeps its pk) over `months` months: from this month, or
+    from the month the earliest change starts when that's past the window."""
     first = Span.containing(Period.MONTHLY, today)
     starts = [day for day in map(_first_day, changes) if day is not None]
     last = first
