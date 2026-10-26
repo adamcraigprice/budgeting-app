@@ -1,5 +1,5 @@
-"""Writes to income periods, recurring expenses, tuition years and terms. Every function takes
-an Actor and audits through core."""
+"""Writes to income periods, recurring expenses, tuition years, terms and contribution room.
+Every function takes an Actor and audits through core."""
 
 from django.db import transaction
 
@@ -8,6 +8,7 @@ from apps.transactions.models import Category, CategoryKind
 
 from .models import (
     Basis,
+    ContributionRoom,
     ExpenseSource,
     IncomeKind,
     IncomePeriod,
@@ -89,6 +90,18 @@ def update_tuition(actor, row, **fields):
 
 
 def delete_tuition(actor, row):
+    services.delete(actor, row)
+
+
+def create_room(actor, **fields):
+    return services.create(actor, ContributionRoom, **fields)
+
+
+def update_room(actor, row, **fields):
+    return services.update(actor, row, **fields)
+
+
+def delete_room(actor, row):
     services.delete(actor, row)
 
 

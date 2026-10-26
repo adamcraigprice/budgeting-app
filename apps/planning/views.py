@@ -22,7 +22,9 @@ from apps.core.views import OwnedObjectMixin
 from apps.users.services import term_mode_on
 
 from . import services
+from .contributions import Book as RoomBook
 from .forms import (
+    ContributionRoomForm,
     IncomePeriodForm,
     NetPayTryForm,
     RecurringExpenseForm,
@@ -30,7 +32,16 @@ from .forms import (
     TermTemplateForm,
     TuitionYearForm,
 )
-from .models import IncomePeriod, RecurringDismissal, RecurringExpense, Term, TermKind, TuitionYear
+from .models import (
+    ContributionRoom,
+    IncomePeriod,
+    RecurringDismissal,
+    RecurringExpense,
+    RoomKind,
+    Term,
+    TermKind,
+    TuitionYear,
+)
 from .netpay import NetPay, estimate
 from .plan import Planner
 from .recurring import audit
@@ -298,6 +309,23 @@ class Runway(TemplateView):
         return context
 
 
+class ContributionRoomPage(TemplateView):
+    """TFSA, FHSA and RRSP room for request.user: this year's room, contributions, what's left
+    and any warning per account type, then every year's figures (entered or estimated)."""
+
+    template_name = "planning/contributions.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        book = RoomBook(self.request.user, timezone.localdate())
+        context.update(
+            book=book,
+            sections=book.shown,
+            others=[k for k in book.kinds.values() if not k.shown],
+        )
+        return context
+
+
 class ItemFormMixin:
     """Create and edit views for one planning model; subclasses set `noun` and the services."""
 
@@ -429,6 +457,42 @@ class TuitionUpdate(TuitionViews, UpdateMixin, UpdateView):
 
 class TuitionDelete(TuitionViews, DeleteMixin, DeleteView):
     template_name = "planning/tuition_confirm_delete.html"
+
+
+class RoomViews:
+    model = ContributionRoom
+    form_class = ContributionRoomForm
+    noun = "contribution room"
+    success_url_name = "contribution_room"
+    create_item = staticmethod(services.create_room)
+    update_item = staticmethod(services.update_room)
+    delete_item = staticmethod(services.delete_room)
+
+
+class RoomCreate(RoomViews, CreateMixin, FormView):
+    """`?kind=tfsa|fhsa|rrsp&year=YYYY` fill in the form (this year by default)."""
+
+    template_name = "planning/room_form.html"
+
+    def get_initial(self):
+        initial = {"year": timezone.localdate().year}
+        if self.request.GET.get("kind") in RoomKind.values:
+            initial["kind"] = self.request.GET["kind"]
+        try:
+            year = int(self.request.GET.get("year", ""))
+        except ValueError:
+            year = None
+        if year and 2009 <= year <= 2100:
+            initial["year"] = year
+        return initial
+
+
+class RoomUpdate(RoomViews, UpdateMixin, UpdateView):
+    template_name = "planning/room_form.html"
+
+
+class RoomDelete(RoomViews, DeleteMixin, DeleteView):
+    template_name = "planning/room_confirm_delete.html"
 
 
 class TermViews:

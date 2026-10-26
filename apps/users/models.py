@@ -1,10 +1,13 @@
 import uuid
+from decimal import Decimal
 
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
 from apps.core.models import OwnedModel
+from apps.core.money import money_field
 
 from .managers import UserManager
 
@@ -66,6 +69,17 @@ class UserSettings(OwnedModel):
     # Co-op and school terms on the Terms page, term links on income and expenses, and the
     # chat's term tool.
     term_mode = models.BooleanField(default=False)
+    # Contribution room (planning/contributions.py): FHSA room starts the year the first FHSA
+    # opens, and what went in before the app's own records counts toward the lifetime limit.
+    fhsa_opened_year = models.PositiveSmallIntegerField(
+        "year your first FHSA opened",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(2023), MaxValueValidator(2100)],
+    )
+    fhsa_contributed_before = money_field(
+        null=True, blank=True, validators=[MinValueValidator(Decimal("0"))]
+    )
 
     class Meta:
         verbose_name = "settings"

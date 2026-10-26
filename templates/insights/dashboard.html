@@ -25,6 +25,16 @@
     </section>
   {% endif %}
 
+  {% if room_warnings %}
+    <section class="card" aria-labelledby="room-heading">
+      <h2 id="room-heading">Contribution room</h2>
+      {% for section, warning in room_warnings %}
+        {% include "planning/partials/room_warning.html" with label=section.label %}
+      {% endfor %}
+      <p><a href="{% url 'contribution_room' %}">See contribution room</a></p>
+    </section>
+  {% endif %}
+
   {% if subscriptions.subscriptions or subscriptions.detected_subscriptions %}
     <section class="card" aria-labelledby="subscriptions-heading">
       <h2 id="subscriptions-heading">Subscriptions</h2>

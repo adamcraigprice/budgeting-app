@@ -17,6 +17,7 @@ from apps.budgets import tighten
 from apps.budgets.periods import CENT, Period, Span
 from apps.imports.cleaning import p2p_processor
 from apps.insights import charts
+from apps.planning import contributions as planning_contributions
 from apps.planning import recurring as planning_recurring
 from apps.planning import runway as planning_runway
 from apps.planning import terms as planning_terms
@@ -26,6 +27,7 @@ __all__ = [
     "account",
     "accounts_overview",
     "budgets",
+    "contribution_room",
     "financial_profile",
     "holdings",
     "income_expenses",
@@ -458,6 +460,64 @@ def subscriptions(user, day):
             "yearly / 12); the plan counts real payment dates. Detected charges aren't in the "
             "plan until the user confirms them on the Recurring & subscriptions page. merchant "
             "is null when no charge matches. Price changes are in the charge's own currency."
+        ),
+    }
+
+
+ROOM_BASIS = {
+    planning_contributions.ENTERED: "entered from CRA by the user",
+    planning_contributions.ESTIMATE: "the app's estimate",
+    planning_contributions.MINIMUM: "at least this: last year's unused room (no CRA figure yet)",
+    None: "not known: no CRA figure entered",
+}
+
+
+def _room(section, year):
+    data = {
+        "account_type": section.label,
+        "year": year.year,
+        "left_cad": None if year.left is None else _money(year.left),
+        "room_cad": None if year.room is None else _money(year.room),
+        "room_is": ROOM_BASIS[year.basis],
+        "contributed_cad": _money(year.contributed),
+        "warning": year.warning.text if year.warning else None,
+    }
+    if section.kind == planning_contributions.RoomKind.TFSA:
+        data["withdrawn_cad"] = _money(year.withdrawn)
+    if section.kind == planning_contributions.RoomKind.RRSP:
+        first, last = year.period
+        data["counts_contributions_from"] = first.isoformat()
+        data["counts_contributions_to"] = last.isoformat()
+    if section.kind == planning_contributions.RoomKind.FHSA:
+        data["lifetime_contributed_cad"] = _money(section.lifetime_contributed)
+        data["lifetime_limit_left_cad"] = _money(section.lifetime_left)
+    if year.unconverted:
+        data["usd_rows_without_rate_left_out"] = year.unconverted
+    return data
+
+
+def contribution_room(user, day, year=None):
+    """TFSA, FHSA and RRSP room (planning.contributions) for `year` (this year by default; an
+    RRSP's year runs from its 61st day): per account type in use, what's left first, then the
+    room and whether CRA's figure or an estimate, contributed, withdrawals and any warning.
+    Totals only: never an account's name or number, or the user's note."""
+    book = planning_contributions.Book(user, day)
+    if not book.shown:
+        return {"error": "No TFSA, FHSA or RRSP accounts and no contribution room entered yet."}
+    rows = []
+    for section in book.shown:
+        wanted = section.current.year if year is None else year
+        found = next((y for y in section.years if y.year == wanted), None)
+        rows.append(_room(section, found or planning_contributions.YearRoom(section.kind, wanted)))
+    return {
+        "room": rows,
+        "note": (
+            "Room is per person: all accounts of a type share it. Contributed counts money put "
+            "in (USD at the Bank of Canada rate that day), not interest, dividends or moves "
+            "between the user's own accounts of the same type. TFSA withdrawals add room the "
+            "next January 1; FHSA and RRSP withdrawals don't. CRA charges 1% a month on a TFSA "
+            "or FHSA excess and on an RRSP excess above $2,000. CRA's own figure is the one "
+            "that counts."
         ),
     }
 

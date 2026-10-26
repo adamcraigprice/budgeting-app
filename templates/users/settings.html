@@ -24,4 +24,10 @@
       {% endif %}
     </form>
   </section>
+
+  <section class="card" aria-labelledby="fhsa">
+    <h2 id="fhsa">FHSA</h2>
+    <p>{% if settings.fhsa_opened_year %}Your first FHSA opened in {{ settings.fhsa_opened_year }}.{% else %}Tell the app the year your first FHSA opened to estimate your FHSA room.{% endif %}</p>
+    <p class="form-actions"><a class="button" href="{% url 'fhsa_settings' %}">FHSA details</a> <a href="{% url 'contribution_room' %}">Contribution room</a></p>
+  </section>
 {% endblock %}

@@ -9,6 +9,7 @@ from apps.imports.cleaning import PERSON_TRANSFER_MERCHANTS, UNKNOWN_MERCHANT, c
 
 from . import labels
 from .models import (
+    REGISTERED_TYPES,
     Category,
     CategoryKind,
     CategorySource,
@@ -16,13 +17,18 @@ from .models import (
     MerchantAlias,
     MerchantLabel,
     MerchantRule,
+    RegisteredFlow,
     RuleSource,
     Transaction,
     TransactionKind,
     TransactionSource,
+    auto_registered_flow,
     merchant_key,
     transfer_candidates,
 )
+
+# The registered-flow picker's "work it out" choice (set_registered_flow).
+AUTO_FLOW = "auto"
 
 # Copied to every new user (apps/transactions/signals.py). Users rename, archive or delete them.
 DEFAULT_CATEGORIES = [
@@ -431,6 +437,49 @@ def update_transaction(actor, transaction, **fields):
         _unlink(actor, stored)
         fields["transfer_pair"] = None
     return services.update(actor, transaction, **fields)
+
+
+@db_transaction.atomic
+def set_registered_flow(actor, transaction, flow):
+    """The user says how a TFSA, FHSA or RRSP row counts toward contribution room
+    (contribution, withdrawal or neither); `AUTO_FLOW` hands it back to the automatic rule.
+    Any row (manual, imported or synced) can take it."""
+    stored = Transaction.objects.select_related("account").get(pk=transaction.pk)
+    services.check_can_write(actor, stored.user)
+    if not stored.is_registered:
+        raise ValidationError("Only TFSA, FHSA and RRSP transactions count toward room.")
+    if flow == AUTO_FLOW:
+        return services.update(
+            actor,
+            transaction,
+            registered_flow_set_by_user=False,
+            registered_flow=auto_registered_flow(stored),
+        )
+    if flow not in RegisteredFlow.values:
+        raise ValidationError("Pick contribution, withdrawal or neither.")
+    return services.update(
+        actor, transaction, registered_flow=flow, registered_flow_set_by_user=True
+    )
+
+
+def refresh_registered_flows(user):
+    """Works the automatic flow out again for the user's rows that don't have one they picked,
+    after something the rule reads changed outside a transaction's own save (an account's
+    type); a row no longer in a registered account loses the user's pick too. A derived field
+    like `merchant_key`, so it isn't audited. Returns how many rows changed."""
+    rows = Transaction.objects.filter(user=user).select_related("account", "category")
+    changed = 0
+    for row in rows.iterator():
+        registered = row.account.type in REGISTERED_TYPES
+        if registered and row.registered_flow_set_by_user:
+            continue
+        flow = auto_registered_flow(row)
+        if flow != row.registered_flow or (row.registered_flow_set_by_user and not registered):
+            Transaction.objects.filter(pk=row.pk).update(
+                registered_flow=flow, registered_flow_set_by_user=False
+            )
+            changed += 1
+    return changed
 
 
 @db_transaction.atomic

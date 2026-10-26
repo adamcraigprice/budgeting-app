@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 from apps.banking import networth
 from apps.budgets import rollover
 from apps.plaid_sync.models import PlaidItem
-from apps.planning import recurring
+from apps.planning import contributions, recurring
 
 from . import charts
 from .serializers import (
@@ -67,6 +67,7 @@ class Dashboard(TemplateView):
             has_plaid_items=PlaidItem.objects.for_user(user).exists(),
             today=rollover.today_for(user),
             subscriptions=recurring.audit(user, timezone.localdate()),
+            room_warnings=contributions.Book(user, timezone.localdate()).warnings,
         )
         return context
 

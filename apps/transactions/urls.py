@@ -37,6 +37,11 @@ urlpatterns = [
         name="transaction_transfer",
     ),
     path(
+        "transactions/<uuid:pk>/room/",
+        views.TransactionRegisteredFlow.as_view(),
+        name="transaction_registered_flow",
+    ),
+    path(
         "transactions/<uuid:pk>/label/",
         views.TransactionLabel.as_view(),
         name="transaction_label",

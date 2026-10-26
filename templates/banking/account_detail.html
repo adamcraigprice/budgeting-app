@@ -28,6 +28,22 @@
     {% if account.notes %}<dt>Notes</dt><dd>{{ account.notes|linebreaksbr }}</dd>{% endif %}
   </dl>
 
+  {% if room %}
+    {% with year=room.current %}
+      <section class="card" aria-labelledby="room-heading">
+        <h2 id="room-heading">{{ room.label }} room in {{ year.year }}</h2>
+        {% include "planning/partials/room_warning.html" with warning=year.warning label=room.label %}
+        <p>
+          {% if year.room is None %}${{ year.contributed|money }} contributed so far. Room not known yet.
+          {% elif year.over %}${{ year.contributed|money }} contributed of {{ year.room|signed_money }}{% if year.basis == "minimum" %} (at least){% elif year.basis == "estimate" %} (estimate){% endif %}: over by ${{ year.over|money }}.
+          {% else %}${{ year.contributed|money }} contributed of {{ year.room|signed_money }}{% if year.basis == "minimum" %} (at least){% elif year.basis == "estimate" %} (estimate){% endif %}, ${{ year.left|money }} left.{% endif %}
+          Counts all your {{ room.label }}s together.
+        </p>
+        <p><a href="{% url 'contribution_room' %}">Contribution room</a></p>
+      </section>
+    {% endwith %}
+  {% endif %}
+
   <div class="grid">
     <section class="card">
       <h2>Update balance</h2>
@@ -96,7 +112,7 @@
     <section class="card">
       <h2>Investment activity</h2>
       {% if account.group == "registered" %}
-        <p>Contributions in {{ contribution_year }}:
+        <p>Contributions Plaid reported for this account in {{ contribution_year }}:
           {% for currency, total in contributions %}{% if not forloop.first %}, {% endif %}<strong>{{ total|money }} {{ currency }}</strong>{% empty %}<strong>none yet</strong>{% endfor %}.
         </p>
       {% endif %}

@@ -235,3 +235,65 @@ class TuitionYear(OwnedModel):
 
     def get_absolute_url(self):
         return reverse("tuition_update", kwargs={"pk": self.pk})
+
+
+class RoomKind(models.TextChoices):
+    """The registered accounts with contribution room. Values match `AccountType`."""
+
+    TFSA = "tfsa", "TFSA"
+    FHSA = "fhsa", "FHSA"
+    RRSP = "rrsp", "RRSP"
+
+
+ROOM_HELP = {
+    RoomKind.TFSA: (
+        "Your TFSA contribution room on January 1 of this year, from CRA My Account (it already"
+        " counts last year's withdrawals)."
+    ),
+    RoomKind.FHSA: (
+        "Your FHSA participation room for this year, from CRA My Account or your notice of"
+        " assessment."
+    ),
+    RoomKind.RRSP: (
+        "Your RRSP deduction limit for this year from your notice of assessment, less any unused"
+        " contributions shown there. It covers contributions from the 61st day of the year to the"
+        " 60th day of the next (about March 2 to March 1)."
+    ),
+}
+
+
+class ContributionRoom(OwnedModel):
+    """The room CRA gives for one registered account type in one year, entered by the user. It
+    always wins over the app's estimate (planning/contributions.py). Room is per person, so
+    every account of the type shares it. Negative room is an overcontribution CRA carried in."""
+
+    kind = models.CharField("account type", max_length=4, choices=RoomKind.choices)
+    year = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(2009), MaxValueValidator(2100)]
+    )
+    room = money_field(help_text="In CAD.")
+    note = EncryptedTextField(blank=True, validators=[no_account_numbers])
+
+    class Meta:
+        ordering = ["kind", "-year"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "kind", "year"],
+                name="one_room_per_kind_per_year",
+                violation_error_message="You already entered room for this account type and year.",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} room {self.year}"
+
+    @property
+    def label(self):
+        return str(self)
+
+    def clean(self):
+        if self.kind == RoomKind.FHSA and self.year is not None and self.year < 2023:
+            raise ValidationError({"year": "FHSAs started in 2023."})
+
+    def get_absolute_url(self):
+        return reverse("room_update", kwargs={"pk": self.pk})

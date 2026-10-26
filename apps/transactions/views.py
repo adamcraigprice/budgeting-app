@@ -3,6 +3,7 @@ import uuid
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db.models import Count, Sum
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -20,6 +21,7 @@ from .forms import (
     CategoryForm,
     LabelForm,
     RecategorizeForm,
+    RegisteredFlowForm,
     SyncedTransactionForm,
     TransactionFilterForm,
     TransactionForm,
@@ -329,6 +331,34 @@ class TransactionApplyCategory(OwnedObjectMixin, DetailView):
             f"Moved {count} transaction{'s' if count != 1 else ''} to {transaction.category}.",
         )
         return redirect(safe_next(request, transaction.get_absolute_url()))
+
+
+class TransactionRegisteredFlow(OwnedObjectMixin, SingleObjectMixin, FormView):
+    """GET shows how a TFSA, FHSA or RRSP row counts toward contribution room, POST changes
+    it (or hands it back to the automatic rule). Other accounts' rows are a 404."""
+
+    model = Transaction
+    form_class = RegisteredFlowForm
+    template_name = "transactions/transaction_registered_flow.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        if not self.object.is_registered:
+            raise Http404("Only TFSA, FHSA and RRSP transactions count toward room.")
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_queryset(self):
+        return super().get_queryset().select_related("account", "category")
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "transaction": self.object}
+
+    def form_valid(self, form):
+        services.set_registered_flow(
+            Actor.for_user(self.request.user), self.object, form.cleaned_data["flow"]
+        )
+        messages.success(self.request, "Saved how it counts toward contribution room.")
+        return redirect(self.object)
 
 
 class TransactionTransfer(OwnedObjectMixin, SingleObjectMixin, FormView):
