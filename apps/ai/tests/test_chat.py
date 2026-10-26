@@ -803,3 +803,76 @@ def test_subscriptions_tool(alice):
 def test_subscriptions_tool_with_nothing_found(alice):
     data, _ = chat.run_tool(alice, "get_subscriptions", {}, TODAY)
     assert "No subscriptions yet" in data["error"]
+
+
+def test_contribution_room_tool(alice):
+    """A TFSA over its entered room and an RRSP with only a minimum, sent as totals: never an
+    account's name or number, or the note on the entered room."""
+    from apps.banking.models import Account
+    from apps.planning.models import ContributionRoom
+    from apps.transactions.models import Transaction
+
+    tfsa = Account.objects.create(user=alice, name="Jordan's TFSA 4567", type="tfsa")
+    rrsp = Account.objects.create(user=alice, name="Jordan's RRSP", type="rrsp")
+    for where, day, amount in (
+        (tfsa, date(2026, 2, 1), "7200.00"),
+        (tfsa, date(2026, 5, 1), "-100.00"),
+        (rrsp, date(2025, 4, 1), "1000.00"),
+        (rrsp, date(2026, 4, 1), "500.00"),
+    ):
+        Transaction.objects.create(
+            user=alice,
+            account=where,
+            date=day,
+            amount=amount,
+            merchant_name="Deposit",
+            kind="income",
+        )
+    ContributionRoom.objects.create(
+        user=alice, kind="tfsa", year=2026, room="7000.00", note="Jordan's My Account"
+    )
+    ContributionRoom.objects.create(user=alice, kind="rrsp", year=2025, room="4000.00")
+    data, label = chat.run_tool(alice, "get_contribution_room", {}, TODAY)
+    assert label == "Contribution room"
+    assert list(data) == ["room", "note"]
+    tfsa_room, rrsp_room = data["room"]
+    assert list(tfsa_room)[:3] == ["account_type", "year", "left_cad"]
+    assert tfsa_room == {
+        "account_type": "TFSA",
+        "year": 2026,
+        "left_cad": "-200.00",
+        "room_cad": "7000.00",
+        "room_is": "entered from CRA by the user",
+        "contributed_cad": "7200.00",
+        "warning": (
+            "Over your TFSA room by $200.00. CRA charges 1% a month on the excess until you "
+            "withdraw it or new room covers it."
+        ),
+        "withdrawn_cad": "100.00",
+    }
+    assert rrsp_room == {
+        "account_type": "RRSP",
+        "year": 2026,
+        "left_cad": "2500.00",
+        "room_cad": "3000.00",
+        "room_is": "at least this: last year's unused room (no CRA figure yet)",
+        "contributed_cad": "500.00",
+        "warning": None,
+        "counts_contributions_from": "2026-03-02",
+        "counts_contributions_to": "2027-03-01",
+    }
+    last_year, _ = chat.run_tool(alice, "get_contribution_room", {"year": 2025}, TODAY)
+    assert [r["left_cad"] for r in last_year["room"]] == [None, "3000.00"]
+    sent = json.dumps([data, last_year])
+    for secret in ("Jordan", "4567", "My Account"):
+        assert secret not in sent
+    tool = chat.TOOLS[[t["name"] for t in chat.TOOLS].index("get_contribution_room")]
+    validate(tool["parameters"], {})
+    validate(tool["parameters"], {"year": 2025})
+    with pytest.raises(chat.ToolInputError):
+        chat.run_tool(alice, "get_contribution_room", {"year": 2040}, TODAY)
+
+
+def test_contribution_room_tool_with_nothing_set_up(alice):
+    data, _ = chat.run_tool(alice, "get_contribution_room", {}, TODAY)
+    assert "No TFSA, FHSA or RRSP accounts" in data["error"]

@@ -49,7 +49,11 @@ sinking funds (SinkingFund, FundAdjustment, `budgets/funds.py`, pages under /bud
 plan's Sinking funds line, the funds' share of safe to spend, the chat's `get_sinking_funds` tool),
 recurring detection and the subscription audit (RecurringDismissal, `planning/recurring.py`, the
 Recurring & subscriptions page at /planning/recurring/, the dashboard's Subscriptions card, the
-chat's `get_subscriptions` tool).
+chat's `get_subscriptions` tool), the contribution room tracker (ContributionRoom,
+`Transaction.registered_flow`, the FHSA settings, `planning/contributions.py` and
+`contribution_limits.py`, the Contribution room page at /planning/contributions/, the
+dashboard's Contribution room card, the account page's room note, the chat's
+`get_contribution_room` tool).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -87,7 +91,7 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
                    BlindIndexField), OwnedModel + AuditEvent, audit (Actor, diffs), services
                    (audited create/update/delete), OwnedObjectMixin, OwnedModelForm,
                    rotate_encryption_keys, money (Currency, money_field, currency_field),
-                   validators (no_account_numbers), the `money` template filter, TimeBudget
+                   validators (no_account_numbers), the `money` and `signed_money` template filters, TimeBudget
                    (timebudget), the cron job registry (cron) and the /cron/daily/ view,
                    navigation (the sidebar's groups, items behind a user flag such as
                    term_mode, theme cookie), the `layout` context
@@ -97,13 +101,15 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
 apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
                    MFA, axes username/IP), create_invite command, admin, UserSettings
                    (settings_for, term_mode_on, set_term_mode) and the Settings page at
-                   /settings/ (term mode on/off). Planned: data export and delete
+                   /settings/ (term mode on/off; FHSA details at /settings/fhsa/:
+                   set_fhsa_settings). Planned: data export and delete
 apps/banking/      built: Account, BalanceSnapshot, Security, HoldingSnapshot,
                    InvestmentTransaction, services (accounts, balances, save_security,
                    replace_holdings, save_investment_transaction), account pages at /banking/
                    (holdings and investment activity on investment accounts), merge
                    (a manual account into a Plaid account, `/banking/accounts/<pk>/merge/`),
-                   networth (summary, over_time, allocation in CAD). Planned: contribution room
+                   networth (summary, over_time, allocation in CAD); a registered account's
+                   page notes its type's pooled room (planning.contributions)
 apps/transactions/ built: Category (+ defaults copied to every new user by a post_save signal,
                    `seed_default_categories` for older users), Transaction, MerchantRule (learned
                    from recategorizing), manual transfers, rules.py (Categorizer: learned
@@ -167,7 +173,11 @@ apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule 
                    /planning/terms/, templates in services.create_term_from_template),
                    RecurringDismissal, recurring (detected recurring charges and the
                    subscription audit; the Recurring & subscriptions page at
-                   /planning/recurring/ with confirm, dismiss and restore).
+                   /planning/recurring/ with confirm, dismiss and restore),
+                   ContributionRoom, contribution_limits (CRA's yearly TFSA limits, FHSA
+                   and RRSP constants), contributions (Book: room per type and year,
+                   entered or estimated, contributed, left, warnings; the Contribution room
+                   pages at /planning/contributions/).
                    Planned: goals, scenarios
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
                    in Decimal), serializers, the dashboard at /, the net worth page at
@@ -246,7 +256,9 @@ out. Every amount carries a currency code (CAD or USD).
   with no audit trail; business days only).
 - **users**: `User` (built: custom, UUID primary key, unique email stored lowercase, no username;
   `apps/users/models.py`). `UserSettings` (built: an `OwnedModel`, one per user, created on the
-  first save; without a row the defaults apply. term_mode (default off) is built; timezone
+  first save; without a row the defaults apply. term_mode (default off), fhsa_opened_year
+  (2023-2100, optional) and fhsa_contributed_before (CAD, optional: FHSA contributions before
+  the app's records) are built; timezone
   America/Toronto, week start Monday, AI monthly token cap and last check-in and summary dates
   arrive with their tasks; the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
   SHA-256 `code_hash` unique, created_by, created_at, expires_at, used_by one-to-one, used_at).
@@ -272,8 +284,8 @@ out. Every amount carries a currency code (CAD or USD).
   buy|sell|cash|fee|transfer|cancel, Plaid's subtype, quantity, price, amount (cash effect,
   negative is cash out: a buy), fees, currency, description (enc, identifiers stripped),
   is_contribution: a cash contribution or deposit into a registered account; never counted in
-  budgets or charts). `ContributionRoom`
-  (user, tfsa|fhsa|rrsp, year, starting room from CRA, entered by the user).
+  budgets or charts; `planning.contributions` counts it, and cash rows of subtype withdrawal, toward
+  contribution room).
 - **transactions**: `Category` (built: name unique per user ignoring case, kind
   expense|income|transfer, optional parent one level deep with the same kind, color from a fixed
   10-name palette, archived; 22 defaults copied to every new user, audited as system).
@@ -289,10 +301,13 @@ out. Every amount carries a currency code (CAD or USD).
   `import_batch` (built: FK, cascade, so undo and batch deletion remove imported rows),
   `plaid_transaction_id` (built: Plaid's ID for a synced row, unique per account when set; a
   pending row takes its posted ID) and `pending` (built: the bank hasn't posted it yet; pending
-  rows count in budgets and charts). An imported row merged with its Plaid duplicate becomes
+  rows count in budgets and charts), `registered_flow` (built: contribution|withdrawal|none, not
+  editable in forms: set on every save by `auto_registered_flow` (in a TFSA, FHSA or RRSP money
+  in is a contribution and out a withdrawal, except income-category rows and transfers linked
+  to an account of the same type; every other account's rows are none) unless
+  `registered_flow_set_by_user`). An imported row merged with its Plaid duplicate becomes
   source plaid with no `import_batch`. Contributions from Plaid investment accounts are
-  `InvestmentTransaction.is_contribution`; one for imported or manual rows arrives with the
-  contribution room task.
+  `InvestmentTransaction.is_contribution`; every other row's is its `registered_flow`.
   `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
   learned rules and accepted AI suggestions (source ai, never over a learned one) are stored:
   built-in keyword rules live in code, `transactions/rules.py`). `MerchantAlias` (built: an
@@ -360,6 +375,9 @@ out. Every amount carries a currency code (CAD or USD).
   `RecurringExpense` (built: label (enc), amount per payment in CAD, frequency, start/end dates,
   optional expense category (set null when deleted), merchant (enc, optional), is_subscription,
   source detected (confirmed from a detected candidate)|user|ai, term like IncomePeriod's).
+  `ContributionRoom` (built: kind tfsa|fhsa|rrsp, year 2009-2100 (FHSA from 2023), room in CAD
+  (may be negative: a carried excess), note (enc, optional); one per user, kind and year; CRA's
+  figure, which always wins over the estimate).
   `RecurringDismissal` (built: merchant_key (the casefolded cleaned merchant, plaintext like
   `Transaction.merchant_key`), merchant_name (as shown), unique per user: a detected recurring
   charge the user dismissed, not offered again until restored). Detected candidates are
@@ -583,6 +601,36 @@ Planned patterns get an example file path once they're built.
   name), `dismiss_detected` a `RecurringDismissal`, and `RecurringRestore`
   (`/planning/recurring/dismissed/<pk>/restore/`, GET confirm) deletes it. Tests:
   `apps/planning/tests/test_recurring.py`.
+- **Contribution room** (`apps/planning/contributions.py`, computed per page view; only
+  `ContributionRoom` and the FHSA settings are stored): `movements(user)` reads the TFSA, FHSA
+  and RRSP accounts' transactions with a `registered_flow` and Plaid's `InvestmentTransaction`s
+  (`is_contribution`; cash rows of subtype withdrawal with money out); an account with Plaid
+  investment activity counts its transactions only before its first such row, so nothing
+  counts twice. `Book(user, today)` pools each type's accounts (archived ones too), converts
+  USD at the date's rate (no rate: left out, counted in `unconverted`), and walks the years
+  from the earliest entry, movement or FHSA opening year to this one: `room_year` is the
+  calendar year, except an RRSP contribution in the first 60 days counts toward the year
+  before (`period(kind, year)`: day 61 to day 60 of the next). Per `YearRoom`: the entered
+  figure (basis entered), else TFSA last year's left + last year's withdrawals + this year's
+  limit (`contribution_limits.tfsa_limit`; a year past the table takes the latest,
+  `limit_assumed`); FHSA from `fhsa_opened_year`: 8,000 + min(8,000, last year's left) (the
+  first year 8,000), capped at 40,000 less contributions before it, with
+  `fhsa_contributed_before` counted in the year before the first tracked FHSA year (or the
+  opening year); RRSP last year's left as a minimum (basis minimum); else unknown. `warning_for`:
+  TFSA/FHSA any excess (over), RRSP over $2,000 past the limit (over) or up to $2,000 (notice),
+  a passed RRSP minimum (notice), under $500 left (near). `KindRoom.needs` says what to ask for
+  (room or the FHSA opening year), `Book.warnings` this year's warnings for the types shown (a
+  type with accounts, entries, movements or FHSA settings). Page `planning.views.
+  ContributionRoomPage` (`/planning/contributions/`, Planning in the sidebar): a card per type
+  with the warning (`planning/partials/room_warning.html`, also the dashboard's card, shown
+  only with a warning, and the registered account page's note), room, contributed, left and
+  every year; `RoomCreate` (`?kind=&year=`), `RoomUpdate`, `RoomDelete`; FHSA details at
+  `/settings/fhsa/` (`users.views.FhsaSettings`). A transaction's flow: its page shows it and
+  `/transactions/<pk>/room/` (`TransactionRegisteredFlow`, registered accounts only, else 404)
+  sets it through `transactions.services.set_registered_flow` (or `AUTO_FLOW` back to the
+  rule); `banking.services.update_account` runs `refresh_registered_flows` when a type changes.
+  Limits in `contribution_limits.py` (TFSA 2009-2026). Tests:
+  `apps/planning/tests/test_contributions.py`, `apps/transactions/tests/test_registered_flow.py`.
 - **Charts:** `apps/insights/charts.py` computes everything in Python and Decimal, counting
   spending as budgets do (net expense rows in CAD, USD converted, rows with no rate counted in
   `unconverted` for a note) and
@@ -665,7 +713,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   transactions count toward them and in charts at the transaction-date rate. USD balances (account
   list and history) and holdings totals show USD plus "≈ CAD" at their date's rate
   (`banking.views.add_cad`); totals are CAD. Registered contributions convert at the
-  contribution-date rate (contribution room task).
+  contribution-date rate (`planning.contributions`).
 - **CSP:** Django's built-in `ContentSecurityPolicyMiddleware` with `SECURE_CSP` in `base.py`, so
   dev and tests enforce it too: everything `'self'`, images also `data:` (allauth's TOTP QR code),
   `object-src`, `base-uri` and `frame-ancestors` `'none'`, no `unsafe-inline` or `unsafe-eval`.
@@ -688,7 +736,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   (signed out) and `<main id="main">` with a skip link. The sidebar's groups come from
   `core.navigation.NAV` (Overview: Dashboard, Net worth, Ask AI; Money: Accounts, Transactions,
   Import, Bank connections; Planning: Monthly plan, Runway, Terms (term mode), Recurring &
-  subscriptions, Budgets, Sinking funds, Categories, Labels), passed in by the
+  subscriptions, Budgets, Sinking funds, Contribution room, Categories, Labels), passed in by the
   `core.context_processors.layout` context processor; a new page slots in by adding an `Item` (with `section=` when its pages live under a wider prefix, as
   Accounts' do under `/banking/`). The current item gets `aria-current` ("page" on its own URL,
   "true" elsewhere in its section; only one item is current: where sections overlap, as Runway's
@@ -1122,8 +1170,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   updated_at over accounts, balances, holdings, transactions, categories and budgets changes),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
   `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
-  get_sinking_funds, get_subscriptions, get_holdings, find_transactions; strict schemas, none
-  writes; `get_subscriptions` sends `prompt_data.subscriptions`: the confirmed subscriptions'
+  get_sinking_funds, get_subscriptions, get_contribution_room, get_holdings, find_transactions;
+  strict schemas, none writes; `get_contribution_room` (optional `year`, 2009 to next year)
+  sends `prompt_data.contribution_room`: per type shown, left first, then room, its basis in
+  words, contributed, the warning's text, TFSA withdrawals, the RRSP period and FHSA lifetime
+  totals, never an account's name or the room's note; `get_subscriptions` sends `prompt_data.subscriptions`: the confirmed subscriptions'
   count and monthly and yearly totals first, then each one's merchant, category, amount,
   frequency, monthly equivalent, dates, price change and no-charge-lately flag, then the
   detected candidates; a merchant name comes only from a matching charge as `transaction`

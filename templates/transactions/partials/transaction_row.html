@@ -4,6 +4,7 @@
     <a href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a>
     {% if transaction.kind == "transfer" %}<small>(transfer{% if transaction.transfer_pair_id %}, linked{% endif %})</small>{% endif %}
     {% if transaction.pending %}<span class="badge">Pending</span>{% endif %}
+    {% if transaction.registered_flow != "none" %}<span class="badge">{{ transaction.get_registered_flow_display }}</span>{% endif %}
   </td>
   <td>{{ transaction.account }}</td>
   <td class="num{% if transaction.amount > 0 %} positive{% endif %}">{{ transaction.amount|money }} {{ transaction.currency }}</td>

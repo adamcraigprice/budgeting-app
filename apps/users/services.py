@@ -68,3 +68,15 @@ def set_term_mode(actor, on, *, user=None):
     if current is None:
         return core_services.create(actor, UserSettings, user=owner, term_mode=on)
     return core_services.update(actor, current, term_mode=on)
+
+
+def set_fhsa_settings(actor, *, opened_year, contributed_before, user=None):
+    """The year the user's first FHSA opened and what went in before the app's records began,
+    for the FHSA room estimate (planning/contributions.py). Either can be empty."""
+    owner = user or actor.user
+    core_services.check_can_write(actor, owner)
+    fields = {"fhsa_opened_year": opened_year, "fhsa_contributed_before": contributed_before}
+    current = UserSettings.objects.filter(user=owner).first()
+    if current is None:
+        return core_services.create(actor, UserSettings, user=owner, **fields)
+    return core_services.update(actor, current, **fields)

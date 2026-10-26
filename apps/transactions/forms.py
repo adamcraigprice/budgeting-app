@@ -6,7 +6,15 @@ from apps.banking.models import Account
 from apps.core.forms import OwnedModelForm
 from apps.core.validators import no_account_numbers
 
-from .models import LABEL_HELP, Category, Transaction, TransactionKind
+from .models import (
+    LABEL_HELP,
+    Category,
+    RegisteredFlow,
+    Transaction,
+    TransactionKind,
+    auto_registered_flow,
+)
+from .services import AUTO_FLOW
 
 
 def category_choices(user, current=None):
@@ -118,6 +126,26 @@ class RecategorizeForm(forms.Form):
         field = self.fields["category"]
         field.queryset = category_choices(transaction.user, transaction.category)
         field.initial = transaction.category_id
+
+
+class RegisteredFlowForm(forms.Form):
+    """How a TFSA, FHSA or RRSP row counts toward contribution room, or the automatic rule."""
+
+    flow = forms.ChoiceField(widget=forms.RadioSelect, label="Counts toward room as")
+
+    def __init__(self, *args, transaction, **kwargs):
+        super().__init__(*args, **kwargs)
+        auto = RegisteredFlow(auto_registered_flow(transaction)).label
+        field = self.fields["flow"]
+        field.choices = [
+            (AUTO_FLOW, f"Work it out automatically (now: {auto.lower()})"),
+            (RegisteredFlow.CONTRIBUTION, "A contribution (uses room)"),
+            (RegisteredFlow.WITHDRAWAL, "A withdrawal"),
+            (RegisteredFlow.NONE, "Neither (interest, a dividend, a move between my own accounts)"),
+        ]
+        field.initial = (
+            transaction.registered_flow if transaction.registered_flow_set_by_user else AUTO_FLOW
+        )
 
 
 class TransferForm(forms.Form):

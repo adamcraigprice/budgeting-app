@@ -35,6 +35,10 @@
       · <a href="{% url 'transaction_recategorize' transaction.pk %}">Change</a>
     </dd>
     <dt>Counts as</dt><dd>{{ transaction.get_kind_display }}</dd>
+    {% if transaction.is_registered %}
+      <dt>Contribution room</dt>
+      <dd>{{ transaction.get_registered_flow_display }} <small>({% if transaction.registered_flow_set_by_user %}set by you{% else %}worked out automatically{% endif %})</small> · <a href="{% url 'transaction_registered_flow' transaction.pk %}">Change</a></dd>
+    {% endif %}
     {% if transaction.transfer_pair %}
       <dt>Other half</dt>
       <dd><a href="{{ transaction.transfer_pair.get_absolute_url }}">{{ transaction.transfer_pair.date }} · {{ transaction.transfer_pair.account }} · {{ transaction.transfer_pair.amount|money }} {{ transaction.transfer_pair.currency }}</a></dd>

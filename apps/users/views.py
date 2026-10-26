@@ -2,9 +2,10 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
 from django.shortcuts import redirect, render
 from django.views import View
-from django.views.generic import TemplateView
+from django.views.generic import FormView, TemplateView
 
 from apps.core.audit import Actor
+from apps.planning.forms import FhsaSettingsForm
 
 from . import services
 from .adapters import INVITE_SESSION_KEY
@@ -44,3 +45,27 @@ class TermModeToggle(View):
         services.set_term_mode(Actor.for_user(request.user), on)
         messages.success(request, TERM_MODE_ON if on else TERM_MODE_OFF)
         return redirect("terms" if on else "settings")
+
+
+class FhsaSettings(FormView):
+    """The year request.user's first FHSA opened and what they contributed before the app's
+    records, for the FHSA room estimate."""
+
+    template_name = "users/fhsa_settings.html"
+    form_class = FhsaSettingsForm
+
+    def get_initial(self):
+        settings = services.settings_for(self.request.user)
+        return {
+            "opened_year": settings.fhsa_opened_year,
+            "contributed_before": settings.fhsa_contributed_before,
+        }
+
+    def form_valid(self, form):
+        services.set_fhsa_settings(
+            Actor.for_user(self.request.user),
+            opened_year=form.cleaned_data["opened_year"],
+            contributed_before=form.cleaned_data["contributed_before"],
+        )
+        messages.success(self.request, "Saved your FHSA details.")
+        return redirect("contribution_room")

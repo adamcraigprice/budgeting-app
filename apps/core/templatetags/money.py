@@ -11,3 +11,13 @@ def money(value):
     if value is None or value == "":
         return ""
     return f"{Decimal(value).quantize(Decimal('0.01')):,}"
+
+
+@register.filter
+def signed_money(value):
+    """Like `money`, with a minus sign before the dollar sign: -$1,234.50. None stays empty."""
+    if value is None or value == "":
+        return ""
+    value = Decimal(value)
+    sign = "−" if value < 0 else ""
+    return f"{sign}${abs(value).quantize(Decimal('0.01')):,}"

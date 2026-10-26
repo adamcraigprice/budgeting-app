@@ -12,6 +12,7 @@ from apps.core import fx
 from apps.core.audit import Actor
 from apps.core.money import Currency
 from apps.core.views import OwnedObjectMixin
+from apps.planning import contributions as contributions_module
 
 from . import merge, services
 from .forms import AccountForm, BalanceForm, MergeForm, NewAccountForm
@@ -92,6 +93,9 @@ class AccountDetail(OwnedObjectMixin, DetailView):
         )
         context["contribution_year"] = year
         context["contributions"] = totals_by_currency(contributions, "amount")
+        if account.type in contributions_module.KINDS:
+            book = contributions_module.Book(self.request.user, timezone.localdate())
+            context["room"] = book[account.type]
         return context
 
 

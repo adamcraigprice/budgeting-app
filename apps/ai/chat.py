@@ -187,6 +187,13 @@ READ_TOOLS = [
         "confirmed. No arguments.",
     ),
     _tool(
+        "get_contribution_room",
+        "TFSA, FHSA and RRSP contribution room in CAD for `year` (default this year): per "
+        "type the room left, the room (from CRA or estimated), contributed, withdrawals and "
+        "any overcontribution warning.",
+        {"year": {"type": "integer", "minimum": 2009, "maximum": 2100}},
+    ),
+    _tool(
         "get_holdings",
         "What the investment accounts hold, in CAD, by security type only (no names or "
         "tickers). No arguments.",
@@ -229,6 +236,7 @@ TOOL_LABELS = {
     "get_terms": "Terms",
     "get_sinking_funds": "Sinking funds",
     "get_subscriptions": "Subscriptions",
+    "get_contribution_room": "Contribution room",
     "get_holdings": "Holdings",
     "find_transactions": "Transactions",
     **{name: PROPOSAL_LABEL for name in proposals.KINDS},
@@ -394,6 +402,11 @@ def run_tool(user, name, arguments, today):
         return prompt_data.sinking_funds(user, today), TOOL_LABELS[name]
     if name == "get_subscriptions":
         return prompt_data.subscriptions(user, today), TOOL_LABELS[name]
+    if name == "get_contribution_room":
+        year = arguments.get("year")
+        if year is not None and not (isinstance(year, int) and 2009 <= year <= today.year + 1):
+            raise ToolInputError(f"Year must be between 2009 and {today.year + 1}.")
+        return prompt_data.contribution_room(user, today, year), TOOL_LABELS[name]
     if name == "get_holdings":
         return prompt_data.holdings(user, today), TOOL_LABELS[name]
     if name == "find_transactions":

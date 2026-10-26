@@ -41,9 +41,9 @@ from apps.plaid_sync import sync
 from apps.plaid_sync.models import PlaidItem
 from apps.plaid_sync.tests.conftest import make_credentials
 from apps.planning import recurring
-from apps.planning.models import IncomePeriod, RecurringExpense, Term
+from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term
 from apps.transactions.models import Category, CategoryKind, Transaction
-from apps.users.services import set_term_mode
+from apps.users.services import set_fhsa_settings, set_term_mode
 
 from . import statements
 
@@ -291,6 +291,43 @@ def with_subscriptions(user):
     return user
 
 
+def with_contributions(user):
+    """TFSA, FHSA and RRSP accounts whose names carry canaries and digits, contributions and
+    withdrawals whose bank text carries them too, CRA room with a canary note and the FHSA
+    settings: the room builder sends totals, years and warnings only."""
+    if ContributionRoom.objects.filter(user=user).exists():
+        return user
+    last = transaction_days(user)[-1]
+    set_fhsa_settings(Actor.for_user(user), opened_year=last.year - 1, contributed_before="1500.00")
+    for kind, amounts in (
+        ("tfsa", ("6900.00", "-250.00")),
+        ("fhsa", ("4000.00",)),
+        ("rrsp", ("3000.00", "2600.00")),
+    ):
+        where = Account.objects.create(
+            user=user, name=f"Jordan Quinlan {kind} 4519 0300 1234 5678", type=kind
+        )
+        for amount in amounts:
+            Transaction.objects.create(
+                user=user,
+                account=where,
+                date=last,
+                amount=amount,
+                currency="CAD",
+                merchant_name="E-transfer (received)",
+                raw_description="E-TRANSFER PRIYA RAMAN 4519030012345678",
+                kind="income",
+            )
+        ContributionRoom.objects.create(
+            user=user,
+            kind=kind,
+            year=last.year,
+            room="7000.00" if kind != "rrsp" else "1000.00",
+            note="NOA for Jordan Quinlan, 88 Larkspur Cres",
+        )
+    return user
+
+
 def with_full_month(user):
     """Spending on the first and last day of the month before the planted rows, so the runway
     has a full month to average and sends its whole projection."""
@@ -391,6 +428,11 @@ BUILDER_CASES = {
         prompt_data.subscriptions(with_subscriptions(user), day)
         for day in transaction_days(user)[-1:] + transaction_days(user)[:1]
     ],
+    "contribution_room": lambda user: [
+        prompt_data.contribution_room(with_contributions(user), day, year)
+        for day in transaction_days(user)[-1:]
+        for year in (None, day.year - 1, day.year + 1)
+    ],
     "financial_profile": lambda user: [
         prompt_data.financial_profile(with_holdings(with_budgets(user)), day)
         for day in transaction_days(user)[-1:]
@@ -446,6 +488,8 @@ def every_tool_call(user):
     calls.append(("get_terms", {}))
     calls.append(("get_sinking_funds", {}))
     calls.append(("get_subscriptions", {}))
+    calls.append(("get_contribution_room", {}))
+    calls.append(("get_contribution_room", {"year": days[-1].year - 1}))
     for span in every_span(user):
         if span.period == Period.MONTHLY:
             calls.append(
@@ -471,7 +515,9 @@ def chat_with_every_tool(user, wire):
     """A chat turn in which the model calls every read-only tool over the planted data, and
     a propose tool, then answers; the question, profile and every tool result are what reach
     the wire."""
-    with_subscriptions(with_funds(with_terms(with_plan(with_holdings(with_budgets(user))))))
+    with_contributions(
+        with_subscriptions(with_funds(with_terms(with_plan(with_holdings(with_budgets(user))))))
+    )
     wire.script = [every_tool_call(user), "You spent $80.00 on dining."]
     chat.ask(
         user, None, "How am I doing this month?", TimeBudget(200), today=transaction_days(user)[-1]
