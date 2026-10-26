@@ -14,6 +14,7 @@ class Item:
     label: str
     url_name: str
     section: str = ""  # a path prefix for the item's pages, when wider than its own URL
+    flag: str = ""  # shown only when this flag is on (a user setting, like "term_mode")
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ NAV = (
         (
             Item("Monthly plan", "plan", section="/planning/"),
             Item("Runway", "runway"),
+            Item("Terms", "terms", flag="term_mode"),
             Item("Budgets", "budget_list"),
             Item("Categories", "category_list"),
             Item("Labels", "label_list"),
@@ -72,14 +74,16 @@ def _prefix_length(path, url, section):
     return len(section)
 
 
-def groups_for(path):
-    """NAV as template-ready dicts, each item with its URL and `current` (its aria-current).
-    Only one item is current: when sections overlap (Runway at /planning/runway/ sits inside
-    Monthly plan's /planning/), the item covering the most of the path wins."""
+def groups_for(path, flags=frozenset()):
+    """NAV as template-ready dicts, each item with its URL and `current` (its aria-current),
+    leaving out items whose flag isn't in `flags`. Only one item is current: when sections
+    overlap (Runway at /planning/runway/ sits inside Monthly plan's /planning/), the item
+    covering the most of the path wins."""
     items = [
         (item, url, current(path, url, item.section))
         for group in NAV
         for item in group.items
+        if not item.flag or item.flag in flags
         for url in [reverse(item.url_name)]
     ]
     marked = [(item, url) for item, url, value in items if value]

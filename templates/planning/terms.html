@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Terms · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Terms</h1>
+      <p class="muted">Co-op and school terms on top of your plan, in CAD.</p>
+    </div>
+    {% if term_mode %}
+      <div class="actions">
+        <a class="button primary" href="{% url 'term_create' 'coop' %}">Add a co-op term</a>
+        <a class="button primary" href="{% url 'term_create' 'school' %}">Add a school term</a>
+      </div>
+    {% endif %}
+  </header>
+
+  {% if not term_mode %}
+    <div class="empty">
+      <p>Term mode is off. {% if plans %}Your terms are kept below, and their income and expenses are still in your plan.{% else %}Turn it on in Settings to plan co-op and school terms.{% endif %}</p>
+      <a class="button primary" href="{% url 'settings' %}">Settings</a>
+    </div>
+  {% endif %}
+
+  {% if school %}
+    <section class="card" aria-labelledby="school-plan">
+      <h2 id="school-plan"><a href="{{ school.term.get_absolute_url }}">{{ school.term.name }}</a> {% include "planning/partials/term_status.html" with plan=school %}</h2>
+      {% include "planning/partials/school_stats.html" with plan=school %}
+    </section>
+  {% endif %}
+
+  {% if plans %}
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Term</th><th>Dates</th><th class="num">Income</th><th class="num">Planned spending</th><th class="num">Left over</th></tr></thead>
+        <tbody>
+          {% for plan in plans %}
+            <tr>
+              <td><a href="{{ plan.term.get_absolute_url }}">{{ plan.term.name }}</a> <small>{{ plan.term.get_kind_display }}</small> {% include "planning/partials/term_status.html" %}</td>
+              <td>{{ plan.term.start_date|date:"j M Y" }} – {{ plan.term.end_date|date:"j M Y" }}</td>
+              <td class="num">${{ plan.income|money }}</td>
+              <td class="num">${{ plan.spending|money }}</td>
+              <td class="num{% if plan.left_over < 0 %} over{% endif %}">{% include "planning/partials/signed.html" with amount=plan.left_over %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Each term counts every planned item paid in its dates, linked to it or not, like the <a href="{% url 'plan' %}">monthly plan</a>: income (pay before tax after its estimated tax, CPP and EI), recurring expenses and budgets on top, prorated by day. A term under way counts from tomorrow. This is an estimate.</p>
+  {% elif term_mode %}
+    <div class="empty">
+      <p>No terms yet. Start with a co-op or school term: the template adds its pay, rent and tuition to your plan.</p>
+      <a class="button primary" href="{% url 'term_create' 'coop' %}">Add a co-op term</a>
+    </div>
+  {% endif %}
+{% endblock %}

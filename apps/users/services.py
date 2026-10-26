@@ -1,4 +1,5 @@
-"""Invite lifecycle. Codes are random, shown once, and stored only as a SHA-256 hash."""
+"""Invite lifecycle (codes are random, shown once, and stored only as a SHA-256 hash) and a
+user's settings (audited through core)."""
 
 import hashlib
 import secrets
@@ -6,7 +7,9 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from .models import Invite
+from apps.core import services as core_services
+
+from .models import Invite, UserSettings
 
 DEFAULT_INVITE_DAYS = 7
 
@@ -43,3 +46,25 @@ def redeem_invite(invite_id, user) -> bool:
         used_by=user, used_at=now
     )
     return updated == 1
+
+
+def settings_for(user):
+    """The user's UserSettings, or unsaved defaults when they never saved any."""
+    if user is None or not user.is_authenticated:
+        return UserSettings()
+    return UserSettings.objects.filter(user=user).first() or UserSettings(user=user)
+
+
+def term_mode_on(user):
+    return settings_for(user).term_mode
+
+
+def set_term_mode(actor, on, *, user=None):
+    """Turns term mode on or off. Off hides the Terms page and term links; terms stay, and
+    their income and expenses stay in the plan."""
+    owner = user or actor.user
+    core_services.check_can_write(actor, owner)
+    current = UserSettings.objects.filter(user=owner).first()
+    if current is None:
+        return core_services.create(actor, UserSettings, user=owner, term_mode=on)
+    return core_services.update(actor, current, term_mode=on)

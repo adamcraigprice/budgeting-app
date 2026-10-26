@@ -4,6 +4,8 @@ from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.db import models
 from django.utils import timezone
 
+from apps.core.models import OwnedModel
+
 from .managers import UserManager
 
 
@@ -54,3 +56,21 @@ class Invite(models.Model):
     @property
     def is_usable(self):
         return self.used_at is None and self.expires_at > timezone.now()
+
+
+class UserSettings(OwnedModel):
+    """A user's app settings, made the first time they save any. Without a row the defaults
+    apply (`services.settings_for`). Turning a mode off only hides its pages: nothing is
+    deleted and no migration runs."""
+
+    # Co-op and school terms on the Terms page, term links on income and expenses, and the
+    # chat's term tool.
+    term_mode = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = "settings"
+        verbose_name_plural = "settings"
+        constraints = [models.UniqueConstraint(fields=["user"], name="one_settings_row_per_user")]
+
+    def __str__(self):
+        return "Settings"
