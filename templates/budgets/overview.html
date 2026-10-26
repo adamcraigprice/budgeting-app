@@ -12,6 +12,8 @@
     <div class="actions"><a class="button primary" href="{% url 'budget_create' %}">Add a budget</a></div>
   </header>
 
+  {% include "budgets/partials/safe_to_spend.html" %}
+
   <div class="toolbar">
     <nav class="segmented" aria-label="Budget period">
       {% for value, label, url in views %}

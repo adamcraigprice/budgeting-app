@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.banking import networth
+from apps.budgets import rollover
 from apps.plaid_sync.models import PlaidItem
 
 from . import charts
@@ -63,6 +64,7 @@ class Dashboard(TemplateView):
             api_query=f"?month={month}",
             # The page asks for a sync of stale linked banks once it has loaded.
             has_plaid_items=PlaidItem.objects.for_user(user).exists(),
+            today=rollover.today_for(user),
         )
         return context
 

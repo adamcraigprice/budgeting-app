@@ -1,0 +1,54 @@
+{% load money %}
+{# Safe to spend today, per budget in its own period, and the set-aside tally. Needs `today` (rollover.Today). #}
+{% if today.rows %}
+  <section class="card" aria-labelledby="safe-heading">
+    <h2 id="safe-heading">Safe to spend today</h2>
+    <dl class="stats">
+      <div class="stat"><dt>Across your budgets</dt><dd>${{ today.total_per_day|money }}</dd></div>
+    </dl>
+    <p class="muted">What's left of each budget's current period (with any carry), spread over the days left in it, today included.</p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Category</th><th class="num">This period</th><th class="num">Spent</th><th class="num">Days left</th><th class="num">Per day</th></tr>
+        </thead>
+        <tbody>
+          {% for row in today.rows %}
+            <tr>
+              <td>{{ row.budget.category }} <small>{{ row.span.label }}</small></td>
+              <td class="num">
+                ${{ row.available|money }}
+                {% if row.carried_in > 0 %}<small>incl. ${{ row.carried_in|money }} carried in</small>{% elif row.carried_in < 0 %}<small>after ${{ row.overspend_carried|money }} overspend carried in</small>{% endif %}
+              </td>
+              <td class="num">${{ row.spent|money }}</td>
+              <td class="num">{{ row.days_left }}</td>
+              <td class="num">${{ row.per_day|money }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if today.unconverted %}<p class="note">{{ today.unconverted }} USD expense transaction{{ today.unconverted|pluralize }} {{ today.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ today.unconverted|pluralize:"is,are" }} left out.</p>{% endif %}
+  </section>
+{% endif %}
+{% if today.set_aside %}
+  <section class="card" aria-labelledby="set-aside-heading">
+    <h2 id="set-aside-heading">Set aside for savings</h2>
+    <p>${{ today.last_set_aside|money }} to move to savings from your last closed periods (${{ today.total_set_aside|money }} so far). Nothing moves money for you: transfer it yourself.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Category</th><th>Last period</th><th class="num">Set aside</th><th class="num">So far</th></tr></thead>
+        <tbody>
+          {% for row in today.set_aside %}
+            <tr>
+              <td>{{ row.budget.category }}</td>
+              <td>{% if row.last %}{{ row.last.span.label }}{% else %}<span class="muted">Not set aside now</span>{% endif %}</td>
+              <td class="num">{% if row.last %}${{ row.last.set_aside|money }}{% else %}–{% endif %}</td>
+              <td class="num">${{ row.total|money }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}

@@ -846,3 +846,28 @@ settings.html, templates/planning/ (terms, term_*, partials, items), templates/b
 tests/leak/test_leaks.py, tests/test_cross_user_access.py, config/urls.py, docs/
 Next: Milestone 4 is done. Milestone 5: Safe to spend today and rollover. Possible follow-ups:
 move linked items when a term's dates change; a TuitionYear from a school template's tuition.
+
+## 2026-10-26: Safe to spend today and rollover
+Changed: Budgets get a rollover mode (none, carry forward, set aside for savings; migration
+budgets 0002 with RolloverEntry). Carry forward carries leftover and overspend both ways,
+never letting a period's amount go below $0; set aside tallies each closed period's leftover
+as a reminder to move it yourself (nothing moves money; overspend absorbed). The daily
+`settle_rollovers` cron job saves an entry per closed period; transaction signals mark a budget
+when anything counted changes in a settled period (imports, Plaid sync, edits, deletes, undo),
+and that period and every later one are recomputed (in memory for the pages at once, saved by
+the next cron run). Safe to spend today (per budget in its own period, today included, never
+below $0, plus a headline total) and the set-aside card are on /budgets/; the headline is on
+the dashboard. The budget form has a Rollover field. Defaults applied without asking: mode none,
+counting from the period it was turned on (no backdating), no cap on the carry, a mode or
+period-length change resets the carry; plus my calls: a settled period keeps the amount it was
+first settled with, a net refund counts as $0 spent, the headline counts a subcategory budget
+only when its parent has none, per-day amounts round down. Chat access to safe to spend left
+for later (not small: add-chat-tool needs a builder, leak case and a live check). 2166 tests
+pass, ruff clean, preflight OK, migration forwards/back/forwards on a scratch database. Browser
+check clean (budgets page desktop and mobile, dashboard, budget form; no CSP or page errors).
+Files: apps/budgets/ (models, migrations/0002_rollover.py, rollover.py, signals.py, cron.py,
+services, forms, views, apps.py, tests/test_rollover.py), apps/insights/views.py,
+templates/budgets/ (overview.html, partials/safe_to_spend.html), templates/insights/
+dashboard.html, docs/
+Next: Sinking funds (Milestone 5 task 2), which may build on the set-aside tally. Possible
+follow-up: a `get_safe_to_spend` chat tool.
