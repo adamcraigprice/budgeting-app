@@ -101,6 +101,18 @@ def make_tuition(owner):
     return TuitionYear.objects.create(user=owner, year=2026, tuition="6000.00")
 
 
+def make_term(owner):
+    from apps.planning.models import Term
+
+    return Term.objects.create(
+        user=owner,
+        kind="school",
+        name="Owner's term",
+        start_date="2027-01-05",
+        end_date="2027-04-24",
+    )
+
+
 def make_recurring_expense(owner):
     from apps.planning.models import RecurringExpense
 
@@ -335,6 +347,17 @@ CASES: dict[str, Case] = {
     "expense_delete": Case(make_recurring_expense),
     "tuition_update": Case(make_tuition, post_data={"year": "2027", "tuition": "1"}),
     "tuition_delete": Case(make_tuition),
+    "term_detail": Case(make_term),
+    "term_update": Case(
+        make_term,
+        post_data={
+            "kind": "coop",
+            "name": "Taken",
+            "start_date": "2027-01-01",
+            "end_date": "2027-02-01",
+        },
+    ),
+    "term_delete": Case(make_term),
     "plaid_credentials_replace": Case(make_plaid_credentials, post_data=PLAID_KEYS_POST),
     "plaid_credentials_check": Case(make_plaid_credentials),
     "plaid_credentials_delete": Case(make_plaid_credentials),
@@ -404,6 +427,10 @@ EXEMPT_ROUTES = {
     "net_pay": "estimates request.user's income and tuition only (planning/tests/test_views.py)",
     "runway": "counts request.user's accounts, spending and income only (test_runway.py)",
     "tuition_create": "creates tuition for request.user (planning/tests/test_views.py)",
+    "terms": "plans request.user's terms only (planning/tests/test_term_views.py)",
+    "term_create": "creates a term and its items for request.user; the URL names a kind only",
+    "settings": "shows request.user's own settings only (users/tests/test_settings.py)",
+    "term_mode_toggle": "turns request.user's own term mode on or off; no owned object in the URL",
     "plaid_connections": "shows request.user's Plaid keys only (plaid_sync/tests/test_views.py)",
     "plaid_credentials_create": "saves keys for request.user; the URL names an environment only",
     "plaid_sync_stale": "syncs request.user's own items only (plaid_sync/tests/test_sync_views.py)",

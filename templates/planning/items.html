@@ -24,7 +24,7 @@
         <tbody>
           {% for item in incomes %}
             <tr>
-              <td>{{ item.label }} <small>{{ item.get_kind_display }}</small>{% if item.has_ended %} <small>(ended)</small>{% endif %}</td>
+              <td>{{ item.label }} <small>{{ item.get_kind_display }}</small>{% if term_mode and item.term %} <small><a href="{{ item.term.get_absolute_url }}">{{ item.term.name }}</a></small>{% endif %}{% if item.has_ended %} <small>(ended)</small>{% endif %}</td>
               <td>${{ item.amount|money }} {{ item.get_frequency_display|lower }} <small>{{ item.get_basis_display|lower }}</small></td>
               <td>{% include "planning/partials/dates.html" %}</td>
               <td class="row-actions"><a href="{% url 'income_update' item.pk %}">Edit</a></td>
@@ -45,7 +45,7 @@
         <tbody>
           {% for item in expenses %}
             <tr>
-              <td>{{ item.label }}{% if item.category %} <small>{{ item.category }}</small>{% endif %}{% if item.is_subscription %} <small>subscription</small>{% endif %}{% if item.has_ended %} <small>(ended)</small>{% endif %}</td>
+              <td>{{ item.label }}{% if item.category %} <small>{{ item.category }}</small>{% endif %}{% if item.is_subscription %} <small>subscription</small>{% endif %}{% if term_mode and item.term %} <small><a href="{{ item.term.get_absolute_url }}">{{ item.term.name }}</a></small>{% endif %}{% if item.has_ended %} <small>(ended)</small>{% endif %}</td>
               <td>${{ item.amount|money }} {{ item.get_frequency_display|lower }}</td>
               <td>{% include "planning/partials/dates.html" %}</td>
               <td class="row-actions"><a href="{% url 'expense_update' item.pk %}">Edit</a></td>

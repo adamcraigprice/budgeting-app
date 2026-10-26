@@ -41,7 +41,8 @@ monthly savings, Confirm all at /ai/proposals/bundles/<pk>/) and "tighten my bud
 (PendingTurn, `chat.resume`, `/ai/chat/turns/<pk>/`, `/ai/chat/wait/<turn>/`,
 `static/js/chat.js`), the AI eval (`ai/evals/`: `cases.json` and scoring, `chat.dry_run`,
 `gateway.model_override`, `manage.py ai_eval`), the runway (`planning/runway.py`, `/planning/runway/`,
-the chat's `get_runway` tool).
+the chat's `get_runway` tool), term mode (UserSettings and the Settings page at /settings/, Term,
+`planning/terms.py`, the Terms pages at /planning/terms/, the chat's `get_terms` tool).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -81,13 +82,15 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
                    rotate_encryption_keys, money (Currency, money_field, currency_field),
                    validators (no_account_numbers), the `money` template filter, TimeBudget
                    (timebudget), the cron job registry (cron) and the /cron/daily/ view,
-                   navigation (the sidebar's groups, theme cookie), the `layout` context
+                   navigation (the sidebar's groups, items behind a user flag such as
+                   term_mode, theme cookie), the `layout` context
                    processor and the /theme/ view, fx (Bank of Canada USD/CAD rates from
                    Valet: ensure_rates on demand, RateTable, to_cad, the global `fx_rates`
                    cron job), ExchangeRate.
 apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
-                   MFA, axes username/IP), create_invite command, admin, UserSettings, data
-                   export and delete
+                   MFA, axes username/IP), create_invite command, admin, UserSettings
+                   (settings_for, term_mode_on, set_term_mode) and the Settings page at
+                   /settings/ (term mode on/off). Planned: data export and delete
 apps/banking/      built: Account, BalanceSnapshot, Security, HoldingSnapshot,
                    InvestmentTransaction, services (accounts, balances, save_security,
                    replace_holdings, save_investment_transaction), account pages at /banking/
@@ -146,8 +149,11 @@ apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule 
                    yearly estimates with tuition carried forward), services, pages at
                    /planning/ (the net pay estimate at /planning/net-pay/, tuition at
                    /planning/tuition/), runway (liquid savings, trailing spending, the
-                   projection with planned income; the Runway page at /planning/runway/).
-                   Planned: Term, goals, scenarios
+                   projection with planned income; the Runway page at /planning/runway/),
+                   Term, terms (term mode: a term's plan, savings at its start from the
+                   runway, run-out day and weekly allowance; the Terms pages at
+                   /planning/terms/, templates in services.create_term_from_template).
+                   Planned: goals, scenarios
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
                    in Decimal), serializers, the dashboard at /, the net worth page at
                    /net-worth/ and the chart endpoints at /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
@@ -224,9 +230,10 @@ out. Every amount carries a currency code (CAD or USD).
   (6 places), source "boc", created/updated; global, not user-owned, written only by `core.fx`
   with no audit trail; business days only).
 - **users**: `User` (built: custom, UUID primary key, unique email stored lowercase, no username;
-  `apps/users/models.py`). `UserSettings` (timezone
-  America/Toronto, week start Monday, term_mode, AI monthly token cap, last check-in and summary
-  dates; the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
+  `apps/users/models.py`). `UserSettings` (built: an `OwnedModel`, one per user, created on the
+  first save; without a row the defaults apply. term_mode (default off) is built; timezone
+  America/Toronto, week start Monday, AI monthly token cap and last check-in and summary dates
+  arrive with their tasks; the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
   SHA-256 `code_hash` unique, created_by, created_at, expires_at, used_by one-to-one, used_at).
   allauth adds `EmailAddress` and `Authenticator` (MFA data encrypted by our adapter), axes adds
   `AccessAttempt`/`AccessLog`.
@@ -321,9 +328,10 @@ out. Every amount carries a currency code (CAD or USD).
 - **planning**: `IncomePeriod` (built: label (enc), kind salary|coop|side|one_off|other, amount
   per payment in CAD (at least 0.01), basis gross|net (default net), frequency
   once|weekly|biweekly|semimonthly|monthly|yearly, start date (first payment), optional end date
-  (included), source user|ai; the term FK arrives with term mode). `RecurringExpense` (built:
-  label (enc), amount per payment in CAD, frequency, start/end dates, optional expense category
-  (set null when deleted), merchant (enc, optional), is_subscription, source detected|user|ai).
+  (included), source user|ai, term (nullable FK, set null; the owner's own term)).
+  `RecurringExpense` (built: label (enc), amount per payment in CAD, frequency, start/end dates,
+  optional expense category (set null when deleted), merchant (enc, optional), is_subscription,
+  source detected|user|ai, term like IncomePeriod's).
   Payment dates: weekly and every 2 weeks step from the start date; monthly on its day (last
   day of a shorter month); twice a month on its day and 15 days from it; yearly on its date.
   The monthly plan counts every payment dated in the month, adds each top-level budget minus
@@ -341,8 +349,18 @@ out. Every amount carries a currency code (CAD or USD).
   basic amount less Ontario tax) and the Health Premium. No Ontario tuition credit (ended 2017).
   Side income is taxed like a job; net income periods aren't added in. Tables in `tax_tables.py`
   (2025, 2026); a later year uses the latest table and says so. Each amount rounds to the cent
-  once, at the end. `Term` (term mode only: kind coop|school, name, dates; a UI layer that
-  links income periods and expenses). `Goal` (name, target amount and date, linked fund or accounts).
+  once, at the end. `Term` (built: kind coop|school, name (enc),
+  start and end dates (both required, included); deleting one leaves its items, unlinked). A
+  term is a layer over the plan: its plan (`terms.py`, computed on the fly) counts every income
+  period, recurring expense and budget paid in its dates, linked or not, month by month (budgets
+  prorated by days; gross pay after `NetPay`), from tomorrow for a term under way. Savings at
+  its start are the runway's with-income projection on the day before (today's liquid savings
+  for a term under way, none for a past term or past the 60-month horizon); from there the
+  term's own left over moves them, evenly within each month, giving the end balance or the
+  run-out day. A school term's weekly allowance is (savings at start + income − recurring
+  expenses) × 7 / days; it shows the co-op term that ended last before it. Term mode off
+  (`UserSettings.term_mode`) hides the Terms menu item, the item forms' term field and the
+  chat's `get_terms` tool; terms and links stay and no number changes. `Goal` (name, target amount and date, linked fund or accounts).
   Scenarios are computed on the fly, not stored.
   Runway (`runway.py`, computed on the fly, nothing stored): liquid savings are the cash-group
   accounts counted in net worth at today's value (`networth.summary`) less credit card balances
@@ -997,7 +1015,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway, get_holdings,
   find_transactions; strict schemas, none writes; `get_runway` sends `prompt_data.runway`'s totals,
   never account names, with `runway_with_planned_income` as its first key, since live runs
-  quoted the no-income figure instead, and the prompt says to lead with it) plus the propose tools, and runs each read
+  quoted the no-income figure instead, and the prompt says to lead with it; with term mode on,
+  `tools_for(user)` adds `get_terms`: `prompt_data.terms`, kinds, dates and totals only, never a
+  term's or item's name, the current or next school term first, and `run_tool` refuses it with
+  term mode off) plus the propose tools, and runs each read
   call through `run_tool` (a bad date goes back as `{"error"}`) and each propose call through
   `proposals.draft` (kept as a draft, at most 10 a turn, saved with the answer) for at most 5 rounds, each started only with 65s of the
   200s `TimeBudget` left. Calls ask Groq for max_tokens 2,000 (`routing.Task.provider_max_tokens`)

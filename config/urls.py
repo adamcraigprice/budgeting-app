@@ -11,6 +11,8 @@ urlpatterns = [
     path("cron/daily/", core_views.cron_daily, name="cron_daily"),
     path("theme/", core_views.set_theme, name="set_theme"),
     path("invite/<str:code>/", user_views.accept_invite, name="accept_invite"),
+    path("settings/", user_views.SettingsPage.as_view(), name="settings"),
+    path("settings/term-mode/", user_views.TermModeToggle.as_view(), name="term_mode_toggle"),
     path("accounts/", include("allauth.urls")),
     path("banking/", include("apps.banking.urls")),
     path("", include("apps.transactions.urls")),

@@ -64,7 +64,7 @@ about changes in plain language, preview its proposals and confirm them.
 - [x] Natural-language updates in chat (e.g. new co-op Jan-April $10k/month pre-tax + $795 rent until April) as one bundle whose preview shows the effect on projected monthly savings, and "tighten my budget this week" recommendations
 - [x] AI eval: 10 realistic natural-language updates with expected proposals, `manage.py ai_eval --provider --model` scorecard for any provider (DEBUG only, through the gateway with the dev user's seeded keys), offline schema check of expected answers
 - [x] Runway calculator: "at current spending your savings last X months", using liquid assets, trailing spend and income periods
-- [ ] Optional term mode: settings toggle, co-op/school term templates layered on income periods, school-term spending plan and runway from co-op savings; turning it off needs no migration
+- [x] Optional term mode: settings toggle, co-op/school term templates layered on income periods, school-term spending plan and runway from co-op savings; turning it off needs no migration
 
 ## Milestone 5: Insights, goals and the rest of budgeting
 Goal: the app coaches me: safe to spend, rollover, sinking funds, goals, scenarios, contribution room,

@@ -12,6 +12,7 @@ bottom fail until you do."""
 import ast
 import inspect
 import json
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -39,8 +40,9 @@ from apps.plaid_sync import services as plaid_services
 from apps.plaid_sync import sync
 from apps.plaid_sync.models import PlaidItem
 from apps.plaid_sync.tests.conftest import make_credentials
-from apps.planning.models import IncomePeriod, RecurringExpense
+from apps.planning.models import IncomePeriod, RecurringExpense, Term
 from apps.transactions.models import Category, CategoryKind, Transaction
+from apps.users.services import set_term_mode
 
 from . import statements
 
@@ -186,6 +188,35 @@ def with_plan(user):
     return user
 
 
+def with_terms(user):
+    """Term mode on, and a co-op term then a school term over the planted days, with canaries in
+    their names and the plan's items linked (the terms builder sends kinds, dates and totals
+    only). The school term starts after the last planted day, so its savings come from the
+    runway."""
+    with_full_month(with_plan(user))
+    set_term_mode(Actor.for_user(user), True)
+    if Term.objects.filter(user=user).exists():
+        return user
+    days = transaction_days(user)
+    coop = Term.objects.create(
+        user=user,
+        kind="coop",
+        name="Co-op at Jordan Quinlan's firm",
+        start_date=days[0],
+        end_date=days[-1] + timedelta(days=30),
+    )
+    Term.objects.create(
+        user=user,
+        kind="school",
+        name="Living with Priya Raman, 4519 0300 1234 5678",
+        start_date=days[-1] + timedelta(days=31),
+        end_date=days[-1] + timedelta(days=150),
+    )
+    IncomePeriod.objects.filter(user=user).update(term=coop)
+    RecurringExpense.objects.filter(user=user).update(term=coop)
+    return user
+
+
 def with_full_month(user):
     """Spending on the first and last day of the month before the planted rows, so the runway
     has a full month to average and sends its whole projection."""
@@ -274,6 +305,10 @@ BUILDER_CASES = {
         for day in transaction_days(user)[-1:]
         for months in (3, 12)
     ],
+    "terms": lambda user: [
+        prompt_data.terms(with_terms(user), day)
+        for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
+    ],
     "financial_profile": lambda user: [
         prompt_data.financial_profile(with_holdings(with_budgets(user)), day)
         for day in transaction_days(user)[-1:]
@@ -326,6 +361,7 @@ def every_tool_call(user):
     calls.append(("get_week_tightening", {}))
     calls.append(("get_runway", {}))
     calls.append(("get_runway", {"months": 12}))
+    calls.append(("get_terms", {}))
     for span in every_span(user):
         if span.period == Period.MONTHLY:
             calls.append(
@@ -351,7 +387,7 @@ def chat_with_every_tool(user, wire):
     """A chat turn in which the model calls every read-only tool over the planted data, and
     a propose tool, then answers; the question, profile and every tool result are what reach
     the wire."""
-    with_plan(with_holdings(with_budgets(user)))
+    with_terms(with_plan(with_holdings(with_budgets(user))))
     wire.script = [every_tool_call(user), "You spent $80.00 on dining."]
     chat.ask(
         user, None, "How am I doing this month?", TimeBudget(200), today=transaction_days(user)[-1]

@@ -72,6 +72,27 @@ class TestSidebar:
             "Labels",
         ]
 
+    def test_terms_only_with_term_mode(self, signed_in, alice):
+        from apps.core.audit import Actor
+        from apps.planning.models import Term
+        from apps.users.services import set_term_mode
+
+        def labels():
+            html = nav_of(signed_in.get(reverse("plan")).content.decode())
+            return re.findall(r'<a href="[^"]+"[^>]*>([^<]+)</a>', html)
+
+        assert "Terms" not in labels()
+        set_term_mode(Actor.for_user(alice), True)
+        planning = labels()[7:]
+        assert planning[:3] == ["Monthly plan", "Runway", "Terms"]
+        html = signed_in.get(reverse("terms")).content.decode()
+        assert [(s, text) for _, s, text in current_links(html)] == [("page", "Terms")]
+        term = Term.objects.create(
+            user=alice, kind="coop", name="W27", start_date="2027-01-04", end_date="2027-04-30"
+        )
+        html = signed_in.get(reverse("term_detail", args=[term.pk])).content.decode()
+        assert [(s, text) for _, s, text in current_links(html)] == [("true", "Terms")]
+
     def test_home_marks_dashboard(self, signed_in):
         html = signed_in.get(reverse("home")).content.decode()
         assert current_links(html) == [("/", "page", "Dashboard")]
@@ -101,6 +122,7 @@ class TestSidebar:
         menu = html.split('<details class="account-menu">', 1)[1].split("</details>", 1)[0]
         assert alice.email in menu
         assert reverse("mfa_index") in menu and reverse("account_change_password") in menu
+        assert f'href="{reverse("settings")}"' in menu
         assert f'action="{reverse("account_logout")}"' in menu
         assert f'action="{reverse("set_theme")}"' in menu
 
