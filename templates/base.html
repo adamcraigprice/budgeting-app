@@ -41,6 +41,7 @@
           <details class="account-menu">
             <summary><span class="account-email">{{ user.email }}</span></summary>
             <ul>
+              <li><a href="{% url 'settings' %}">Settings</a></li>
               <li><a href="{% url 'ai_settings' %}">AI settings</a></li>
               <li><a href="{% url 'mfa_index' %}">Two-factor authentication</a></li>
               <li><a href="{% url 'account_change_password' %}">Change password</a></li>

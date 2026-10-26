@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ object.name }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Delete {{ object.name }}?</h1>
+    <p>Only the term goes. Its linked income and recurring expenses stay in your plan, unlinked; delete or end them separately if they're no longer planned.</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="danger">Delete</button>
+      <a href="{{ object.get_absolute_url }}">Cancel</a>
+    </form>
+  </section>
+{% endblock %}

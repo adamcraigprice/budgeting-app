@@ -1,9 +1,13 @@
-"""Writes to income periods, recurring expenses and tuition years. Every function takes an
-Actor and audits through core."""
+"""Writes to income periods, recurring expenses, tuition years and terms. Every function takes
+an Actor and audits through core."""
+
+from django.db import transaction
 
 from apps.core import services
+from apps.transactions.models import Category, CategoryKind
 
-from .models import IncomePeriod, RecurringExpense, TuitionYear
+from .models import Basis, IncomeKind, IncomePeriod, RecurringExpense, Term, TermKind, TuitionYear
+from .schedule import Frequency
 
 
 def create_income(actor, **fields):
@@ -40,3 +44,96 @@ def update_tuition(actor, row, **fields):
 
 def delete_tuition(actor, row):
     services.delete(actor, row)
+
+
+def create_term(actor, **fields):
+    return services.create(actor, Term, **fields)
+
+
+def update_term(actor, term, **fields):
+    return services.update(actor, term, **fields)
+
+
+def delete_term(actor, term):
+    """Deletes the term only: its income and expenses stay in the plan, unlinked."""
+    services.delete(actor, term)
+
+
+def _expense_category(owner, name):
+    """The owner's active expense category with this name (any case), or None."""
+    return (
+        Category.objects.for_user(owner)
+        .filter(kind=CategoryKind.EXPENSE, archived=False, name__iexact=name)
+        .first()
+    )
+
+
+@transaction.atomic
+def create_term_from_template(
+    actor,
+    *,
+    kind,
+    name,
+    start_date,
+    end_date,
+    pay=None,
+    pay_basis=None,
+    pay_frequency=Frequency.BIWEEKLY,
+    rent=None,
+    tuition=None,
+    user=None,
+):
+    """A term with the items its template fills in, all linked to it, in one transaction:
+    pay from the term's start to its end (a co-op's is kind co-op and gross by default, a
+    school term's part-time pay is side income and net by default), monthly rent on the start
+    date's day for the term, and a school term's tuition once on its start date. Rent and
+    tuition go in the owner's Rent and Education categories when they have them. Returns the
+    term and the items made."""
+    owner = user or actor.user
+    term = services.create(
+        actor, Term, user=owner, kind=kind, name=name, start_date=start_date, end_date=end_date
+    )
+    dates = {"start_date": start_date, "end_date": end_date, "term": term}
+    school = kind == TermKind.SCHOOL
+    items = []
+    if pay:
+        items.append(
+            services.create(
+                actor,
+                IncomePeriod,
+                user=owner,
+                label=f"Part-time pay, {name}" if school else name,
+                kind=IncomeKind.SIDE if school else IncomeKind.COOP,
+                amount=pay,
+                basis=pay_basis or (Basis.NET if school else Basis.GROSS),
+                frequency=pay_frequency,
+                **dates,
+            )
+        )
+    if rent:
+        items.append(
+            services.create(
+                actor,
+                RecurringExpense,
+                user=owner,
+                label=f"Rent, {name}",
+                amount=rent,
+                frequency=Frequency.MONTHLY,
+                category=_expense_category(owner, "Rent"),
+                **dates,
+            )
+        )
+    if tuition and school:
+        items.append(
+            services.create(
+                actor,
+                RecurringExpense,
+                user=owner,
+                label=f"Tuition, {name}",
+                amount=tuition,
+                frequency=Frequency.ONCE,
+                category=_expense_category(owner, "Education"),
+                **dates,
+            )
+        )
+    return term, items

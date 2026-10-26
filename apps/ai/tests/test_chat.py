@@ -280,7 +280,8 @@ def test_a_plain_answer_is_saved_with_the_question(ready, fake_llm):
         "Never recommend buying, selling or holding a specific stock"
         in request.messages[0]["content"]
     )
-    assert {tool["name"] for tool in request.tools} == set(chat.TOOL_LABELS)
+    # Every tool but the term tool, which comes with term mode only.
+    assert {tool["name"] for tool in request.tools} == set(chat.TOOL_LABELS) - {"get_terms"}
     assert turn.conversation.title == "How much did I spend on dining?"
     assert [(m.role, m.content) for m in turn.conversation.messages.all()] == [
         ("user", "How much did I spend on dining?"),
@@ -529,6 +530,89 @@ def test_runway_tool(alice):
     assert data["spending_months_averaged"] == ["2026-09"]
     with pytest.raises(chat.ToolInputError):
         chat.run_tool(alice, "get_runway", {"months": 5}, TODAY)
+
+
+def test_terms_tool(alice):
+    """The runway above ($774.19 on 30 November) carries a December school term with $800 of
+    rent: 0.968 of its 31 days, so it runs out on 30 December, $25.81 short."""
+    from apps.planning.models import RecurringExpense, Term
+    from apps.users.services import set_term_mode
+
+    actor = Actor.for_user(alice)
+    set_term_mode(actor, True)
+    chequing = banking.create_account(
+        actor,
+        user=alice,
+        name="Jordan's chequing",
+        type="chequing",
+        last4="4567",
+        opening_balance=Decimal("2000.00"),
+        balance_date=TODAY,
+    )
+    spend(alice, chequing, "-500.00", "Groceries", date(2026, 9, 1))
+    spend(alice, chequing, "-500.00", "Groceries", date(2026, 9, 30))
+    Term.objects.create(
+        user=alice,
+        kind="coop",
+        name="Co-op at Jordan's firm",
+        start_date=date(2026, 9, 1),
+        end_date=date(2026, 11, 30),
+    )
+    school = Term.objects.create(
+        user=alice,
+        kind="school",
+        name="Jordan's school term",
+        start_date=date(2026, 12, 1),
+        end_date=date(2026, 12, 31),
+    )
+    RecurringExpense.objects.create(
+        user=alice, label="Jordan's rent", amount="800", start_date="2026-12-01", term=school
+    )
+    data, label = chat.run_tool(alice, "get_terms", {}, TODAY)
+    assert label == "Terms"
+    assert list(data) == ["school_term", "terms", "note"]
+    assert data["school_term"] == {
+        "start": "2026-12-01",
+        "end": "2026-12-31",
+        "status": "upcoming",
+        "savings_last_the_whole_term": False,
+        "savings_run_out_on": "2026-12-30",
+        "savings_at_start_cad": "774.19",
+        "savings_at_end_cad": "-25.81",
+        "weekly_allowance_cad": "-5.83",
+        "budgets_per_week_cad": "0.00",
+        "savings_must_cover_cad": "800.00",
+        "weeks": "4.4",
+        "coop_before_it_left_over_cad": "0.00",
+    }
+    assert [(t["kind"], t["status"], t["counted_from"]) for t in data["terms"]] == [
+        ("coop", "current", "2026-10-25"),
+        ("school", "upcoming", "2026-12-01"),
+    ]
+    assert data["terms"][1]["planned_spending_cad"] == "800.00"
+    assert "Jordan" not in json.dumps(data) and "4567" not in json.dumps(data)
+    tools = chat.tools_for(alice)
+    names = [t["name"] for t in tools]
+    assert "get_terms" in names and names.index("get_terms") < names.index("add_income_period")
+    validate(tools[names.index("get_terms")]["parameters"], {})
+
+
+def test_terms_tool_only_with_term_mode(alice):
+    from apps.planning.models import Term
+    from apps.users.services import set_term_mode
+
+    assert "get_terms" not in [t["name"] for t in chat.tools_for(alice)]
+    assert chat.tools_for(alice) == chat.TOOLS
+    with pytest.raises(chat.ToolInputError):
+        chat.run_tool(alice, "get_terms", {}, TODAY)
+    set_term_mode(Actor.for_user(alice), True)
+    data, _ = chat.run_tool(alice, "get_terms", {}, TODAY)
+    assert data["error"]
+    Term.objects.create(
+        user=alice, kind="coop", name="X", start_date=date(2026, 1, 5), end_date=date(2026, 4, 30)
+    )
+    data, _ = chat.run_tool(alice, "get_terms", {}, TODAY)
+    assert data["school_term"] is None and data["terms"][0]["status"] == "past"
 
 
 def test_runway_tool_without_data(alice):

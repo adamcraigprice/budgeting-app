@@ -46,6 +46,7 @@ from apps.core import services as core_services
 from apps.core.timebudget import TimeBudget
 from apps.planning.runway import DEFAULT_TRAILING, TRAILING_MONTHS
 from apps.transactions.models import Category, Transaction, TransactionKind
+from apps.users.services import term_mode_on
 
 from . import gateway, prompt_data, proposals
 from .models import ChatMessage, ChatRole, Conversation, FinancialProfile, PendingTurn
@@ -194,6 +195,16 @@ READ_TOOLS = [
     ),
 ]
 TOOLS = READ_TOOLS + proposals.TOOLS
+# Offered only with term mode on (tools_for).
+TERM_TOOLS = [
+    _tool(
+        "get_terms",
+        "Co-op and school terms: each term's income, planned spending and left over, and for "
+        "the current or next school term the savings at its start, whether they last, when "
+        "they run out and a weekly allowance. Answer with those amounts and dates, not key "
+        "names. No arguments.",
+    ),
+]
 PROPOSAL_LABEL = "Proposed a change"
 TOOL_LABELS = {
     "get_accounts": "Accounts and net worth",
@@ -202,10 +213,19 @@ TOOL_LABELS = {
     "get_income_expenses": "Income and expenses",
     "get_week_tightening": "Tightening this week",
     "get_runway": "Runway",
+    "get_terms": "Terms",
     "get_holdings": "Holdings",
     "find_transactions": "Transactions",
     **{name: PROPOSAL_LABEL for name in proposals.KINDS},
 }
+
+
+def tools_for(user):
+    """The tools offered to this user's chat: the term tool only with term mode on."""
+    if term_mode_on(user):
+        return READ_TOOLS + TERM_TOOLS + proposals.TOOLS
+    return TOOLS
+
 
 INVESTING = re.compile(
     r"\b(invest\w*|stocks?|shares?|etfs?|index funds?|mutual funds?|bonds?|crypto\w*|bitcoin|"
@@ -351,6 +371,10 @@ def run_tool(user, name, arguments, today):
         if months not in TRAILING_MONTHS:
             raise ToolInputError("Months must be 3, 6 or 12.")
         return prompt_data.runway(user, today, months), TOOL_LABELS[name]
+    if name == "get_terms":
+        if not term_mode_on(user):
+            raise ToolInputError("Term mode is off, so there are no terms to read.")
+        return prompt_data.terms(user, today), TOOL_LABELS[name]
     if name == "get_holdings":
         return prompt_data.holdings(user, today), TOOL_LABELS[name]
     if name == "find_transactions":
@@ -455,7 +479,7 @@ def _converse(user, messages, context, budget, today, on_wait=None):
                 user,
                 TASK,
                 messages,
-                tools=TOOLS,
+                tools=tools_for(user),
                 deadline=budget,
                 max_wait=MAX_TURN_WAIT,
                 reserve=SECONDS_PER_CALL,

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}{{ term.name }} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'terms' %}">← Terms</a></p>
+      <h1>{{ term.name }} {% include "planning/partials/term_status.html" %}</h1>
+      <p class="muted">{{ term.get_kind_display }} term, {{ term.start_date|date:"j M Y" }} – {{ term.end_date|date:"j M Y" }} ({{ plan.weeks }} weeks{% if plan.status == "current" %} left{% endif %}). In CAD.</p>
+    </div>
+    <div class="actions">
+      <a class="button" href="{% url 'term_update' term.pk %}">Edit</a>
+      <a class="button" href="{% url 'term_delete' term.pk %}">Delete</a>
+    </div>
+  </header>
+
+  {% if not term_mode %}
+    <p class="note">Term mode is off, so this page isn't in the menu. Its income and expenses are still in your plan. <a href="{% url 'settings' %}">Settings</a></p>
+  {% endif %}
+
+  <dl class="stats">
+    <div class="stat"><dt>Income</dt><dd>${{ plan.income|money }}</dd></div>
+    <div class="stat"><dt>Planned spending</dt><dd>${{ plan.spending|money }}</dd><dd class="stat-note">${{ plan.fixed|money }} recurring, ${{ plan.budgeted|money }} budgets</dd></div>
+    <div class="stat"><dt>{% if plan.left_over < 0 %}Savings cover{% else %}Left over{% endif %}</dt><dd{% if plan.left_over < 0 %} class="over"{% endif %}>${{ plan.left_over|money|cut:"-" }}</dd>{% if plan.status == "current" %}<dd class="stat-note">from tomorrow to the end</dd>{% endif %}</div>
+  </dl>
+
+  {% if plan.is_school %}
+    <section class="card" aria-labelledby="school-plan">
+      <h2 id="school-plan">Living on your savings</h2>
+      {% include "planning/partials/school_stats.html" %}
+    </section>
+  {% elif plan.end_balance is not None %}
+    <p class="note">Savings go from {% include "planning/partials/signed.html" with amount=plan.savings_at_start %} {% if plan.status == "current" %}now{% else %}at the start (projected from your <a href="{% url 'runway' %}">runway</a>){% endif %} to {% include "planning/partials/signed.html" with amount=plan.end_balance %} at the end.</p>
+  {% endif %}
+
+  <h2>Month by month</h2>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Recurring</th><th class="num">Budgets</th><th class="num">Left over</th>{% if plan.savings_at_start is not None %}<th class="num">Savings at the end</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for month in plan.months %}
+          <tr>
+            <td>{{ month.span.label }}{% if month.first != month.span.start or month.last != month.span.end %} <small>{{ month.first|date:"j" }}–{{ month.last|date:"j M" }}</small>{% endif %}</td>
+            <td class="num">${{ month.income|money }}</td>
+            <td class="num">${{ month.fixed|money }}</td>
+            <td class="num">${{ month.budgeted|money }}</td>
+            <td class="num{% if month.net < 0 %} over{% endif %}">{% include "planning/partials/signed.html" with amount=month.net %}</td>
+            {% if plan.savings_at_start is not None %}<td class="num{% if month.balance < 0 %} over{% endif %}">{% include "planning/partials/signed.html" with amount=month.balance %}</td>{% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="toolbar">
+    <h2>Income and expenses in this term</h2>
+    <p class="pager">
+      <a class="button small" href="{% url 'income_create' %}?term={{ term.pk }}">Add income</a>
+      <a class="button small" href="{% url 'expense_create' %}?term={{ term.pk }}">Add a recurring expense</a>
+    </p>
+  </div>
+  {% if plan.income_lines or plan.expense_lines %}
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Item</th><th>Paid</th><th class="num">In this term</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {% for line in plan.income_lines %}
+            <tr>
+              <td>{{ line.item.label }} <small>income{% if line.item.term_id == term.pk %}, linked{% endif %}</small></td>
+              <td>${{ line.item.amount|money }} {{ line.item.get_frequency_display|lower }}{% if line.payments > 1 %} <small>({{ line.payments }} payments)</small>{% endif %}</td>
+              <td class="num">{% if line.item.basis == "gross" %}${{ line.net|money }} <small>est. after tax, from ${{ line.total|money }}</small>{% else %}${{ line.total|money }}{% endif %}</td>
+              <td class="row-actions"><a href="{% url 'income_update' line.item.pk %}">Edit</a></td>
+            </tr>
+          {% endfor %}
+          {% for line in plan.expense_lines %}
+            <tr>
+              <td>{{ line.item.label }} <small>expense{% if line.item.term_id == term.pk %}, linked{% endif %}</small></td>
+              <td>${{ line.item.amount|money }} {{ line.item.get_frequency_display|lower }}{% if line.payments > 1 %} <small>({{ line.payments }} payments)</small>{% endif %}</td>
+              <td class="num">−${{ line.total|money }}</td>
+              <td class="row-actions"><a href="{% url 'expense_update' line.item.pk %}">Edit</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty"><p>No income or recurring expenses are paid in this term yet.</p></div>
+  {% endif %}
+  <p class="note">Items paid in the term's dates count whether or not they're linked to it; linking an item only lists it with the term. Budgets count their share of each month in the term. {% if plan.is_school %}Savings when it starts come from your runway: today's liquid savings at your current spending, with your planned income, up to the day before. {% endif %}This is an estimate.</p>
+{% endblock %}

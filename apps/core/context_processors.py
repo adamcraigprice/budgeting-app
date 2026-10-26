@@ -1,4 +1,11 @@
+from apps.users.services import term_mode_on
+
 from . import navigation
+
+
+def _flags(user):
+    """The navigation flags that are on for this user."""
+    return frozenset({"term_mode"} if term_mode_on(user) else ())
 
 
 def layout(request):
@@ -6,7 +13,7 @@ def layout(request):
     user = getattr(request, "user", None)
     signed_in = user is not None and user.is_authenticated
     return {
-        "nav": navigation.groups_for(request.path) if signed_in else [],
+        "nav": navigation.groups_for(request.path, _flags(user)) if signed_in else [],
         "theme": navigation.theme_of(request),
         "themes": navigation.THEMES,
     }

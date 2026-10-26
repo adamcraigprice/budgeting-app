@@ -39,6 +39,44 @@ class ExpenseSource(models.TextChoices):
     AI = "ai", "AI"
 
 
+class TermKind(models.TextChoices):
+    COOP = "coop", "Co-op"
+    SCHOOL = "school", "School"
+
+
+class Term(OwnedModel):
+    """A co-op or school term (term mode): a named date range that groups income periods and
+    recurring expenses on one page. It's a layer on the plan, not part of it: the plan counts
+    every item by its own dates, linked to a term or not, so turning term mode off changes no
+    numbers. The name is encrypted, so lists sort by date, then name in Python."""
+
+    kind = models.CharField(max_length=6, choices=TermKind.choices)
+    name = EncryptedTextField(validators=[no_account_numbers])
+    start_date = models.DateField()
+    end_date = models.DateField()
+
+    class Meta:
+        ordering = ["start_date", "end_date"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def label(self):
+        return self.name
+
+    @property
+    def days(self):
+        return (self.end_date - self.start_date).days + 1
+
+    def clean(self):
+        if self.end_date and self.start_date and self.end_date < self.start_date:
+            raise ValidationError({"end_date": "The end date can't be before the start date."})
+
+    def get_absolute_url(self):
+        return reverse("term_detail", kwargs={"pk": self.pk})
+
+
 class DatedAmount(OwnedModel):
     """A CAD amount paid at a frequency from `start_date` until `end_date` (open-ended when
     empty). The label is encrypted, so lists sort in Python."""
@@ -50,6 +88,14 @@ class DatedAmount(OwnedModel):
     )
     start_date = models.DateField(default=timezone.localdate)
     end_date = models.DateField(null=True, blank=True)
+    # Term mode's link to a term; kept (and ignored) while term mode is off.
+    term = models.ForeignKey(
+        Term,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="%(class)ss",
+    )
 
     class Meta:
         abstract = True
@@ -61,6 +107,8 @@ class DatedAmount(OwnedModel):
         errors = {}
         if self.end_date and self.start_date and self.end_date < self.start_date:
             errors["end_date"] = "The end date can't be before the start date."
+        if self.term_id and self.term.user_id != self.user_id:
+            errors["term"] = "Pick one of your own terms."
         if errors:
             raise ValidationError(errors)
 
@@ -82,8 +130,8 @@ class DatedAmount(OwnedModel):
 
 
 class IncomePeriod(DatedAmount):
-    """Pay from a job, co-op term, side work or a one-off. Gross amounts get a net pay estimate
-    when the estimator lands; a `term` link arrives with term mode."""
+    """Pay from a job, co-op term, side work or a one-off. Gross amounts count after their
+    estimated deductions (netpay.py); `term` links one to a term in term mode."""
 
     kind = models.CharField(max_length=10, choices=IncomeKind.choices, default=IncomeKind.SALARY)
     basis = models.CharField(max_length=5, choices=Basis.choices, default=Basis.NET)

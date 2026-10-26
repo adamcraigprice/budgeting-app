@@ -1326,3 +1326,33 @@ on (what counts as liquid, 3 months, no recurring expenses on top); change any i
 Alternatives: planned spending from the monthly plan (double counts or misses unplanned
 spending); counting all investments or registered accounts as liquid (taxed or restricted);
 averaging partial months (understates spending, so overstates runway).
+
+## 2026-10-26: Term mode: a layer over the plan, templates, savings from the runway
+Decision: Term mode is a per-user setting (`users.UserSettings.term_mode`, off by default, on a
+new Settings page in the account menu). A `Term` (co-op or school, encrypted name, first and last
+day) is a layer over the plan: income periods and recurring expenses get a nullable `term` link,
+but a term's figures count every item paid in its dates, linked or not, exactly as the monthly
+plan would (budgets prorated by days, gross pay after the net pay estimate), so linking never
+changes a number and turning term mode off (which only hides the Terms menu item, the forms'
+term field and the chat's `get_terms` tool) changes nothing and needs no migration. Templates:
+a co-op term can add its pay (kind co-op, gross, every 2 weeks by default, first payday on the
+first day) and rent; a school term can add part-time pay (side income, net), monthly rent and
+tuition once on its first day; rent and tuition go in the user's Rent and Education categories
+when they exist, and every item is linked and editable afterwards. A school term's savings at
+its start are the runway's with-income projection for the day before it (current spending
+average plus planned income), then the term's own plan moves them, giving the balance at the
+end or the run-out day, and a weekly allowance: (savings at start + term income − recurring
+expenses) × 7 / days, to finish the term at $0, shown beside what the budgets plan per week.
+A term under way counts from tomorrow; a past term shows its planned figures only. Deleting a
+term keeps its items, unlinked; editing a term's dates doesn't move its items. The co-op that
+ended last before a school term is shown with what it plans to leave over.
+Why: The roadmap's toggle, templates layered on income periods, school-term plan and runway
+from co-op savings, without a second set of numbers next to the plan's. The runway already
+projects savings with planned income, so a term uses its figure rather than a new model.
+Product calls made during /build with auto-continue on (templates' defaults and fields, counting
+unlinked items, the allowance formula, items not moving with the term's dates); change any if
+you'd like.
+Alternatives: counting only linked items (a forgotten link would hide rent from the term);
+terms that own their items and move or delete them (a migration-free off switch is simpler with
+a plain link); savings at the start from the plan's left over instead of the runway (the plan's
+budgets aren't what's spent now); a per-term savings target (not asked for yet).

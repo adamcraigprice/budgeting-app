@@ -17,6 +17,7 @@ from apps.budgets.periods import CENT, Period, Span
 from apps.imports.cleaning import p2p_processor
 from apps.insights import charts
 from apps.planning import runway as planning_runway
+from apps.planning import terms as planning_terms
 from apps.transactions.models import Category, Transaction
 
 __all__ = [
@@ -28,6 +29,7 @@ __all__ = [
     "income_expenses",
     "runway",
     "spending",
+    "terms",
     "transaction",
     "transaction_search",
     "week_tightening",
@@ -270,6 +272,69 @@ def runway(user, day, months=planning_runway.DEFAULT_TRAILING):
             "Planned income is the user's income periods, gross pay after estimated tax, CPP "
             "and EI. Recurring expenses and budgets aren't added: recent spending includes "
             "them. An estimate."
+        ),
+    }
+
+
+MAX_TERMS = 6
+
+
+def _term(plan):
+    return {
+        "kind": plan.term.kind,
+        "start": plan.term.start_date.isoformat(),
+        "end": plan.term.end_date.isoformat(),
+        "status": plan.status,
+        "counted_from": plan.first.isoformat(),
+        "income_cad": _money(plan.income),
+        "planned_spending_cad": _money(plan.spending),
+        "recurring_expenses_cad": _money(plan.fixed),
+        "budgets_cad": _money(plan.budgeted),
+        "left_over_cad": _money(plan.left_over),
+    }
+
+
+def _school_plan(plan):
+    known = plan.savings_at_start is not None
+    data = {
+        "start": plan.term.start_date.isoformat(),
+        "end": plan.term.end_date.isoformat(),
+        "status": plan.status,
+        "savings_last_the_whole_term": plan.covered,
+        "savings_run_out_on": plan.runs_out.isoformat() if plan.runs_out else None,
+        "savings_at_start_cad": _money(plan.savings_at_start) if known else None,
+        "savings_at_end_cad": _money(plan.end_balance) if known else None,
+        "weekly_allowance_cad": _money(plan.weekly_allowance) if known else None,
+        "budgets_per_week_cad": _money(plan.budgeted_per_week),
+        "savings_must_cover_cad": _money(plan.shortfall),
+        "weeks": str(plan.weeks),
+    }
+    if not known:
+        data["savings_unknown"] = "The runway needs a cash account and a full month of spending."
+    if plan.previous_coop:
+        data["coop_before_it_left_over_cad"] = _money(plan.previous_coop.left_over)
+    return data
+
+
+def terms(user, day):
+    """Term mode's co-op and school terms (planning.terms): kind, dates and totals only (never
+    a term's or item's name), the school term under way or next first with its savings at the
+    start (from the runway), whether they last, and the weekly allowance."""
+    plans = planning_terms.term_plans(user, day)
+    if not plans:
+        return {"error": "No co-op or school terms are set up yet (the Terms page adds them)."}
+    school = planning_terms.next_school_term(plans)
+    shown = [p for p in plans if p.status != planning_terms.Status.PAST]
+    past = [p for p in plans if p.status == planning_terms.Status.PAST]
+    shown = (past[-1:] + shown)[:MAX_TERMS]
+    return {
+        "school_term": _school_plan(school) if school else None,
+        "terms": [_term(plan) for plan in shown],
+        "note": (
+            "Each term counts every planned income period (gross after estimated tax, CPP and "
+            "EI), recurring expense and budget paid in its dates; a term under way counts from "
+            "tomorrow. The weekly allowance is what's left each week beyond recurring expenses "
+            "to finish the school term at $0. An estimate."
         ),
     }
 

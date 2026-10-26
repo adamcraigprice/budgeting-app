@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}Settings · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Settings</h1>
+    </div>
+    <div class="actions"><a class="button" href="{% url 'ai_settings' %}">AI settings</a></div>
+  </header>
+
+  <section class="card" aria-labelledby="term-mode">
+    <h2 id="term-mode">Term mode is {% if settings.term_mode %}on{% else %}off{% endif %}</h2>
+    <p>{% if settings.term_mode %}<span class="badge success">On</span>{% else %}<span class="badge">Off</span>{% endif %} For students who switch between co-op and school terms. Term mode adds a Terms page under Planning: set up a co-op or school term from a template, see what each co-op leaves you, and plan a school term on your co-op savings, with a weekly spending allowance.</p>
+    <p class="muted">Turning it off only hides the Terms page and term links. Your terms are kept, and their income and expenses stay in your plan either way.</p>
+    <form method="post" action="{% url 'term_mode_toggle' %}" class="form-actions">
+      {% csrf_token %}
+      {% if settings.term_mode %}
+        <button type="submit" name="term_mode" value="off">Turn term mode off</button>
+        <a href="{% url 'terms' %}">Terms</a>
+      {% else %}
+        <button type="submit" name="term_mode" value="on" class="primary">Turn term mode on</button>
+      {% endif %}
+    </form>
+  </section>
+{% endblock %}

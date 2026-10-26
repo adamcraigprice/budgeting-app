@@ -3,21 +3,31 @@ from datetime import date
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
-from django.views.generic import DeleteView, FormView, TemplateView, UpdateView
+from django.views.generic import DeleteView, DetailView, FormView, TemplateView, UpdateView
 
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
+from apps.users.services import term_mode_on
 
 from . import services
-from .forms import IncomePeriodForm, NetPayTryForm, RecurringExpenseForm, TuitionYearForm
-from .models import IncomePeriod, RecurringExpense, TuitionYear
+from .forms import (
+    IncomePeriodForm,
+    NetPayTryForm,
+    RecurringExpenseForm,
+    TermForm,
+    TermTemplateForm,
+    TuitionYearForm,
+)
+from .models import IncomePeriod, RecurringExpense, Term, TermKind, TuitionYear
 from .netpay import NetPay, estimate
 from .plan import Planner
 from .runway import DEFAULT_TRAILING, TRAILING_MONTHS, runway
+from .terms import next_school_term, term_plans
 
 
 def _month(value):
@@ -54,15 +64,92 @@ class MonthlyPlan(TemplateView):
 
 
 class PlanItems(TemplateView):
-    """Every income period and recurring expense, ended ones too."""
+    """Every income period and recurring expense, ended ones too (with their term in term
+    mode)."""
 
     template_name = "planning/items.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         planner = Planner(self.request.user)
-        context.update(incomes=planner.incomes, expenses=planner.expenses)
+        context.update(
+            incomes=planner.incomes,
+            expenses=planner.expenses,
+            term_mode=term_mode_on(self.request.user),
+        )
         return context
+
+
+class Terms(TemplateView):
+    """Term mode's page: every co-op and school term with its plan, the school term under way
+    or next first. With term mode off it says so; saved terms are still listed."""
+
+    template_name = "planning/terms.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        plans = term_plans(self.request.user, timezone.localdate())
+        context.update(
+            term_mode=term_mode_on(self.request.user),
+            plans=plans,
+            school=next_school_term(plans),
+        )
+        return context
+
+
+class TermDetail(OwnedObjectMixin, DetailView):
+    """One term's plan: income and expenses in it (linked ones marked), month by month, and
+    for a school term the savings when it starts, whether they last and a weekly allowance."""
+
+    model = Term
+    template_name = "planning/term_detail.html"
+    context_object_name = "term"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        plans = term_plans(user, timezone.localdate(), Term.objects.for_user(user))
+        context.update(
+            plan=next(p for p in plans if p.term.pk == self.object.pk),
+            term_mode=term_mode_on(user),
+        )
+        return context
+
+
+class TermCreate(FormView):
+    """A new term from the co-op or school template (`kind` in the URL)."""
+
+    template_name = "planning/term_create.html"
+    form_class = TermTemplateForm
+
+    def dispatch(self, request, *args, **kwargs):
+        if kwargs["kind"] not in TermKind.values:
+            raise Http404
+        self.kind = kwargs["kind"]
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "kind": self.kind}
+
+    def get_context_data(self, **kwargs):
+        return {
+            **super().get_context_data(**kwargs),
+            "kind": TermKind(self.kind),
+            "term_mode": term_mode_on(self.request.user),
+        }
+
+    def form_valid(self, form):
+        data = {k: v for k, v in form.cleaned_data.items() if v not in (None, "")}
+        try:
+            term, items = services.create_term_from_template(
+                Actor.for_user(self.request.user), kind=self.kind, **data
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        added = f" with {len(items)} item{'s' if len(items) != 1 else ''}" if items else ""
+        messages.success(self.request, f"Saved {term.name}{added}.")
+        return redirect(term)
 
 
 class NetPayEstimate(TemplateView):
@@ -130,6 +217,19 @@ class ItemFormMixin:
 
     template_name = "planning/item_form.html"
     success_url_name = "plan_items"
+    has_term = False  # income and expenses can link to a term in term mode
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        if self.has_term:
+            kwargs["terms"] = term_mode_on(self.request.user)
+        return kwargs
+
+    def get_initial(self):
+        initial = super().get_initial()
+        if self.has_term and self.request.GET.get("term"):
+            initial["term"] = self.request.GET["term"]  # the form lists only the user's terms
+        return initial
 
     def get_context_data(self, **kwargs):
         return {**super().get_context_data(**kwargs), "noun": self.noun}
@@ -141,6 +241,8 @@ class ItemFormMixin:
             form.add_error(None, error)
             return self.form_invalid(form)
         messages.success(self.request, f"Saved {item.label}.")
+        if self.has_term and item.term_id and term_mode_on(self.request.user):
+            return redirect(item.term)
         return redirect(self.success_url_name)
 
 
@@ -178,6 +280,7 @@ class IncomeViews:
     model = IncomePeriod
     form_class = IncomePeriodForm
     noun = "income"
+    has_term = True
     create_item = staticmethod(services.create_income)
     update_item = staticmethod(services.update_income)
     delete_item = staticmethod(services.delete_income)
@@ -187,6 +290,7 @@ class ExpenseViews:
     model = RecurringExpense
     form_class = RecurringExpenseForm
     noun = "recurring expense"
+    has_term = True
     create_item = staticmethod(services.create_expense)
     update_item = staticmethod(services.update_expense)
     delete_item = staticmethod(services.delete_expense)
@@ -239,3 +343,30 @@ class TuitionUpdate(TuitionViews, UpdateMixin, UpdateView):
 
 class TuitionDelete(TuitionViews, DeleteMixin, DeleteView):
     template_name = "planning/tuition_confirm_delete.html"
+
+
+class TermViews:
+    model = Term
+    form_class = TermForm
+    noun = "term"
+    success_url_name = "terms"
+    create_item = staticmethod(services.create_term)
+    update_item = staticmethod(services.update_term)
+    delete_item = staticmethod(services.delete_term)
+
+
+class TermUpdate(TermViews, UpdateMixin, UpdateView):
+    template_name = "planning/term_form.html"
+
+    def form_valid(self, form):
+        try:
+            term = self.save(form)
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(self.request, f"Saved {term.name}.")
+        return redirect(term)
+
+
+class TermDelete(TermViews, DeleteMixin, DeleteView):
+    template_name = "planning/term_confirm_delete.html"
