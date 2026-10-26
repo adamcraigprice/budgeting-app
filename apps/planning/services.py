@@ -6,7 +6,17 @@ from django.db import transaction
 from apps.core import services
 from apps.transactions.models import Category, CategoryKind
 
-from .models import Basis, IncomeKind, IncomePeriod, RecurringExpense, Term, TermKind, TuitionYear
+from .models import (
+    Basis,
+    ExpenseSource,
+    IncomeKind,
+    IncomePeriod,
+    RecurringDismissal,
+    RecurringExpense,
+    Term,
+    TermKind,
+    TuitionYear,
+)
 from .schedule import Frequency
 
 
@@ -32,6 +42,42 @@ def update_expense(actor, expense, **fields):
 
 def delete_expense(actor, expense):
     services.delete(actor, expense)
+
+
+def confirm_detected(actor, candidate, *, is_subscription, user=None):
+    """A recurring expense (source detected) from a detected candidate (planning/recurring.py):
+    the latest charge in CAD, its frequency, from the latest charge's date with no end, the
+    charges' most common category, and the cleaned merchant name as label and merchant."""
+    return services.create(
+        actor,
+        RecurringExpense,
+        user=user or actor.user,
+        label=candidate.merchant_name,
+        merchant=candidate.merchant_name,
+        amount=candidate.amount,
+        frequency=candidate.frequency,
+        start_date=candidate.last_date,
+        end_date=None,
+        category=candidate.category,
+        is_subscription=is_subscription,
+        source=ExpenseSource.DETECTED,
+    )
+
+
+def dismiss_detected(actor, candidate, user=None):
+    """Remembers that this merchant's recurring charge isn't one to plan for."""
+    return services.create(
+        actor,
+        RecurringDismissal,
+        user=user or actor.user,
+        merchant_key=candidate.merchant_key,
+        merchant_name=candidate.merchant_name,
+    )
+
+
+def restore_dismissed(actor, dismissal):
+    """Offers the merchant again (if its charges still look recurring)."""
+    services.delete(actor, dismissal)
 
 
 def create_tuition(actor, **fields):

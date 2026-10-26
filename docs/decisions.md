@@ -1430,3 +1430,53 @@ month" exact. Not carrying a shortfall avoids a fund that starts every cycle in 
 Alternatives: a warning only on shared accounts (still double-counts); an amount allocated per
 fund (more input); recomputing per month from today's saved (double-counts this month's saving);
 carrying shortfalls as negative saved.
+
+## 2026-10-26: Recurring expense detection and the subscription audit (refines "Income periods, recurring expenses and the monthly plan")
+Decision: Your answers: detection only suggests: the Recurring & subscriptions page
+(/planning/recurring/, Planning in the sidebar) lists detected candidates with Confirm and
+Dismiss; Confirm makes a `RecurringExpense` with source detected that counts in the plan,
+Dismiss is remembered per merchant (`RecurringDismissal`, migration planning 0004), and nothing
+enters the plan until confirmed. Rules: expense transactions only (never transfers), 13 months
+back, grouped by `Transaction.merchant_key` across all accounts; spacing weekly (7±2 days), every
+2 weeks (14±3), monthly (28-33), every 3 months (85-97) or yearly (355-375); at least 3 charges
+(2 yearly); each within ±10% or $2 of the median; the amount is the latest charge in CAD (USD at
+the transaction-date rate); a last charge more than 1.5 intervals ago isn't offered; merchants an
+existing recurring expense covers are left out. A candidate is pre-flagged as a subscription when
+its charges are in Subscriptions or a subcategory; the user can untick it when confirming or
+edit it later. The headline "N subscriptions totaling $X/mo" counts recurring expenses marked as
+subscriptions and active today as a monthly equivalent (weekly ×52/12, every 2 weeks ×26/12,
+twice a month ×2, every 3 months ÷3, yearly ÷12) with the yearly total beside it, plus "N more
+detected, not yet confirmed"; the monthly equivalent is display only and the plan keeps real
+payment dates. Per item: last charge, next expected date, a price change ("was $16.99, now
+$18.99") and "No charge lately" on subscriptions with no charge in 1.5 intervals; a headline
+card on the dashboard. Detection runs per page view; only dismissals are stored. A read-only
+`get_subscriptions` chat tool. A confirmed item starts on the latest charge with no end date,
+takes the charges' most common category, and its label and merchant are the cleaned merchant
+name (encrypted as usual). Full price-increase alerts stay in Milestone 7.
+My calls: (1) Every 3 months is a new `Frequency.QUARTERLY` ("Every 3 months", paid on the start
+day every third month), shared by income periods and recurring expenses and offered to the AI's
+propose tools too, rather than mapping quarterly charges to monthly (wrong amounts) or yearly.
+(2) "Regular spacing" means the latest run: walking back from the newest charge while each gap
+fits one cadence, so a price change or an old one-off charge doesn't hide a subscription; the
+amount rule then applies to that run. Several subscriptions billed under one merchant on the same
+day (Apple) break the spacing and aren't detected. (3) A recurring expense covers a merchant when
+its merchant or its label has the same key and it hasn't ended; an ended one doesn't, so a
+resumed subscription can be offered again. (4) Price changes compare the two latest charges in
+their own currency, so a USD price doesn't "change" with the exchange rate. (5) "N more detected"
+counts only candidates pre-flagged as subscriptions; the page lists every candidate. (6) "No
+charge lately" counts from the later of the last matching charge and the item's start date, so a
+just-added subscription isn't flagged; one with no matching charge at all is flagged once 1.5
+intervals pass its start. (7) The page and the chat list items active today only (one-offs
+aside); the full list stays on Income and recurring expenses. (8) Dismissed merchants are listed
+on the page with "Offer again" (a GET confirm page, then delete). (9) The chat tool sends a
+merchant name only from a matching charge, the way `prompt_data.transaction` sends it (only the
+processor's name for PayPal, Venmo and the like); a recurring expense's own label and merchant
+are typed text, so a subscription with no matching charge goes out with `merchant: null`. (10) A
+USD charge with no exchange rate is left out of detection and counted in a note.
+Why: Detection stays a suggestion (the AI and the app only propose, the user confirms); storing
+only dismissals keeps one source of truth for the plan. Real payment dates stay in the plan, so a
+monthly figure can't distort 3-paycheque or quarterly months.
+Alternatives: storing detected candidates (stale as transactions change); mapping quarterly to
+monthly (overstates a month) or yearly; counting every candidate in "N more" (mixes rent-like
+costs into a subscriptions headline); sending typed labels to the chat (the data rules send
+merchants only as cleaned from transactions).

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Recurring & subscriptions · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'plan' %}">← Monthly plan</a></p>
+      <h1>Recurring &amp; subscriptions</h1>
+      <p class="muted">Amounts are in CAD; USD charges count at the Bank of Canada rate on their date. Per month is an average for comparing; your plan counts each real payment date.</p>
+    </div>
+    <div class="actions"><a class="button" href="{% url 'expense_create' %}">Add a recurring expense</a></div>
+  </header>
+
+  {% include "planning/partials/subscription_headline.html" %}
+  {% if audit.unconverted %}<p class="note">{{ audit.unconverted }} USD charge{{ audit.unconverted|pluralize }} {{ audit.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ audit.unconverted|pluralize:"is,are" }} left out.</p>{% endif %}
+
+  <h2>Subscriptions</h2>
+  {% if audit.subscriptions %}
+    {% include "planning/partials/recurring_items.html" with items=audit.subscriptions %}
+  {% else %}
+    <div class="empty"><p>No subscriptions yet. Confirm one below, or tick “Subscription” on a recurring expense.</p></div>
+  {% endif %}
+
+  {% if audit.others %}
+    <h2>Other recurring expenses</h2>
+    {% include "planning/partials/recurring_items.html" with items=audit.others %}
+  {% endif %}
+
+  <h2 id="detected">Detected from your transactions</h2>
+  {% if audit.candidates %}
+    <p class="muted">Charges that repeat at a steady interval and amount over the last 13 months. Nothing enters your plan until you confirm it: confirming adds it from its latest charge with no end date, and you can edit it after.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Merchant</th><th>Amount</th><th class="num">Per month</th><th>Last charge</th><th>Next expected</th><th>Price</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {% for candidate in audit.candidates %}
+            <tr>
+              <td>{{ candidate.merchant_name }}{% if candidate.category %} <small>{{ candidate.category.name }}</small>{% endif %} <small>{{ candidate.charges|length }} charges since {{ candidate.first_date|date:"M Y" }}</small></td>
+              <td>${{ candidate.amount|money }} {{ candidate.get_frequency_display|lower }}</td>
+              <td class="num">${{ candidate.monthly|money }}</td>
+              {% include "planning/partials/charge_cells.html" with charge=candidate.latest next_date=candidate.next_date change=candidate.price_change quiet=False %}
+              <td class="row-actions candidate-actions">
+                <form method="post" action="{% url 'recurring_confirm' %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="merchant_key" value="{{ candidate.merchant_key }}">
+                  <label><input type="checkbox" name="is_subscription" value="1"{% if candidate.is_subscription %} checked{% endif %}> Subscription</label>
+                  <button type="submit" class="small primary">Confirm</button>
+                </form>
+                <form method="post" action="{% url 'recurring_dismiss' %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="merchant_key" value="{{ candidate.merchant_key }}">
+                  <button type="submit" class="small">Dismiss</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty"><p>Nothing new detected. Charges show up here once the same merchant charges a steady amount at least 3 times a week, 2 weeks, month or 3 months apart (twice a year apart for yearly ones).</p></div>
+  {% endif %}
+
+  {% if audit.dismissed %}
+    <details>
+      <summary>Dismissed ({{ audit.dismissed|length }})</summary>
+      <ul>
+        {% for dismissal in audit.dismissed %}
+          <li>{{ dismissal.merchant_name }} <a href="{% url 'recurring_restore' dismissal.pk %}">Offer again</a></li>
+        {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+{% endblock %}

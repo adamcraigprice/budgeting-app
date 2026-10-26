@@ -40,6 +40,7 @@ from apps.plaid_sync import services as plaid_services
 from apps.plaid_sync import sync
 from apps.plaid_sync.models import PlaidItem
 from apps.plaid_sync.tests.conftest import make_credentials
+from apps.planning import recurring
 from apps.planning.models import IncomePeriod, RecurringExpense, Term
 from apps.transactions.models import Category, CategoryKind, Transaction
 from apps.users.services import set_term_mode
@@ -247,6 +248,49 @@ def with_funds(user):
     return user
 
 
+def with_subscriptions(user):
+    """Monthly charges ending on the last planted day (a subscription with a price rise and
+    two person-to-person processors' rows whose merchants carry a handle), plus confirmed
+    subscriptions whose labels and typed merchants carry canaries and digits: the builder sends
+    only cleaned merchant names of charges (a processor's name alone), never labels."""
+    if RecurringExpense.objects.filter(user=user, is_subscription=True).exists():
+        return user
+    last = transaction_days(user)[-1]
+    where = Account.objects.for_user(user).filter(type="chequing").first()
+    subs = Category.objects.for_user(user).get(name="Subscriptions")
+    for n in range(3):
+        day = recurring.months_before(last, n)
+        for merchant, raw, amount, category in (
+            ("Netflix", "NETFLIX.COM", "-18.99" if n == 0 else "-16.99", subs),
+            ("Paypal Jquinlan", "PAYPAL *JQUINLAN 4029357733", "-25.00", None),
+            ("Venmo Priya Raman", "VENMO *PRIYA RAMAN", "-40.00", None),
+        ):
+            Transaction.objects.create(
+                user=user,
+                account=where,
+                date=day,
+                amount=amount,
+                currency=where.currency,
+                merchant_name=merchant,
+                raw_description=raw,
+                category=category,
+                kind="expense",
+            )
+    for label, merchant in (
+        ("Gym with Priya Raman 4519 0300 1234 5678", "Jordan Quinlan"),
+        ("Jordan's PayPal plan", "Paypal Jquinlan"),
+    ):
+        RecurringExpense.objects.create(
+            user=user,
+            label=label,
+            merchant=merchant,
+            amount="25.00",
+            start_date=recurring.months_before(last, 6),
+            is_subscription=True,
+        )
+    return user
+
+
 def with_full_month(user):
     """Spending on the first and last day of the month before the planted rows, so the runway
     has a full month to average and sends its whole projection."""
@@ -343,6 +387,10 @@ BUILDER_CASES = {
         prompt_data.sinking_funds(with_funds(user), day)
         for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
     ],
+    "subscriptions": lambda user: [
+        prompt_data.subscriptions(with_subscriptions(user), day)
+        for day in transaction_days(user)[-1:] + transaction_days(user)[:1]
+    ],
     "financial_profile": lambda user: [
         prompt_data.financial_profile(with_holdings(with_budgets(user)), day)
         for day in transaction_days(user)[-1:]
@@ -397,6 +445,7 @@ def every_tool_call(user):
     calls.append(("get_runway", {"months": 12}))
     calls.append(("get_terms", {}))
     calls.append(("get_sinking_funds", {}))
+    calls.append(("get_subscriptions", {}))
     for span in every_span(user):
         if span.period == Period.MONTHLY:
             calls.append(
@@ -422,7 +471,7 @@ def chat_with_every_tool(user, wire):
     """A chat turn in which the model calls every read-only tool over the planted data, and
     a propose tool, then answers; the question, profile and every tool result are what reach
     the wire."""
-    with_funds(with_terms(with_plan(with_holdings(with_budgets(user)))))
+    with_subscriptions(with_funds(with_terms(with_plan(with_holdings(with_budgets(user))))))
     wire.script = [every_tool_call(user), "You spent $80.00 on dining."]
     chat.ask(
         user, None, "How am I doing this month?", TimeBudget(200), today=transaction_days(user)[-1]

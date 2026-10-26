@@ -691,3 +691,115 @@ def test_sinking_funds_tool(alice):
 def test_sinking_funds_tool_without_funds(alice):
     data, _ = chat.run_tool(alice, "get_sinking_funds", {}, TODAY)
     assert "No sinking funds" in data["error"]
+
+
+def test_subscriptions_tool(alice):
+    """Netflix confirmed ($18.99 monthly, was $16.99), a typed-only gym subscription with no
+    charges (no merchant sent, flagged quiet), and a detected Venmo charge to a person (only the
+    processor's name goes out)."""
+    from apps.banking.models import Account
+    from apps.planning.models import RecurringExpense
+    from apps.transactions.models import Transaction
+
+    visa = Account.objects.create(user=alice, name="Jordan's Visa 4567", type="credit_card")
+    subs = Category.objects.get(user=alice, name="Subscriptions")
+    for day, amount in ((date(2026, 8, 3), "-16.99"), (date(2026, 9, 3), "-16.99")):
+        Transaction.objects.create(
+            user=alice,
+            account=visa,
+            date=day,
+            amount=amount,
+            merchant_name="Netflix",
+            category=subs,
+            kind="expense",
+        )
+    Transaction.objects.create(
+        user=alice,
+        account=visa,
+        date=date(2026, 10, 3),
+        amount="-18.99",
+        merchant_name="Netflix",
+        category=subs,
+        kind="expense",
+    )
+    for day in (date(2026, 8, 1), date(2026, 9, 1), date(2026, 10, 1)):
+        Transaction.objects.create(
+            user=alice,
+            account=visa,
+            date=day,
+            amount="-40.00",
+            merchant_name="Venmo Priya",
+            raw_description="VENMO *PRIYA",
+            kind="expense",
+        )
+    RecurringExpense.objects.create(
+        user=alice,
+        label="Jordan's TV",
+        merchant="Netflix",
+        amount="18.99",
+        start_date=date(2026, 10, 3),
+        is_subscription=True,
+        category=subs,
+    )
+    RecurringExpense.objects.create(
+        user=alice,
+        label="Gym with Priya",
+        merchant="Priya's gym",
+        amount="30.00",
+        frequency="quarterly",
+        start_date=date(2026, 1, 10),
+        is_subscription=True,
+    )
+    data, label = chat.run_tool(alice, "get_subscriptions", {}, TODAY)
+    assert label == "Subscriptions"
+    assert list(data) == [
+        "subscriptions_count",
+        "monthly_total_cad",
+        "yearly_total_cad",
+        "subscriptions",
+        "detected_subscriptions_not_confirmed",
+        "detected_not_confirmed",
+        "note",
+    ]
+    assert data["subscriptions_count"] == 2
+    assert data["monthly_total_cad"] == "28.99"  # 18.99 + 30 / 3
+    assert data["yearly_total_cad"] == "347.88"  # 18.99 x 12 + 30 x 4
+    netflix, gym = data["subscriptions"]
+    assert netflix == {
+        "merchant": "Netflix",
+        "category": "Subscriptions",
+        "amount_cad": "18.99",
+        "frequency": "monthly",
+        "monthly_cad": "18.99",
+        "last_charge": "2026-10-03",
+        "next_payment": "2026-11-03",
+        "price_change": {"was": "16.99", "now": "18.99", "currency": "CAD"},
+        "no_charge_lately": False,
+    }
+    assert gym["merchant"] is None and gym["no_charge_lately"] is True
+    assert gym["frequency"] == "quarterly" and gym["next_payment"] == "2027-01-10"
+    assert data["detected_subscriptions_not_confirmed"] == 0
+    assert data["detected_not_confirmed"] == [
+        {
+            "merchant": "Venmo",
+            "category": None,
+            "amount_cad": "40.00",
+            "frequency": "monthly",
+            "monthly_cad": "40.00",
+            "charges": 3,
+            "last_charge": "2026-10-01",
+            "next_expected": "2026-11-01",
+            "price_change": None,
+            "likely_subscription": False,
+        }
+    ]
+    sent = json.dumps(data)
+    for secret in ("Jordan", "Priya", "4567", "Gym with"):
+        assert secret not in sent
+    tool = chat.TOOLS[[t["name"] for t in chat.TOOLS].index("get_subscriptions")]
+    validate(tool["parameters"], {})
+
+
+def test_subscriptions_tool_with_nothing_found(alice):
+    data, _ = chat.run_tool(alice, "get_subscriptions", {}, TODAY)
+    assert "No subscriptions yet" in data["error"]

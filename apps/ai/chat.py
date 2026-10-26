@@ -180,6 +180,13 @@ READ_TOOLS = [
         "with amounts and dates, not key names. No arguments.",
     ),
     _tool(
+        "get_subscriptions",
+        "Subscriptions: the count and monthly and yearly totals in CAD, each one's merchant, "
+        "amount, frequency, monthly equivalent, last charge, next payment, price change and "
+        "whether it has had no charge lately; then recurring charges detected but not yet "
+        "confirmed. No arguments.",
+    ),
+    _tool(
         "get_holdings",
         "What the investment accounts hold, in CAD, by security type only (no names or "
         "tickers). No arguments.",
@@ -221,6 +228,7 @@ TOOL_LABELS = {
     "get_runway": "Runway",
     "get_terms": "Terms",
     "get_sinking_funds": "Sinking funds",
+    "get_subscriptions": "Subscriptions",
     "get_holdings": "Holdings",
     "find_transactions": "Transactions",
     **{name: PROPOSAL_LABEL for name in proposals.KINDS},
@@ -384,6 +392,8 @@ def run_tool(user, name, arguments, today):
         return prompt_data.terms(user, today), TOOL_LABELS[name]
     if name == "get_sinking_funds":
         return prompt_data.sinking_funds(user, today), TOOL_LABELS[name]
+    if name == "get_subscriptions":
+        return prompt_data.subscriptions(user, today), TOOL_LABELS[name]
     if name == "get_holdings":
         return prompt_data.holdings(user, today), TOOL_LABELS[name]
     if name == "find_transactions":

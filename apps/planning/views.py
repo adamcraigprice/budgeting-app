@@ -7,7 +7,14 @@ from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
-from django.views.generic import DeleteView, DetailView, FormView, TemplateView, UpdateView
+from django.views.generic import (
+    DeleteView,
+    DetailView,
+    FormView,
+    TemplateView,
+    UpdateView,
+    View,
+)
 
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
@@ -23,9 +30,10 @@ from .forms import (
     TermTemplateForm,
     TuitionYearForm,
 )
-from .models import IncomePeriod, RecurringExpense, Term, TermKind, TuitionYear
+from .models import IncomePeriod, RecurringDismissal, RecurringExpense, Term, TermKind, TuitionYear
 from .netpay import NetPay, estimate
 from .plan import Planner
+from .recurring import audit
 from .runway import DEFAULT_TRAILING, TRAILING_MONTHS, runway
 from .terms import next_school_term, term_plans
 
@@ -151,6 +159,83 @@ class TermCreate(FormView):
         added = f" with {len(items)} item{'s' if len(items) != 1 else ''}" if items else ""
         messages.success(self.request, f"Saved {term.name}{added}.")
         return redirect(term)
+
+
+class Recurring(TemplateView):
+    """Recurring expenses and subscriptions active today with their charges (last charge, next
+    date, price change, no charge lately), the subscriptions' monthly and yearly totals, and the
+    recurring charges detected in 13 months of transactions, to confirm or dismiss."""
+
+    template_name = "planning/recurring.html"
+
+    def get_context_data(self, **kwargs):
+        return {
+            **super().get_context_data(**kwargs),
+            "audit": audit(self.request.user, timezone.localdate()),
+        }
+
+
+class CandidateForm(forms.Form):
+    merchant_key = forms.CharField(max_length=100)
+    is_subscription = forms.BooleanField(required=False)
+
+
+class CandidateAction(View):
+    """POST only: acts on one of request.user's detected candidates, found again from their
+    own transactions by merchant key (nothing else posted is trusted)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request):
+        form = CandidateForm(request.POST)
+        candidate = None
+        if form.is_valid():
+            candidate = audit(request.user, timezone.localdate()).candidate(
+                form.cleaned_data["merchant_key"]
+            )
+        if candidate is None:
+            messages.error(request, "That charge isn't on offer any more.")
+            return redirect("recurring")
+        try:
+            self.act(Actor.for_user(request.user), candidate, form.cleaned_data)
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        return redirect("recurring")
+
+
+class RecurringConfirm(CandidateAction):
+    def act(self, actor, candidate, data):
+        expense = services.confirm_detected(
+            actor, candidate, is_subscription=data["is_subscription"]
+        )
+        start = expense.start_date
+        messages.success(
+            self.request,
+            f"Added {expense.label} to your plan: ${expense.amount:,} "
+            f"{expense.get_frequency_display().lower()} from {start.day} {start:%b %Y}.",
+        )
+
+
+class RecurringDismiss(CandidateAction):
+    def act(self, actor, candidate, data):
+        services.dismiss_detected(actor, candidate)
+        messages.success(self.request, f"Dismissed {candidate.merchant_name}.")
+
+
+class RecurringRestore(OwnedObjectMixin, DeleteView):
+    """GET: a confirm page; POST: offers a dismissed merchant again."""
+
+    model = RecurringDismissal
+    template_name = "planning/recurring_restore.html"
+    context_object_name = "dismissal"
+
+    def get_form_class(self):
+        return forms.Form
+
+    def form_valid(self, form):
+        services.restore_dismissed(Actor.for_user(self.request.user), self.object)
+        messages.success(self.request, f"{self.object.merchant_name} can be offered again.")
+        return redirect("recurring")
 
 
 class NetPayEstimate(TemplateView):

@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from apps.banking import networth
 from apps.budgets import rollover
 from apps.plaid_sync.models import PlaidItem
+from apps.planning import recurring
 
 from . import charts
 from .serializers import (
@@ -65,6 +66,7 @@ class Dashboard(TemplateView):
             # The page asks for a sync of stale linked banks once it has loaded.
             has_plaid_items=PlaidItem.objects.for_user(user).exists(),
             today=rollover.today_for(user),
+            subscriptions=recurring.audit(user, timezone.localdate()),
         )
         return context
 

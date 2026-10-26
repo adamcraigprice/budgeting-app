@@ -898,3 +898,30 @@ templates/planning/plan.html, templates/insights/dashboard.html, tests/leak/test
 tests/test_cross_user_access.py, docs/
 Next: Recurring expense detection and subscription audit (Milestone 5 task 3). Possible
 follow-up: a `get_safe_to_spend` chat tool.
+
+## 2026-10-26: Recurring expense detection and subscription audit
+Changed: `planning/recurring.py` finds recurring charges in 13 months of expense rows per page
+view (merchant key across accounts; weekly, every 2 weeks, monthly, every 3 months or yearly
+spacing on the latest run; 3 charges, 2 yearly; ±10% or $2 of the median; USD in CAD; not when
+stale, covered by a recurring expense or dismissed) and audits recurring expenses active today
+(last charge, next payment, price change, "No charge lately"). New Recurring & subscriptions
+page at /planning/recurring/ (headline "N subscriptions totaling $X/mo" + yearly + "N more
+detected, not yet confirmed", Confirm with a Subscription tick, Dismiss, Offer again) and a
+dashboard card. `RecurringDismissal` and `Frequency.QUARTERLY` (migration planning 0004),
+services `confirm_detected`/`dismiss_detected`/`restore_dismissed`. Chat tool `get_subscriptions`
+(merchants only from matching charges, processor name alone; leak case, chat tests). Built to
+your answers; my calls logged in decisions.md (quarterly frequency, latest regular run, covering
+rule, price change in native currency, "N more" counts pre-flagged ones, no-charge-lately from
+the start date, active items only, Offer again, no typed labels to the chat). 2272 tests pass,
+ruff clean, preflight OK, migration forwards/back/forwards on a scratch database. Browser check
+clean (recurring page with confirm, dismiss and restore, dashboard; desktop light and mobile
+dark; no CSP or page errors, no overflow). Live Groq GPT-OSS 120B: two questions both called
+get_subscriptions and quoted its totals, price rise and unconfirmed charges, nothing unverified
+(~2,520 tokens in on the first call, ~3,000 on the second; the new tool adds ~170 to every call).
+Files: apps/planning/ (models, migrations/0004_recurring_detection.py, recurring.py, schedule.py,
+services, views, urls, tests/test_recurring.py), apps/insights/views.py, apps/ai/ (prompt_data,
+chat, tests/test_chat.py), apps/core/ (navigation, tests/test_layout.py), templates/planning/
+(recurring.html, recurring_restore.html, partials/), templates/insights/dashboard.html,
+static/css/app.css, tests/leak/test_leaks.py, tests/test_cross_user_access.py, docs/
+Next: Contribution room tracker (Milestone 5 task 4). Possible follow-up: a `get_safe_to_spend`
+chat tool.

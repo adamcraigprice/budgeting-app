@@ -998,6 +998,12 @@ td form + form {
   margin-left: 0.5rem;
 }
 
+/* Confirm / Dismiss on a detected recurring charge: the Subscription tick above the buttons. */
+.row-actions.candidate-actions label {
+  display: block;
+  margin-bottom: 0.4rem;
+}
+
 /* ---------- Lists, details, meters ---------- */
 
 dl.details {
