@@ -143,7 +143,8 @@ class IncomePeriod(DatedAmount):
 
 class RecurringExpense(DatedAmount):
     """A planned cost that repeats (rent, a phone plan, tuition) with optional expense category
-    and merchant. Detection from transactions (source detected) arrives in Milestone 5."""
+    and merchant. Confirming a charge detected from transactions (planning/recurring.py) makes
+    one with source detected."""
 
     category = models.ForeignKey(
         Category,
@@ -174,6 +175,32 @@ class RecurringExpense(DatedAmount):
 
     def get_absolute_url(self):
         return reverse("expense_update", kwargs={"pk": self.pk})
+
+
+class RecurringDismissal(OwnedModel):
+    """A detected recurring charge the user dismissed: that merchant (by `merchant_key`, the
+    casefolded cleaned name transactions carry) isn't offered again until they restore it."""
+
+    merchant_key = models.CharField(max_length=100)
+    # The cleaned merchant name as it was shown, for the dismissed list.
+    merchant_name = models.CharField(max_length=100, validators=[no_account_numbers])
+
+    class Meta:
+        ordering = ["merchant_key"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "merchant_key"],
+                name="one_dismissal_per_merchant",
+                violation_error_message="That merchant is already dismissed.",
+            )
+        ]
+
+    def __str__(self):
+        return self.merchant_name
+
+    @property
+    def label(self):
+        return self.merchant_name
 
 
 class TuitionYear(OwnedModel):

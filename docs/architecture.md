@@ -46,7 +46,10 @@ the chat's `get_runway` tool), term mode (UserSettings and the Settings page at 
 and safe to spend (RolloverEntry, `budgets/rollover.py`, `budgets/signals.py`, the
 `settle_rollovers` cron job, the safe-to-spend and set-aside cards on /budgets/ and the dashboard),
 sinking funds (SinkingFund, FundAdjustment, `budgets/funds.py`, pages under /budgets/funds/, the
-plan's Sinking funds line, the funds' share of safe to spend, the chat's `get_sinking_funds` tool).
+plan's Sinking funds line, the funds' share of safe to spend, the chat's `get_sinking_funds` tool),
+recurring detection and the subscription audit (RecurringDismissal, `planning/recurring.py`, the
+Recurring & subscriptions page at /planning/recurring/, the dashboard's Subscriptions card, the
+chat's `get_subscriptions` tool).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -108,8 +111,7 @@ apps/transactions/ built: Category (+ defaults copied to every new user by a pos
                    MerchantLabel + labels.py (counterparty_hash, LabelBook) and label
                    services, MerchantAlias + aliases.py (AliasBook: accepted AI names), the `backfill_merchants` command, the Labels pages at /labels/,
                    dedupe.py (Plaid vs imported duplicates), pages
-                   at /categories/ and /transactions/ (htmx row recategorize). Planned:
-                   recurring detection
+                   at /categories/ and /transactions/ (htmx row recategorize)
 apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout for files with
                    a header: BMO bank and credit card, Wealthsimple Cash and investment activity;
                    DebitCreditLayout for headerless CIBC bank and credit card files;
@@ -149,7 +151,7 @@ apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday
                    `settle_rollovers` daily job), templates/budgets/partials/
                    safe_to_spend.html, SinkingFund and FundAdjustment, funds (Book: saved so
                    far, cycles, per month/week, still needed this month, status), the
-                   Sinking funds pages at /budgets/funds/. Planned: subscription audit
+                   Sinking funds pages at /budgets/funds/
 apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule (Frequency,
                    payment dates in a span), plan (Planner: a month's income, recurring expenses
                    and budgets on top, left over, 12-month cash flow; `Planner(user,
@@ -162,7 +164,10 @@ apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule 
                    projection with planned income; the Runway page at /planning/runway/),
                    Term, terms (term mode: a term's plan, savings at its start from the
                    runway, run-out day and weekly allowance; the Terms pages at
-                   /planning/terms/, templates in services.create_term_from_template).
+                   /planning/terms/, templates in services.create_term_from_template),
+                   RecurringDismissal, recurring (detected recurring charges and the
+                   subscription audit; the Recurring & subscriptions page at
+                   /planning/recurring/ with confirm, dismiss and restore).
                    Planned: goals, scenarios
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
                    in Decimal), serializers, the dashboard at /, the net worth page at
@@ -350,13 +355,18 @@ out. Every amount carries a currency code (CAD or USD).
   amounts and status are computed on the fly (`budgets/funds.py`), never stored.
 - **planning**: `IncomePeriod` (built: label (enc), kind salary|coop|side|one_off|other, amount
   per payment in CAD (at least 0.01), basis gross|net (default net), frequency
-  once|weekly|biweekly|semimonthly|monthly|yearly, start date (first payment), optional end date
+  once|weekly|biweekly|semimonthly|monthly|quarterly|yearly, start date (first payment), optional end date
   (included), source user|ai, term (nullable FK, set null; the owner's own term)).
   `RecurringExpense` (built: label (enc), amount per payment in CAD, frequency, start/end dates,
   optional expense category (set null when deleted), merchant (enc, optional), is_subscription,
-  source detected|user|ai, term like IncomePeriod's).
+  source detected (confirmed from a detected candidate)|user|ai, term like IncomePeriod's).
+  `RecurringDismissal` (built: merchant_key (the casefolded cleaned merchant, plaintext like
+  `Transaction.merchant_key`), merchant_name (as shown), unique per user: a detected recurring
+  charge the user dismissed, not offered again until restored). Detected candidates are
+  computed on the fly, never stored.
   Payment dates: weekly and every 2 weeks step from the start date; monthly on its day (last
-  day of a shorter month); twice a month on its day and 15 days from it; yearly on its date.
+  day of a shorter month); twice a month on its day and 15 days from it; every 3 months on its
+  day in its month and every third month after; yearly on its date.
   The monthly plan counts every payment dated in the month, adds each top-level budget minus
   the recurring expenses in its category or subcategories (never below 0), and counts gross
   income after its estimated deductions. `TuitionYear` (built: year (2000-2100, one per user),
@@ -540,6 +550,39 @@ Planned patterns get an example file path once they're built.
   `Book.per_day` (still needed this month ÷ days left in it, rounded up) off the headline,
   never below 0 (`Today.budgets_per_day` is the figure before). Runway ignores funds. Tests:
   `apps/budgets/tests/test_funds.py`.
+- **Recurring detection and the subscription audit** (`apps/planning/recurring.py`, computed
+  per page view; only dismissals are stored): `audit(user, today)` reads 13 months
+  (`LOOKBACK_MONTHS`, `months_before`) of the user's expense rows with money out (never
+  transfers, income or refunds), USD in CAD at the date's rate (no rate: left out, counted in
+  `unconverted`), grouped by `merchant_key` across accounts. `regular_run` walks back from the
+  newest charge while each gap fits one cadence (`CADENCES`: weekly 5-9 days, every 2 weeks
+  11-17, monthly 28-33, every 3 months 85-97, yearly 355-375); the run needs 3 charges (2
+  yearly) and every charge within 10% or $2 (the wider) of its median, else the merchant isn't
+  recurring. A candidate is dropped when its last charge is over 1.5 intervals old
+  (`interval_days`: 7, 14, 365/24, 365/12, 365/4, 365), when a recurring expense that hasn't
+  ended covers it (`expense_keys`: its merchant's or label's key) or when it's dismissed.
+  `Candidate`: amount = the latest charge in CAD, frequency, next expected (one step on from
+  the last charge), the charges' most common category (a tie goes to the latest), pre-flagged
+  as a subscription when that category is Subscriptions (by name) or its subcategory, and a
+  `price_change` when the latest charge differs from the one before in their own currency.
+  `Item` per recurring expense active today (one-offs aside): its matching charges (by
+  merchant key, else label key), last charge, next payment (the plan's schedule), price change,
+  monthly and yearly equivalents (`monthly_equivalent`: amount x payments a year / 12, display
+  only) and `quiet` ("No charge lately": a subscription with no charge in 1.5 intervals since
+  the later of its last charge and its start date). `Audit` gives the subscriptions' count,
+  `monthly_total` and `yearly_total`, `others`, the candidates (most per month first) and
+  `detected_subscriptions` ("N more detected, not yet confirmed": pre-flagged candidates).
+  Page `planning.views.Recurring` (`/planning/recurring/`, Planning in the sidebar): the
+  headline (`planning/partials/subscription_headline.html`, also the dashboard's Subscriptions
+  card when there's something to show), subscriptions and other recurring expenses with their
+  audit columns, candidates with a Subscription tick, Confirm and Dismiss, and the dismissed
+  list with "Offer again". `RecurringConfirm`/`RecurringDismiss` are POST only and take just a
+  merchant key, finding the candidate again in the user's own charges; `services.
+  confirm_detected` makes a `RecurringExpense` (source detected, the latest charge in CAD,
+  from its date with no end, the most common category, label and merchant = the cleaned
+  name), `dismiss_detected` a `RecurringDismissal`, and `RecurringRestore`
+  (`/planning/recurring/dismissed/<pk>/restore/`, GET confirm) deletes it. Tests:
+  `apps/planning/tests/test_recurring.py`.
 - **Charts:** `apps/insights/charts.py` computes everything in Python and Decimal, counting
   spending as budgets do (net expense rows in CAD, USD converted, rows with no rate counted in
   `unconverted` for a note) and
@@ -644,7 +687,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **Layout and styling:** `templates/base.html` draws a left sidebar (signed in) or a top bar
   (signed out) and `<main id="main">` with a skip link. The sidebar's groups come from
   `core.navigation.NAV` (Overview: Dashboard, Net worth, Ask AI; Money: Accounts, Transactions,
-  Import, Bank connections; Planning: Monthly plan, Runway, Budgets, Categories, Labels), passed in by the
+  Import, Bank connections; Planning: Monthly plan, Runway, Terms (term mode), Recurring &
+  subscriptions, Budgets, Sinking funds, Categories, Labels), passed in by the
   `core.context_processors.layout` context processor; a new page slots in by adding an `Item` (with `section=` when its pages live under a wider prefix, as
   Accounts' do under `/banking/`). The current item gets `aria-current` ("page" on its own URL,
   "true" elsewhere in its section; only one item is current: where sections overlap, as Runway's
@@ -1078,7 +1122,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   updated_at over accounts, balances, holdings, transactions, categories and budgets changes),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
   `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
-  get_sinking_funds, get_holdings, find_transactions; strict schemas, none writes;
+  get_sinking_funds, get_subscriptions, get_holdings, find_transactions; strict schemas, none
+  writes; `get_subscriptions` sends `prompt_data.subscriptions`: the confirmed subscriptions'
+  count and monthly and yearly totals first, then each one's merchant, category, amount,
+  frequency, monthly equivalent, dates, price change and no-charge-lately flag, then the
+  detected candidates; a merchant name comes only from a matching charge as `transaction`
+  sends it (a processor's name alone), never a recurring expense's typed label or merchant;
   `get_sinking_funds` sends `prompt_data.sinking_funds`: this month's and this week's totals
   first, then each active fund's target, date, frequency, saved, per month and week, status
   and the even-path amount, never a fund's or account's name; `get_runway` sends `prompt_data.runway`'s totals,

@@ -17,6 +17,7 @@ from apps.budgets import tighten
 from apps.budgets.periods import CENT, Period, Span
 from apps.imports.cleaning import p2p_processor
 from apps.insights import charts
+from apps.planning import recurring as planning_recurring
 from apps.planning import runway as planning_runway
 from apps.planning import terms as planning_terms
 from apps.transactions.models import Category, Transaction
@@ -31,6 +32,7 @@ __all__ = [
     "runway",
     "sinking_funds",
     "spending",
+    "subscriptions",
     "terms",
     "transaction",
     "transaction_search",
@@ -385,6 +387,77 @@ def sinking_funds(user, day):
             "amount, and safe to spend today takes off what's still needed this month. Status: "
             "reached, due, not_started, on_track or behind (saved_cad against an even path from "
             "saving_from: should_have_saved_by_today_cad)."
+        ),
+    }
+
+
+def _charge_merchant(charge):
+    """The cleaned merchant name of a matching charge, the way `transaction` sends it (only the
+    processor's name for a person-to-person processor), or None with no charge: a recurring
+    expense's own label and merchant are text the user typed, so they're never sent."""
+    if charge is None:
+        return None
+    return _processor(charge.transaction) or charge.transaction.merchant_name
+
+
+def _price_change(change):
+    if change is None:
+        return None
+    return {"was": _money(change.was), "now": _money(change.now), "currency": change.currency}
+
+
+def subscriptions(user, day):
+    """The subscription audit (planning.recurring): confirmed subscriptions active today, their
+    count and monthly and yearly totals first, then each one's merchant (from its latest
+    matching charge), amount, frequency, monthly equivalent, dates, price change and "no charge
+    lately"; then the recurring charges detected and not yet confirmed. Never a recurring
+    expense's label or typed merchant."""
+    result = planning_recurring.audit(user, day)
+    if not result.subscriptions and not result.candidates:
+        return {
+            "error": (
+                "No subscriptions yet and no recurring charges detected in the last 13 months."
+            )
+        }
+    return {
+        "subscriptions_count": len(result.subscriptions),
+        "monthly_total_cad": _money(result.monthly_total),
+        "yearly_total_cad": _money(result.yearly_total),
+        "subscriptions": [
+            {
+                "merchant": _charge_merchant(item.last_charge),
+                "category": item.expense.category.name if item.expense.category_id else None,
+                "amount_cad": _money(item.expense.amount),
+                "frequency": item.expense.frequency,
+                "monthly_cad": _money(item.monthly),
+                "last_charge": item.last_charge.date.isoformat() if item.last_charge else None,
+                "next_payment": item.next_date.isoformat() if item.next_date else None,
+                "price_change": _price_change(item.price_change),
+                "no_charge_lately": item.quiet,
+            }
+            for item in result.subscriptions
+        ],
+        "detected_subscriptions_not_confirmed": len(result.detected_subscriptions),
+        "detected_not_confirmed": [
+            {
+                "merchant": _charge_merchant(candidate.latest),
+                "category": candidate.category.name if candidate.category else None,
+                "amount_cad": _money(candidate.amount),
+                "frequency": candidate.frequency,
+                "monthly_cad": _money(candidate.monthly),
+                "charges": len(candidate.charges),
+                "last_charge": candidate.last_date.isoformat(),
+                "next_expected": candidate.next_date.isoformat(),
+                "price_change": _price_change(candidate.price_change),
+                "likely_subscription": candidate.is_subscription,
+            }
+            for candidate in result.candidates
+        ],
+        "note": (
+            "Monthly amounts are averages for comparing (weekly x 52/12, every 3 months / 3, "
+            "yearly / 12); the plan counts real payment dates. Detected charges aren't in the "
+            "plan until the user confirms them on the Recurring & subscriptions page. merchant "
+            "is null when no charge matches. Price changes are in the charge's own currency."
         ),
     }
 
