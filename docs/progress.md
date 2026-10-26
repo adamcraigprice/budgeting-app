@@ -819,3 +819,30 @@ steps used for `get_week_tightening` and `get_runway`, from the Python module an
 builder to the leak-test case, chat tests and a live check.
 Files: .claude/skills/add-chat-tool/SKILL.md, docs/architecture.md
 Next: Optional term mode (Milestone 4 task 7).
+
+## 2026-10-26: Optional term mode
+Changed: `UserSettings` (term_mode, one per user) with a Settings page at /settings/ (account
+menu) and an audited toggle; `Term` (co-op/school, encrypted name, dates) and a nullable `term`
+link on income periods and recurring expenses (migrations users 0003, planning 0003).
+`planning/terms.py`: a term's plan counts every item paid in its dates (budgets prorated by day,
+gross after net pay), from tomorrow when under way; savings at a school term's start come from
+the runway projection, then the run-out day or end balance and a weekly allowance. Terms pages
+at /planning/terms/ (list with the current or next school term first, co-op and school
+templates that add linked pay, rent and tuition, detail month by month, edit, delete keeping
+items); the sidebar's Terms item, the item forms' term field and the chat's `get_terms` tool
+(`prompt_data.terms`, no names, in the leak tests) appear only with term mode on. Off hides
+them; nothing changes in the plan. Key choices logged in decisions.md. 2149 tests pass, ruff
+clean, preflight OK. Browser check clean (desktop light, mobile dark, no CSP or page errors, no
+page overflow). Live Groq GPT-OSS 120B: "Will my co-op savings last through my winter school
+term?" and "How much can I spend each week" both called get_terms and quoted its numbers (~2,880
+tokens in per call); one run quoted a key name instead of amounts, so the tool description now
+asks for amounts and dates; another wrote "$15 916.54" with a space, which the unverified check
+flagged (as it should).
+Files: apps/users/ (models, services, views, migration 0003, tests/test_settings.py),
+apps/planning/ (models, terms.py, services, forms, views, urls, plan.py, migration 0003,
+tests/test_terms.py, tests/test_term_views.py), apps/core/ (navigation, context_processors,
+tests/test_layout.py), apps/ai/ (chat, prompt_data, tests/test_chat.py), templates/users/
+settings.html, templates/planning/ (terms, term_*, partials, items), templates/base.html,
+tests/leak/test_leaks.py, tests/test_cross_user_access.py, config/urls.py, docs/
+Next: Milestone 4 is done. Milestone 5: Safe to spend today and rollover. Possible follow-ups:
+move linked items when a term's dates change; a TuitionYear from a school template's tuition.

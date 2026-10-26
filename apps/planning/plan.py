@@ -91,8 +91,8 @@ class Planner:
     """Loads a user's income periods, recurring expenses and budgets once, then plans any month."""
 
     def __init__(self, user, changes=()):
-        incomes = list(IncomePeriod.objects.for_user(user))
-        expenses = list(RecurringExpense.objects.for_user(user).select_related("category"))
+        incomes = list(IncomePeriod.objects.for_user(user).select_related("term"))
+        expenses = list(RecurringExpense.objects.for_user(user).select_related("category", "term"))
         budgets = list(Budget.objects.for_user(user).select_related("category", "category__parent"))
         for change in changes:
             for model, rows in (
