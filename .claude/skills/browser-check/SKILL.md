@@ -15,7 +15,8 @@ Pages or flow to check: $ARGUMENTS (if empty, every page the current task added 
      print the code), sign up, then take the confirm link from the console email in server.log.
    - Admin pages: set `is_staff`/`is_superuser` on the seeded user.
 4. Write a Node script in the scratchpad and run it with `NODE_PATH=$(npm root -g) node script.js`.
-   Launch with `executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'` (never
+   Launch with `executablePath` set to the output of `ls /opt/pw-browsers/chromium-*/chrome-linux*/chrome`
+   (now `chromium-1243/chrome-linux64/chrome`; the version changes, so look it up, never
    `playwright install`). Before navigating, capture problems:
    - `page.on('console')` (error and warning), `page.on('pageerror')`
    - CSP: `page.exposeFunction('reportCsp', ...)` plus an `addInitScript` that listens for
@@ -35,5 +36,7 @@ Gotchas:
 - TOTP codes are single-use: wait for the next 30s window before reusing a secret's code.
 - The nav's sign-out form comes first on every page: target `main form button[type=submit]`.
 - Don't `pkill -f "manage.py runserver"` in a compound command: it matches and kills your own shell. Stop the background task, or run pkill on its own.
+- `runserver --noreload` keeps serving the old version of a template edited after it started:
+  stop the background task and start the server again after every template fix, before re-checking.
 - Django admin pages have no favicon link, so a `/favicon.ico` 404 there is expected.
 - A CSP violation means fixing the template (no inline `<script>` or `style=`), never loosening `SECURE_CSP` without asking.
