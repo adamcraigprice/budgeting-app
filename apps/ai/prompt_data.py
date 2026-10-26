@@ -11,6 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from apps.banking import networth
 from apps.banking.models import AccountType, BalanceSnapshot
+from apps.budgets import funds as budget_funds
 from apps.budgets import summary as budget_summary
 from apps.budgets import tighten
 from apps.budgets.periods import CENT, Period, Span
@@ -28,6 +29,7 @@ __all__ = [
     "holdings",
     "income_expenses",
     "runway",
+    "sinking_funds",
     "spending",
     "terms",
     "transaction",
@@ -335,6 +337,54 @@ def terms(user, day):
             "EI), recurring expense and budget paid in its dates; a term under way counts from "
             "tomorrow. The weekly allowance is what's left each week beyond recurring expenses "
             "to finish the school term at $0. An estimate."
+        ),
+    }
+
+
+def _fund(status):
+    data = {
+        "target_cad": _money(status.target),
+        "needed_by": status.due.isoformat(),
+        "repeats": status.fund.frequency,
+        "saved_cad": _money(status.saved),
+        "progress_percent": str(status.progress),
+        "status": status.state,
+        "per_month_cad": None if status.overdue else _money(status.per_month),
+        "per_week_cad": None if status.overdue else _money(status.per_week),
+        "still_needed_this_month_cad": _money(status.this_month),
+        "left_to_save_cad": _money(status.remaining),
+        "should_have_saved_by_today_cad": _money(status.expected),
+        "saving_from": status.cycle_start.isoformat(),
+        "saved_from": "linked account balance" if status.fund.account_id else "own tally",
+    }
+    if status.unknown:
+        data["note"] = "Its linked account has no balance yet, so it counts $0 saved."
+    if status.overdue:
+        data["note"] = "Past its date and short: it no longer counts in the plan."
+    return data
+
+
+def sinking_funds(user, day):
+    """Active sinking funds (budgets.funds): the month's totals first, then each fund's target,
+    date, saved so far, required per month and per week, progress and status. Never a fund's
+    name or its linked account's name."""
+    book = budget_funds.Book(user, day)
+    if not book.active:
+        return {"error": "No sinking funds are set up yet (the Sinking funds page adds them)."}
+    month = Span.containing(Period.MONTHLY, day)
+    return {
+        "to_put_by_this_month_cad": _money(book.month_total(month)),
+        "still_needed_this_month_cad": _money(book.this_month),
+        "to_put_by_this_week_cad": _money(
+            sum((s.per_week for s in book.active if s.counts and s.started), Decimal("0.00"))
+        ),
+        "funds": [_fund(status) for status in book.active],
+        "note": (
+            "Per month and per week are (target - saved when the month or week began) over the "
+            "months or weeks left, this one included, rounded up. The plan counts each per-month "
+            "amount, and safe to spend today takes off what's still needed this month. Status: "
+            "reached, due, not_started, on_track or behind (saved_cad against an even path from "
+            "saving_from: should_have_saved_by_today_cad)."
         ),
     }
 

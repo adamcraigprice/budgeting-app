@@ -1,0 +1,2 @@
+{# A fund's state as a badge. Needs `status` (funds.FundStatus). #}
+<span class="badge{% if status.state == 'reached' or status.state == 'on_track' %} success{% elif status.state == 'behind' %} warning{% elif status.state == 'due' %} danger{% endif %}">{{ status.state_label }}</span>

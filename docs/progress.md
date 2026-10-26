@@ -871,3 +871,30 @@ templates/budgets/ (overview.html, partials/safe_to_spend.html), templates/insig
 dashboard.html, docs/
 Next: Sinking funds (Milestone 5 task 2), which may build on the set-aside tally. Possible
 follow-up: a `get_safe_to_spend` chat tool.
+
+## 2026-10-26: Sinking funds
+Changed: `SinkingFund` and `FundAdjustment` (migration budgets 0003) with audited services and
+pages at /budgets/funds/ (list with progress meters and status badges, add, detail, edit or
+move the date, Add to fund, Take out, archive/restore, delete) and a Sinking funds sidebar
+item. `budgets/funds.py` works out saved so far (linked account balance in CAD, shared by
+target date, or starting amount + adjustments), repeating cycles, per month/week (rounded up,
+from what the fund held when the month/week began), still needed this month and on
+track/behind. The monthly plan has a Sinking funds line and cash-flow column that reduce left
+over; safe to spend's headline (budgets page, dashboard) takes off what funds still need this
+month per day left. Chat tool `get_sinking_funds` (no names; leak case, chat tests). Built to
+your answers; my calls logged in decisions.md (shared-account split by date, month-start
+basis, frequencies, surplus carries/shortfall doesn't, past one-off stops counting). 2218 tests
+pass, ruff clean, preflight OK. Browser check clean (funds pages, plan, budgets, dashboard;
+desktop light and mobile dark; no CSP or page errors, no overflow). Live Groq GPT-OSS 120B: three
+questions all called get_sinking_funds (~2,350 tokens in on the first call, ~2,780 on the
+second); one run quoted the even-path amount as saved, so the key is now
+`should_have_saved_by_today_cad`, and a weekly total `to_put_by_this_week_cad` was added after
+the model summed one itself; reruns quoted them correctly with nothing unverified.
+Files: apps/budgets/ (models, migrations/0003_sinking_funds.py, funds.py, services, forms, views,
+urls, rollover.py, tests/test_funds.py), apps/planning/ (plan.py, views.py), apps/ai/
+(prompt_data, chat, tests/test_chat.py), apps/core/ (navigation, tests/test_layout.py),
+templates/budgets/ (fund_*.html, partials/fund_*.html, partials/safe_to_spend.html),
+templates/planning/plan.html, templates/insights/dashboard.html, tests/leak/test_leaks.py,
+tests/test_cross_user_access.py, docs/
+Next: Recurring expense detection and subscription audit (Milestone 5 task 3). Possible
+follow-up: a `get_safe_to_spend` chat tool.

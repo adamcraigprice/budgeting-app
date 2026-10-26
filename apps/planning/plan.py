@@ -9,11 +9,18 @@ counts after its estimated tax, CPP and EI (netpay.py).
 
 `Planner(user, changes=...)` plans as if unsaved changes (new or edited income periods,
 recurring expenses and budgets) were saved, and `compare` sets that against the plan as it is:
-the effect of an AI proposal bundle on projected monthly savings."""
+the effect of an AI proposal bundle on projected monthly savings.
+
+Each active sinking fund's monthly contribution (`budgets.funds`) is its own line, from this month
+on, and comes off what's left over. Earlier months show none: a fund's contribution is worked
+out from today."""
 
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.utils import timezone
+
+from apps.budgets.funds import Book
 from apps.budgets.models import Budget
 from apps.budgets.periods import Period, Span, convert
 
@@ -41,11 +48,18 @@ class BudgetLine:
 
 
 @dataclass
+class FundLine:
+    status: object  # a budgets.funds.FundStatus
+    amount: Decimal  # to put by this month
+
+
+@dataclass
 class MonthPlan:
     span: Span
     income: list = field(default_factory=list)
     expenses: list = field(default_factory=list)
     budgets: list = field(default_factory=list)
+    funds: list = field(default_factory=list)
 
     @property
     def net_income(self):
@@ -77,8 +91,12 @@ class MonthPlan:
         return self.total_recurring + self.total_budgeted_extra
 
     @property
+    def total_funds(self):
+        return sum((line.amount for line in self.funds), ZERO)
+
+    @property
     def left_over(self):
-        return self.total_income - self.total_spending
+        return self.total_income - self.total_spending - self.total_funds
 
 
 @dataclass
@@ -90,7 +108,7 @@ class CashFlowMonth:
 class Planner:
     """Loads a user's income periods, recurring expenses and budgets once, then plans any month."""
 
-    def __init__(self, user, changes=()):
+    def __init__(self, user, changes=(), today=None):
         incomes = list(IncomePeriod.objects.for_user(user).select_related("term"))
         expenses = list(RecurringExpense.objects.for_user(user).select_related("category", "term"))
         budgets = list(Budget.objects.for_user(user).select_related("category", "category__parent"))
@@ -111,6 +129,7 @@ class Planner:
             key=lambda b: b.category.name.casefold(),
         )
         self.net_pay = NetPay(user, self.incomes)
+        self.funds = Book(user, today or timezone.localdate())
 
     def month(self, day):
         span = Span.containing(Period.MONTHLY, day)
@@ -138,6 +157,10 @@ class Planner:
                 ZERO,
             )
             plan.budgets.append(BudgetLine(budget, amount, covered, max(amount - covered, ZERO)))
+        for status in self.funds.statuses:
+            amount = status.month_amount(span)
+            if amount:
+                plan.funds.append(FundLine(status, amount))
         return plan
 
     def cash_flow(self, first_day, months=12):
@@ -216,8 +239,8 @@ def compare(user, changes, today, months=12):
         last = last.next()
     if starts and min(starts) > last.end:
         first = Span.containing(Period.MONTHLY, min(starts))
-    before = Planner(user).cash_flow(first.start, months)
-    after = Planner(user, changes).cash_flow(first.start, months)
+    before = Planner(user, today=today).cash_flow(first.start, months)
+    after = Planner(user, changes, today=today).cash_flow(first.start, months)
     return Comparison(
         [
             MonthChange(old.plan.span, old.plan.left_over, new.plan.left_over)

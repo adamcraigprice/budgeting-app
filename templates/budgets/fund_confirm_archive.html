@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}{% if fund.archived %}Restore{% else %}Archive{% endif %} {{ fund.name }} · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    {% if fund.archived %}
+      <h1>Restore {{ fund.name }}?</h1>
+      <p>It counts in your monthly plan and safe to spend again.</p>
+    {% else %}
+      <h1>Archive {{ fund.name }}?</h1>
+      <p>It stops counting in your monthly plan and safe to spend, and keeps its history. You can restore it later.</p>
+    {% endif %}
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="primary">{% if fund.archived %}Restore{% else %}Archive{% endif %}</button>
+      <a href="{{ fund.get_absolute_url }}">Cancel</a>
+    </form>
+  </section>
+{% endblock %}

@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}{{ fund.name }} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'fund_list' %}">← All sinking funds</a></p>
+      <h1>{{ fund.name }} {% include "budgets/partials/fund_badge.html" %}{% if fund.archived %} <span class="badge">Archived</span>{% endif %}</h1>
+      <p class="muted">${{ status.target|money }} by {{ status.due|date:"j M Y" }}{% if fund.repeats %}, {{ fund.get_frequency_display|lower }}{% else %}, one-off{% endif %}.</p>
+    </div>
+    <div class="actions">
+      <a class="button" href="{% url 'fund_update' fund.pk %}">Edit{% if status.overdue %} or move the date{% endif %}</a>
+      <a class="button" href="{% url 'fund_archive' fund.pk %}">{% if fund.archived %}Restore{% else %}Archive{% endif %}</a>
+      <a class="button" href="{% url 'fund_delete' fund.pk %}">Delete</a>
+    </div>
+  </header>
+
+  <section class="card" aria-labelledby="progress-heading">
+    <h2 id="progress-heading">Progress</h2>
+    <p>{% include "budgets/partials/fund_progress.html" %}</p>
+    <dl class="stats">
+      <div class="stat"><dt>Left to save</dt><dd>${{ status.remaining|money }}</dd></div>
+      {% if not status.overdue %}
+        <div class="stat"><dt>Per month</dt><dd>${{ status.per_month|money }}</dd><dd class="stat-note">{{ status.months_left }} month{{ status.months_left|pluralize }} left, this one included</dd></div>
+        <div class="stat"><dt>Per week</dt><dd>${{ status.per_week|money }}</dd><dd class="stat-note">{{ status.weeks_left }} week{{ status.weeks_left|pluralize }} left, this one included</dd></div>
+        {% if status.started %}<div class="stat"><dt>Still needed this month</dt><dd>${{ status.this_month|money }}</dd></div>{% endif %}
+      {% endif %}
+    </dl>
+    {% if status.state == "behind" %}
+      <p class="note">${{ status.behind_by|money }} behind an even path from {{ status.cycle_start|date:"j M Y" }} (${{ status.expected|money }} by today).</p>
+    {% elif status.state == "on_track" %}
+      <p class="muted">On track: an even path from {{ status.cycle_start|date:"j M Y" }} needs ${{ status.expected|money }} by today.</p>
+    {% elif status.state == "not_started" %}
+      <p class="muted">Saving starts {{ fund.start_date|date:"j M Y" }}.</p>
+    {% elif status.state == "due" %}
+      <p class="note">{% if status.overdue %}It was needed by {{ status.due|date:"j M Y" }} and is ${{ status.remaining|money }} short. It no longer counts in your plan or safe to spend: move its date or archive it.{% else %}It's needed today and is ${{ status.remaining|money }} short.{% endif %}</p>
+    {% endif %}
+    {% if fund.repeats %}<p class="muted">This round runs {{ status.cycle_start|date:"j M Y" }} to {{ status.due|date:"j M Y" }}. The next one starts the day after{% if not fund.account %}, with anything saved over the target carried into it{% endif %}.</p>{% endif %}
+    {% if status.months_left %}<p class="muted">Per month and per week are worked out from what the fund held when this month (or week) began, so they stay put while you save.</p>{% endif %}
+  </section>
+
+  {% if fund.account %}
+    <section class="card" aria-labelledby="account-heading">
+      <h2 id="account-heading">Linked account</h2>
+      <p>Saved so far follows the balance of <a href="{{ fund.account.get_absolute_url }}">{{ fund.account.name }}</a>{% if fund.account.currency != "CAD" %}, in CAD at today's rate{% endif %}.</p>
+      {% if status.unknown %}<p class="note">It has no balance yet{% if fund.account.currency != "CAD" %} or no exchange rate{% endif %}, so this fund counts $0 saved.</p>{% endif %}
+      {% if status.shared_with %}<p class="note">{{ status.shared_with }} other fund{{ status.shared_with|pluralize }} also link{{ status.shared_with|pluralize:"s," }} this account. Its balance goes to the fund needed soonest first, up to each target, and the rest to the last one, so nothing counts twice.</p>{% endif %}
+    </section>
+  {% else %}
+    <section class="card" aria-labelledby="history-heading">
+      <h2 id="history-heading">Saved so far</h2>
+      {% if not fund.archived %}
+        <p class="form-actions">
+          <a class="button primary" href="{% url 'fund_add' fund.pk %}">Add to fund</a>
+          <a class="button" href="{% url 'fund_take_out' fund.pk %}">Take out</a>
+        </p>
+      {% endif %}
+      <p class="muted">Your own tally: nothing moves money.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Date</th><th>What</th><th class="num">Amount</th></tr></thead>
+          <tbody>
+            {% for adjustment in adjustments %}
+              <tr>
+                <td>{{ adjustment.date|date:"j M Y" }}</td>
+                <td>{% if adjustment.amount > 0 %}Added{% else %}Taken out{% endif %}</td>
+                <td class="num">{% if adjustment.amount < 0 %}−{% endif %}${{ adjustment.amount|money|cut:"-" }}</td>
+              </tr>
+            {% endfor %}
+            <tr>
+              <td>{{ fund.start_date|date:"j M Y" }}</td>
+              <td>Already saved at the start</td>
+              <td class="num">${{ fund.starting_amount|money }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

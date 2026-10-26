@@ -89,6 +89,22 @@ def make_budget(owner):
     return Budget.objects.create(user=owner, category=make_category(owner), amount="250.00")
 
 
+def make_fund(owner):
+    from apps.budgets.models import SinkingFund
+
+    return SinkingFund.objects.create(
+        user=owner, name="Owner's trip", target_amount="1200.00", target_date="2027-06-30"
+    )
+
+
+FUND_POST = {
+    "name": "taken",
+    "target_amount": "1",
+    "target_date": "2027-01-01",
+    "frequency": "once",
+}
+
+
 def make_income(owner):
     from apps.planning.models import IncomePeriod
 
@@ -341,6 +357,12 @@ CASES: dict[str, Case] = {
         make_budget, post_data={"amount": "1", "period": "daily", "start_date": "2026-10-01"}
     ),
     "budget_delete": Case(make_budget),
+    "fund_detail": Case(make_fund),
+    "fund_update": Case(make_fund, post_data={**FUND_POST, "start_date": "2026-10-01"}),
+    "fund_add": Case(make_fund, post_data={"amount": "5", "date": "2026-10-01"}),
+    "fund_take_out": Case(make_fund, post_data={"amount": "5", "date": "2026-10-01"}),
+    "fund_archive": Case(make_fund),
+    "fund_delete": Case(make_fund),
     "income_update": Case(make_income, post_data=INCOME_POST),
     "income_delete": Case(make_income),
     "expense_update": Case(make_recurring_expense, post_data=EXPENSE_POST),
@@ -420,6 +442,8 @@ EXEMPT_ROUTES = {
     "column_mapping_list": "lists request.user's mappings only (imports/tests/test_mappings.py)",
     "budget_list": "shows request.user's budgets and spending only (budgets/tests/test_views.py)",
     "budget_create": "creates a budget for one of request.user's categories (test_views.py)",
+    "fund_list": "lists request.user's sinking funds only (budgets/tests/test_funds.py)",
+    "fund_create": "creates a fund for request.user, own accounts only (test_funds.py)",
     "plan": "plans request.user's income, expenses and budgets only (planning/tests/test_views.py)",
     "plan_items": "lists request.user's income and expenses only (planning/tests/test_views.py)",
     "income_create": "creates income for request.user (planning/tests/test_views.py)",

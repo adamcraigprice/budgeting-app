@@ -29,7 +29,7 @@ from apps.ai.tests.conftest import (
 )
 from apps.banking import services as banking
 from apps.banking.models import Account, HoldingSnapshot, Security
-from apps.budgets.models import Budget
+from apps.budgets.models import Budget, FundAdjustment, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
@@ -217,6 +217,36 @@ def with_terms(user):
     return user
 
 
+def with_funds(user):
+    """Sinking funds whose names carry canaries and digits: a manual one with an adjustment,
+    and two linked to one planted account (the funds builder sends amounts, dates and states
+    only, never a fund's or account's name)."""
+    if SinkingFund.objects.filter(user=user).exists():
+        return user
+    days = transaction_days(user)
+    trip = SinkingFund.objects.create(
+        user=user,
+        name="Trip with Priya Raman 4519 0300 1234 5678",
+        target_amount="3000.00",
+        start_date=days[0],
+        target_date=days[-1] + timedelta(days=200),
+        starting_amount="250.00",
+    )
+    FundAdjustment.objects.create(user=user, fund=trip, date=days[0], amount="100.00")
+    account = Account.objects.for_user(user).filter(type="chequing").first()
+    for name, frequency in (("Jordan Quinlan's laptop", "once"), ("Tuition 1234567", "yearly")):
+        SinkingFund.objects.create(
+            user=user,
+            name=name,
+            target_amount="1500.00",
+            start_date=days[0],
+            target_date=days[-1] + timedelta(days=90),
+            frequency=frequency,
+            account=account,
+        )
+    return user
+
+
 def with_full_month(user):
     """Spending on the first and last day of the month before the planted rows, so the runway
     has a full month to average and sends its whole projection."""
@@ -309,6 +339,10 @@ BUILDER_CASES = {
         prompt_data.terms(with_terms(user), day)
         for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
     ],
+    "sinking_funds": lambda user: [
+        prompt_data.sinking_funds(with_funds(user), day)
+        for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
+    ],
     "financial_profile": lambda user: [
         prompt_data.financial_profile(with_holdings(with_budgets(user)), day)
         for day in transaction_days(user)[-1:]
@@ -362,6 +396,7 @@ def every_tool_call(user):
     calls.append(("get_runway", {}))
     calls.append(("get_runway", {"months": 12}))
     calls.append(("get_terms", {}))
+    calls.append(("get_sinking_funds", {}))
     for span in every_span(user):
         if span.period == Period.MONTHLY:
             calls.append(
@@ -387,7 +422,7 @@ def chat_with_every_tool(user, wire):
     """A chat turn in which the model calls every read-only tool over the planted data, and
     a propose tool, then answers; the question, profile and every tool result are what reach
     the wire."""
-    with_terms(with_plan(with_holdings(with_budgets(user))))
+    with_funds(with_terms(with_plan(with_holdings(with_budgets(user)))))
     wire.script = [every_tool_call(user), "You spent $80.00 on dining."]
     chat.ask(
         user, None, "How am I doing this month?", TimeBudget(200), today=transaction_days(user)[-1]
