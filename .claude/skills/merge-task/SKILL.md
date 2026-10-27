@@ -18,8 +18,8 @@ Run this after the task's commit (including the docs updates from "After every t
    `list_pull_requests` with `head: adamcraigprice:<branch>`, or `gh pr list` locally). If none,
    create one (`create_pull_request` or `gh pr create`), base `main`:
    - title: the task's name as ticked in docs/roadmap.md (or the commit subject);
-   - body: the task's docs/progress.md entry (Changed, Files) plus the attribution footer the
-     session asks for.
+   - body: the task's docs/progress.md entry (Changed, Files). No attribution footer, no
+     "Generated with" line and no session link; the PR is mine.
 5. **Merge.** `merge_pull_request` with `merge_method: "merge"` and `expectedHeadSha` set to
    `git rev-parse HEAD` (or `gh pr merge --merge`). A merge commit keeps one commit per task on
    main, like the earlier merged PRs.
