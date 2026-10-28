@@ -1569,3 +1569,28 @@ an opaque keyed ref lets the AI pick a goal it can't name without exposing ids o
 Alternatives: a separate `Goal` model (duplicate maths and a second shared-account split);
 positional refs like "G1" (shift when a goal is added mid-chat); the goal's UUID (an internal
 id in prompts); matching goals by target and date (ambiguous when two match).
+
+## 2026-10-28: Scenario simulator (refines "Runway: cash less credit cards, trailing average, planned income on top" and "Natural-language bundles")
+Decision: Built to your answers (four kinds of lever, both baselines side by side, a read-only
+chat tool linking to the page with the inputs in the query string, nothing stored, 3/6/12
+months defaulting to 6). My calls: the window is the next full calendar months from the 1st of
+next month (both baselines line up on whole months; a one-off must fall inside it). Category
+levers are for top-level expense categories, one lever per category, at most 8 levers. A
+category lever replaces that category's 3-month average against recent spending, and becomes an
+edited or new budget against the plan; cutting an unbudgeted category leaves the plan as it is,
+with a note. "Change income" ends the saved period the day before and adds unsaved pieces for the
+new amount and for what resumes after "until", keeping the old paydays; "all income" can only be
+stopped (a gap). The chat tool is `get_scenario`, not `run_scenario`: the existing guard test
+requires read tools to start with get_/find_. The chat can't see recurring expense or income
+labels, so it cancels a subscription by get_subscriptions' merchant and models a raise as extra
+income and a gap as pause_income (all income); cancelling any expense or changing one income
+period is on the page. The link lives in `ChatMessage.tools_used` as `{"label", "url"}` (no
+migration); it holds only ids, numbers, enums and dates, no free text, and never goes to the model.
+`plan.compare` gained `start=` to fix the window. One prompt line: a live run asked for a habit's
+cost instead of letting it default.
+Why: Matches "Scenarios are computed on the fly, not stored" and the AI data rules (no labels or
+ids to the LLM); one parser (the page's form) checks both the page and the chat.
+Alternatives: starting this month (a partial month against whole-month baselines); a new
+`links` field on ChatMessage (a migration); letting the model write the link (the chat filter
+never renders model links); opaque refs for every recurring expense and income period (a new
+read tool, more tokens on every call).

@@ -44,8 +44,12 @@ from apps.budgets.models import Budget
 from apps.budgets.periods import Period, Span
 from apps.core import services as core_services
 from apps.core.timebudget import TimeBudget
+from apps.planning import recurring as planning_recurring
+from apps.planning import scenarios
+from apps.planning.forms import ScenarioInput
 from apps.planning.runway import DEFAULT_TRAILING, TRAILING_MONTHS
-from apps.transactions.models import Category, Transaction, TransactionKind
+from apps.planning.schedule import Frequency
+from apps.transactions.models import Category, CategoryKind, Transaction, TransactionKind
 from apps.users.services import term_mode_on
 
 from . import gateway, prompt_data, proposals
@@ -98,6 +102,9 @@ its savings effect from the results). Propose rather than ask when the date rule
 - "Tighten my budget": recommend get_week_tightening's caps, biggest saving first.
 - "How long will my savings last" or runway: quote get_runway. Always give \
 runway_with_planned_income first (it is the answer), then the no-income figure.
+- "What if" (a habit, a category cut, a purchase, income change): call get_scenario without \
+asking for a habit's cost (it defaults to their average); give extra saved vs recent spending \
+first, then vs the plan, and say the link under the answer opens it.
 - Investing: general education only (diversification, fees, risk, what TFSA, FHSA and RRSP \
 accounts are). Never recommend buying, selling or holding a specific stock, fund, ETF, \
 cryptocurrency or other security, and never predict prices or returns. If asked for picks, \
@@ -113,6 +120,40 @@ Financial profile (computed by the app):
 {profile}"""
 
 DATE = {"type": "string", "maxLength": 10, "description": "A date as YYYY-MM-DD."}
+SCENARIO_MONEY = {"type": "string", "maxLength": 20}
+SCENARIO_DATE = {"type": "string", "maxLength": 10}
+# get_scenario's change types -> scenarios.Kind.
+SCENARIO_TYPES = {
+    "set_category": scenarios.Kind.SET,
+    "cut_category": scenarios.Kind.CUT,
+    "habit": scenarios.Kind.HABIT,
+    "add_expense": scenarios.Kind.ADD_EXPENSE,
+    "one_off": scenarios.Kind.ONE_OFF,
+    "cancel_subscription": scenarios.Kind.CANCEL_EXPENSE,
+    "add_income": scenarios.Kind.ADD_INCOME,
+    "pause_income": scenarios.Kind.CHANGE_INCOME,
+}
+# get_scenario's argument -> the Scenarios form's field.
+SCENARIO_FIELDS = {
+    "amount": "amount",
+    "per": "per",
+    "percent": "percent",
+    "times_per_week": "times",
+    "cost_each": "cost",
+    "frequency": "frequency",
+    "basis": "basis",
+    "date": "start",
+    "start": "start",
+    "end": "end",
+}
+SCENARIO_ARGUMENT_NAMES = {
+    "times": "times_per_week",
+    "cost": "cost_each",
+    "start": "date or start",
+    "expense": "merchant",
+    "income": "type",
+}
+MAX_CATEGORY_NAMES = 40
 PERIOD = {
     "type": "string",
     "enum": [Period.DAILY, Period.WEEKLY, Period.MONTHLY],
@@ -195,6 +236,54 @@ READ_TOOLS = [
         {"year": {"type": "integer", "minimum": 2009, "maximum": 2100}},
     ),
     _tool(
+        "get_scenario",
+        "What-if: the extra saved over the next `months` full months (default 6, from next "
+        "month) against recent spending and against the monthly plan, with each month's "
+        "change. Read-only; the app links the user to the scenario. Change types and their "
+        "fields: set_category (category, amount, per), cut_category (category, percent), "
+        "habit (category, times_per_week, cost_each: optional, else the average purchase), "
+        "add_expense (amount, frequency, start, end, category), one_off (amount, date, "
+        "category), cancel_subscription (merchant from get_subscriptions, start), "
+        "add_income (amount, basis, frequency, start, end; a raise is extra income), "
+        "pause_income (start, end: no income at all). Dates and categories are optional "
+        'unless named. Amounts are CAD text like "25.00"; dates YYYY-MM-DD.',
+        {
+            "months": {"type": "integer", "enum": list(scenarios.HORIZONS)},
+            "changes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": scenarios.MAX_LEVERS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "type": {"type": "string", "enum": list(SCENARIO_TYPES)},
+                        "category": {"type": "string", "maxLength": 60},
+                        "amount": SCENARIO_MONEY,
+                        "per": {
+                            "type": "string",
+                            "enum": [scenarios.Per.WEEK, scenarios.Per.MONTH],
+                        },
+                        "percent": {"type": "number", "minimum": 0.1, "maximum": 100},
+                        "times_per_week": {"type": "number", "minimum": 0, "maximum": 50},
+                        "cost_each": SCENARIO_MONEY,
+                        "frequency": {
+                            "type": "string",
+                            "enum": [f for f in Frequency.values if f != Frequency.ONCE],
+                        },
+                        "basis": {"type": "string", "enum": ["net", "gross"]},
+                        "date": SCENARIO_DATE,
+                        "start": SCENARIO_DATE,
+                        "end": SCENARIO_DATE,
+                        "merchant": {"type": "string", "maxLength": 60},
+                    },
+                    "required": ["type"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        ["changes"],
+    ),
+    _tool(
         "get_holdings",
         "What the investment accounts hold, in CAD, by security type only (no names or "
         "tickers). No arguments.",
@@ -238,6 +327,7 @@ TOOL_LABELS = {
     "get_goals_and_funds": "Goals and sinking funds",
     "get_subscriptions": "Subscriptions",
     "get_contribution_room": "Contribution room",
+    "get_scenario": "Scenario",
     "get_holdings": "Holdings",
     "find_transactions": "Transactions",
     **{name: PROPOSAL_LABEL for name in proposals.KINDS},
@@ -375,6 +465,83 @@ def _month(value, default):
         raise ToolInputError("Months must be YYYY-MM.") from None
 
 
+def _scenario_category(user, name):
+    """The user's own top-level active expense category called `name` (any case)."""
+    choices = Category.objects.for_user(user).filter(
+        kind=CategoryKind.EXPENSE, parent=None, archived=False
+    )
+    found = [c for c in choices if c.name.casefold() == name.strip().casefold()]
+    if not found:
+        names = sorted(c.name for c in choices)[:MAX_CATEGORY_NAMES]
+        raise ToolInputError(
+            f'No top-level expense category called "{name.strip()}". The user\'s are: '
+            f"{', '.join(names) or 'none'}. Use one exactly, or ask the user."
+        )
+    return found[0]
+
+
+def _subscription(user, merchant, today):
+    """The user's confirmed subscription whose latest charge's cleaned merchant is
+    `merchant` (as get_subscriptions names it)."""
+    items = planning_recurring.audit(user, today).subscriptions
+    named = {}
+    for item in items:
+        shown = prompt_data._charge_merchant(item.last_charge)
+        if shown:
+            named.setdefault(shown.casefold(), (shown, item.expense))
+    found = named.get((merchant or "").strip().casefold())
+    if found is None:
+        names = sorted(shown for shown, _expense in named.values())
+        raise ToolInputError(
+            "cancel_subscription needs the merchant of one of the user's subscriptions, as "
+            f"get_subscriptions gives it: {', '.join(names) or 'they have none confirmed'}."
+        )
+    return found[1]
+
+
+def _money_text(value):
+    return str(value).strip().removeprefix("$").replace(",", "").strip()
+
+
+def _scenario(user, arguments, today):
+    """get_scenario: its changes as the Scenarios page's query, checked by the page's own form,
+    then worked out in Python. The label carries the page's link (never sent to the model:
+    it holds the categories' and items' ids)."""
+    months = arguments.get("months", scenarios.DEFAULT_HORIZON)
+    if months not in scenarios.HORIZONS:
+        raise ToolInputError("Months must be 3, 6 or 12.")
+    changes = arguments.get("changes") or []
+    if not changes or len(changes) > scenarios.MAX_LEVERS:
+        raise ToolInputError(f"Give 1 to {scenarios.MAX_LEVERS} changes.")
+    data = {"months": str(months)}
+    for index, change in enumerate(changes):
+        prefix = f"l{index}-"
+        kind = SCENARIO_TYPES.get(change.get("type"))
+        if kind is None:
+            raise ToolInputError(f"change {index + 1}: unknown type.")
+        data[prefix + "kind"] = kind
+        if change.get("category"):
+            data[prefix + "category"] = str(_scenario_category(user, change["category"]).pk)
+        for argument, name in SCENARIO_FIELDS.items():
+            value = change.get(argument)
+            if value is not None and value != "":
+                data[prefix + name] = _money_text(value)
+        if kind == scenarios.Kind.CANCEL_EXPENSE:
+            data[prefix + "expense"] = str(_subscription(user, change.get("merchant"), today).pk)
+        if kind == scenarios.Kind.CHANGE_INCOME:
+            data[prefix + "income"] = scenarios.ALL_INCOME
+            data.pop(prefix + "amount", None)
+    entry = ScenarioInput(user, data)
+    if not entry.is_valid():
+        raise ToolInputError(entry.errors_text(SCENARIO_ARGUMENT_NAMES))
+    levers = entry.levers
+    result = prompt_data.scenario(user, today, levers, months)
+    label = f"{TOOL_LABELS['get_scenario']}, {months} months"
+    if "error" in result:
+        return result, label
+    return result, {"label": label, "url": scenarios.page_url(levers, months)}
+
+
 def run_tool(user, name, arguments, today):
     """(result dict, label) for one tool call. Only ever reads request.user's data."""
     if name == "get_accounts":
@@ -408,6 +575,8 @@ def run_tool(user, name, arguments, today):
         if year is not None and not (isinstance(year, int) and 2009 <= year <= today.year + 1):
             raise ToolInputError(f"Year must be between 2009 and {today.year + 1}.")
         return prompt_data.contribution_room(user, today, year), TOOL_LABELS[name]
+    if name == "get_scenario":
+        return _scenario(user, arguments, today)
     if name == "get_holdings":
         return prompt_data.holdings(user, today), TOOL_LABELS[name]
     if name == "find_transactions":

@@ -56,7 +56,8 @@ dashboard's Contribution room card, the account page's room note, the chat's
 `get_contribution_room` tool), goal planning (savings goals as `SinkingFund` kind goal, the
 Goals page at /planning/goals/, a Goals line in the plan and safe to spend, the chat's
 `get_goals_and_funds` tool replacing `get_sinking_funds`, and the `add_goal`/`update_goal`
-propose tools).
+propose tools), the scenario simulator (`planning/scenarios.py`, the Scenarios page at
+/planning/scenarios/, the chat's `get_scenario` tool with a link to the page).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -183,7 +184,10 @@ apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule 
                    and RRSP constants), contributions (Book: room per type and year,
                    entered or estimated, contributed, left, warnings; the Contribution room
                    pages at /planning/contributions/).
-                   Planned: scenarios (goals are `budgets.SinkingFund` rows of kind goal)
+                   scenarios (the what-if simulator: Lever, simulate against recent spending
+                   and the plan, query/page_url; the Scenarios page at /planning/scenarios/,
+                   forms.LeverForm and ScenarioInput parse its query string). Goals are
+                   `budgets.SinkingFund` rows of kind goal
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
                    in Decimal), serializers, the dashboard at /, the net worth page at
                    /net-worth/ and the chart endpoints at /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
@@ -421,7 +425,17 @@ out. Every amount carries a currency code (CAD or USD).
   (`UserSettings.term_mode`) hides the Terms menu item, the item forms' term field and the
   chat's `get_terms` tool; terms and links stay and no number changes. Savings goals are
   `budgets.SinkingFund` rows of kind goal (see budgets), not a separate model.
-  Scenarios are computed on the fly, not stored.
+  Scenarios are computed on the fly, not stored (`scenarios.py`): up to 8 levers (set a
+  top-level expense category to $X a week or month, cut it by a %, a habit of times a week x
+  cost each, defaulting to the category's average purchase; add a recurring expense, a one-off
+  on a date, cancel a recurring expense from a date; add income, or change/stop one income
+  period or all of them from a date, optionally until a date, keeping the old paydays) over the
+  next 3, 6 or 12 full months from the 1st of next month. Two baselines side by side: recent
+  spending (planned income less the runway's 3-month trailing average, a category lever
+  replacing that category's own average, recurring changes added) and the plan
+  (`plan.compare(..., start=)`, category levers as edited or new budgets; a cut on an
+  unbudgeted category leaves the plan alone, with a note). The page's GET query
+  (`months`, `l0-kind`, `l0-category`, ...) is the scenario; `scenarios.query` writes it.
   Runway (`runway.py`, computed on the fly, nothing stored): liquid savings are the cash-group
   accounts counted in net worth at today's value (`networth.summary`) less credit card balances
   owed; TFSA and non-registered accounts give a second figure, FHSA and RRSP never count, lines
@@ -1188,8 +1202,17 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   updated_at over accounts, balances, holdings, transactions, categories and budgets changes),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
   `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
-  get_goals_and_funds, get_subscriptions, get_contribution_room, get_holdings, find_transactions;
-  strict schemas, none writes; `get_contribution_room` (optional `year`, 2009 to next year)
+  get_goals_and_funds, get_subscriptions, get_contribution_room, get_scenario, get_holdings,
+  find_transactions; strict schemas, none writes; `get_scenario` (`months` 3/6/12, 1 to 8
+  `changes` of type set_category, cut_category, habit, add_expense, one_off,
+  cancel_subscription by get_subscriptions' merchant, add_income, pause_income: all income)
+  turns its changes into the Scenarios page's query (categories by name to the user's own
+  top-level expense categories), checks them with the page's own form, and sends
+  `prompt_data.scenario`: extra saved vs recent spending and vs the plan first, the changes in
+  words (category names and amounts, never an item's label), both baselines' totals and each
+  month's change. Its label is `{"label", "url"}`: the page link with the inputs, kept in
+  `ChatMessage.tools_used` and shown under the answer ("Open this scenario"), never sent to
+  the model; `get_contribution_room` (optional `year`, 2009 to next year)
   sends `prompt_data.contribution_room`: per type shown, left first, then room, its basis in
   words, contributed, the warning's text, TFSA withdrawals, the RRSP period and FHSA lifetime
   totals, never an account's name or the room's note; `get_subscriptions` sends `prompt_data.subscriptions`: the confirmed subscriptions'

@@ -19,7 +19,9 @@
               {% include "ai/partials/proposal_bundle.html" with back="chat" %}
             {% endfor %}
             {% if message.tools_used %}
-              <p class="note">Looked at: {{ message.tools_used|join:"; " }}</p>
+              {# A label is text, or {label, url} for a tool whose numbers have a page (a scenario): the app built the url, never the AI. #}
+              <p class="note">Looked at: {% for used in message.tools_used %}{% if used.url %}<a href="{{ used.url }}">{{ used.label }}</a>{% else %}{{ used }}{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+              {% for used in message.tools_used %}{% if used.url %}<p><a class="button small" href="{{ used.url }}">Open this scenario</a></p>{% endif %}{% endfor %}
             {% endif %}
           {% endif %}
         </li>

@@ -6,8 +6,9 @@ from django.core.validators import MinValueValidator
 from apps.core.forms import OwnedModelForm
 from apps.core.validators import no_account_numbers
 from apps.transactions.forms import category_choices
-from apps.transactions.models import CategoryKind
+from apps.transactions.models import Category, CategoryKind
 
+from . import scenarios
 from .models import (
     ROOM_HELP,
     Basis,
@@ -229,3 +230,196 @@ class TermTemplateForm(forms.Form):
         if start and end and end < start:
             self.add_error("end_date", "The last day can't be before the first day.")
         return data
+
+
+# --- Scenarios (a GET form: nothing is saved) ---
+
+POSITIVE = [MinValueValidator(Decimal("0.01"))]
+LEVER_NEEDS = {
+    scenarios.Kind.SET: ("category", "amount"),
+    scenarios.Kind.CUT: ("category", "percent"),
+    scenarios.Kind.HABIT: ("category", "times"),
+    scenarios.Kind.ADD_EXPENSE: ("amount",),
+    scenarios.Kind.ONE_OFF: ("amount", "start"),
+    scenarios.Kind.CANCEL_EXPENSE: ("expense",),
+    scenarios.Kind.ADD_INCOME: ("amount",),
+    scenarios.Kind.CHANGE_INCOME: ("income",),
+}
+NEEDS_WORDS = {
+    "category": "a category",
+    "amount": "an amount",
+    "percent": "a percentage",
+    "times": "how many times a week",
+    "start": "a date",
+    "expense": "which expense",
+    "income": "which income",
+}
+
+
+class LeverForm(forms.Form):
+    """One change in a scenario. Which fields count depends on `kind` (LEVER_NEEDS); the
+    page shows only those with JavaScript on, and all of them with hints without it."""
+
+    kind = forms.ChoiceField(
+        choices=[("", "No change")] + list(scenarios.Kind.CHOICES), required=False, label="Change"
+    )
+    category = forms.ModelChoiceField(
+        queryset=Category.objects.none(), required=False, empty_label="Pick a category"
+    )
+    amount = forms.DecimalField(
+        min_value=0, max_value=10_000_000, decimal_places=2, required=False, label="Amount (CAD)"
+    )
+    per = forms.ChoiceField(choices=scenarios.Per.CHOICES, required=False, label="Per")
+    percent = forms.DecimalField(
+        min_value=Decimal("0.1"),
+        max_value=100,
+        decimal_places=1,
+        required=False,
+        label="Cut by (%)",
+    )
+    times = forms.DecimalField(
+        min_value=0, max_value=50, decimal_places=1, required=False, label="Times a week"
+    )
+    cost = forms.DecimalField(
+        **MONEY,
+        validators=POSITIVE,
+        label="Cost each time (CAD)",
+        help_text="Optional. Leave empty to use your average purchase in that category.",
+    )
+    frequency = forms.ChoiceField(
+        choices=[c for c in Frequency.choices if c[0] != Frequency.ONCE],
+        required=False,
+        label="How often",
+    )
+    basis = forms.ChoiceField(choices=Basis.choices, required=False, label="Amount is")
+    start = forms.DateField(
+        required=False,
+        widget=DATE,
+        label="From (or the date)",
+        help_text="Optional except for a one-off. Empty: from the start of the scenario.",
+    )
+    end = forms.DateField(
+        required=False, widget=DATE, label="Until", help_text="Optional. Empty: for good."
+    )
+    expense = forms.ModelChoiceField(
+        queryset=RecurringExpense.objects.none(), required=False, empty_label="Pick an expense"
+    )
+    income = forms.ChoiceField(choices=(), required=False, label="Income")
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        categories = Category.objects.for_user(user).filter(
+            kind=CategoryKind.EXPENSE, parent=None, archived=False
+        )
+        self.fields["category"].queryset = categories.order_by("name")
+        self.fields["category"].help_text = "A top-level expense category."
+        self.fields["expense"].queryset = RecurringExpense.objects.for_user(user)
+        self.fields["expense"].label_from_instance = lambda item: (
+            f"{item.label} (${item.amount:,.2f} {item.get_frequency_display().lower()})"
+        )
+        incomes = sorted(
+            IncomePeriod.objects.for_user(user), key=lambda i: (i.start_date, i.label.casefold())
+        )
+        self.incomes = {str(item.pk): item for item in incomes}
+        self.fields["income"].choices = [
+            ("", "Pick income"),
+            (scenarios.ALL_INCOME, "All income"),
+        ] + [
+            (pk, f"{item.label} (${item.amount:,.2f} {item.get_frequency_display().lower()})")
+            for pk, item in self.incomes.items()
+        ]
+        self.fields["frequency"].initial = Frequency.MONTHLY
+        self.fields["basis"].initial = Basis.NET
+        self.fields["per"].initial = scenarios.Per.MONTH
+        self.fields[
+            "amount"
+        ].help_text = "For a change to income: the new amount each payment, or empty to stop it."
+
+    def clean(self):
+        data = super().clean()
+        kind = data.get("kind")
+        if not kind:
+            return data
+        for name in LEVER_NEEDS[kind]:
+            if data.get(name) in (None, "") and name not in self.errors:
+                self.add_error(name, f"This change needs {NEEDS_WORDS[name]}.")
+        if kind in (scenarios.Kind.ADD_EXPENSE, scenarios.Kind.ONE_OFF, scenarios.Kind.ADD_INCOME):
+            if (
+                data.get("amount") is not None
+                and data["amount"] <= 0
+                and "amount" not in self.errors
+            ):
+                self.add_error("amount", "Enter an amount over $0.")
+        start, end = data.get("start"), data.get("end")
+        if start and end and end < start:
+            self.add_error("end", "The end can't be before the start.")
+        if kind == scenarios.Kind.CHANGE_INCOME:
+            if data.get("income") == scenarios.ALL_INCOME and data.get("amount"):
+                self.add_error("amount", "All income can only be stopped: leave the amount empty.")
+        return data
+
+    def lever(self):
+        """The change as a scenarios.Lever, or None for an empty slot."""
+        data = self.cleaned_data
+        kind = data.get("kind")
+        if not kind:
+            return None
+        income = data.get("income")
+        return scenarios.Lever(
+            kind=kind,
+            category=data.get("category"),
+            amount=data.get("amount"),
+            per=data.get("per") or scenarios.Per.MONTH,
+            percent=data.get("percent"),
+            times=data.get("times"),
+            cost=data.get("cost"),
+            frequency=data.get("frequency") or Frequency.MONTHLY,
+            basis=data.get("basis") or Basis.NET,
+            start=data.get("start"),
+            end=data.get("end"),
+            expense=data.get("expense"),
+            income=self.incomes.get(income) if income and income != scenarios.ALL_INCOME else None,
+        )
+
+
+class ScenarioInput:
+    """A scenario from a query string: `months` (3, 6 or 12) and up to MAX_LEVERS levers
+    `l0-kind`, `l0-category`, ... (scenarios.query writes the same names)."""
+
+    def __init__(self, user, data):
+        self.user = user
+        self.data = data
+        try:
+            months = int(data.get("months", scenarios.DEFAULT_HORIZON))
+        except (TypeError, ValueError):
+            months = scenarios.DEFAULT_HORIZON
+        self.months = months if months in scenarios.HORIZONS else scenarios.DEFAULT_HORIZON
+        used = [i for i in range(scenarios.MAX_LEVERS) if data.get(f"l{i}-kind")]
+        self.bound = bool(used)
+        count = (max(used) + 1) if used else 0
+        self.forms = [LeverForm(data, prefix=f"l{i}", user=user) for i in range(count)]
+        if count < scenarios.MAX_LEVERS:
+            # One empty slot to add another change.
+            self.forms.append(LeverForm(prefix=f"l{count}", user=user))
+
+    def is_valid(self):
+        return self.bound and all(form.is_valid() for form in self.forms if form.is_bound)
+
+    @property
+    def levers(self):
+        return [lever for form in self.forms if form.is_bound for lever in [form.lever()] if lever]
+
+    def errors_text(self, names=None):
+        """Every error as one line, for the chat ("change 1, amount: ..."), with field names
+        swapped through `names` (the chat tool's own argument names)."""
+        names = names or {}
+        parts = []
+        for index, form in enumerate(self.forms, start=1):
+            if not form.is_bound:
+                continue
+            for name, errors in form.errors.items():
+                shown = names.get(name, name)
+                where = f"change {index}" + ("" if name == "__all__" else f", {shown}")
+                parts.append(f"{where}: {' '.join(errors)}")
+        return "; ".join(parts)

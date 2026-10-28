@@ -507,6 +507,7 @@ EXEMPT_ROUTES = {
     "recurring_confirm": "POST only; finds the merchant in request.user's own charges (same)",
     "recurring_dismiss": "POST only; finds the merchant in request.user's own charges (same)",
     "runway": "counts request.user's accounts, spending and income only (test_runway.py)",
+    "scenarios": "GET only; choices list request.user's own rows only (test_scenarios.py)",
     "tuition_create": "creates tuition for request.user (planning/tests/test_views.py)",
     "terms": "plans request.user's terms only (planning/tests/test_term_views.py)",
     "term_create": "creates a term and its items for request.user; the URL names a kind only",

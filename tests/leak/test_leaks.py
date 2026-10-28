@@ -13,6 +13,7 @@ import ast
 import inspect
 import json
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,7 @@ from apps.plaid_sync.models import PlaidItem
 from apps.plaid_sync.tests.conftest import make_credentials
 from apps.planning import recurring
 from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term
+from apps.planning.scenarios import Kind, Lever
 from apps.transactions.models import Category, CategoryKind, Transaction
 from apps.users.services import set_fhsa_settings, set_term_mode
 
@@ -402,6 +404,41 @@ def search_payloads(user):
 
 
 # Builder name -> a function returning every payload that builder makes from a user's data.
+def scenario_payloads(user):
+    """Every kind of scenario change over the planted data, cancelling the canary-labelled
+    rent and changing the canary-labelled co-op pay: the scenario builder sends category
+    names, amounts and dates only, never an expense's or income period's label."""
+    with_full_month(with_budgets(with_plan(with_subscriptions(user))))
+    day = transaction_days(user)[-1]
+    first = Span.containing(Period.MONTHLY, day).next().start
+    tops = list(
+        Category.objects.for_user(user)
+        .filter(kind=CategoryKind.EXPENSE, parent=None, archived=False)
+        .order_by("name")
+    )
+    expense = RecurringExpense.objects.for_user(user).order_by("created_at").first()
+    income = IncomePeriod.objects.for_user(user).order_by("created_at").first()
+    levers = [
+        Lever(Kind.HABIT, category=tops[0], times=Decimal("3"), cost=Decimal("12.00")),
+        Lever(Kind.SET, category=tops[1], amount=Decimal("50.00"), per="week"),
+        Lever(Kind.CUT, category=tops[2], percent=Decimal("20")),
+        Lever(Kind.ADD_EXPENSE, amount=Decimal("40.00"), frequency="monthly", category=tops[3]),
+        Lever(Kind.ONE_OFF, amount=Decimal("900.00"), start=first),
+        Lever(Kind.CANCEL_EXPENSE, expense=expense),
+        Lever(Kind.ADD_INCOME, amount=Decimal("300.00"), basis="gross", frequency="biweekly"),
+        Lever(Kind.CHANGE_INCOME, income=income, amount=Decimal("11000.00"), start=first),
+    ]
+    payloads = [prompt_data.scenario(user, day, levers, months) for months in (3, 12)]
+    assert "error" not in payloads[0], payloads[0]
+    assert payloads[0]["extra_saved_vs_recent_spending_cad"] is not None
+    defaults = [
+        Lever(Kind.HABIT, category=category, times=Decimal("2")) for category in tops[:4]
+    ] + [Lever(Kind.CHANGE_INCOME, start=first, end=first + timedelta(days=40))]
+    payloads.append(prompt_data.scenario(user, day, defaults, 6))
+    payloads.append(prompt_data.scenario(user, day, [], 6))  # the error answer
+    return payloads
+
+
 BUILDER_CASES = {
     "transaction": transaction_payloads,
     "account": account_payloads,
@@ -429,6 +466,7 @@ BUILDER_CASES = {
         for day in transaction_days(user)[-1:]
         for months in (3, 12)
     ],
+    "scenario": scenario_payloads,
     "terms": lambda user: [
         prompt_data.terms(with_terms(user), day)
         for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
@@ -502,6 +540,25 @@ def every_tool_call(user):
     calls.append(("get_goals_and_funds", {}))
     calls.append(("get_subscriptions", {}))
     calls.append(("get_contribution_room", {}))
+    calls.append(
+        (
+            "get_scenario",
+            {
+                "changes": [
+                    {"type": "habit", "category": "Dining", "times_per_week": 3},
+                    {"type": "cut_category", "category": "Groceries", "percent": 25},
+                    {"type": "one_off", "amount": "800", "date": days[-1].isoformat()},
+                    {"type": "add_income", "amount": "500", "basis": "gross"},
+                    {"type": "pause_income", "end": (days[-1] + timedelta(days=90)).isoformat()},
+                ]
+            },
+        )
+    )
+    calls.append(
+        ("get_scenario", {"months": 12, "changes": [{"type": "add_expense", "amount": "9"}]})
+    )
+    calls.append(("get_scenario", {"changes": [{"type": "cancel_subscription", "merchant": "x"}]}))
+    calls.append(("get_scenario", {"changes": [{"type": "set_category", "category": "Nope"}]}))
     calls.append(("get_contribution_room", {"year": days[-1].year - 1}))
     for span in every_span(user):
         if span.period == Period.MONTHLY:
