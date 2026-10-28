@@ -80,3 +80,14 @@ def set_fhsa_settings(actor, *, opened_year, contributed_before, user=None):
     if current is None:
         return core_services.create(actor, UserSettings, user=owner, **fields)
     return core_services.update(actor, current, **fields)
+
+
+def set_last_checkin_date(actor, day, *, user=None):
+    """Records the last day of the latest week the daily cron has checked in on (written or
+    skipped), so the next run knows which week is due."""
+    owner = user or actor.user
+    core_services.check_can_write(actor, owner)
+    current = UserSettings.objects.filter(user=owner).first()
+    if current is None:
+        return core_services.create(actor, UserSettings, user=owner, last_checkin_date=day)
+    return core_services.update(actor, current, last_checkin_date=day)

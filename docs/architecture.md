@@ -57,7 +57,10 @@ dashboard's Contribution room card, the account page's room note, the chat's
 Goals page at /planning/goals/, a Goals line in the plan and safe to spend, the chat's
 `get_goals_and_funds` tool replacing `get_sinking_funds`, and the `add_goal`/`update_goal`
 propose tools), the scenario simulator (`planning/scenarios.py`, the Scenarios page at
-/planning/scenarios/, the chat's `get_scenario` tool with a link to the page).
+/planning/scenarios/, the chat's `get_scenario` tool with a link to the page), proactive insights
+and weekly check-ins (`insights/cards.py`, InsightCard dismissals, `insights/checkins.py`, CheckIn,
+`UserSettings.last_checkin_date`, the `weekly_checkin` cron job, the Insights page at /insights/,
+the dashboard's top cards and check-in notice, `prompt_data.checkin`).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -193,7 +196,11 @@ apps/insights/     built: charts (category breakdown, spending over time, income
                    merchants, spending calendar, no-spend and dining-out streaks, month-end
                    projection), serializers, the dashboard at /, the Trends page at /trends/,
                    the net worth page at /net-worth/ and the chart endpoints at
-                   /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
+                   /insights/api/; cards (rule-based insight cards, computed per page load),
+                   checkins (weekly check-ins: due week, numbers, template and AI text,
+                   generate), cron (the `weekly_checkin` daily job), InsightCard (dismissals),
+                   CheckIn, the Insights page at /insights/ and check-in pages under
+                   /insights/check-ins/. Planned: monthly summaries
 apps/ai/           built: scanner (redaction scanner, pure Python), AISettings and
                    LLMCredential, keycheck (checks a user's key by listing the provider's
                    models, standard library only), routing (tasks, offered models and
@@ -270,9 +277,10 @@ out. Every amount carries a currency code (CAD or USD).
   `apps/users/models.py`). `UserSettings` (built: an `OwnedModel`, one per user, created on the
   first save; without a row the defaults apply. term_mode (default off), fhsa_opened_year
   (2023-2100, optional) and fhsa_contributed_before (CAD, optional: FHSA contributions before
-  the app's records) are built; timezone
-  America/Toronto, week start Monday, AI monthly token cap and last check-in and summary dates
-  arrive with their tasks; the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
+  the app's records) and last_checkin_date (not editable: the Sunday ending the latest week the
+  cron checked in on, written or skipped) are built; the check-ins' time zone (America/Toronto)
+  and week start (Monday) are code constants (`insights/checkins.py`); the last summary date
+  arrives with its task; the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
   SHA-256 `code_hash` unique, created_by, created_at, expires_at, used_by one-to-one, used_at).
   allauth adds `EmailAddress` and `Authenticator` (MFA data encrypted by our adapter), axes adds
   `AccessAttempt`/`AccessLog`.
@@ -452,9 +460,14 @@ out. Every amount carries a currency code (CAD or USD).
   decimal (days / (365/12)), or "lasts" past 60 months; with planned income, with none, and
   counting investments. The page shows the three figures, the accounts, the months averaged and
   the first 12 months (to the run-out month).
-- **insights**: `InsightCard` (user, kind, computed data JSON, text, period, read_at).
-  `CheckIn` (user, weekly|monthly, period, computed numbers JSON, text, written_by
-  template|ai).
+- **insights**: `InsightCard` (built: a dismissal only; kind budget_pace|category_up|projection|
+  recurring|goal_behind|room|good_news|reconnect, period_key (the card's period plus what it's
+  about: a budget's or fund's id, or a keyed hash of a category or merchant name), dismissed_at;
+  unique per user, kind and key). Cards themselves are computed on the fly. `CheckIn` (built:
+  kind weekly|monthly (monthly arrives with the summaries), period_start and period_end, numbers
+  (enc, JSON: every figure as text, plus the week's cards with their texts), text (enc),
+  written_by template|ai, read_at; unique per user, kind and period start; kept until the user
+  deletes it).
 - **ai**: `LLMCredential` (built: provider groq|cloudflare|anthropic, unique per user, api_key
   (enc), account_id (enc, Cloudflare only, required there), `api_key_hint`/`account_id_hint`
   (last 4, computed), status connected|invalid (invalid is set later by the gateway; a key the
@@ -707,6 +720,43 @@ Planned patterns get an example file path once they're built.
   `savingsRate`, `topMerchants` and `projection` components in charts.js. The dashboard shows the
   projection's summary (`insights/partials/projection_summary.html`) for this month when there is
   any spending, pace or bill. The calendar's shades are app.css's `--heat-1..4` tokens.
+- **Insight cards and check-ins:** `apps/insights/cards.py` computes every card on each page
+  load (`every_card(user, today)`, highest severity first: alert, warning, note, good news) from
+  the numbers other pages use; thresholds are module constants: (a) `budget_cards`: a weekly or
+  monthly budget over (alert) or on pace to go over (spent × days ÷ days so far past the budget,
+  with at least half spent; warning); (b) `category_cards`: a top-level category this month up
+  ≥25% and ≥$50 on all of last month; (c) `projection_cards`: `trends.projection` over the plan;
+  (d) `recurring_cards`: a detected candidate that became regular (its 3rd charge, 2nd yearly)
+  in the last 31 days, and a confirmed item's or candidate's price increase charged in the last
+  31 days; (e) `fund_cards`: an active goal or fund that counts and is behind; (f) `room_cards`:
+  contribution room warnings of level over (alert) or notice; (g) `good_news_cards`: 3+ no-spend
+  days in a row up to yesterday (since the first transaction), or last month's savings rate up
+  ≥1 point on the month before; (h) `reconnect_cards`: Plaid items needing reconnect. A `Card`
+  has kind, key (period key), severity, title, text, url and `figures` (category names and
+  amounts as text only: what a check-in's AI may see). `insights_for(user, today, **known)`
+  splits shown from dismissed (`InsightCard` rows); the dashboard passes the audit, room
+  warnings and projection it already has. `DismissCard` (POST `/insights/cards/dismiss/`,
+  `insight_dismiss`) finds the kind and key among the user's own cards again (else 404),
+  answers htmx with nothing (the card is swapped out) and plain forms with a redirect to a
+  safe `next`. The dashboard shows the top 3 with "See all N"; the Insights page
+  (`InsightsPage`, `/insights/`, Overview) lists all of them, the dismissed ones folded, and the
+  check-ins newest first. `apps/insights/checkins.py`: `today_local()` (America/Toronto),
+  `week_ended(today)` (the Monday-to-Sunday week before), `due_week` (none once
+  `last_checkin_date` reaches its Sunday), `numbers(user, week, today)` (spent, the average week
+  over the 12 weeks before that the data covers, change, the top 3 categories against their
+  average, `budgets.summary.overview` for the week, no-spend days, what went into goals and funds
+  that week (`Book.saved_at_start` at both ends), this month's projection, today's cards),
+  `template_text`, `ai_text` (AI on only: `gateway.call(task="summaries", max_tokens=1500,
+  reasoning="low", max_wait=0)` with `prompt_data.checkin`; any `GatewayError`, an empty or
+  over-4,000-character answer, a scanner hit in it or any `chat.unverified_numbers` keeps the
+  template) and `generate(user, today, budget)` (no transactions that week, or a check-in already
+  there: only marks the week handled; else writes the `CheckIn` and the date together, as the
+  system, audited; the AI is skipped with under 15s left). Both texts render through
+  `chat_text`. Pages: `CheckInDetail` (`/insights/check-ins/<pk>/`, marks it read), `CheckInRead`
+  (`.../read/`, the dashboard notice's Dismiss: GET confirm, POST marks read) and `CheckInDelete`
+  (`.../delete/`); the dashboard shows the latest unread one
+  (`insights/partials/checkin_notice.html`). Tests: `apps/insights/tests/test_cards.py`,
+  `test_checkins.py`, `test_card_views.py`, `test_checkin_views.py`.
 - **Net worth:** `banking.networth` counts active accounts with `include_in_net_worth` (archived
   ones count nowhere, past months included) at their newest balance on or before the day valued,
   debt subtracted. USD balances convert at the rate for the day valued, not the balance's date;
@@ -793,7 +843,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/` (see Charts).
 - **Layout and styling:** `templates/base.html` draws a left sidebar (signed in) or a top bar
   (signed out) and `<main id="main">` with a skip link. The sidebar's groups come from
-  `core.navigation.NAV` (Overview: Dashboard, Net worth, Ask AI; Money: Accounts, Transactions,
+  `core.navigation.NAV` (Overview: Dashboard, Insights, Trends, Net worth, Ask AI; Money: Accounts, Transactions,
   Import, Bank connections; Planning: Monthly plan, Runway, Terms (term mode), Recurring &
   subscriptions, Budgets, Sinking funds, Goals, Contribution room, Categories, Labels), passed in by the
   `core.context_processors.layout` context processor; a new page slots in by adding an `Item` (with `section=` when its pages live under a wider prefix, as
@@ -842,7 +892,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `atomic=False`: `sync_stale` with a 12-hour threshold, since Vercel's cron drifts within its
   hour, then purges webhook events older than 90 days), `ai_suggestions` (`apps/ai/cron.py`,
   `atomic=False`, at most 60s per user) and `settle_rollovers` (`apps/budgets/cron.py`: settles
-  closed periods and re-settles marked ones). When the budget runs out, the remaining
+  closed periods and re-settles marked ones) and `weekly_checkin` (`apps/insights/cron.py`,
+  `atomic=False`: the AI call runs outside a transaction, at most 45s per user; see Insight cards
+  and check-ins). When the budget runs out, the remaining
   users wait for the next run, so jobs are idempotent and write through services as
   `Actor.system()`. Tests: `apps/core/tests/test_cron.py`.
 - **Statement import:** one file per request (4 MB max, under Vercel's 4.5 MB body limit) with only
@@ -1183,7 +1235,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   currency, latest balance; for the chat, `accounts_overview`, `spending`, `budgets`,
   `income_expenses`, `holdings` (by security type only, never names or tickers),
   `transaction_search` (saved rows through `transaction`, plus kind, count and per-currency
-  totals) and `financial_profile`, all CAD Decimal sums from networth, budgets.summary and
+  totals) and `financial_profile`, and `checkin` (a check-in's numbers minus the cards' titles
+  and texts: each card's kind and figures only), all CAD Decimal sums from networth, budgets.summary and
   insights.charts, as strings), never a model's fields directly. A person-to-person processor's
   row (PayPal, Venmo, Cash App, Wise, Zelle, Apple Cash, Revolut: `cleaning.p2p_processor` on
   the bank text and merchant) goes out with only the processor's name as its merchant, since
@@ -1294,7 +1347,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   public function in `prompt_data` needs a `BUILDER_CASES` entry, and every function under
   `apps/` that calls `ai.gateway.call` (found from the syntax tree, any import style) needs a
   `GATEWAY_CALLER_CASES` entry (`(user, wire)`) that runs it against the planted data (today: the
-  suggestions' `_categorize` and `_names` over every planted row, and the chat's `_converse`
+  suggestions' `_categorize` and `_names` over every planted row, the check-ins' `ai_text` for
+  four planted weeks with every kind of card (a test checks their texts name the canaries the
+  prompt leaves out), and the chat's `_converse`
   with a scripted round calling every tool over every planted span; the `wire` answers
   `script` items as text or tool calls with realistic opaque IDs, which the harness leaves out
   as the gateway does; a test checks processor handles never reach the wire, another runs the

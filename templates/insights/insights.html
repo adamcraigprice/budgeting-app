@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Insights · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Insights</h1>
+      <p class="muted">Worked out from your own numbers each time you open the page. Dismissing a card hides it for its period (this week, this month or this year).</p>
+    </div>
+  </header>
+
+  <section class="card" aria-labelledby="cards-heading">
+    <h2 id="cards-heading">Right now</h2>
+    {% if insights.cards %}
+      <ul class="insights">
+        {% for card in insights.cards %}{% include "insights/partials/insight_card.html" with dismissable=True %}{% endfor %}
+      </ul>
+    {% else %}
+      <p>Nothing needs your attention right now.</p>
+    {% endif %}
+    {% if insights.dismissed %}
+      <details>
+        <summary>Dismissed for this period ({{ insights.dismissed|length }})</summary>
+        <ul class="insights">
+          {% for card in insights.dismissed %}{% include "insights/partials/insight_card.html" with dismissable=False %}{% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="checkins-heading">
+    <h2 id="checkins-heading">Weekly check-ins</h2>
+    {% if checkins %}
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Week</th><th>Written by</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for checkin in checkins %}
+              <tr>
+                <td><a href="{{ checkin.get_absolute_url }}">{{ checkin.label }}</a></td>
+                <td>{% if checkin.written_by == "ai" %}AI{% else %}Template{% endif %}</td>
+                <td>{% if checkin.read_at %}Read{% else %}<span class="badge warning">New</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty"><p>Your first check-in arrives the Monday after a week with transactions.</p></div>
+    {% endif %}
+  </section>
+{% endblock %}

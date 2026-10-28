@@ -3,6 +3,11 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("", views.InsightsPage.as_view(), name="insights"),
+    path("cards/dismiss/", views.DismissCard.as_view(), name="insight_dismiss"),
+    path("check-ins/<uuid:pk>/", views.CheckInDetail.as_view(), name="checkin_detail"),
+    path("check-ins/<uuid:pk>/read/", views.CheckInRead.as_view(), name="checkin_read"),
+    path("check-ins/<uuid:pk>/delete/", views.CheckInDelete.as_view(), name="checkin_delete"),
     path("api/categories/", views.CategoryBreakdownView.as_view(), name="chart_category_breakdown"),
     path("api/over-time/", views.SpendingOverTimeView.as_view(), name="chart_spending_over_time"),
     path("api/income-expenses/", views.IncomeExpensesView.as_view(), name="chart_income_expenses"),

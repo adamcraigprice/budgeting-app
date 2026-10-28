@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% load chat_text money %}
+
+{% block title %}{{ checkin.label }} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'insights' %}">← Insights</a></p>
+      <h1>{{ checkin.label }}</h1>
+      <p class="muted">Weekly check-in, {% if checkin.written_by == "ai" %}written by AI from the app's numbers (each number checked against them){% else %}written from the app's numbers{% endif %} on {{ checkin.created_at|date:"j M Y" }}.</p>
+    </div>
+    <p class="actions"><a class="button small" href="{% url 'checkin_delete' checkin.pk %}">Delete</a></p>
+  </header>
+
+  <section class="card checkin-text" aria-label="Check-in">
+    {{ checkin.text|chat_text }}
+  </section>
+
+  <section class="card" aria-labelledby="numbers-heading">
+    <h2 id="numbers-heading">The numbers</h2>
+    <dl class="stats">
+      <div class="stat"><dt>Spent this week</dt><dd>${{ data.spent|money }}</dd></div>
+      {% if data.weeks_averaged %}<div class="stat"><dt>Average week</dt><dd>${{ data.average_week|money }}</dd><dd class="stat-note">over {{ data.weeks_averaged }} week{{ data.weeks_averaged|pluralize }}</dd></div>{% endif %}
+      <div class="stat"><dt>No-spend days</dt><dd>{{ data.no_spend_days }} of 7</dd></div>
+      {% if data.projection %}<div class="stat"><dt>This month's projection</dt><dd>${{ data.projection.projected|money }}</dd>{% if data.projection.planned %}<dd class="stat-note">${{ data.projection.difference|money }} {{ data.projection.direction }} the plan's ${{ data.projection.planned|money }}</dd>{% endif %}</div>{% endif %}
+    </dl>
+    {% if data.unconverted %}<p class="note">{{ data.unconverted }} USD transaction{{ data.unconverted|pluralize }} had no exchange rate yet and {{ data.unconverted|pluralize:"was,were" }} left out.</p>{% endif %}
+
+    {% if data.top_categories %}
+      <h3>Top categories</h3>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Category</th><th class="num">Spent</th><th class="num">Usual week</th></tr></thead>
+          <tbody>
+            {% for row in data.top_categories %}
+              <tr><td>{{ row.category }}</td><td class="num">${{ row.spent|money }}</td><td class="num">{% if row.average_week %}${{ row.average_week|money }}{% else %}—{% endif %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+
+    {% if data.budgets.rows %}
+      <h3>Budgets this week</h3>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Category</th><th class="num">Spent</th><th class="num">Budget</th><th class="num">Left or over</th></tr></thead>
+          <tbody>
+            {% for row in data.budgets.rows %}
+              <tr><td>{{ row.category }}</td><td class="num">${{ row.spent|money }}</td><td class="num">{% if row.approximate %}≈{% endif %}${{ row.budget|money }}</td><td class="num">{% if row.over %}<span class="over">${{ row.difference|money }} over</span>{% else %}${{ row.difference|money }} left{% endif %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+
+    {% if data.goals.active %}
+      <p>Goals: ${{ data.goals.goals_saved|money }} put by this week; sinking funds: ${{ data.goals.funds_saved|money }}{% if data.goals.behind %}; {{ data.goals.behind }} behind today{% endif %}.</p>
+    {% endif %}
+
+    {% if data.cards %}
+      <h3>Insight cards that week</h3>
+      <ul class="insights">
+        {% for card in data.cards %}
+          <li class="insight message{% if card.severity == 3 %} error{% elif card.severity == 2 %} warning{% elif card.severity == 0 %} success{% endif %}"><p class="insight-title"><strong>{{ card.title }}</strong></p><p>{{ card.text }}</p></li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </section>
+{% endblock %}

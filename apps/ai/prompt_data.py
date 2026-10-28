@@ -28,6 +28,7 @@ __all__ = [
     "account",
     "accounts_overview",
     "budgets",
+    "checkin",
     "contribution_room",
     "financial_profile",
     "goals_and_funds",
@@ -701,3 +702,13 @@ def financial_profile(user, day):
             "total_spent_cad": month_budgets["total_spent_cad"],
         },
     }
+
+
+def checkin(numbers):
+    """A weekly check-in's figures (`insights.checkins.numbers`) for the AI: the week's spending
+    against the average week, the top categories by name, budgets by category, no-spend days,
+    goal and fund totals, this month's projection and each insight card's kind and figures,
+    all as text. Never a card's title or text: they name merchants, goals, funds and banks."""
+    sent = {key: value for key, value in numbers.items() if key not in ("cards", "unconverted")}
+    sent["insight_cards"] = [card["figures"] for card in numbers.get("cards", [])]
+    return sent

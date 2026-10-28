@@ -1594,3 +1594,48 @@ form.card.wide {
 .card > .message {
   margin: 0 0 1rem;
 }
+
+/* ---------- Insight cards and check-ins ---------- */
+
+.insights {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.insights:last-child {
+  margin-bottom: 0;
+}
+
+.insight p {
+  margin: 0 0 0.35rem;
+}
+
+.insight-title {
+  font-weight: 600;
+}
+
+.insight-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.insight-actions form {
+  margin: 0;
+}
+
+.checkin-notice {
+  border-left: 4px solid var(--accent);
+}
+
+.checkin-notice p {
+  margin: 0 0 0.75rem;
+}
+
+.checkin-text > :last-child {
+  margin-bottom: 0;
+}

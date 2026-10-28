@@ -15,6 +15,20 @@
 
   {% if has_plaid_items %}<div hx-post="{% url 'plaid_sync_stale' %}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
 
+  {% if checkin %}{% include "insights/partials/checkin_notice.html" %}{% endif %}
+
+  {% if insights.top %}
+    <section class="card" aria-labelledby="insights-heading">
+      <header class="card-header">
+        <h2 id="insights-heading">Insights</h2>
+        <a href="{% url 'insights' %}">See all{% if insights.more %} {{ insights.cards|length }}{% endif %}</a>
+      </header>
+      <ul class="insights">
+        {% for card in insights.top %}{% include "insights/partials/insight_card.html" with dismissable=True %}{% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
   {% if today.rows %}
     <section class="card" aria-labelledby="safe-heading">
       <h2 id="safe-heading">Safe to spend today</h2>

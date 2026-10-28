@@ -1,0 +1,18 @@
+<li class="insight message{% if card.style %} {{ card.style }}{% endif %}">
+  <p class="insight-title"><strong>{{ card.title }}</strong></p>
+  <p>{{ card.text }}</p>
+  {% if card.url or dismissable %}
+    <div class="insight-actions">
+      {% if card.url %}<a href="{{ card.url }}">{{ card.link_label }}</a>{% endif %}
+      {% if dismissable %}
+        <form method="post" action="{% url 'insight_dismiss' %}" hx-post="{% url 'insight_dismiss' %}" hx-target="closest li" hx-swap="outerHTML">
+          {% csrf_token %}
+          <input type="hidden" name="kind" value="{{ card.kind }}">
+          <input type="hidden" name="key" value="{{ card.key }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" class="link">Dismiss<span class="visually-hidden">: {{ card.title }}</span></button>
+        </form>
+      {% endif %}
+    </div>
+  {% endif %}
+</li>

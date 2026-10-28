@@ -1612,3 +1612,45 @@ Why: Your approval of the plan. An HTML calendar needs no new vendored plugin, w
 and is readable by screen readers; rank shading keeps the calendar useful whatever one big day is.
 Alternatives: a Chart.js matrix plugin; shading by share of the biggest day; a dining-categories
 setting (a migration) instead of matching the name.
+
+## 2026-10-28: Proactive insights and weekly check-ins (refines "Daily cron endpoint", "AI data rules wording" and "Read-only chat")
+Decision: Built to your answers. (1) Eight rule-based card kinds computed in Python, thresholds
+as code constants, no settings: a budget over or on pace to go over this period; a category up
+≥25% and ≥$50 on last month; the month-end projection over the plan; a newly detected recurring
+charge or a price increase; a goal or sinking fund behind; a contribution room over (or RRSP
+notice) warning; good news (3+ no-spend days in a row, or the savings rate up on the month
+before); a Plaid connection to reconnect. (2) Cards are computed on every page load; only a
+dismissal is stored (`InsightCard`: kind, period key, dismissed_at), so a dismissed card stays
+gone for its period. (3) Up to 3 cards at the top of the dashboard by severity with "See all";
+a new Insights page under Overview lists every card and the check-in history; the latest unread
+check-in is a dismissible card on the dashboard until it's opened. (4) The first daily cron run
+on or after Monday (America/Toronto, Monday weeks, fixed constants) writes the check-in for the
+week just ended, tracked by `UserSettings.last_checkin_date`; skipped with no transactions that
+week; a missed run catches up only the latest week. (5) Every `CheckIn` is kept with its numbers
+JSON and its text, encrypted, until the user deletes it; the Insights page lists them newest
+first. (6) A check-in covers spending against the 12-week average, the top 3 categories with
+their change, budgets over/under, no-spend days, goal savings, this month's projection and the
+week's cards. With AI on, the large model gets only those category-level figures as strings
+(`prompt_data.checkin`, `summaries` task): no merchant, account, goal or institution names or
+identifiers; in the leak test; scanner applies; every number checked with the unverified-numbers
+check; on any failure, rate limit, block or unverified number the template text is kept
+(written_by template) and the cron never retries in the same run. (7) No opt-out: check-ins are
+on for everyone, AI prose follows the AI toggle.
+My calls: a week with no transactions is marked handled too (a late import doesn't bring it
+back); the "change" for a category is against its own 12-week average, and the average counts
+only weeks from the first transaction's week on (a new user's average isn't diluted by empty
+weeks); "goal savings" is the change in saved amounts across the week (`Book.saved_at_start`
+at both ends); the category-up rule compares this month so far with all of last month, so it
+only fires once a category has clearly passed it; a recurring charge is "new" for 31 days after
+it became regular; good news for the savings rate compares the last full month with the one
+before. The check-in's numbers are encrypted as well as its text (they hold the cards' texts,
+which name merchants and goals). Card period keys use a keyed hash for category and merchant
+names. The gateway call passes `max_wait=0`, so neither pacing nor a 429 is waited out or
+retried; the answer is also run through the scanner and capped at 4,000 characters. A check-in
+can be deleted (audited), and a deleted week isn't written again. Two migration files, not one:
+Django migrations are per app (`insights/0001_insights`, `users/0005_last_checkin_date`).
+Why: Your approval of the recommended set. Computing cards on load keeps them in step with the
+data without a worker; storing only dismissals is the smallest state that makes Dismiss stick.
+Alternatives: storing cards from the cron (stale between runs); an opt-out setting (a
+migration and a settings row for something you chose to keep on); waiting out a rate limit in
+the cron (holds the daily run for other users).
