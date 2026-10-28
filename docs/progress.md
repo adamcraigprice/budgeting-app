@@ -1018,3 +1018,20 @@ static/js/scenarios.js, tests/leak/test_leaks.py, tests/test_cross_user_access.p
 apps/core/tests/test_layout.py, docs/
 Next: Remaining graphs (Milestone 5 task 7). Possible follow-up: models sometimes format amounts
 with a space as thousands separator, which the unverified-numbers check flags.
+
+## 2026-10-28: Remaining graphs
+Changed: Built to your answers. New Trends page (/trends/, Overview) with month over month
+(horizontal bars, change and %), week over week (12 Monday weeks, average of full weeks), savings
+rate (12 months, gaps with no income), top 10 merchants (purchases, linked transactions), a
+spending calendar (HTML table, shades by rank so rent doesn't wash it out, dots for dining,
+outlined no-spend days) with no-spend and dining-out stats, and the month-end projection (spent +
+recurring still due + 3-month everyday pace, against the plan; dashed line, planned line). The
+dashboard gets a projection card for this month. Five read-only chart endpoints, string amounts,
+cross-user exemptions, `--heat-*` tokens with contrast tests. 2,465 tests pass, ruff clean,
+preflight OK, no migration. Browser check clean (this, past and future month, dashboard; desktop
+light and mobile dark; every chart drew, no CSP or page errors, no overflow).
+Files: apps/insights/ (trends.py, serializers.py, views.py, urls.py, tests/test_trends.py,
+tests/test_trends_views.py), config/urls.py, apps/core/navigation.py, templates/insights/
+(trends.html, dashboard.html, partials/), static/js/charts.js, static/css/app.css,
+tests/test_design.py, tests/test_cross_user_access.py, apps/core/tests/test_layout.py, docs/
+Next: Proactive insights and weekly check-ins (Milestone 5 task 8).

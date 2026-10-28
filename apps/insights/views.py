@@ -12,13 +12,18 @@ from apps.budgets import rollover
 from apps.plaid_sync.models import PlaidItem
 from apps.planning import contributions, recurring
 
-from . import charts
+from . import charts, trends
 from .serializers import (
     AllocationSerializer,
     CategoryBreakdownSerializer,
     IncomeExpensesSerializer,
+    MonthOverMonthSerializer,
     NetWorthSerializer,
+    ProjectionSerializer,
+    SavingsRateSerializer,
     SpendingOverTimeSerializer,
+    TopMerchantsSerializer,
+    WeekOverWeekSerializer,
 )
 
 
@@ -68,7 +73,52 @@ class Dashboard(TemplateView):
             today=rollover.today_for(user),
             subscriptions=recurring.audit(user, timezone.localdate()),
             room_warnings=contributions.Book(user, timezone.localdate()).warnings,
+            projection=(
+                trends.projection(user, span, timezone.localdate()) if span == this_month else None
+            ),
         )
+        return context
+
+
+class Trends(TemplateView):
+    """`?month=YYYY-MM` (this month by default): the month against last month, recent weeks,
+    savings rate, top merchants, a spending calendar with no-spend and dining-out days, and the
+    month-end projection. The charts fetch the same numbers from the API views below."""
+
+    template_name = "insights/trends.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        today = timezone.localdate()
+        this_month = charts.month_containing(today)
+        span = parse_month(self.request.GET.get("month")) or this_month
+        url = reverse("trends")
+        projection = trends.projection(user, span, today)
+        context.update(
+            span=span,
+            is_this_month=span == this_month,
+            previous_url=f"{url}?month={span.previous().start:%Y-%m}",
+            next_url=f"{url}?month={span.next().start:%Y-%m}",
+            this_month_url=url,
+            api_query=f"?month={span.start:%Y-%m}",
+            changes=trends.month_over_month(user, span),
+            weeks=trends.week_over_week(user, span, today),
+            savings=trends.savings_rate(user, span),
+            merchants=trends.top_merchants(user, span),
+            heatmap=trends.heatmap(user, span, today),
+            streaks=trends.streaks(user, span, today),
+            projection=projection,
+            projection_rows=[
+                (day, actual, projected)
+                for day, actual, projected in zip(
+                    projection.days, projection.actual, projection.projected, strict=True
+                )
+                if actual is not None or projected is not None
+            ],
+        )
+        weeks = context["weeks"]
+        context["week_rows"] = list(zip(weeks.spans, weeks.amounts, strict=True))
         return context
 
 
@@ -131,6 +181,41 @@ class IncomeExpensesView(ChartView):
 
     def compute(self, user, span):
         return charts.income_vs_expenses(user, span)
+
+
+class MonthOverMonthView(ChartView):
+    serializer_class = MonthOverMonthSerializer
+
+    def compute(self, user, span):
+        return trends.month_over_month(user, span)
+
+
+class WeekOverWeekView(ChartView):
+    serializer_class = WeekOverWeekSerializer
+
+    def compute(self, user, span):
+        return trends.week_over_week(user, span, timezone.localdate())
+
+
+class SavingsRateView(ChartView):
+    serializer_class = SavingsRateSerializer
+
+    def compute(self, user, span):
+        return trends.savings_rate(user, span)
+
+
+class TopMerchantsView(ChartView):
+    serializer_class = TopMerchantsSerializer
+
+    def compute(self, user, span):
+        return trends.top_merchants(user, span)
+
+
+class ProjectionView(ChartView):
+    serializer_class = ProjectionSerializer
+
+    def compute(self, user, span):
+        return trends.projection(user, span, timezone.localdate())
 
 
 class NetWorthView(ChartView):

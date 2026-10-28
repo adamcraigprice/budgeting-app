@@ -28,6 +28,7 @@ NAV = (
         "Overview",
         (
             Item("Dashboard", "home"),
+            Item("Trends", "trends"),
             Item("Net worth", "net_worth"),
             Item("Ask AI", "ai_chat", section="/ai/chat/"),
         ),

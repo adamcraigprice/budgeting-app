@@ -88,6 +88,10 @@ PAIRS = [
     ("accent", "surface-2", UI),
     ("chart-text", "surface", TEXT),
     *[(mark, "surface", UI) for mark in ("chart-income", "chart-expenses", "chart-net")],
+    # the Trends page's spending calendar: day numbers on each shade
+    *[("text", heat, TEXT) for heat in ("heat-1", "heat-2")],
+    *[("accent-contrast", heat, TEXT) for heat in ("heat-3", "heat-4")],
+    ("success", "surface", UI),
 ]
 
 

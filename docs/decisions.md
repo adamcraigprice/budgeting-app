@@ -1594,3 +1594,21 @@ Alternatives: starting this month (a partial month against whole-month baselines
 `links` field on ChatMessage (a migration); letting the model write the link (the chat filter
 never renders model links); opaque refs for every recurring expense and income period (a new
 read tool, more tokens on every call).
+
+## 2026-10-28: Remaining graphs on a Trends page (refines "Charts dashboard details")
+Decision: Built to your answers: a new Trends page under Overview with the month pager holds month
+over month, week over week, savings rate, top merchants, a spending calendar with no-spend and
+dining-out stats and the month-end projection; the dashboard only gets a projection card linking
+to it. The projection is spent so far + recurring expenses still due + the 3-month everyday pace
+(recurring charges left out) for the days left, against the monthly plan's spending. Dining is the
+category named "Dining" and its subcategories; a no-spend day has no money out on an expense row.
+My calls: the calendar is a server-rendered HTML table, not a Chart.js chart; its shades rank each
+spending day among the month's (quarters), because shading by the biggest day left every day but
+rent's in the palest shade. A planned payment counts as paid when a charge from its merchant or
+label posted in the 7 days before its date. Month over month and top merchants use horizontal
+bars (category and merchant names stay readable on a phone). The savings rate's overall figure
+counts only months with income.
+Why: Your approval of the plan. An HTML calendar needs no new vendored plugin, works without JS
+and is readable by screen readers; rank shading keeps the calendar useful whatever one big day is.
+Alternatives: a Chart.js matrix plugin; shading by share of the biggest day; a dining-categories
+setting (a migration) instead of matching the name.

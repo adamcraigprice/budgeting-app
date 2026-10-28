@@ -189,8 +189,11 @@ apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule 
                    forms.LeverForm and ScenarioInput parse its query string). Goals are
                    `budgets.SinkingFund` rows of kind goal
 apps/insights/     built: charts (category breakdown, spending over time, income vs expenses,
-                   in Decimal), serializers, the dashboard at /, the net worth page at
-                   /net-worth/ and the chart endpoints at /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
+                   in Decimal), trends (month over month, week over week, savings rate, top
+                   merchants, spending calendar, no-spend and dining-out streaks, month-end
+                   projection), serializers, the dashboard at /, the Trends page at /trends/,
+                   the net worth page at /net-worth/ and the chart endpoints at
+                   /insights/api/. Planned: insight cards, weekly check-ins, monthly summaries
 apps/ai/           built: scanner (redaction scanner, pure Python), AISettings and
                    LLMCredential, keycheck (checks a user's key by listing the provider's
                    models, standard library only), routing (tasks, offered models and
@@ -680,6 +683,30 @@ Planned patterns get an example file path once they're built.
   in the dark theme). Text, grid, income, expense and net colours come from app.css's `--chart-*`
   tokens, read when a chart draws, and charts redraw when the device's theme changes. The chart objects live
   outside Alpine's reactive state (Chart.js breaks inside its proxies).
+- **Trends:** `apps/insights/trends.py` counts as the charts do (net expense rows in CAD,
+  subcategories rolled up, rows with no rate counted) from its own `expense_rows`, which also
+  carries the merchant. `month_over_month` (top 8 groups this month vs last, the rest as
+  "Everything else"), `week_over_week` (12 Monday weeks ending with the month's last week, or this
+  week; the average leaves out a week still going), `savings_rate` ((income - spending) / income
+  per month from `income_vs_expenses`, None with no income), `top_merchants` (top 10 by net
+  spending, purchases counted, linked to the transactions with `?q=`), `heatmap` (Monday-first
+  weeks; a spending day's shade 1-4 is its rank among the month's spending days, so rent doesn't
+  wash out the rest; a day with only refunds is a no-spend day), `streaks` (no-spend days, dining
+  days, the longest run without dining in the month and days since dining, up to today; dining is
+  the category named "Dining", any case, and its subcategories) and `projection` (this month:
+  spent so far + recurring expenses still due from today, a payment counting as paid if its
+  merchant or label was charged in the 7 days before its date + the everyday pace for the days
+  after today; the pace is the 3 full months before this month, from the first transaction on,
+  with charges matching any recurring expense left out, per day; set against
+  `Planner.month().total_spending`. A past month is its actual spending, a future one nothing).
+  The Trends page (`insights.views.Trends`, URL name `trends`, Overview in the sidebar,
+  `?month=`) renders a table per chart and the calendar as an HTML table (no Chart.js plugin);
+  `MonthOverMonthView`, `WeekOverWeekView`, `SavingsRateView`, `TopMerchantsView` and
+  `ProjectionView` (`chart_month_over_month`, `chart_week_over_week`, `chart_savings_rate`,
+  `chart_top_merchants`, `chart_projection`) feed the `monthOverMonth`, `weekOverWeek`,
+  `savingsRate`, `topMerchants` and `projection` components in charts.js. The dashboard shows the
+  projection's summary (`insights/partials/projection_summary.html`) for this month when there is
+  any spending, pace or bill. The calendar's shades are app.css's `--heat-1..4` tokens.
 - **Net worth:** `banking.networth` counts active accounts with `include_in_net_worth` (archived
   ones count nowhere, past months included) at their newest balance on or before the day valued,
   debt subtracted. USD balances convert at the rate for the day valued, not the balance's date;
