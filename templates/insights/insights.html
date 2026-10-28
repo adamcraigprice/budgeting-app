@@ -29,6 +29,28 @@
     {% endif %}
   </section>
 
+  <section class="card" aria-labelledby="summaries-heading">
+    <h2 id="summaries-heading">Monthly summaries</h2>
+    {% if summaries %}
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Month</th><th>Written by</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for summary in summaries %}
+              <tr>
+                <td><a href="{{ summary.get_absolute_url }}">{{ summary.label }}</a></td>
+                <td>{% if summary.written_by == "ai" %}AI{% else %}Template{% endif %}</td>
+                <td>{% if summary.read_at %}Read{% else %}<span class="badge warning">New</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty"><p>Your first summary arrives on the 1st after a month with transactions. Earlier months (up to a year) are summarized then too.</p></div>
+    {% endif %}
+  </section>
+
   <section class="card" aria-labelledby="checkins-heading">
     <h2 id="checkins-heading">Weekly check-ins</h2>
     {% if checkins %}

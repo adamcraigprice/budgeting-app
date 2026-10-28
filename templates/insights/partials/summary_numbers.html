@@ -1,0 +1,51 @@
+{% load money %}
+<section class="card" aria-labelledby="numbers-heading">
+  <h2 id="numbers-heading">The numbers</h2>
+  <dl class="stats">
+    <div class="stat"><dt>Spent in {{ data.month.name }}</dt><dd>${{ data.spent|money }}</dd>{% if data.last_month.direction %}<dd class="stat-note">${{ data.last_month.spent|money }} in {{ data.last_month.name }}</dd>{% endif %}</div>
+    {% if data.months_averaged %}<div class="stat"><dt>Average month</dt><dd>${{ data.average_month|money }}</dd><dd class="stat-note">over {{ data.months_averaged }} month{{ data.months_averaged|pluralize }}</dd></div>{% endif %}
+    <div class="stat"><dt>Income</dt><dd>${{ data.income.income|money }}</dd>{% if data.income.rate_percent %}<dd class="stat-note">{{ data.income.rate_percent }}% kept{% if data.income.last_month_rate_percent %} ({{ data.income.last_month_rate_percent }}% in {{ data.last_month.name }}){% endif %}</dd>{% endif %}</div>
+    {% if data.net_worth %}<div class="stat"><dt>Net worth at the month's end</dt><dd>${{ data.net_worth.end|money }}</dd>{% if data.net_worth.change %}<dd class="stat-note">{% if data.net_worth.direction == "same" %}no change{% else %}{{ data.net_worth.direction }} ${{ data.net_worth.change|money }}{% endif %}</dd>{% endif %}</div>{% endif %}
+    <div class="stat"><dt>No-spend days</dt><dd>{{ data.no_spend_days }} of {{ data.days_counted }}</dd></div>
+  </dl>
+  {% if data.unconverted %}<p class="note">{{ data.unconverted }} USD transaction{{ data.unconverted|pluralize }} had no exchange rate yet and {{ data.unconverted|pluralize:"was,were" }} left out.</p>{% endif %}
+
+  {% if data.categories_up or data.categories_down %}
+    <h3>Categories that changed most</h3>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Category</th><th class="num">{{ data.month.name }}</th><th class="num">{{ data.last_month.name }}</th><th class="num">Change</th></tr></thead>
+        <tbody>
+          {% for row in data.categories_up %}
+            <tr><td>{{ row.category }}</td><td class="num">${{ row.spent|money }}</td><td class="num">${{ row.last_month|money }}</td><td class="num"><span class="over">up ${{ row.change|money }}</span></td></tr>
+          {% endfor %}
+          {% for row in data.categories_down %}
+            <tr><td>{{ row.category }}</td><td class="num">${{ row.spent|money }}</td><td class="num">${{ row.last_month|money }}</td><td class="num">down ${{ row.change|money }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  {% if data.budgets.rows %}
+    <h3>Budgets in {{ data.month.name }}</h3>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Category</th><th class="num">Spent</th><th class="num">Budget</th><th class="num">Left or over</th></tr></thead>
+        <tbody>
+          {% for row in data.budgets.rows %}
+            <tr><td>{{ row.category }}</td><td class="num">${{ row.spent|money }}</td><td class="num">{% if row.approximate %}≈{% endif %}${{ row.budget|money }}</td><td class="num">{% if row.over %}<span class="over">${{ row.difference|money }} over</span>{% else %}${{ row.difference|money }} left{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  {% if data.goals.active %}
+    <p>Goals: ${{ data.goals.goals_saved|money }} put by; sinking funds: ${{ data.goals.funds_saved|money }}{% if data.goals.reached %}; {{ data.goals.reached }} reached the target{% endif %}{% if data.goals.behind %}; {{ data.goals.behind|length }} behind at the month's end{% endif %}.</p>
+  {% endif %}
+
+  {% if data.next_month %}
+    <p>{{ data.next_month.name }}: {{ data.next_month.bills }} recurring bill{{ data.next_month.bills|pluralize }} still due (${{ data.next_month.bills_total|money }}){% if data.next_month.planned %}, ${{ data.next_month.planned|money }} of planned spending{% endif %}.</p>
+  {% endif %}
+</section>

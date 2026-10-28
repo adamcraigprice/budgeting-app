@@ -1056,3 +1056,26 @@ apps/ai/prompt_data.py, apps/core/navigation.py, templates/insights/, static/css
 tests/leak/test_leaks.py, tests/test_cross_user_access.py, apps/core/tests/test_layout.py, docs/
 Next: Monthly summary (Milestone 5 task 9): it can reuse CheckIn (kind monthly), the template
 and AI-text path and the cron pattern.
+
+## 2026-10-28: Monthly summary
+Changed: Built to your answers (recommended contents, backfill, a separate section). New
+`insights/summaries.py`: the `monthly_summary` cron job writes a summary for each month due,
+oldest first, backfilling up to 12 months from the first transaction, tracked by
+`UserSettings.last_summary_date` (resumable when the run's 90s share ends). Each summary has
+Python numbers (spending vs last month and the 3-month average, income and savings rate, net
+worth, categories up and down, budgets, no-spend days, goals and funds, recurring charges,
+room warnings, next month's bills) and template text with What changed / What went well /
+What to watch, or AI prose (names stripped, `prompt_data.monthly_summary`, in the leak tests)
+through the check-ins' shared `write_prose`; one fallback ends AI for the rest of the run.
+Stored as CheckIn kind monthly: Insights page section, summary detail, dashboard notice (a
+summary beats a check-in). Migration users 0006. 2,568 tests pass, ruff clean, preflight OK.
+Browser check clean (dashboard, Insights, summary, read and delete pages; desktop light and
+mobile dark; no CSP or page errors, no overflow). Live Groq GPT-OSS 120B: the prose quoted only
+the app's numbers and was accepted first time (795 tokens in, 189 out, 2.2s).
+Files: apps/insights/ (summaries.py, checkins.py, cron.py, models.py, views.py,
+tests/test_summaries.py, tests/test_checkin_views.py), apps/users/ (models.py, services.py,
+migrations/0006), apps/ai/prompt_data.py, templates/insights/ (insights.html, checkin_detail.html,
+checkin_confirm_*.html, partials/checkin_notice.html, checkin_numbers.html,
+summary_numbers.html), tests/leak/test_leaks.py, docs/
+Next: Milestone 5 is done. Milestone 6 task 1: Vercel deploy.
+

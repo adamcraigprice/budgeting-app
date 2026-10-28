@@ -38,7 +38,7 @@ from apps.core.timebudget import TimeBudget
 from apps.imports import parsers
 from apps.imports import services as imports
 from apps.imports.models import ImportRow
-from apps.insights import checkins
+from apps.insights import checkins, summaries
 from apps.plaid_sync import services as plaid_services
 from apps.plaid_sync import sync
 from apps.plaid_sync.models import PlaidItem
@@ -471,10 +471,28 @@ def checkin_payloads(user):
     return [prompt_data.checkin(numbers) for numbers in checkin_numbers(user)]
 
 
+def summary_numbers(user):
+    """A monthly summary's numbers for every month holding planted rows, with the same
+    budgets, plan, funds and goals, subscriptions and contribution room (their names reach
+    the summary for the user's eyes only), each as written on the 1st of the month after."""
+    with_contributions(with_subscriptions(with_funds(with_plan(with_budgets(user)))))
+    months = sorted(
+        {Span.containing(Period.MONTHLY, day) for day in transaction_days(user)},
+        key=lambda span: span.start,
+    )
+    return [summaries.numbers(user, month, month.end + timedelta(days=1)) for month in months]
+
+
+def summary_payloads(user):
+    return [prompt_data.monthly_summary(numbers) for numbers in summary_numbers(user)]
+
+
 def write_every_checkin(user, wire):
-    """The check-in's AI call for each of those weeks."""
+    """The AI call for each of those weeks' check-ins and each month's summary."""
     for numbers in checkin_numbers(user):
         checkins.ai_text(user, numbers, TimeBudget(60))
+    for numbers in summary_numbers(user):
+        summaries.ai_text(user, numbers, TimeBudget(60))
 
 
 BUILDER_CASES = {
@@ -527,6 +545,7 @@ BUILDER_CASES = {
         for day in transaction_days(user)[-1:]
     ],
     "checkin": checkin_payloads,
+    "monthly_summary": summary_payloads,
 }
 
 
@@ -648,7 +667,7 @@ GATEWAY_CALLER_CASES = {
     ),
     "apps.ai.suggestions:_names": lambda user, wire: ask_about_every_row(user, suggestions._names),
     "apps.ai.chat:_converse": chat_with_every_tool,
-    "apps.insights.checkins:ai_text": write_every_checkin,
+    "apps.insights.checkins:write_prose": write_every_checkin,
 }
 
 
@@ -721,6 +740,22 @@ def test_the_checkin_cards_name_what_its_prompt_leaves_out(planted):
     assert "larkspur" in texts and "venmo priya raman" in texts and "1234567" in texts
     assert_prompt_safe([prompt_data.checkin(n) for n in numbers])
     assert "venmo" not in json.dumps([prompt_data.checkin(n) for n in numbers]).casefold()
+
+
+def test_the_summary_names_what_its_prompt_leaves_out(planted):
+    """A summary keeps recurring charges' and goals' names for the user; the planted months
+    really carry them, and the prompt sends only their figures."""
+    numbers = summary_numbers(planted)
+    names = {
+        item["name"]
+        for n in numbers
+        for item in n["recurring"]["new"] + n["recurring"]["price_increases"] + n["goals"]["behind"]
+    }
+    assert names, "The planted months named no recurring charge or goal."
+    payloads = [prompt_data.monthly_summary(n) for n in numbers]
+    assert_prompt_safe(payloads)
+    sent = json.dumps(payloads).casefold()
+    assert [name for name in names if name.casefold() in sent] == []
 
 
 @pytest.mark.parametrize("name", sorted(BUILDER_CASES))

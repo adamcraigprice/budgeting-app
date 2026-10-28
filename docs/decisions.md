@@ -1654,3 +1654,32 @@ data without a worker; storing only dismissals is the smallest state that makes 
 Alternatives: storing cards from the cron (stale between runs); an opt-out setting (a
 migration and a settings row for something you chose to keep on); waiting out a rate limit in
 the cron (holds the daily run for other users).
+
+## 2026-10-28: Monthly summaries (refines "Proactive insights and weekly check-ins")
+Decision: Built to your answers. (1) A summary covers the calendar month just ended: what changed
+(spending against last month and the 3-month average, income and savings rate against last
+month, net worth at the month's end, the 3 categories that rose and the 3 that fell most), what
+went well (budgets kept, categories down, no-spend days, money into goals and funds, targets
+reached) and what to watch (budgets over, categories up past the insight card's 25%/$50 rule,
+new recurring charges and price increases, goals behind, contribution room warnings, next
+month's bills and planned spending). (2) Written by the daily cron from the 1st (America/Toronto)
+and backfilled: a user's first run writes every month from the first transaction's month, at
+most 12 months back. (3) Stored as `CheckIn` kind monthly, listed in its own "Monthly summaries"
+section on the Insights page; the dashboard notice shows an unread summary before an unread
+check-in. Numbers from Python, prose by the AI when on (`summaries` task), the template
+otherwise.
+My calls: `UserSettings.last_summary_date` moves on after each month (oldest first, each in its
+own transaction), so a run cut short by its 90s share carries on the next day and missed runs
+are caught up the same way (still within the 12 months); a month with no transactions is
+marked handled, and a deleted summary isn't written again. A user with no transactions isn't
+marked, so a later import gets its backfill. Past months are summarized as at their end
+(goals, recurring charges, room), so a backfilled month doesn't report today's state; "next
+month's bills" appears only on the latest month. The AI gets the numbers without goal, fund,
+recurring expense or merchant names (`prompt_data.monthly_summary`, in the leak tests); after
+one fallback in a run (rate limit, error, scanner hit, unverified number), the rest of that
+run's months use the template, so a backfill doesn't burn the free tier. The check-ins' AI
+call became `checkins.write_prose`, shared by both. One migration (`users/0006`).
+Why: Your approval of the recommended contents and history, and backfill so a new user sees a
+history right away. Reusing CheckIn keeps one set of pages, audit and encryption.
+Alternatives: catching up only the latest month (no history for new users); a separate
+Summary model (duplicate pages); AI prose for every backfilled month regardless of failures.

@@ -20,7 +20,7 @@ from apps.planning import contributions, recurring
 from apps.transactions.views import safe_next
 
 from . import cards, charts, checkins, trends
-from .models import CardKind, CheckIn
+from .models import CardKind, CheckIn, CheckInKind
 from .serializers import (
     AllocationSerializer,
     CategoryBreakdownSerializer,
@@ -98,8 +98,8 @@ class Dashboard(TemplateView):
 
 
 class InsightsPage(TemplateView):
-    """Every insight card that applies today (the dismissed ones folded away) and the weekly
-    check-ins, newest first."""
+    """Every insight card that applies today (the dismissed ones folded away), the monthly
+    summaries and the weekly check-ins, newest first."""
 
     template_name = "insights/insights.html"
 
@@ -108,7 +108,8 @@ class InsightsPage(TemplateView):
         user = self.request.user
         context.update(
             insights=cards.insights_for(user, timezone.localdate()),
-            checkins=list(CheckIn.objects.for_user(user)),
+            summaries=list(CheckIn.objects.for_user(user).filter(kind=CheckInKind.MONTHLY)),
+            checkins=list(CheckIn.objects.for_user(user).filter(kind=CheckInKind.WEEKLY)),
         )
         return context
 
@@ -135,7 +136,7 @@ class DismissCard(View):
 
 
 class CheckInDetail(OwnedObjectMixin, DetailView):
-    """A check-in and the numbers it was written from. Opening it marks it read."""
+    """A check-in or summary and the numbers it was written from. Opening it marks it read."""
 
     model = CheckIn
     template_name = "insights/checkin_detail.html"
@@ -166,15 +167,16 @@ class CheckInRead(OwnedObjectMixin, DetailView):
 
 
 class CheckInDelete(OwnedObjectMixin, DetailView):
-    """GET confirms; POST deletes the check-in."""
+    """GET confirms; POST deletes the check-in or summary."""
 
     model = CheckIn
     template_name = "insights/checkin_confirm_delete.html"
     context_object_name = "checkin"
 
     def post(self, request, *args, **kwargs):
-        checkins.delete(Actor.for_user(request.user), self.get_object())
-        messages.success(request, "Deleted the check-in.")
+        checkin = self.get_object()
+        checkins.delete(Actor.for_user(request.user), checkin)
+        messages.success(request, f"Deleted the {checkin.noun}.")
         return redirect("insights")
 
 

@@ -91,3 +91,14 @@ def set_last_checkin_date(actor, day, *, user=None):
     if current is None:
         return core_services.create(actor, UserSettings, user=owner, last_checkin_date=day)
     return core_services.update(actor, current, last_checkin_date=day)
+
+
+def set_last_summary_date(actor, day, *, user=None):
+    """Records the last day of the latest month the daily cron has summarized (written or
+    skipped), so the next run knows which months are due."""
+    owner = user or actor.user
+    core_services.check_can_write(actor, owner)
+    current = UserSettings.objects.filter(user=owner).first()
+    if current is None:
+        return core_services.create(actor, UserSettings, user=owner, last_summary_date=day)
+    return core_services.update(actor, current, last_summary_date=day)

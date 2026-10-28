@@ -83,6 +83,9 @@ class UserSettings(OwnedModel):
     # Weekly check-ins (insights/checkins.py): the last day (a Sunday) of the latest week the
     # daily cron has handled, written or skipped for having no transactions.
     last_checkin_date = models.DateField(null=True, blank=True, editable=False)
+    # Monthly summaries (insights/summaries.py): the last day of the latest month the daily
+    # cron has handled, written or skipped for having no transactions.
+    last_summary_date = models.DateField(null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "settings"

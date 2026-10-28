@@ -1,12 +1,12 @@
 <section class="card checkin-notice" aria-labelledby="checkin-heading">
-  <h2 id="checkin-heading">Your weekly check-in is ready</h2>
+  <h2 id="checkin-heading">{% if checkin.is_monthly %}Your {{ checkin.period_start|date:"F" }} summary is ready{% else %}Your weekly check-in is ready{% endif %}</h2>
   <p>{{ checkin.label }}{% if checkin.written_by == "ai" %} <span class="badge">Written by AI</span>{% endif %}</p>
   <div class="insight-actions">
     <a class="button small primary" href="{{ checkin.get_absolute_url }}">Read it</a>
     <form method="post" action="{% url 'checkin_read' checkin.pk %}" hx-post="{% url 'checkin_read' checkin.pk %}" hx-target="closest section" hx-swap="outerHTML">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
-      <button type="submit" class="link">Dismiss<span class="visually-hidden">: weekly check-in</span></button>
+      <button type="submit" class="link">Dismiss<span class="visually-hidden">: {% if checkin.is_monthly %}monthly summary{% else %}weekly check-in{% endif %}</span></button>
     </form>
   </div>
 </section>
