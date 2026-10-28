@@ -43,3 +43,7 @@ def txn(alice, chequing):
         )
 
     return make
+
+
+# The AI app's fake provider and AI-on user, for the check-ins' AI prose.
+from apps.ai.tests.conftest import ai_user, fake_llm  # noqa: E402, F401

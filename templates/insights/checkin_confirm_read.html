@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Dismiss check-in · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Take this check-in off the dashboard?</h1>
+    <p>{{ checkin.label }} stays on the <a href="{% url 'insights' %}">Insights</a> page.</p>
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-actions">
+        <button type="submit" class="primary">Dismiss</button>
+        <a href="{{ checkin.get_absolute_url }}">Read it instead</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

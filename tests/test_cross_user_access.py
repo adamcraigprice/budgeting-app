@@ -343,6 +343,24 @@ def make_proposal_bundle(owner):
     return make_proposal(owner).bundle
 
 
+def make_checkin(owner):
+    """Already read, so the owner opening it changes nothing the checker compares."""
+    from django.utils import timezone
+
+    from apps.insights.models import CheckIn
+
+    return CheckIn.objects.create(
+        user=owner,
+        kind="weekly",
+        period_start="2026-10-19",
+        period_end="2026-10-25",
+        numbers="{}",
+        text="Owner's check-in",
+        written_by="template",
+        read_at=timezone.now(),
+    )
+
+
 PLAID_KEYS_POST = {
     "client_id": "bbbbbbbbbbbbbbbbbbbb5678",
     "secret": "ttttttttttttttttttttttttttwxyz",
@@ -463,6 +481,10 @@ CASES: dict[str, Case] = {
             "start_date": "2027-01-01",
         },
     ),
+    "checkin_detail": Case(make_checkin),
+    "checkin_read": Case(make_checkin),
+    # apps/insights/tests/test_checkin_views.py also checks B's delete leaves A's check-in.
+    "checkin_delete": Case(make_checkin),
     "plaid_item_disconnect": Case(make_plaid_item),
     "plaid_item_sync": Case(make_plaid_item),
     # plaid_sync/tests/test_reconnect.py also checks B's token step reaches no Plaid.
@@ -475,6 +497,8 @@ EXEMPT_ROUTES = {
     "chart_category_breakdown": "request.user's numbers only (insights/tests/test_views.py)",
     "chart_spending_over_time": "request.user's numbers only (insights/tests/test_views.py)",
     "chart_income_expenses": "request.user's numbers only (insights/tests/test_views.py)",
+    "insights": "request.user's cards and check-ins only (insights/tests/test_card_views.py)",
+    "insight_dismiss": "POST only; finds the card in request.user's own numbers (same tests)",
     "trends": "request.user's numbers only (apps/insights/tests/test_trends_views.py)",
     "chart_month_over_month": "request.user's numbers only (insights/tests/test_trends_views.py)",
     "chart_week_over_week": "request.user's numbers only (insights/tests/test_trends_views.py)",

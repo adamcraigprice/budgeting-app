@@ -59,6 +59,7 @@ class TestSidebar:
         labels = re.findall(r'<a href="[^"]+"[^>]*>([^<]+)</a>', html)
         assert labels == [
             "Dashboard",
+            "Insights",
             "Trends",
             "Net worth",
             "Ask AI",
@@ -89,7 +90,7 @@ class TestSidebar:
 
         assert "Terms" not in labels()
         set_term_mode(Actor.for_user(alice), True)
-        planning = labels()[8:]
+        planning = labels()[9:]
         assert planning[:5] == [
             "Monthly plan",
             "Runway",

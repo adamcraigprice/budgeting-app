@@ -38,6 +38,7 @@ from apps.core.timebudget import TimeBudget
 from apps.imports import parsers
 from apps.imports import services as imports
 from apps.imports.models import ImportRow
+from apps.insights import checkins
 from apps.plaid_sync import services as plaid_services
 from apps.plaid_sync import sync
 from apps.plaid_sync.models import PlaidItem
@@ -439,6 +440,43 @@ def scenario_payloads(user):
     return payloads
 
 
+def with_reconnect(user):
+    """The planted Plaid item needing a fresh login, its institution named with a canary and
+    digits: the reconnect card names it, the check-in's AI never sees it."""
+    PlaidItem.objects.filter(user=user).update(
+        status="login_required", institution_name="Larkspur Credit Union 1234567"
+    )
+    return user
+
+
+def checkin_numbers(user):
+    """A weekly check-in's numbers for the first and the last three weeks holding planted
+    rows, with budgets, the plan, funds and goals, subscriptions, contribution room and a bank
+    to reconnect, so every kind of insight card can come up (their texts name merchants,
+    labels, goals and the bank)."""
+    with_reconnect(
+        with_contributions(with_subscriptions(with_funds(with_plan(with_budgets(user)))))
+    )
+    weeks = sorted(
+        {Span.containing(Period.WEEKLY, day) for day in transaction_days(user)},
+        key=lambda span: span.start,
+    )
+    return [
+        checkins.numbers(user, week, week.end + timedelta(days=1))
+        for week in weeks[:1] + weeks[-3:]
+    ]
+
+
+def checkin_payloads(user):
+    return [prompt_data.checkin(numbers) for numbers in checkin_numbers(user)]
+
+
+def write_every_checkin(user, wire):
+    """The check-in's AI call for each of those weeks."""
+    for numbers in checkin_numbers(user):
+        checkins.ai_text(user, numbers, TimeBudget(60))
+
+
 BUILDER_CASES = {
     "transaction": transaction_payloads,
     "account": account_payloads,
@@ -488,6 +526,7 @@ BUILDER_CASES = {
         prompt_data.financial_profile(with_holdings(with_budgets(user)), day)
         for day in transaction_days(user)[-1:]
     ],
+    "checkin": checkin_payloads,
 }
 
 
@@ -609,6 +648,7 @@ GATEWAY_CALLER_CASES = {
     ),
     "apps.ai.suggestions:_names": lambda user, wire: ask_about_every_row(user, suggestions._names),
     "apps.ai.chat:_converse": chat_with_every_tool,
+    "apps.insights.checkins:ai_text": write_every_checkin,
 }
 
 
@@ -669,6 +709,18 @@ def test_plaid_sync_is_prompt_safe(alice, fake_plaid):
     accounts = account_payloads(alice)
     assert {a["balance"] for a in accounts} == {"2410.55", "812.40"}
     assert_prompt_safe(accounts)
+
+
+def test_the_checkin_cards_name_what_its_prompt_leaves_out(planted):
+    """The check-in keeps each card's text for the user (merchants, labels, goals, the bank);
+    the planted cards really carry those, and the prompt sends only kinds and figures."""
+    numbers = checkin_numbers(planted)
+    kinds = {card["kind"] for n in numbers for card in n["cards"]}
+    assert {"recurring", "goal_behind", "reconnect"} <= kinds
+    texts = json.dumps([card["text"] for n in numbers for card in n["cards"]]).casefold()
+    assert "larkspur" in texts and "venmo priya raman" in texts and "1234567" in texts
+    assert_prompt_safe([prompt_data.checkin(n) for n in numbers])
+    assert "venmo" not in json.dumps([prompt_data.checkin(n) for n in numbers]).casefold()
 
 
 @pytest.mark.parametrize("name", sorted(BUILDER_CASES))

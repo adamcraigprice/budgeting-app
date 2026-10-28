@@ -80,6 +80,9 @@ class UserSettings(OwnedModel):
     fhsa_contributed_before = money_field(
         null=True, blank=True, validators=[MinValueValidator(Decimal("0"))]
     )
+    # Weekly check-ins (insights/checkins.py): the last day (a Sunday) of the latest week the
+    # daily cron has handled, written or skipped for having no transactions.
+    last_checkin_date = models.DateField(null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "settings"

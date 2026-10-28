@@ -484,14 +484,18 @@ class Projection:
         return [str(day.day) for day in self.days]
 
 
+def first_transaction_date(user):
+    return (
+        Transaction.objects.for_user(user).order_by("date").values_list("date", flat=True).first()
+    )
+
+
 def _pace(user, today, bill_keys):
     """(everyday spending per day, days counted) over the PACE_MONTHS full months before
     today's month, from the first transaction on, leaving out recurring expenses' charges."""
     last = Span.containing(Period.MONTHLY, today).previous()
     first = charts.months_ending(last, PACE_MONTHS)[0]
-    oldest = (
-        Transaction.objects.for_user(user).order_by("date").values_list("date", flat=True).first()
-    )
+    oldest = first_transaction_date(user)
     if oldest is None or oldest > last.end:
         return ZERO, 0
     start = max(first.start, oldest)

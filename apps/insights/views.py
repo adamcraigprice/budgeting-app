@@ -1,18 +1,26 @@
 from datetime import date
 
+from django.contrib import messages
+from django.http import Http404, HttpResponse
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
-from django.views.generic import TemplateView
+from django.views import View
+from django.views.generic import DetailView, TemplateView
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.banking import networth
 from apps.budgets import rollover
+from apps.core.audit import Actor
+from apps.core.views import OwnedObjectMixin
 from apps.plaid_sync.models import PlaidItem
 from apps.planning import contributions, recurring
+from apps.transactions.views import safe_next
 
-from . import charts, trends
+from . import cards, charts, checkins, trends
+from .models import CardKind, CheckIn
 from .serializers import (
     AllocationSerializer,
     CategoryBreakdownSerializer,
@@ -47,13 +55,17 @@ class Dashboard(TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
-        this_month = charts.month_containing(timezone.localdate())
+        today = timezone.localdate()
+        this_month = charts.month_containing(today)
         span = parse_month(self.request.GET.get("month")) or this_month
         url = reverse("home")
         month = f"{span.start:%Y-%m}"
         breakdown = charts.category_breakdown(user, span)
         over_time = charts.spending_over_time(user, span)
         income = charts.income_vs_expenses(user, span)
+        subscriptions = recurring.audit(user, today)
+        room_warnings = contributions.Book(user, today).warnings
+        projection = trends.projection(user, this_month, today)
         context.update(
             span=span,
             is_this_month=span == this_month,
@@ -71,13 +83,99 @@ class Dashboard(TemplateView):
             # The page asks for a sync of stale linked banks once it has loaded.
             has_plaid_items=PlaidItem.objects.for_user(user).exists(),
             today=rollover.today_for(user),
-            subscriptions=recurring.audit(user, timezone.localdate()),
-            room_warnings=contributions.Book(user, timezone.localdate()).warnings,
-            projection=(
-                trends.projection(user, span, timezone.localdate()) if span == this_month else None
+            subscriptions=subscriptions,
+            room_warnings=room_warnings,
+            projection=projection if span == this_month else None,
+            insights=cards.insights_for(
+                user, today, audit=subscriptions, warnings=room_warnings, projection=projection
             ),
+            checkin=checkins.latest_unread(user),
         )
         return context
+
+
+# --- Insight cards and check-ins ---
+
+
+class InsightsPage(TemplateView):
+    """Every insight card that applies today (the dismissed ones folded away) and the weekly
+    check-ins, newest first."""
+
+    template_name = "insights/insights.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        context.update(
+            insights=cards.insights_for(user, timezone.localdate()),
+            checkins=list(CheckIn.objects.for_user(user)),
+        )
+        return context
+
+
+class DismissCard(View):
+    """POST `kind` and `key`: hides that card of request.user's for its period. The card is
+    found again in the user's own numbers, so nothing else can be dismissed. htmx gets an
+    empty answer (the card is swapped out); a plain form goes back to `next`."""
+
+    http_method_names = ["post"]
+
+    def post(self, request):
+        kind, key = request.POST.get("kind", ""), request.POST.get("key", "")
+        if kind not in CardKind.values:
+            raise Http404
+        card = cards.find(request.user, kind, key)
+        if card is None:
+            raise Http404
+        cards.dismiss(Actor.for_user(request.user), card)
+        if request.htmx:
+            return HttpResponse("")
+        messages.success(request, "Dismissed. It stays hidden for this period.")
+        return redirect(safe_next(request, reverse("insights")))
+
+
+class CheckInDetail(OwnedObjectMixin, DetailView):
+    """A check-in and the numbers it was written from. Opening it marks it read."""
+
+    model = CheckIn
+    template_name = "insights/checkin_detail.html"
+    context_object_name = "checkin"
+
+    def get_object(self, queryset=None):
+        checkin = super().get_object(queryset)
+        return checkins.mark_read(Actor.for_user(self.request.user), checkin)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["data"] = self.object.numbers_data
+        return context
+
+
+class CheckInRead(OwnedObjectMixin, DetailView):
+    """GET confirms; POST marks the check-in read, which takes it off the dashboard."""
+
+    model = CheckIn
+    template_name = "insights/checkin_confirm_read.html"
+    context_object_name = "checkin"
+
+    def post(self, request, *args, **kwargs):
+        checkins.mark_read(Actor.for_user(request.user), self.get_object())
+        if request.htmx:
+            return HttpResponse("")
+        return redirect(safe_next(request, reverse("home")))
+
+
+class CheckInDelete(OwnedObjectMixin, DetailView):
+    """GET confirms; POST deletes the check-in."""
+
+    model = CheckIn
+    template_name = "insights/checkin_confirm_delete.html"
+    context_object_name = "checkin"
+
+    def post(self, request, *args, **kwargs):
+        checkins.delete(Actor.for_user(request.user), self.get_object())
+        messages.success(request, "Deleted the check-in.")
+        return redirect("insights")
 
 
 class Trends(TemplateView):

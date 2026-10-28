@@ -1035,3 +1035,24 @@ tests/test_trends_views.py), config/urls.py, apps/core/navigation.py, templates/
 (trends.html, dashboard.html, partials/), static/js/charts.js, static/css/app.css,
 tests/test_design.py, tests/test_cross_user_access.py, apps/core/tests/test_layout.py, docs/
 Next: Proactive insights and weekly check-ins (Milestone 5 task 8).
+
+## 2026-10-28: Proactive insights and weekly check-ins
+Changed: Built to your answers. Eight rule-based insight cards computed per page load
+(`insights/cards.py`; only dismissals stored as `InsightCard`), the top 3 on the dashboard with
+"See all", and a new Insights page (Overview) with every card and the check-in history. A
+`weekly_checkin` cron job writes the check-in for the Monday-Sunday week just ended
+(`insights/checkins.py`, `UserSettings.last_checkin_date`): Python numbers, template text, or AI
+prose through the gateway's `summaries` task from category-level figures only
+(`prompt_data.checkin`, added to the leak tests), falling back to the template on any error,
+rate limit (never waited for), scanner hit or unverified number. Check-in pages (read marks it
+read, dismiss from the dashboard, delete). Migrations insights 0001 and users 0005 (Django
+needs one per app). 2,532 tests pass, ruff clean, preflight OK. Browser check clean (dashboard,
+Insights, check-in, read and delete pages; desktop light and mobile dark; htmx dismiss removed
+the card; no CSP or page errors, no overflow). Live Groq GPT-OSS 120B: the check-in prose quoted
+only the app's numbers and was accepted first time (~760 tokens in, ~250 out, 2.5s).
+Files: apps/insights/ (models.py, cards.py, checkins.py, cron.py, apps.py, views.py, urls.py,
+trends.py, migrations/, tests/), apps/users/ (models.py, services.py, migrations/0005),
+apps/ai/prompt_data.py, apps/core/navigation.py, templates/insights/, static/css/app.css,
+tests/leak/test_leaks.py, tests/test_cross_user_access.py, apps/core/tests/test_layout.py, docs/
+Next: Monthly summary (Milestone 5 task 9): it can reuse CheckIn (kind monthly), the template
+and AI-text path and the cron pattern.

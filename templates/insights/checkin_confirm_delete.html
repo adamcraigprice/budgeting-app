@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Delete check-in · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Delete this check-in?</h1>
+    <p>{{ checkin.label }} and the numbers it was written from are deleted for good. A deleted week isn't written again.</p>
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-actions">
+        <button type="submit" class="danger">Delete check-in</button>
+        <a href="{{ checkin.get_absolute_url }}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}
