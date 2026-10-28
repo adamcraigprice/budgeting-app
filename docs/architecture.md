@@ -62,7 +62,8 @@ and weekly check-ins (`insights/cards.py`, InsightCard dismissals, `insights/che
 `UserSettings.last_checkin_date`, the `weekly_checkin` cron job, the Insights page at /insights/,
 the dashboard's top cards and check-in notice, `prompt_data.checkin`), monthly summaries
 (`insights/summaries.py`, CheckIn kind monthly, `UserSettings.last_summary_date`, the
-`monthly_summary` cron job with a 12-month backfill, `prompt_data.monthly_summary`).
+`monthly_summary` cron job with a 12-month backfill, `prompt_data.monthly_summary`), the Vercel
+deploy config (vercel.json, `scripts/vercel_build.py`, production DatabaseCache; see Deploy).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -80,7 +81,10 @@ Update each section as roadmap tasks land.
 - Config: django-environ reads environment variables (`.env` locally). `.env.example` is committed.
 - Encryption: `cryptography` (MultiFernet) through `apps/core/crypto.py`, with the in-house
   `EncryptedTextField` and `BlindIndexField` in `apps/core/fields.py` on top of it
-- Hosting: Vercel Hobby, Python runtime (WSGI). WhiteNoise serves static files. One daily Vercel cron.
+- Hosting: Vercel Hobby, Python runtime (WSGI, zero-config Django: Vercel finds `manage.py`,
+  serves `WSGI_APPLICATION` and runs collectstatic itself, serving the files from its CDN;
+  WhiteNoise's manifest storage names them). Region iad1, next to Neon in AWS us-east-1. Only the
+  `production` branch deploys. One daily Vercel cron.
 - Background work: none. Work runs in requests, the daily cron and Plaid webhooks.
 - Bank data: plaid-python 45.0 behind `apps/plaid_sync/client.py`, read-only products
   (Transactions, Balance, Investments). Sandbox first.
@@ -252,16 +256,19 @@ tests/             cross-cutting tests: cross-user access matrix, design rules (
 tests/testapp/     test-settings-only app (Note, Folder, views, urls) that exercises apps/core;
                    no migrations, so the test database creates its tables directly
 scripts/           preflight.sh (the gate), setup_venv.sh (creates .venv, installs requirements),
-                   vendor_assets.sh (pins and vendors htmx/Alpine/Chart.js from npm)
+                   vendor_assets.sh (pins and vendors htmx/Alpine/Chart.js from npm),
+                   vercel_build.py (Vercel's build step: migrate + createcachetable on the
+                   direct URL, production builds only)
 conftest.py        clears the cache around every test (allauth rate limits live there),
                    blocks Plaid calls (plaid_sync.client._api raises) and Bank of Canada
                    calls (core.fx._get raises), LLM key checks (ai.keycheck._get raises) and
                    LLM calls (ai.providers._http_client raises);
                    `valet_down` and `usd_rates` fixtures
 manage.py          defaults to config.settings.local
-pyproject.toml     pytest and ruff settings
+pyproject.toml     pytest and ruff settings, Vercel's build hook (`[tool.vercel.scripts] build`)
 docs/              project memory
-vercel.json        routes, daily cron, function settings (Milestone 6)
+vercel.json        region, production-branch-only deploys, the WSGI function (300s, tests and
+                   docs excluded from the bundle), the daily cron
 ```
 
 ## Data model
@@ -1497,6 +1504,31 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `CLOUDFLARE_*`, `ANTHROPIC_API_KEY/AUTH_TOKEN/BASE_URL` or `OPENAI_API_KEY/BASE_URL/ORG_ID/
   PROJECT_ID` (the SDKs' fallbacks), or if any module under `apps/` but that command reads the
   environment at all.
+- **Deploy:** Vercel deploys the `production` branch only (`git.deploymentEnabled` in
+  vercel.json turns off every other branch, so merging a task into main deploys nothing). /ship
+  deploys by fast-forwarding `production` to main (`git push origin main:production`). The
+  build installs `requirements.txt`, runs collectstatic with production settings (so every
+  required variable is set for the build too), then `scripts/vercel_build.py`: on production
+  builds (`VERCEL_ENV=production`) only, `migrate --noinput` and `createcachetable` with
+  `DATABASE_URL` swapped for `DIRECT_DATABASE_URL`; a failure fails the build, so the old
+  deployment keeps serving. The new code goes live only after its migrations, so a migration must
+  still work with the code before it (add, backfill, then require; never drop a column in use).
+  `production.py` adds the DatabaseCache (`django_cache`) and `sslmode=require` for Postgres
+  (a stricter mode in the URL wins). The daily cron is `0 10 * * *` (UTC, about 6am Eastern,
+  any time in that hour on Hobby) at `/cron/daily/` exactly (Vercel's cron doesn't follow
+  redirects). `tests/test_vercel.py` checks vercel.json against the app and runs the build
+  script on a scratch SQLite file; `tests/test_production_settings.py` has the cache, Neon,
+  Brevo and CRON_SECRET rejection tests that /ship needs.
+  First-time setup (yours, once): (1) Neon: a project in AWS us-east-1; copy the pooled
+  (`-pooler`) and direct connection strings. (2) Brevo: a free account, a verified sender
+  address, an SMTP key (Settings, SMTP & API). (3) Fresh secrets generated on your machine with
+  the commands in `.env.example`, never the dev ones. (4) Vercel: import the GitHub repo, then
+  in Settings, Environments, Production, Branch Tracking set the branch to `production`; add
+  the variables below for Production (and Preview, if you ever deploy one by hand), with
+  `DJANGO_SETTINGS_MODULE=config.settings.production`, `DJANGO_ALLOWED_HOSTS` and
+  `APP_BASE_URL` for the project's `*.vercel.app` domain, and `CRON_SECRET` 16+ random
+  characters. (5) Create the `production` branch from main to trigger the first deploy, then
+  check the build log shows both migration steps and a sign-up email arrives.
 - **Testing:** pytest-django (`pyproject.toml` points it at `config.settings.test`; app tests live
   in `apps/<app>/tests/`, e.g. `apps/banking/tests/test_views.py`; the root `conftest.py` has the
   `alice` and `bob` user fixtures). Ruff skips generated migrations. External APIs (Plaid, LLMs, Bank of Canada) are wrapped in thin
@@ -1532,7 +1564,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - Bank of Canada Valet API: daily USD/CAD rate (series FXUSDCAD, business days, published
   around 16:30 Eastern, history from 2017-01-03), no key needed; read with the standard
   library's `urllib` from `core.fx`
-- SMTP provider: production email (verification, password reset, invites), chosen in Milestone 6.
+- Brevo (free, 300 emails/day): production SMTP (verification, password reset, invites) at
+  `smtp-relay.brevo.com:587` with STARTTLS, from one verified sender address (no domain needed).
   Dev uses the console backend.
 - ngrok (dev only): exposes the local webhook endpoint to Plaid
 
@@ -1549,16 +1582,18 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - `DJANGO_ALLOWED_HOSTS`: production host names
 - `APP_BASE_URL`: public base URL for invite links, Plaid webhook URLs, emails and CSRF origins
   (ngrok URL in dev; required in production)
-- `CRON_SECRET`: production only; Vercel sends it as a Bearer token to `/cron/daily/`. When it's
+- `CRON_SECRET`: production only (16+ random characters); Vercel sends it as a Bearer token to `/cron/daily/`. When it's
   unset (locally), the endpoint rejects every request
-- `EMAIL_URL`, `DEFAULT_FROM_EMAIL`: production SMTP (required there), e.g.
-  `smtp+tls://user:password@host:587`
+- `EMAIL_URL`, `DEFAULT_FROM_EMAIL`: production SMTP (required there), Brevo's
+  `smtp+tls://<login>:<SMTP key>@smtp-relay.brevo.com:587` with the login's `@` written as `%40`;
+  the from address must be a sender verified in Brevo
 - `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`: dev only, for the preflight check and seeding
   your own Sandbox credentials
 - `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `ANTHROPIC_API_KEY`: dev only,
   for preflight checks and `seed_dev_credentials` (your own keys, which `ai_eval --email` then
   uses through the gateway)
-- `VERCEL_ENV`: set by Vercel, so migrations run only for production builds
+- `VERCEL_ENV`: set by Vercel (production, preview or development), so `scripts/vercel_build.py`
+  migrates only for production builds
 
 ## Project skills
 <!-- Procedures saved as skills in .claude/skills/. Name and one line each. -->

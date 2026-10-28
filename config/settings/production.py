@@ -9,16 +9,28 @@ APP_BASE_URL = env.str("APP_BASE_URL")
 CSRF_TRUSTED_ORIGINS = [APP_BASE_URL.rstrip("/")]
 
 # Neon's pooler is PgBouncer in transaction mode: no persistent connections or server-side cursors.
+# TLS is required unless the URL asks for something stricter (verify-full).
 DATABASES = {"default": {**DATABASES["default"], "CONN_MAX_AGE": 0}}
 if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
     DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
+    DATABASES["default"].setdefault("OPTIONS", {}).setdefault("sslmode", "require")
+
+# Shared by every function instance, so allauth's rate limits hold across them. The table is made
+# by `createcachetable` in scripts/vercel_build.py.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "django_cache",
+    }
+}
 
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
 
-# --- Email: SMTP from EMAIL_URL, e.g. smtp+tls://user:password@host:587 (provider chosen in M6) ---
+# --- Email: Brevo SMTP from EMAIL_URL: smtp+tls://<login>:<SMTP key>@smtp-relay.brevo.com:587 ---
+# (the login's @ written as %40). DEFAULT_FROM_EMAIL must be a sender verified in Brevo.
 _email = env.email_url("EMAIL_URL")
 MAILERS = {
     "default": {
@@ -50,7 +62,7 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 SECURE_REFERRER_POLICY = "same-origin"
 
-# Vercel overwrites X-Real-IP with the client's address, so it can't be spoofed. Lockouts and
-# allauth rate limits key on it.
+# Vercel overwrites X-Real-IP (and X-Forwarded-For) with the client's address, so it can't be
+# spoofed (Vercel's request-headers docs). Lockouts and allauth rate limits key on it.
 ALLAUTH_TRUSTED_CLIENT_IP_HEADER = "X-Real-IP"
 ACCOUNT_DEFAULT_HTTP_PROTOCOL = "https"

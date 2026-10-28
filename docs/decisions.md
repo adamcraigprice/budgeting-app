@@ -1683,3 +1683,35 @@ Why: Your approval of the recommended contents and history, and backfill so a ne
 history right away. Reusing CheckIn keeps one set of pages, audit and encryption.
 Alternatives: catching up only the latest month (no history for new users); a separate
 Summary model (duplicate pages); AI prose for every backfilled month regardless of failures.
+
+## 2026-10-28: Production deploys from a `production` branch (resolves the note on "Every finished task merges into main")
+Decision: Vercel's production branch is `production`, and vercel.json's `git.deploymentEnabled`
+turns off deployments for every other branch (`"**": false, "production": true`). Tasks keep
+merging into main through merge-task; only /ship deploys, by fast-forwarding `production` to
+main (`git push origin main:production`, after asking you).
+Why: Your answer. Merging a task no longer deploys without /ship's review, and turning off
+preview deployments keeps unreviewed branches from running against the production database
+with production secrets.
+Alternatives: deploying from main on every merge; stopping auto-merge; preview deployments on a
+separate Neon branch (more setup, no current need).
+
+## 2026-10-28: Vercel zero-config Django, build-step migrations, Brevo SMTP
+Decision: Vercel's zero-config Django support: it finds `manage.py`, serves `WSGI_APPLICATION`
+(`config.wsgi.application`) and runs collectstatic itself. The only build hook is
+`[tool.vercel.scripts] build = "python scripts/vercel_build.py"`, which on production builds runs
+`migrate --noinput` and `createcachetable` with `DATABASE_URL` set to `DIRECT_DATABASE_URL` and
+fails the build on any error. The function gets Hobby's 300s and excludes tests, docs, scripts
+and .claude from its bundle. Region iad1, with Neon in AWS us-east-1. Cron `0 10 * * *` UTC.
+Production adds `sslmode=require` (a stricter URL value wins) and the DatabaseCache. Email is
+Brevo's free SMTP relay from one verified sender. X-Real-IP is confirmed from Vercel's
+request-headers docs: Vercel overwrites X-Forwarded-For with the client address and X-Real-IP
+is identical to it, so the lockout key can't be spoofed.
+Why: Vercel's current Django docs (July 2026) make the old `builds` + `build_files.sh` pattern
+unnecessary. Migrating in the build keeps migrations off request time, and a failed migration
+leaves the previous deployment serving. Neon's pooler can't run migrations reliably. iad1 is
+Vercel's default region and Neon has it next door. 10:00 UTC lands around 6am Eastern, so the
+weekly check-in and monthly summary are ready by morning. Brevo was your choice: free with no
+domain to verify.
+Alternatives: a `buildCommand` in vercel.json (overrides the pyproject hook, same effect);
+running migrations from your machine (easy to forget); Resend (needs a domain); Gmail (your
+personal address).

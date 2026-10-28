@@ -12,3 +12,8 @@ extend-exclude = ["static/vendor", "*/migrations/*"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "DJ"]
+
+# Vercel finds manage.py and serves WSGI_APPLICATION (config.wsgi.application); collectstatic is
+# automatic. The build script migrates on production builds only.
+[tool.vercel.scripts]
+build = "python scripts/vercel_build.py"

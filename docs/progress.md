@@ -1079,3 +1079,22 @@ checkin_confirm_*.html, partials/checkin_notice.html, checkin_numbers.html,
 summary_numbers.html), tests/leak/test_leaks.py, docs/
 Next: Milestone 5 is done. Milestone 6 task 1: Vercel deploy.
 
+
+## 2026-10-28: Vercel deploy (code done, first deploy waits on your setup)
+Changed: Built to your answers (a `production` branch, Brevo, vercel.com allowed) and checked
+against Vercel's July 2026 docs. vercel.json: iad1, only the `production` branch deploys, the
+WSGI function at 300s with tests and docs left out, the daily cron `0 10 * * *` at /cron/daily/.
+Zero-config Django (Vercel finds manage.py and runs collectstatic), plus a pyproject build hook,
+`scripts/vercel_build.py`: migrate + createcachetable on DIRECT_DATABASE_URL on production builds
+only, and any failure fails the build. production.py: DatabaseCache and Postgres
+`sslmode=require`; Brevo EMAIL_URL format. X-Real-IP confirmed from Vercel's docs. New tests
+cover vercel.json vs the app, the build script (including a real run on scratch SQLite), the
+cache/Neon/Brevo settings, and /cron/daily/ answering 401 without the secret under production
+settings (200 with it). CLAUDE.md now has the deploy command. 2,584 tests pass, ruff clean,
+preflight OK, `check --deploy` clean. Roadmap not ticked: the first live deploy needs the
+setup steps in architecture.md (Deploy): Neon, Brevo, fresh secrets, Vercel project and its
+production branch, then creating the `production` branch.
+Files: vercel.json, scripts/vercel_build.py, pyproject.toml, config/settings/production.py,
+tests/test_vercel.py, tests/test_production_settings.py, CLAUDE.md, docs/
+Next: your one-time setup, then a /ship to the `production` branch, then tick the task.
+Milestone 6 task 2 (data export and delete) can start before that.

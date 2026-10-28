@@ -63,7 +63,7 @@ Always call the venv binaries directly; the shell may not have .venv activated.
 - Deploy check: `DJANGO_SETTINGS_MODULE=config.settings.production .venv/bin/python manage.py check --deploy`
 - AI eval (DEBUG, your seeded keys, AI on): `.venv/bin/python manage.py ai_eval --provider groq --model <model-id> --email <dev user>` (`--case <id>` to run some)
 - Plaid webhooks in dev: `ngrok http 8000`, then set APP_BASE_URL to the ngrok URL and add its host to DJANGO_ALLOWED_HOSTS (steps in architecture.md, Webhooks)
-- Deploy: Vercel, set up in Milestone 6 (fill in the exact command then)
+- Deploy (only from /ship, after asking me): `git push origin main:production` (Vercel deploys only the `production` branch; first-time setup in architecture.md, Deploy)
 
 ## Framework settings
 - Skill suggestions: default
