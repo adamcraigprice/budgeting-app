@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 
-{% block title %}Dismiss check-in · Budget{% endblock %}
+{% block title %}Dismiss {{ checkin.noun }} · Budget{% endblock %}
 
 {% block content %}
   <section class="card confirm">
-    <h1>Take this check-in off the dashboard?</h1>
+    <h1>Take this {{ checkin.noun }} off the dashboard?</h1>
     <p>{{ checkin.label }} stays on the <a href="{% url 'insights' %}">Insights</a> page.</p>
     <form method="post">
       {% csrf_token %}

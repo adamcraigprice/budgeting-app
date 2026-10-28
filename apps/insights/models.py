@@ -1,6 +1,6 @@
 """Insight cards are computed on the fly (cards.py); only a dismissal is stored, so a dismissed
 card stays gone for its period. Check-ins (checkins.py) are kept with the numbers they were
-written from, until the user deletes one."""
+written from, until the user deletes one, and so are monthly summaries (summaries.py)."""
 
 import json
 
@@ -53,8 +53,8 @@ class WrittenBy(models.TextChoices):
 
 
 class CheckIn(OwnedModel):
-    """A weekly check-in (monthly summaries come next): the numbers it was written from (enc,
-    JSON, amounts as text) and its text (enc), from the AI or the template."""
+    """A weekly check-in or a monthly summary: the numbers it was written from (enc, JSON,
+    amounts as text) and its text (enc), from the AI or the template."""
 
     kind = models.CharField(max_length=10, choices=CheckInKind.choices)
     period_start = models.DateField()
@@ -73,7 +73,7 @@ class CheckIn(OwnedModel):
         ]
 
     def __str__(self):
-        return f"{self.get_kind_display()} check-in"
+        return "Monthly summary" if self.is_monthly else "Weekly check-in"
 
     def get_absolute_url(self):
         return reverse("checkin_detail", kwargs={"pk": self.pk})
@@ -83,7 +83,17 @@ class CheckIn(OwnedModel):
         return json.loads(self.numbers)
 
     @property
+    def is_monthly(self):
+        return self.kind == CheckInKind.MONTHLY
+
+    @property
+    def noun(self):
+        return "summary" if self.is_monthly else "check-in"
+
+    @property
     def label(self):
+        if self.is_monthly:
+            return f"{self.period_start:%B %Y} summary"
         start, end = self.period_start, self.period_end
         if start.year != end.year:
             first = f"{start.day} {start:%b %Y}"

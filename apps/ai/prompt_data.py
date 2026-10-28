@@ -34,6 +34,7 @@ __all__ = [
     "goals_and_funds",
     "holdings",
     "income_expenses",
+    "monthly_summary",
     "runway",
     "scenario",
     "spending",
@@ -711,4 +712,22 @@ def checkin(numbers):
     all as text. Never a card's title or text: they name merchants, goals, funds and banks."""
     sent = {key: value for key, value in numbers.items() if key not in ("cards", "unconverted")}
     sent["insight_cards"] = [card["figures"] for card in numbers.get("cards", [])]
+    return sent
+
+
+def monthly_summary(numbers):
+    """A monthly summary's figures (`insights.summaries.numbers`) for the AI: spending against
+    last month and the average month, income and savings rate, net worth, categories by name,
+    budgets by category, no-spend days, goal and fund totals, recurring charges and room
+    warnings, all as text. Never the name of a goal, fund, recurring expense or merchant."""
+    sent = {key: value for key, value in numbers.items() if key not in ("unconverted",)}
+    goals = numbers["goals"]
+    sent["goals"] = {
+        **{key: value for key, value in goals.items() if key != "behind"},
+        "behind": [{k: v for k, v in goal.items() if k != "name"} for goal in goals["behind"]],
+    }
+    sent["recurring"] = {
+        kind: [{k: v for k, v in item.items() if k != "name"} for item in items]
+        for kind, items in numbers["recurring"].items()
+    }
     return sent

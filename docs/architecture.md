@@ -60,7 +60,9 @@ propose tools), the scenario simulator (`planning/scenarios.py`, the Scenarios p
 /planning/scenarios/, the chat's `get_scenario` tool with a link to the page), proactive insights
 and weekly check-ins (`insights/cards.py`, InsightCard dismissals, `insights/checkins.py`, CheckIn,
 `UserSettings.last_checkin_date`, the `weekly_checkin` cron job, the Insights page at /insights/,
-the dashboard's top cards and check-in notice, `prompt_data.checkin`).
+the dashboard's top cards and check-in notice, `prompt_data.checkin`), monthly summaries
+(`insights/summaries.py`, CheckIn kind monthly, `UserSettings.last_summary_date`, the
+`monthly_summary` cron job with a 12-month backfill, `prompt_data.monthly_summary`).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -199,8 +201,9 @@ apps/insights/     built: charts (category breakdown, spending over time, income
                    /insights/api/; cards (rule-based insight cards, computed per page load),
                    checkins (weekly check-ins: due week, numbers, template and AI text,
                    generate), cron (the `weekly_checkin` daily job), InsightCard (dismissals),
-                   CheckIn, the Insights page at /insights/ and check-in pages under
-                   /insights/check-ins/. Planned: monthly summaries
+                   summaries (monthly summaries: due months with backfill, numbers,
+                   template and AI text, generate), CheckIn, the Insights page at
+                   /insights/ and check-in and summary pages under /insights/check-ins/
 apps/ai/           built: scanner (redaction scanner, pure Python), AISettings and
                    LLMCredential, keycheck (checks a user's key by listing the provider's
                    models, standard library only), routing (tasks, offered models and
@@ -279,8 +282,8 @@ out. Every amount carries a currency code (CAD or USD).
   (2023-2100, optional) and fhsa_contributed_before (CAD, optional: FHSA contributions before
   the app's records) and last_checkin_date (not editable: the Sunday ending the latest week the
   cron checked in on, written or skipped) are built; the check-ins' time zone (America/Toronto)
-  and week start (Monday) are code constants (`insights/checkins.py`); the last summary date
-  arrives with its task; the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
+  and week start (Monday) are code constants (`insights/checkins.py`); last_summary_date (not
+  editable: the last day of the latest month the cron summarized, written or skipped); the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
   SHA-256 `code_hash` unique, created_by, created_at, expires_at, used_by one-to-one, used_at).
   allauth adds `EmailAddress` and `Authenticator` (MFA data encrypted by our adapter), axes adds
   `AccessAttempt`/`AccessLog`.
@@ -464,8 +467,9 @@ out. Every amount carries a currency code (CAD or USD).
   recurring|goal_behind|room|good_news|reconnect, period_key (the card's period plus what it's
   about: a budget's or fund's id, or a keyed hash of a category or merchant name), dismissed_at;
   unique per user, kind and key). Cards themselves are computed on the fly. `CheckIn` (built:
-  kind weekly|monthly (monthly arrives with the summaries), period_start and period_end, numbers
-  (enc, JSON: every figure as text, plus the week's cards with their texts), text (enc),
+  kind weekly|monthly (a monthly summary covers a calendar month), period_start and period_end, numbers
+  (enc, JSON: every figure as text, plus the week's cards with their texts; a summary's
+  holds goal, fund and merchant names for the user), text (enc),
   written_by template|ai, read_at; unique per user, kind and period start; kept until the user
   deletes it).
 - **ai**: `LLMCredential` (built: provider groq|cloudflare|anthropic, unique per user, api_key
@@ -757,6 +761,30 @@ Planned patterns get an example file path once they're built.
   (`.../delete/`); the dashboard shows the latest unread one
   (`insights/partials/checkin_notice.html`). Tests: `apps/insights/tests/test_cards.py`,
   `test_checkins.py`, `test_card_views.py`, `test_checkin_views.py`.
+- **Monthly summaries:** `apps/insights/summaries.py`, stored as `CheckIn` kind monthly and
+  read through the same pages (the templates branch on `checkin.is_monthly`; the numbers are
+  `insights/partials/summary_numbers.html`, the weekly ones `checkin_numbers.html`).
+  `due_months(user, today)`: the 12 months ending last month, from the first transaction's
+  month, after `last_summary_date` (none without transactions, so a new user's first import
+  is backfilled). `numbers(user, month, today)`: spent against last month and the average of
+  up to 3 months before (from the first transaction's month), income, saved and savings rate
+  against last month (`trends.savings_rate`), net worth at both month ends
+  (`networth.over_time`), the 3 categories that rose and fell most (a rise is `notable` past the
+  insight card's 25%/$50 rule), `budgets.summary.overview` for the month, no-spend days from the
+  first transaction on, goals and funds as at the month's end (`Book(user, month.end)`: saved
+  in the month, targets reached, behind with names), recurring charges that became regular or
+  rose in price in the month (`recurring.audit(user, month.end)`, names kept), room
+  warnings (`contributions.Book(user, month.end)`) and, for the latest month only, next
+  month's bills still due and planned spending (`trends.projection`). `template_text` writes
+  an opening line and **What changed**, **What went well**, **What to watch** lists;
+  `ai_text` sends `prompt_data.monthly_summary` (names dropped) through
+  `checkins.write_prose` (shared with the check-ins: AI on, `summaries` task, `max_wait=0`,
+  scanner, 4,000 characters, `unverified_numbers`). `generate(user, today, budget)` goes
+  oldest first, each month in its own transaction with the date, stops with under 5s left, and
+  after one AI fallback writes the rest of the run's months from the template.
+  `checkins.latest_unread` puts an unread summary before an unread check-in on the dashboard;
+  the Insights page lists "Monthly summaries" above "Weekly check-ins". Tests:
+  `apps/insights/tests/test_summaries.py`, `test_checkin_views.py`.
 - **Net worth:** `banking.networth` counts active accounts with `include_in_net_worth` (archived
   ones count nowhere, past months included) at their newest balance on or before the day valued,
   debt subtracted. USD balances convert at the rate for the day valued, not the balance's date;
@@ -894,7 +922,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `atomic=False`, at most 60s per user) and `settle_rollovers` (`apps/budgets/cron.py`: settles
   closed periods and re-settles marked ones) and `weekly_checkin` (`apps/insights/cron.py`,
   `atomic=False`: the AI call runs outside a transaction, at most 45s per user; see Insight cards
-  and check-ins). When the budget runs out, the remaining
+  and check-ins) and `monthly_summary` (`apps/insights/cron.py`, `atomic=False`, at most 90s
+  per user; see Monthly summaries). When the budget runs out, the remaining
   users wait for the next run, so jobs are idempotent and write through services as
   `Actor.system()`. Tests: `apps/core/tests/test_cron.py`.
 - **Statement import:** one file per request (4 MB max, under Vercel's 4.5 MB body limit) with only
@@ -1236,7 +1265,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `income_expenses`, `holdings` (by security type only, never names or tickers),
   `transaction_search` (saved rows through `transaction`, plus kind, count and per-currency
   totals) and `financial_profile`, and `checkin` (a check-in's numbers minus the cards' titles
-  and texts: each card's kind and figures only), all CAD Decimal sums from networth, budgets.summary and
+  and texts: each card's kind and figures only) and `monthly_summary` (a summary's numbers without goal,
+  fund, recurring expense or merchant names), all CAD Decimal sums from networth, budgets.summary and
   insights.charts, as strings), never a model's fields directly. A person-to-person processor's
   row (PayPal, Venmo, Cash App, Wise, Zelle, Apple Cash, Revolut: `cleaning.p2p_processor` on
   the bank text and merchant) goes out with only the processor's name as its merchant, since
@@ -1347,9 +1377,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   public function in `prompt_data` needs a `BUILDER_CASES` entry, and every function under
   `apps/` that calls `ai.gateway.call` (found from the syntax tree, any import style) needs a
   `GATEWAY_CALLER_CASES` entry (`(user, wire)`) that runs it against the planted data (today: the
-  suggestions' `_categorize` and `_names` over every planted row, the check-ins' `ai_text` for
-  four planted weeks with every kind of card (a test checks their texts name the canaries the
-  prompt leaves out), and the chat's `_converse`
+  suggestions' `_categorize` and `_names` over every planted row, `checkins.write_prose` (the check-ins'
+  `ai_text` for four planted weeks with every kind of card, and the summaries' `ai_text` for
+  every planted month; tests check that the cards' texts and the summaries' names carry what
+  the prompts leave out), and the chat's `_converse`
   with a scripted round calling every tool over every planted span; the `wire` answers
   `script` items as text or tool calls with realistic opaque IDs, which the harness leaves out
   as the gateway does; a test checks processor handles never reach the wire, another runs the

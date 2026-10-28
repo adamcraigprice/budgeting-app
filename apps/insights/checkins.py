@@ -294,15 +294,14 @@ def template_text(data):
     return "\n".join(lines)
 
 
-def ai_text(user, data, budget):
-    """The AI's check-in, or None to keep the template's: AI off, any gateway error (a rate
-    limit is never waited out here), an empty or overlong answer, a scanner hit or a number
-    the app didn't send."""
+def write_prose(user, system_prompt, payload, budget):
+    """The AI's text for a check-in or summary from `payload` (JSON the app built), or None to
+    keep the template's: AI off, any gateway error (a rate limit is never waited out here), an
+    empty or overlong answer, a scanner hit or a number the app didn't send."""
     if not ai_services.settings_for(user).enabled:
         return None
-    payload = json.dumps(prompt_data.checkin(data))
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": payload},
     ]
     try:
@@ -323,6 +322,13 @@ def ai_text(user, data, budget):
     if unverified_numbers(text, [payload]):
         return None
     return text
+
+
+def ai_text(user, data, budget):
+    """The AI's check-in, or None to keep the template's (see `write_prose`)."""
+    if not ai_services.settings_for(user).enabled:
+        return None
+    return write_prose(user, SYSTEM_PROMPT, json.dumps(prompt_data.checkin(data)), budget)
 
 
 # --- Writing one ---
@@ -371,7 +377,10 @@ def generate(user, today, budget):
 
 
 def latest_unread(user):
-    return CheckIn.objects.for_user(user).filter(read_at__isnull=True).first()
+    """The dashboard's notice: the latest unread monthly summary, else the latest unread weekly
+    check-in."""
+    unread = CheckIn.objects.for_user(user).filter(read_at__isnull=True)
+    return unread.filter(kind=CheckInKind.MONTHLY).first() or unread.first()
 
 
 def mark_read(actor, checkin):
