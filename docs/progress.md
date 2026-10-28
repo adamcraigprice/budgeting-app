@@ -992,3 +992,29 @@ test_eval), apps/core/navigation.py, config/urls.py, templates/budgets/, templat
 plan.html, templates/insights/dashboard.html, tests/leak/test_leaks.py,
 tests/test_cross_user_access.py, docs/
 Next: Scenario simulator (Milestone 5 task 6).
+
+## 2026-10-28: Scenario simulator
+Changed: Built to your answers. `planning/scenarios.py` simulates up to 8 levers (set/cut a
+category, a habit with the average purchase as default cost, add/cancel a recurring expense, a
+one-off, add income, change/stop one or all income from/until a date) over the next 3, 6 or 12
+full months, against recent spending (3-month trailing average) and the monthly plan
+(`plan.compare`, new `start=`), side by side with a month-by-month table and totals. Scenarios
+page at /planning/scenarios/ (Planning sidebar; GET form, Alpine shows each change's fields).
+Chat tool `get_scenario` (named for the get_/find_ guard) checks its changes with the page's
+form and links to the page with the inputs prefilled; the link sits in tools_used, never sent
+to the model. Leak case and tool calls added. My calls logged in decisions.md. 2400+ tests pass,
+ruff clean, preflight OK, no migration. Browser check clean (empty, result and error pages, plan,
+chat; desktop light and mobile dark; no CSP or page errors, no overflow; field toggling works).
+Live Groq GPT-OSS 120B: "eat out 3 times a week" first asked for a cost (prompt line added),
+then called get_scenario and quoted -1,018.50 / -1,900.50 (written "1 018.50", so the
+unverified check flagged it); "cut groceries 20% and a $900 laptop" and "out of work Feb-Mar"
+quoted the tool's numbers with nothing unverified. The tool schema adds ~450 tokens to every
+chat call (~3,800-4,500 tokens in per call on the dev data). No more live runs (time limit).
+Files: apps/planning/ (scenarios.py, plan.py, forms.py, views.py, urls.py,
+tests/test_scenarios.py), apps/ai/ (chat.py, prompt_data.py, models.py comment,
+tests/test_scenario_tool.py), apps/core/navigation.py, templates/planning/scenarios.html,
+templates/planning/partials/change.html, templates/ai/partials/chat_panel.html,
+static/js/scenarios.js, tests/leak/test_leaks.py, tests/test_cross_user_access.py,
+apps/core/tests/test_layout.py, docs/
+Next: Remaining graphs (Milestone 5 task 7). Possible follow-up: models sometimes format amounts
+with a space as thousands separator, which the unverified-numbers check flags.

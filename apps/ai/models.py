@@ -253,7 +253,8 @@ class ChatMessage(OwnedModel):
     content = EncryptedTextField()
     tokens_in = models.PositiveIntegerField(default=0)
     tokens_out = models.PositiveIntegerField(default=0)
-    # Labels of the read-only tools the answer used ("Spending, Oct 2026").
+    # Labels of the read-only tools the answer used ("Spending, Oct 2026"); a scenario's is
+    # {"label", "url"}: the Scenarios page with its inputs, built by the app (no free text).
     tools_used = models.JSONField(default=list, blank=True)
     # Numbers in the answer the app didn't compute (not in the profile or a tool result).
     unverified_numbers = models.JSONField(default=list, blank=True)

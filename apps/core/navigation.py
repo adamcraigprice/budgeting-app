@@ -47,6 +47,7 @@ NAV = (
             Item("Monthly plan", "plan", section="/planning/"),
             Item("Runway", "runway"),
             Item("Terms", "terms", flag="term_mode"),
+            Item("Scenarios", "scenarios"),
             Item("Recurring & subscriptions", "recurring", section="/planning/recurring/"),
             Item("Budgets", "budget_list"),
             Item("Sinking funds", "fund_list", section="/budgets/funds/"),

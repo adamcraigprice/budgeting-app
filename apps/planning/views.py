@@ -21,13 +21,14 @@ from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 from apps.users.services import term_mode_on
 
-from . import services
+from . import scenarios, services
 from .contributions import Book as RoomBook
 from .forms import (
     ContributionRoomForm,
     IncomePeriodForm,
     NetPayTryForm,
     RecurringExpenseForm,
+    ScenarioInput,
     TermForm,
     TermTemplateForm,
     TuitionYearForm,
@@ -305,6 +306,37 @@ class Runway(TemplateView):
                 (n, f"{n} months", url if n == DEFAULT_TRAILING else f"{url}?months={n}")
                 for n in TRAILING_MONTHS
             ],
+        )
+        return context
+
+
+class Scenarios(TemplateView):
+    """A what-if for request.user, from the query string (scenarios.query writes it, so the
+    chat links here with its inputs filled in): `months=3|6|12` (6 by default) and up to
+    eight changes `l0-kind`, `l0-category`, ... Every choice lists request.user's own
+    categories, expenses and income only, so another user's id fails validation. Computed on
+    the fly; nothing is saved."""
+
+    template_name = "planning/scenarios.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user, today = self.request.user, timezone.localdate()
+        entry = ScenarioInput(user, self.request.GET)
+        result = error = None
+        if entry.is_valid():
+            try:
+                result = scenarios.simulate(user, entry.levers, today, entry.months)
+            except scenarios.ScenarioError as problem:
+                error = problem.message
+        spans = scenarios.window(today, entry.months)
+        context.update(
+            entry=entry,
+            result=result,
+            error=error,
+            horizons=scenarios.HORIZONS,
+            first=spans[0],
+            last=spans[-1],
         )
         return context
 

@@ -20,6 +20,7 @@ from apps.insights import charts
 from apps.planning import contributions as planning_contributions
 from apps.planning import recurring as planning_recurring
 from apps.planning import runway as planning_runway
+from apps.planning import scenarios as planning_scenarios
 from apps.planning import terms as planning_terms
 from apps.transactions.models import Category, Transaction
 
@@ -33,6 +34,7 @@ __all__ = [
     "holdings",
     "income_expenses",
     "runway",
+    "scenario",
     "spending",
     "subscriptions",
     "terms",
@@ -278,6 +280,63 @@ def runway(user, day, months=planning_runway.DEFAULT_TRAILING):
             "Planned income is the user's income periods, gross pay after estimated tax, CPP "
             "and EI. Recurring expenses and budgets aren't added: recent spending includes "
             "them. An estimate."
+        ),
+    }
+
+
+def _month_key(span):
+    return span.start.strftime("%Y-%m")
+
+
+def scenario(user, day, levers, months=planning_scenarios.DEFAULT_HORIZON):
+    """A what-if (planning.scenarios) over the next `months` full months: the extra saved in
+    total against recent spending and against the monthly plan first, then each change in
+    words (category names and amounts only: never a recurring expense's or income period's
+    label), both baselines' totals and each month's change. An `error` when it can't be
+    worked out."""
+    try:
+        result = planning_scenarios.simulate(user, levers, day, months)
+    except planning_scenarios.ScenarioError as error:
+        return {"error": error.message}
+    recent = {"error": "Needs a full month of transactions; only the plan comparison works."}
+    if result.actual_ready:
+        recent = {
+            "saved_now_cad": _money(result.actual_before),
+            "saved_with_scenario_cad": _money(result.actual_after),
+            "average_monthly_spending_now_cad": _money(result.average_spending),
+            "months_averaged": [_month_key(span) for span in result.spending.spans],
+        }
+    return {
+        "extra_saved_vs_recent_spending_cad": (
+            _money(result.actual_change) if result.actual_ready else None
+        ),
+        "extra_saved_vs_monthly_plan_cad": _money(result.plan_change),
+        "months": result.months,
+        "from_month": _month_key(result.first),
+        "to_month": _month_key(result.last),
+        "changes": [item.ai_text for item in result.described],
+        "vs_recent_spending": recent,
+        "vs_monthly_plan": {
+            "left_over_now_cad": _money(result.plan_before),
+            "left_over_with_scenario_cad": _money(result.plan_after),
+        },
+        "by_month": [
+            {
+                "month": _month_key(row.span),
+                "extra_saved_vs_recent_spending_cad": (
+                    _money(row.actual.change) if row.actual else None
+                ),
+                "extra_saved_vs_monthly_plan_cad": _money(row.plan.change),
+            }
+            for row in result.rows
+        ],
+        "notes": result.notes,
+        "note": (
+            "Extra saved is the change in savings (negative: less saved). Recent spending: "
+            "planned income less the average monthly spending, a category change replacing "
+            "that category's average. Monthly plan: the plan's left over, category changes as "
+            "budgets. Nothing is saved. The app shows the user a link to this scenario on the "
+            "Scenarios page under the answer. An estimate."
         ),
     }
 

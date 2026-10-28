@@ -236,16 +236,17 @@ def _first_day(change):
     return getattr(change, "start_date", None)
 
 
-def compare(user, changes, today, months=12):
+def compare(user, changes, today, months=12, start=None):
     """The plan now and with `changes` (unsaved IncomePeriod, RecurringExpense, Budget and
     SinkingFund objects; an edited one keeps its pk) over `months` months: from this month, or
-    from the month the earliest change starts when that's past the window."""
-    first = Span.containing(Period.MONTHLY, today)
+    from the month the earliest change starts when that's past the window. `start` (a day)
+    fixes the first month instead (a scenario's window)."""
+    first = Span.containing(Period.MONTHLY, start or today)
     starts = [day for day in map(_first_day, changes) if day is not None]
     last = first
     for _ in range(months - 1):
         last = last.next()
-    if starts and min(starts) > last.end:
+    if start is None and starts and min(starts) > last.end:
         first = Span.containing(Period.MONTHLY, min(starts))
     before = Planner(user, today=today).cash_flow(first.start, months)
     after = Planner(user, changes, today=today).cash_flow(first.start, months)

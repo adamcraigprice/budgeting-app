@@ -5,6 +5,7 @@ from . import views
 urlpatterns = [
     path("", views.MonthlyPlan.as_view(), name="plan"),
     path("runway/", views.Runway.as_view(), name="runway"),
+    path("scenarios/", views.Scenarios.as_view(), name="scenarios"),
     path("recurring/", views.Recurring.as_view(), name="recurring"),
     path("recurring/confirm/", views.RecurringConfirm.as_view(), name="recurring_confirm"),
     path("recurring/dismiss/", views.RecurringDismiss.as_view(), name="recurring_dismiss"),

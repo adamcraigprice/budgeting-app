@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% load static money %}
+
+{% block title %}Scenarios · Budget{% endblock %}
+{% block alpine_components %}<script src="{% static 'js/scenarios.js' %}" defer></script>{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Scenarios</h1>
+      <p class="muted">Try a change, like eating out 3 times a week, and see what it does to your savings over the next months. Nothing is saved. In CAD.</p>
+    </div>
+    <div class="actions">
+      <a class="button" href="{% url 'plan' %}">Monthly plan</a>
+      <a class="button" href="{% url 'runway' %}">Runway</a>
+    </div>
+  </header>
+
+  {% if error %}
+    <ul class="messages" role="alert"><li class="message error">{{ error }}</li></ul>
+  {% elif entry.bound and not result %}
+    <ul class="messages" role="alert"><li class="message error">Check the changes below.</li></ul>
+  {% endif %}
+
+  {% if result %}
+    <h2>Over {{ result.months }} months, {{ result.first.label }} to {{ result.last.label }}</h2>
+    <ul>
+      {% for item in result.described %}<li>{{ item.text }}</li>{% endfor %}
+    </ul>
+
+    <dl class="stats">
+      <div class="stat">
+        <dt>Against your recent spending</dt>
+        {% if result.actual_ready %}
+          <dd{% if result.actual_change < 0 %} class="over"{% endif %}>{% include "planning/partials/change.html" with amount=result.actual_change %}</dd>
+          <dd class="stat-note">{% if result.actual_change < 0 %}less saved{% else %}more saved{% endif %}: {% include "planning/partials/signed.html" with amount=result.actual_after %} instead of {% include "planning/partials/signed.html" with amount=result.actual_before %}</dd>
+        {% else %}
+          <dd>—</dd>
+          <dd class="stat-note">needs a full month of transactions</dd>
+        {% endif %}
+      </div>
+      <div class="stat">
+        <dt>Against your monthly plan</dt>
+        <dd{% if result.plan_change < 0 %} class="over"{% endif %}>{% include "planning/partials/change.html" with amount=result.plan_change %}</dd>
+        <dd class="stat-note">{% if result.plan_change < 0 %}less left over{% else %}more left over{% endif %}: {% include "planning/partials/signed.html" with amount=result.plan_after %} instead of {% include "planning/partials/signed.html" with amount=result.plan_before %}</dd>
+      </div>
+    </dl>
+
+    <h3>Month by month</h3>
+    <div class="table-scroll">
+      <table class="scenario-table">
+        <thead>
+          <tr>
+            <th rowspan="2" scope="col">Month</th>
+            <th colspan="3" scope="colgroup">Savings against recent spending</th>
+            <th colspan="3" scope="colgroup">Left over against the plan</th>
+          </tr>
+          <tr>
+            <th class="num" scope="col">Now</th><th class="num" scope="col">With the scenario</th><th class="num" scope="col">Change</th>
+            <th class="num" scope="col">Now</th><th class="num" scope="col">With the scenario</th><th class="num" scope="col">Change</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in result.rows %}
+            <tr>
+              <th scope="row">{{ row.span.label }}</th>
+              {% if row.actual %}
+                <td class="num">{% include "planning/partials/signed.html" with amount=row.actual.before %}</td>
+                <td class="num">{% include "planning/partials/signed.html" with amount=row.actual.after %}</td>
+                <td class="num{% if row.actual.change < 0 %} over{% endif %}">{% include "planning/partials/change.html" with amount=row.actual.change %}</td>
+              {% else %}
+                <td class="num muted" colspan="3">—</td>
+              {% endif %}
+              <td class="num">{% include "planning/partials/signed.html" with amount=row.plan.before %}</td>
+              <td class="num">{% include "planning/partials/signed.html" with amount=row.plan.after %}</td>
+              <td class="num{% if row.plan.change < 0 %} over{% endif %}">{% include "planning/partials/change.html" with amount=row.plan.change %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Total</th>
+            {% if result.actual_ready %}
+              <td class="num">{% include "planning/partials/signed.html" with amount=result.actual_before %}</td>
+              <td class="num">{% include "planning/partials/signed.html" with amount=result.actual_after %}</td>
+              <td class="num{% if result.actual_change < 0 %} over{% endif %}">{% include "planning/partials/change.html" with amount=result.actual_change %}</td>
+            {% else %}
+              <td class="num muted" colspan="3">—</td>
+            {% endif %}
+            <td class="num">{% include "planning/partials/signed.html" with amount=result.plan_before %}</td>
+            <td class="num">{% include "planning/partials/signed.html" with amount=result.plan_after %}</td>
+            <td class="num{% if result.plan_change < 0 %} over{% endif %}">{% include "planning/partials/change.html" with amount=result.plan_change %}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    {% for note in result.notes %}<p class="note">{{ note }}</p>{% endfor %}
+    <p class="note">Against recent spending: your planned <a href="{% url 'plan_items' %}">income</a> less what you spent on average over {% if result.spending.spans %}{{ result.spending.spans|length }} full month{{ result.spending.spans|length|pluralize }} ({{ result.averaged_label }}){% else %}the last 3 full months{% endif %}{% if result.average_spending is not None %}, ${{ result.average_spending|money }} a month{% endif %}; a category change replaces that category's own average. Against the plan: your <a href="{% url 'plan' %}">monthly plan</a>'s left over, with category changes as budgets. Pay entered before tax counts after its estimated tax, CPP and EI. An estimate.</p>
+  {% endif %}
+  {% if result %}<h2>Change the scenario</h2>{% endif %}
+  <form method="get" action="{% url 'scenarios' %}" class="card scenario-form">
+    <div>
+      <label for="scenario-months">Over the next</label>
+      <select id="scenario-months" name="months">
+        {% for n in horizons %}<option value="{{ n }}"{% if n == entry.months %} selected{% endif %}>{{ n }} months</option>{% endfor %}
+      </select>
+      <p class="helptext">From {{ first.start|date:"j M Y" }} to {{ last.end|date:"j M Y" }}: full months, starting next month.</p>
+    </div>
+    {% for form in entry.forms %}
+      <fieldset x-data="scenarioLever" x-on:change="pick">
+        <legend>Change {{ forloop.counter }}</legend>
+        {% if form.non_field_errors %}{{ form.non_field_errors }}{% endif %}
+        <div>{{ form.kind.as_field_group }}</div>
+        <div x-show="showCategory">{{ form.category.as_field_group }}</div>
+        <div x-show="showExpense">{{ form.expense.as_field_group }}</div>
+        <div x-show="showIncome">{{ form.income.as_field_group }}</div>
+        <div x-show="showTimes">{{ form.times.as_field_group }}</div>
+        <div x-show="showCost">{{ form.cost.as_field_group }}</div>
+        <div x-show="showAmount">{{ form.amount.as_field_group }}</div>
+        <div x-show="showPer">{{ form.per.as_field_group }}</div>
+        <div x-show="showPercent">{{ form.percent.as_field_group }}</div>
+        <div x-show="showFrequency">{{ form.frequency.as_field_group }}</div>
+        <div x-show="showBasis">{{ form.basis.as_field_group }}</div>
+        <div x-show="showStart">{{ form.start.as_field_group }}</div>
+        <div x-show="showEnd">{{ form.end.as_field_group }}</div>
+      </fieldset>
+    {% endfor %}
+    <p class="note">Fill in what the change uses: a category change needs a category, a habit how many times a week, income and expense changes an amount. {% if entry.forms|length > 1 or not entry.bound %}To add another change, pick it in the empty slot and press See the scenario.{% endif %}</p>
+    <div class="form-actions">
+      <button type="submit" class="primary">See the scenario</button>
+      {% if entry.bound %}<a href="{% url 'scenarios' %}">Start over</a>{% endif %}
+    </div>
+  </form>
+
+{% endblock %}
