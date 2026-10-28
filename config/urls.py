@@ -8,6 +8,7 @@ from apps.users import views as user_views
 urlpatterns = [
     path("", insight_views.Dashboard.as_view(), name="home"),
     path("net-worth/", insight_views.NetWorth.as_view(), name="net_worth"),
+    path("trends/", insight_views.Trends.as_view(), name="trends"),
     path("cron/daily/", core_views.cron_daily, name="cron_daily"),
     path("theme/", core_views.set_theme, name="set_theme"),
     path("invite/<str:code>/", user_views.accept_invite, name="accept_invite"),

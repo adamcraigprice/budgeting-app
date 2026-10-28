@@ -25,6 +25,14 @@
     </section>
   {% endif %}
 
+  {% if projection.has_data %}
+    <section class="card" aria-labelledby="projection-heading">
+      <h2 id="projection-heading">Month-end projection</h2>
+      {% include "insights/partials/projection_summary.html" %}
+      <p><a href="{% url 'trends' %}">See trends</a></p>
+    </section>
+  {% endif %}
+
   {% if room_warnings %}
     <section class="card" aria-labelledby="room-heading">
       <h2 id="room-heading">Contribution room</h2>

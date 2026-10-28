@@ -1,4 +1,4 @@
-// The dashboard and net worth charts. Each component fetches its numbers from an insights API view (amounts
+// The dashboard, trends and net worth charts. Each component fetches its numbers from an insights API view (amounts
 // arrive as strings, worked out in Python) and only draws them; the tables under each chart show
 // the same numbers without JS. Chart.js loads after Alpine, so drawing waits for the page load.
 document.addEventListener("alpine:init", () => {
@@ -284,6 +284,171 @@ document.addEventListener("alpine:init", () => {
                 },
               },
             },
+          },
+        };
+      },
+    }),
+  );
+  // Trends page: spending to date each day, the projection to the month's end (dashed) and what
+  // the monthly plan spends.
+  window.Alpine.data("projection", () =>
+    chartComponent({
+      config(data, colour) {
+        const amounts = (values) => values.map((value) => (value === null ? null : Number(value)));
+        const datasets = [
+          { label: "Spent to date", data: amounts(data.actual), borderColor: colour.expenses, backgroundColor: colour.expenses },
+        ];
+        if (data.is_current) {
+          datasets.push({
+            label: "Projected",
+            data: amounts(data.projected),
+            borderColor: colour.expenses,
+            backgroundColor: colour.expenses,
+            borderDash: [6, 4],
+            pointRadius: 0,
+          });
+        }
+        if (data.planned !== null) {
+          datasets.push({
+            label: "Planned",
+            data: data.labels.map(() => Number(data.planned)),
+            borderColor: colour.net,
+            backgroundColor: colour.net,
+            borderDash: [2, 3],
+            pointRadius: 0,
+          });
+        }
+        return {
+          type: "line",
+          data: { labels: data.labels, datasets },
+          options: {
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: { tooltip: money },
+            scales: { y: { ...moneyAxis, beginAtZero: true } },
+          },
+        };
+      },
+    }),
+  );
+
+  // Trends page: each category last month and this month, as horizontal bars.
+  window.Alpine.data("monthOverMonth", () =>
+    chartComponent({
+      config(data, colour) {
+        return {
+          type: "bar",
+          data: {
+            labels: data.rows.map((row) => row.name),
+            datasets: [
+              { label: data.previous_label, data: data.rows.map((row) => Number(row.last_month)), backgroundColor: colours(["slate"], colour.dark)[0] },
+              { label: data.label, data: data.rows.map((row) => Number(row.this_month)), backgroundColor: colour.expenses },
+            ],
+          },
+          options: {
+            indexAxis: "y",
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: { tooltip: money },
+            scales: { x: { ...moneyAxis, beginAtZero: true } },
+          },
+        };
+      },
+    }),
+  );
+
+  // Trends page: total spending each week; a week still going is drawn lighter.
+  window.Alpine.data("weekOverWeek", () =>
+    chartComponent({
+      config(data, colour) {
+        const last = data.amounts.length - 1;
+        return {
+          type: "bar",
+          data: {
+            labels: data.labels,
+            datasets: [
+              {
+                label: "Spent",
+                data: numbers(data.amounts),
+                backgroundColor: data.amounts.map((_amount, index) =>
+                  data.partial && index === last ? PALETTE.red[colour.dark ? 2 : 3] : colour.expenses,
+                ),
+              },
+              {
+                label: "Average week",
+                type: "line",
+                data: data.amounts.map(() => Number(data.average)),
+                borderColor: colour.net,
+                backgroundColor: colour.net,
+                borderDash: [4, 4],
+                pointRadius: 0,
+              },
+            ],
+          },
+          options: {
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: { tooltip: money },
+            scales: { y: { ...moneyAxis, beginAtZero: true } },
+          },
+        };
+      },
+    }),
+  );
+
+  // Trends page: (income - spending) / income each month; a month with no income is a gap.
+  window.Alpine.data("savingsRate", () =>
+    chartComponent({
+      config(data, colour) {
+        return {
+          type: "line",
+          data: {
+            labels: data.labels,
+            datasets: [
+              {
+                label: "Savings rate",
+                data: data.rates.map((value) => (value === null ? null : Number(value))),
+                borderColor: colour.income,
+                backgroundColor: colour.income,
+              },
+            ],
+          },
+          options: {
+            maintainAspectRatio: false,
+            plugins: { tooltip: { callbacks: { label: (item) => `Savings rate: ${item.raw}%` } } },
+            scales: { y: { ticks: { callback: (value) => `${value}%` } } },
+          },
+        };
+      },
+    }),
+  );
+
+  // Trends page: the month's top merchants by spending, as horizontal bars.
+  window.Alpine.data("topMerchants", () =>
+    chartComponent({
+      config(data, colour) {
+        return {
+          type: "bar",
+          data: {
+            labels: data.merchants.map((merchant) => merchant.name),
+            datasets: [{ label: "Spent", data: data.merchants.map((merchant) => Number(merchant.amount)), backgroundColor: colour.expenses }],
+          },
+          options: {
+            indexAxis: "y",
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: (item) => {
+                    const merchant = data.merchants[item.dataIndex];
+                    const times = merchant.purchases === 1 ? "purchase" : "purchases";
+                    return `${dollars(merchant.amount)} (${merchant.share}%), ${merchant.purchases} ${times}`;
+                  },
+                },
+              },
+            },
+            scales: { x: { ...moneyAxis, beginAtZero: true } },
           },
         };
       },

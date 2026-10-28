@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% load static money %}
+
+{% block title %}Trends · Budget{% endblock %}
+
+{% block alpine_components %}<script src="{% static 'js/charts.js' %}" defer></script>{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Trends</h1>
+      <p class="muted">Amounts are in CAD; USD transactions count at the Bank of Canada rate on their date.{% if savings.unconverted %} {{ savings.unconverted }} USD transaction{{ savings.unconverted|pluralize }} in these 12 months {{ savings.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ savings.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <h2>{{ span.label }}{% if is_this_month %} <small>(this month)</small>{% endif %}</h2>
+    <p class="pager">
+      <a class="button small" href="{{ previous_url }}" rel="prev">Previous month</a>
+      {% if not is_this_month %}<a class="button small" href="{{ this_month_url }}">Back to this month</a>{% endif %}
+      <a class="button small" href="{{ next_url }}" rel="next">Next month</a>
+    </p>
+  </div>
+
+  <section class="card" x-data="projection" data-url="{% url 'chart_projection' %}{{ api_query }}" aria-labelledby="projection-heading">
+    <h2 id="projection-heading">Month-end projection</h2>
+    {% if projection.is_current %}
+      {% include "insights/partials/projection_summary.html" %}
+    {% elif projection.is_past %}
+      <p>Spent ${{ projection.spent|money }} in {{ span.label }}{% if projection.planned is not None %}, against ${{ projection.planned|money }} planned{% endif %}.</p>
+    {% else %}
+      <div class="empty"><p>The projection covers this month; {{ span.label }} hasn't started.</p></div>
+    {% endif %}
+    {% if projection_rows %}
+      <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Spending to date each day of {{ span.label }}{% if projection.is_current %}, then projected to the month's end{% endif %}"></canvas></div>
+      <details>
+        <summary>Show as table</summary>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Day</th><th class="num">Spent to date</th>{% if projection.is_current %}<th class="num">Projected</th>{% endif %}</tr></thead>
+            <tbody>
+              {% for day, actual, projected in projection_rows %}
+                <tr><td>{{ day|date:"D j M" }}</td><td class="num">{% if actual is not None %}${{ actual|money }}{% endif %}</td>{% if projection.is_current %}<td class="num">{% if projected is not None %}${{ projected|money }}{% endif %}</td>{% endif %}</tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {% if projection.bills %}
+        <details>
+          <summary>Recurring expenses still due ({{ projection.bills|length }})</summary>
+          <ul>
+            {% for bill in projection.bills %}<li>{{ bill.day|date:"D j M" }}: <a href="{{ bill.expense.get_absolute_url }}">{{ bill.expense.label }}</a>, ${{ bill.amount|money }}</li>{% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  <div class="grid">
+    <section class="card" x-data="monthOverMonth" data-url="{% url 'chart_month_over_month' %}{{ api_query }}" aria-labelledby="mom-heading">
+      <h2 id="mom-heading">Month over month</h2>
+      {% if changes.rows %}
+        {% with total=changes.total %}
+          <p>Spent ${{ total.this_month|money }} in {{ span.label }}, {% include "insights/partials/change.html" with change=total %} on {{ changes.previous.label }}.</p>
+        {% endwith %}
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Spending by category in {{ span.label }} and {{ changes.previous.label }}"></canvas></div>
+        <details>
+          <summary>Show as table</summary>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Category</th><th class="num">{{ changes.previous.start|date:"M Y" }}</th><th class="num">{{ span.start|date:"M Y" }}</th><th class="num">Change</th></tr></thead>
+              <tbody>
+                {% for row in changes.rows %}
+                  <tr><td>{{ row.name }}</td><td class="num">${{ row.last_month|money }}</td><td class="num">${{ row.this_month|money }}</td><td class="num">{% include "insights/partials/change.html" with change=row %}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% else %}
+        <div class="empty"><p>No spending in {{ changes.previous.label }} or {{ span.label }}.</p></div>
+      {% endif %}
+    </section>
+
+    <section class="card" x-data="weekOverWeek" data-url="{% url 'chart_week_over_week' %}{{ api_query }}" aria-labelledby="wow-heading">
+      <h2 id="wow-heading">Week over week</h2>
+      {% if weeks.has_data %}
+        <p>Weeks start on Monday. Full weeks averaged ${{ weeks.average|money }}{% if weeks.partial %}; the last week is still going{% endif %}.</p>
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Spending each week for the {{ weeks.spans|length }} weeks to {{ weeks.spans.last.label }}"></canvas></div>
+        <details>
+          <summary>Show as table</summary>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Week</th><th class="num">Spent</th></tr></thead>
+              <tbody>
+                {% for week, amount in week_rows %}<tr><td>{{ week.label }}</td><td class="num">${{ amount|money }}</td></tr>{% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% else %}
+        <div class="empty"><p>No spending in the {{ weeks.spans|length }} weeks to {{ weeks.spans.last.label }}.</p></div>
+      {% endif %}
+    </section>
+
+    <section class="card" x-data="savingsRate" data-url="{% url 'chart_savings_rate' %}{{ api_query }}" aria-labelledby="savings-heading">
+      <h2 id="savings-heading">Savings rate</h2>
+      {% if savings.has_data %}
+        <p>Income left after spending.{% if savings.overall is not None %} Over these 12 months: {{ savings.overall }}%.{% endif %} Months with no income have no rate.</p>
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Savings rate each month, {{ savings.spans.0.label }} to {{ span.label }}"></canvas></div>
+        <details>
+          <summary>Show as table</summary>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Spent</th><th class="num">Saved</th><th class="num">Rate</th></tr></thead>
+              <tbody>
+                {% for month, earned, spent, saved, rate in savings.rows %}
+                  <tr><td>{{ month.label }}</td><td class="num">${{ earned|money }}</td><td class="num">${{ spent|money }}</td><td class="num">{% if saved < 0 %}−${{ saved|money|slice:"1:" }}{% else %}${{ saved|money }}{% endif %}</td><td class="num">{% if rate is None %}–{% else %}{{ rate }}%{% endif %}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% else %}
+        <div class="empty"><p>No income in the 12 months to {{ span.label }}, so there's no savings rate.</p></div>
+      {% endif %}
+    </section>
+
+    <section class="card" x-data="topMerchants" data-url="{% url 'chart_top_merchants' %}{{ api_query }}" aria-labelledby="merchants-heading">
+      <h2 id="merchants-heading">Top merchants</h2>
+      {% if merchants.merchants %}
+        <p>The {{ merchants.merchants|length }} merchant{{ merchants.merchants|length|pluralize }} you spent most at in {{ span.label }}.</p>
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Spending at the top merchants in {{ span.label }}"></canvas></div>
+        <details>
+          <summary>Show as table</summary>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Merchant</th><th class="num">Spent</th><th class="num">Purchases</th><th class="num">Share</th></tr></thead>
+              <tbody>
+                {% for merchant in merchants.merchants %}
+                  <tr><td><a href="{{ merchant.url }}">{{ merchant.name }}</a></td><td class="num">${{ merchant.amount|money }}</td><td class="num">{{ merchant.purchases }}</td><td class="num">{{ merchant.share }}%</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% else %}
+        <div class="empty"><p>No spending in {{ span.label }}.</p></div>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="calendar-heading">
+    <h2 id="calendar-heading">Spending calendar</h2>
+    {% if streaks.days_counted %}
+      <dl class="stats">
+        <div class="stat"><dt>No-spend days</dt><dd>{{ streaks.no_spend_days }}</dd><dd class="stat-note">of {{ streaks.days_counted }} day{{ streaks.days_counted|pluralize }} so far</dd></div>
+        {% if streaks.has_dining %}
+          <div class="stat"><dt>Days eating out</dt><dd>{{ streaks.dining_days }}</dd><dd class="stat-note">from the Dining category</dd></div>
+          <div class="stat"><dt>Longest run without eating out</dt><dd>{{ streaks.longest_without_dining }} day{{ streaks.longest_without_dining|pluralize }}</dd><dd class="stat-note">in {{ span.label }}</dd></div>
+          <div class="stat"><dt>Since you last ate out</dt><dd>{% if streaks.days_since_dining is None %}Not yet{% else %}{{ streaks.days_since_dining }} day{{ streaks.days_since_dining|pluralize }}{% endif %}</dd><dd class="stat-note">as of {% if is_this_month %}today{% else %}{{ span.end|date:"j M" }}{% endif %}</dd></div>
+        {% endif %}
+      </dl>
+      {% if not streaks.has_dining %}<p class="note">Eating-out days count the category named Dining; you don't have one.</p>{% endif %}
+    {% endif %}
+    <div class="table-scroll">
+      <table class="heatmap">
+        <caption class="note">The darker a day, the more you spent compared with the month's other days{% if heatmap.has_data %} (the most was ${{ heatmap.highest|money }}){% endif %}. A dot marks eating out; an outlined day had no spending.</caption>
+        <thead><tr><th scope="col" abbr="Monday">Mon</th><th scope="col" abbr="Tuesday">Tue</th><th scope="col" abbr="Wednesday">Wed</th><th scope="col" abbr="Thursday">Thu</th><th scope="col" abbr="Friday">Fri</th><th scope="col" abbr="Saturday">Sat</th><th scope="col" abbr="Sunday">Sun</th></tr></thead>
+        <tbody>
+          {% for week in heatmap.weeks %}
+            <tr>
+              {% for day in week %}
+                {% if day %}
+                  <td class="heat-{{ day.level }}{% if day.no_spend %} no-spend{% endif %}{% if day.future %} future{% endif %}"><span class="day-number">{{ day.day.day }}</span>{% if day.dined %}<span class="dined" aria-hidden="true"></span>{% endif %}<span class="visually-hidden">{% if day.future %}not yet{% elif day.no_spend %}no spending{% else %}${{ day.spent|money }}{% if day.dined %}, ate out{% endif %}{% endif %}</span></td>
+                {% else %}
+                  <td class="outside"></td>
+                {% endif %}
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

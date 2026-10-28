@@ -1,0 +1,1 @@
+{% load money %}{% if change.change > 0 %}up ${{ change.difference|money }}{% elif change.change < 0 %}down ${{ change.difference|money }}{% else %}no change{% endif %}{% if change.change and change.change_share is not None %} ({{ change.change_share }}%){% endif %}

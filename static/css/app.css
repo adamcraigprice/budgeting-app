@@ -39,6 +39,10 @@
   --chart-income: light-dark(#16a34a, #4ade80);
   --chart-expenses: light-dark(#dc2626, #f87171);
   --chart-net: light-dark(#334155, #e2e8f0);
+  --heat-1: light-dark(#dbe6fb, #1e2d4d);
+  --heat-2: light-dark(#a9c1f2, #2c4a85);
+  --heat-3: light-dark(#3f66cc, #6f97ec);
+  --heat-4: light-dark(#24479f, #a9c6ff);
 
   --radius: 0.5rem;
   --radius-lg: 0.75rem;
@@ -1245,6 +1249,67 @@ form.card {
   clip: rect(0 0 0 0);
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The Trends page's spending calendar: a day's shade (heat-0 to heat-4) is its share of the
+   month's biggest day; text on the two darkest shades flips to accent-contrast. */
+.heatmap {
+  table-layout: fixed;
+  min-width: 18rem;
+  border-collapse: separate;
+  border-spacing: 0.25rem;
+}
+
+.heatmap caption {
+  caption-side: bottom;
+  text-align: left;
+  padding-top: 0.5rem;
+}
+
+.heatmap th {
+  text-align: center;
+  font-size: 0.8rem;
+}
+
+.heatmap td {
+  position: relative;
+  height: 2.75rem;
+  padding: 0.25rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.heatmap td.outside {
+  background: none;
+}
+
+.heatmap td.heat-1 { background: var(--heat-1); }
+.heatmap td.heat-2 { background: var(--heat-2); }
+.heatmap td.heat-3 { background: var(--heat-3); color: var(--accent-contrast); }
+.heatmap td.heat-4 { background: var(--heat-4); color: var(--accent-contrast); }
+
+.heatmap td.no-spend {
+  background: var(--surface);
+  border: 2px dashed var(--success);
+}
+
+.heatmap td.future {
+  color: var(--text-muted);
+  background: none;
+  border-color: var(--border);
+}
+
+.heatmap .dined {
+  position: absolute;
+  right: 0.35rem;
+  bottom: 0.35rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentcolor;
 }
 
 /* A category's colour (transactions.models.Color), matching the charts' lead shade. */

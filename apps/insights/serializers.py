@@ -77,3 +77,78 @@ class AllocationSerializer(serializers.Serializer):
     total = amount()
     parts = PartSerializer(many=True)
     unconverted = serializers.IntegerField()
+
+
+class ChangeSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    color = serializers.CharField()
+    this_month = amount()
+    last_month = amount()
+    change = amount()
+
+
+class MonthOverMonthSerializer(serializers.Serializer):
+    month = serializers.SerializerMethodField()
+    label = serializers.CharField(source="span.label")
+    previous_label = serializers.CharField(source="previous.label")
+    rows = ChangeSerializer(many=True)
+    unconverted = serializers.IntegerField()
+
+    def get_month(self, obj):
+        return f"{obj.span.start:%Y-%m}"
+
+
+class WeekOverWeekSerializer(serializers.Serializer):
+    weeks = serializers.SerializerMethodField()
+    labels = serializers.ListField(child=serializers.CharField())
+    amounts = amounts()
+    average = amount()
+    partial = serializers.BooleanField()
+    unconverted = serializers.IntegerField()
+
+    def get_weeks(self, obj):
+        return [span.start.isoformat() for span in obj.spans]
+
+
+class SavingsRateSerializer(MonthlySerializer):
+    income = amounts()
+    saved = amounts()
+    # Percent to one decimal place; null for a month with no income, so the line has a gap.
+    rates = serializers.ListField(
+        child=serializers.DecimalField(max_digits=None, decimal_places=1, allow_null=True)
+    )
+
+
+class MerchantSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    amount = amount()
+    purchases = serializers.IntegerField()
+    share = serializers.DecimalField(max_digits=4, decimal_places=1)
+    url = serializers.CharField()
+
+
+class TopMerchantsSerializer(serializers.Serializer):
+    month = serializers.SerializerMethodField()
+    label = serializers.CharField(source="span.label")
+    total = amount()
+    merchants = MerchantSerializer(many=True)
+    unconverted = serializers.IntegerField()
+
+    def get_month(self, obj):
+        return f"{obj.span.start:%Y-%m}"
+
+
+class ProjectionSerializer(serializers.Serializer):
+    month = serializers.SerializerMethodField()
+    labels = serializers.ListField(child=serializers.CharField())
+    # Spending to date each day; null where that line doesn't reach.
+    actual = serializers.ListField(child=amount())
+    projected = serializers.ListField(child=amount())
+    spent = amount()
+    total = amount()
+    planned = amount()
+    is_current = serializers.BooleanField()
+    unconverted = serializers.IntegerField()
+
+    def get_month(self, obj):
+        return f"{obj.span.start:%Y-%m}"
