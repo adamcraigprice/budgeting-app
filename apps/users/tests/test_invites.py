@@ -107,3 +107,46 @@ def test_create_invite_command_prints_a_working_link(client, settings):
 def test_create_invite_command_rejects_non_positive_days():
     with pytest.raises(CommandError):
         call_command("create_invite", "--days", "0", stdout=StringIO())
+
+
+def staff_login(client, superuser=True):
+    user = User.objects.create_user("boss@example.com", PASSWORD)
+    User.objects.filter(pk=user.pk).update(is_staff=True, is_superuser=superuser)
+    client.force_login(user)
+    return user
+
+
+def test_a_superuser_creates_an_invite_in_the_admin_and_sees_the_link_once(client, settings):
+    settings.APP_BASE_URL = "https://copia.example.com"
+    boss = staff_login(client)
+
+    assert client.get("/admin/users/invite/add/").status_code == 200
+    response = client.post("/admin/users/invite/add/", {"days": "3"})
+
+    assert response.status_code == 200
+    invite = Invite.objects.get()
+    assert invite.created_by == boss
+    assert invite.expires_at - invite.created_at < timedelta(days=3, minutes=1)
+    link = response.context["link"]
+    assert link.startswith("https://copia.example.com/invite/") and link.endswith("/")
+    code = link.removeprefix("https://copia.example.com/invite/").removesuffix("/")
+    assert services.find_usable_invite(code) == invite
+    assert "no-cache" in response["Cache-Control"] or "no-store" in response["Cache-Control"]
+
+    # The code isn't stored, so the list can't show it again.
+    assert code not in client.get("/admin/users/invite/").content.decode()
+
+
+@pytest.mark.parametrize("days", ["", "0", "31", "abc"])
+def test_the_admin_rejects_a_bad_expiry_without_creating_an_invite(client, days):
+    staff_login(client)
+    response = client.post("/admin/users/invite/add/", {"days": days})
+    assert response.status_code == 200 and response.context["link"] is None
+    assert not Invite.objects.exists()
+
+
+def test_only_a_superuser_can_add_invites(client):
+    staff_login(client, superuser=False)
+    assert client.get("/admin/users/invite/add/").status_code == 403
+    assert client.post("/admin/users/invite/add/", {"days": "3"}).status_code == 403
+    assert not Invite.objects.exists()

@@ -3,6 +3,7 @@ that django-axes locks out on."""
 
 from allauth.account.adapter import DefaultAccountAdapter, get_adapter
 from allauth.mfa.adapter import DefaultMFAAdapter
+from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 
@@ -14,6 +15,15 @@ INVITE_SESSION_KEY = "invite_id"
 
 
 class InviteOnlyAccountAdapter(DefaultAccountAdapter):
+    def send_mail(self, template_prefix, email, context):
+        # The email templates name the app and link home from these, not from the host name.
+        context = {
+            "app_name": settings.APP_NAME,
+            "app_url": settings.APP_BASE_URL.rstrip("/"),
+            **context,
+        }
+        super().send_mail(template_prefix, email, context)
+
     def is_open_for_signup(self, request):
         return services.usable_invite_by_id(request.session.get(INVITE_SESSION_KEY)) is not None
 

@@ -1120,3 +1120,16 @@ pass, ruff clean. Roadmap not ticked: still to confirm migrations ran on Neon, a
 arrives and the cron's first run (10:00 UTC) isn't rejected.
 Files: config/settings/production.py, tests/test_production_settings.py, docs/
 Next: your checks above, then tick the Vercel deploy task and rotate the Brevo SMTP key.
+
+## 2026-10-30: First live deploy works; admin invites and branded emails
+Changed: The deploy is live on copiamoney.vercel.app: Neon has all 88 migrations, the first invite
+was created over Neon's HTTPS SQL endpoint, the sign-up worked and Brevo delivered the
+confirmation email. Made the emails look professional: branded HTML layouts (light and dark) and
+text parts for confirmation, password reset, account notices and 2FA notices, named "Copia" with no
+subject prefix. Superusers can now create invites in the admin ("Add invite", the link shown once,
+1 to 30 days). Checked the rendered emails in Chromium in both colour schemes. Making the first
+account staff was blocked in this session, so it is a one-line SQL for you. Roadmap not ticked:
+the daily cron's first run (10:00 UTC) and the 2FA setup are still to confirm.
+Files: apps/users/ (admin.py, adapters.py, tests/test_emails.py, tests/test_invites.py),
+templates/account/email/, templates/mfa/email/, templates/admin/users/invite/, config/settings/base.py, docs/
+Next: promote your account, push `production`, then confirm the cron and rotate the Brevo key.
