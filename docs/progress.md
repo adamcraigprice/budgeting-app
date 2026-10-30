@@ -1133,3 +1133,15 @@ the daily cron's first run (10:00 UTC) and the 2FA setup are still to confirm.
 Files: apps/users/ (admin.py, adapters.py, tests/test_emails.py, tests/test_invites.py),
 templates/account/email/, templates/mfa/email/, templates/admin/users/invite/, config/settings/base.py, docs/
 Next: promote your account, push `production`, then confirm the cron and rotate the Brevo key.
+
+## 2026-10-30: Vercel deploy live and verified
+Changed: The app is live on copiamoney.vercel.app (copiafinance redirects). Verified: migrations on
+Neon (88), invite from the admin, sign-up, the Brevo confirmation email, branded emails and the
+admin "Add invite" page. A second sign-up's email was rejected by Brevo because
+DEFAULT_FROM_EMAIL had been set to the brevosend.com address (my wrong advice); it now uses the
+verified Gmail sender with the display name `Copia <...>` and the email arrives. Django can't see
+that rejection (Brevo accepts the message, then rejects it), so Brevo's Transactional logs are the
+place to look. Roadmap ticked. Still to confirm: the daily cron's first run (10:00 UTC, host and
+secret) and 2FA setup. Brevo SMTP key still to rotate (it appeared in a build log and in chat).
+Files: docs/
+Next: Milestone 6 task 2, data export and delete (then moving your local data into Neon).
