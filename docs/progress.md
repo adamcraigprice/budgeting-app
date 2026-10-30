@@ -1111,3 +1111,12 @@ live deploy yet. 2,585 tests pass, ruff clean, preflight OK, `check --deploy` cl
 Files: pyproject.toml, tests/test_vercel.py, docs/
 Next: redeploy `production` from this fix and check the build log for migrate and
 createcachetable, a sign-up email, and the cron's host header.
+
+## 2026-10-30: Allow a deployment's own Vercel URL
+Changed: The first deploy works on copiamoney.vercel.app and copiafinance.vercel.app (a Vercel
+redirect), but a per-deployment URL answered 400. `production.py` now adds `VERCEL_URL` (that
+deployment's own hostname) to `ALLOWED_HOSTS` and the CSRF trusted origins; test added. 2,586 tests
+pass, ruff clean. Roadmap not ticked: still to confirm migrations ran on Neon, a sign-up email
+arrives and the cron's first run (10:00 UTC) isn't rejected.
+Files: config/settings/production.py, tests/test_production_settings.py, docs/
+Next: your checks above, then tick the Vercel deploy task and rotate the Brevo SMTP key.

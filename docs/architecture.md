@@ -1604,6 +1604,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   uses through the gateway)
 - `VERCEL_ENV`: set by Vercel (production, preview or development), so `scripts/vercel_build.py`
   migrates only for production builds
+- `VERCEL_URL`: set by Vercel to the running deployment's own hostname; `production.py` adds it to
+  `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`, so that one deployment URL works besides the stable
+  domains in `DJANGO_ALLOWED_HOSTS` (no other `*.vercel.app` host is allowed)
 
 ## Project skills
 <!-- Procedures saved as skills in .claude/skills/. Name and one line each. -->

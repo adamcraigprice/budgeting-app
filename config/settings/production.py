@@ -8,6 +8,13 @@ ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS")
 APP_BASE_URL = env.str("APP_BASE_URL")
 CSRF_TRUSTED_ORIGINS = [APP_BASE_URL.rstrip("/")]
 
+# Vercel sets VERCEL_URL to the running deployment's own hostname (no scheme), so that one
+# deployment URL works as well as the stable domains. No other *.vercel.app host is allowed.
+_deployment_host = env.str("VERCEL_URL", default="").strip().removeprefix("https://").rstrip("/")
+if _deployment_host:
+    ALLOWED_HOSTS = [*ALLOWED_HOSTS, _deployment_host]
+    CSRF_TRUSTED_ORIGINS = [*CSRF_TRUSTED_ORIGINS, f"https://{_deployment_host}"]
+
 # Neon's pooler is PgBouncer in transaction mode: no persistent connections or server-side cursors.
 # TLS is required unless the URL asks for something stricter (verify-full).
 DATABASES = {"default": {**DATABASES["default"], "CONN_MAX_AGE": 0}}
