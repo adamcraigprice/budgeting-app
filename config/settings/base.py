@@ -134,7 +134,7 @@ ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
 ACCOUNT_CONFIRM_EMAIL_ON_GET = False
 # No "remember me": the idle timeout below applies to every session.
 ACCOUNT_SESSION_REMEMBER = False
-# The sender and subject carry the name; the emails themselves are branded (templates/account/email).
+# The sender and subject carry the name; the emails are branded in templates/account/email.
 APP_NAME = "Copia"
 ACCOUNT_EMAIL_SUBJECT_PREFIX = ""
 # allauth's rate limits stay on as a second layer. Its failed-login limit is per IP only: its
