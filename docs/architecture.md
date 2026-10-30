@@ -93,8 +93,9 @@ Update each section as roadmap tasks land.
   through the `openai` 3.37 SDK's OpenAI-compatible API; Anthropic (optional, paid) through the
   official `anthropic` 2.3 SDK. Only `apps/ai/providers/` imports them.
 - Tests and lint: pytest + pytest-django, ruff (both configured in `pyproject.toml`)
-- Dependencies: pinned in `requirements.txt` (runtime, installed by Vercel) and
-  `requirements-dev.txt` (tests and lint)
+- Dependencies: pinned in `requirements.txt` (runtime) and `requirements-dev.txt` (tests and lint).
+  Vercel installs from `pyproject.toml`'s `[project] dependencies` instead (a pyproject without
+  them gives an empty build venv), so that list mirrors `requirements.txt` exactly; a test checks it
 
 ## Folder layout
 <!-- The top-level folders and what lives in each. -->
@@ -1507,7 +1508,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **Deploy:** Vercel deploys the `production` branch only (`git.deploymentEnabled` in
   vercel.json turns off every other branch, so merging a task into main deploys nothing). /ship
   deploys by fast-forwarding `production` to main (`git push origin main:production`). The
-  build installs `requirements.txt`, runs collectstatic with production settings (so every
+  build installs `pyproject.toml`'s dependencies (the copy of `requirements.txt`), runs collectstatic with production settings (so every
   required variable is set for the build too), then `scripts/vercel_build.py`: on production
   builds (`VERCEL_ENV=production`) only, `migrate --noinput` and `createcachetable` with
   `DATABASE_URL` swapped for `DIRECT_DATABASE_URL`; a failure fails the build, so the old
