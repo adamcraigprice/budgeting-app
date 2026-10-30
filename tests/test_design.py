@@ -9,7 +9,11 @@ import pytest
 from django.contrib.staticfiles import finders
 
 ROOT = Path(__file__).resolve().parent.parent
-TEMPLATES = sorted((ROOT / "templates").rglob("*.html"))
+ALL_TEMPLATES = sorted((ROOT / "templates").rglob("*.html"))
+# Emails aren't served by the app, so the CSP doesn't apply; mail clients ignore stylesheets and
+# need inline styles, so they are checked for scripts and handlers only.
+EMAIL_TEMPLATES = [p for p in ALL_TEMPLATES if "email" in p.relative_to(ROOT / "templates").parts]
+TEMPLATES = [p for p in ALL_TEMPLATES if p not in EMAIL_TEMPLATES]
 CSS = ROOT / "static" / "css" / "app.css"
 
 # --- Templates: nothing the CSP would block -----------------------------------------------------
@@ -31,6 +35,17 @@ def test_template_has_nothing_the_csp_blocks(template):
     html = template.read_text()
     found = [name for name, pattern in INLINE.items() if pattern.search(html)]
     assert not found, f"{template.name}: {', '.join(found)}"
+
+
+@pytest.mark.parametrize("template", EMAIL_TEMPLATES, ids=lambda p: str(p.relative_to(ROOT)))
+def test_email_template_has_no_script(template):
+    html = template.read_text()
+    found = [n for n in ("inline <script>", "inline event handler") if INLINE[n].search(html)]
+    assert not found, f"{template.name}: {', '.join(found)}"
+
+
+def test_email_templates_exist():
+    assert len(EMAIL_TEMPLATES) >= 10
 
 
 @pytest.mark.parametrize("asset", ["css/app.css", "js/layout.js"])
