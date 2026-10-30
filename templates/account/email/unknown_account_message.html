@@ -1,0 +1,7 @@
+{% extends "account/email/base_message.html" %}
+{% block preheader %}We don't have an account for this email address.{% endblock %}
+{% block heading %}We couldn't find an account{% endblock %}
+{% block content %}
+<p style="margin:0 0 12px;">Someone, hopefully you, tried to sign in to {{ app_name }} with <strong>{{ email }}</strong>, but we have no account with that address.</p>
+<p style="margin:0;">{{ app_name }} is invite-only. If you have an invite link, use it to sign up. If this wasn't you, you can ignore this email.</p>
+{% endblock %}

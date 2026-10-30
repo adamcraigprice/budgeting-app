@@ -554,7 +554,13 @@ Planned patterns get an example file path once they're built.
   per IP only. `authenticate()` needs the request (axes). Sessions expire after 30 idle minutes
   (`SESSION_COOKIE_AGE` + `SESSION_SAVE_EVERY_REQUEST`), with no "remember me". The admin registers
   User and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
-  through allauth (`secure_admin_login`), so 2FA and lockouts apply. Tests:
+  through allauth (`secure_admin_login`), so 2FA and lockouts apply. Superusers add invites in the
+  admin (Invites, Add invite): `InviteAdmin.add_view` calls `services.create_invite` and shows the
+  link once on a no-cache page (the list can't show it again, only a hash is stored); `create_invite`
+  is the shell equivalent. Account emails (confirmation, reset, security notices) are branded: HTML
+  layouts with inline styles and a dark-mode media query in `templates/account/email/` and
+  `templates/mfa/email/`, a plain-text part, and `app_name`/`app_url` from the adapter's `send_mail`
+  (`APP_NAME` in settings, `APP_BASE_URL`), so no email says the host name. Tests:
   `apps/users/tests/test_auth.py`, `test_invites.py`.
 - **Categorization:** `apps/transactions/services.py`. A category the user picks (on a manual
   transaction, an edit or the list's htmx dropdown) has source `user`, is never overwritten by rules

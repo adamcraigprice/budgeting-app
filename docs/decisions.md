@@ -1733,3 +1733,14 @@ Decision: `production.py` adds Vercel's `VERCEL_URL` (this deployment's hostname
 Why: per-deployment URLs returned 400, and Vercel's cron may call the deployment's hostname.
 Alternatives: `.vercel.app` in `DJANGO_ALLOWED_HOSTS` (accepts any Vercel hostname); leaving it
 (deployment URLs stay unusable).
+
+## 2026-10-30: Invites from the admin, and branded account emails
+Decision: superusers create invites in the admin (an "Add invite" page that shows the link once);
+the list stays read-only and `create_invite` stays. Account emails get HTML layouts with a
+plain-text part, branded with `APP_NAME` ("Copia") and `APP_BASE_URL`, with no subject prefix.
+Why: Vercel has no shell, so every invite meant a local setup with production variables; allauth's
+default emails were plain text saying "Hello from <host>". Adding an invite needs a superuser, so
+the first account is promoted once in the database.
+Alternatives: an invite page for every user (a product decision, not made); a build-step or
+variable bootstrap (puts an invite link in build logs); an email service's templates (a second
+place to keep copy, not in the repo).
