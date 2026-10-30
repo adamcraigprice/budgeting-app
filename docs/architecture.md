@@ -1593,7 +1593,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   unset (locally), the endpoint rejects every request
 - `EMAIL_URL`, `DEFAULT_FROM_EMAIL`: production SMTP (required there), Brevo's
   `smtp+tls://<login>:<SMTP key>@smtp-relay.brevo.com:587` with the login's `@` written as `%40`;
-  the from address must be a sender verified in Brevo
+  the from address must be a sender you verified in Brevo (Senders & IP), written as
+  `Copia <you@example.com>`. Never the `<id>.brevosend.com` address: Brevo shows that as the From
+  header of mail it sends for a verified Gmail sender, but rejects it as a sender itself
 - `DB_CONNECTION_STRING`: cloud-session environment only (the app never reads it): the snippet
   copied from Neon's Connect dialog, kept so the Neon URLs can be found again. The value holds the
   database password, so it is never committed or printed. Vercel's `DATABASE_URL` is its pooled
