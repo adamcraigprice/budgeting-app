@@ -56,6 +56,31 @@ def test_production_hardening_settings():
     ]  # fmt: skip
 
 
+def test_a_deployments_own_vercel_url_is_allowed_and_no_other_vercel_host():
+    code = (
+        "import django; django.setup(); from django.conf import settings as s; "
+        "print(s.ALLOWED_HOSTS, s.CSRF_TRUSTED_ORIGINS)"
+    )
+    plain = run("-c", code)
+    assert plain.returncode == 0, plain.stderr
+    assert plain.stdout.strip() == ("['budget.example.com'] ['https://budget.example.com']")
+    env = {**PRODUCTION_ENV, "VERCEL_URL": "budget-abc123-team.vercel.app"}
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == (
+        "['budget.example.com', 'budget-abc123-team.vercel.app'] "
+        "['https://budget.example.com', 'https://budget-abc123-team.vercel.app']"
+    )
+
+
 def test_production_requires_app_base_url():
     env = {k: v for k, v in PRODUCTION_ENV.items() if k != "APP_BASE_URL"}
     result = subprocess.run(

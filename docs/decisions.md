@@ -1725,3 +1725,11 @@ in an empty venv. The earlier deploy decision assumed requirements.txt was insta
 Alternatives: a build script that pip-installs requirements.txt (fixes the hook but leaves the
 function bundle empty); dropping the `[tool.vercel.scripts]` hook and pyproject (loses build-step
 migrations); generating the list from one file at build time (more moving parts).
+
+## 2026-10-30: A deployment's own Vercel URL is allowed
+Decision: `production.py` adds Vercel's `VERCEL_URL` (this deployment's hostname) to
+`ALLOWED_HOSTS` and `https://<it>` to `CSRF_TRUSTED_ORIGINS`. `DJANGO_ALLOWED_HOSTS` and
+`APP_BASE_URL` stay the stable domain (copiamoney.vercel.app); invite and email links still use it.
+Why: per-deployment URLs returned 400, and Vercel's cron may call the deployment's hostname.
+Alternatives: `.vercel.app` in `DJANGO_ALLOWED_HOSTS` (accepts any Vercel hostname); leaving it
+(deployment URLs stay unusable).
