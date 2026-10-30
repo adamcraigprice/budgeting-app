@@ -1587,6 +1587,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - `EMAIL_URL`, `DEFAULT_FROM_EMAIL`: production SMTP (required there), Brevo's
   `smtp+tls://<login>:<SMTP key>@smtp-relay.brevo.com:587` with the login's `@` written as `%40`;
   the from address must be a sender verified in Brevo
+- `SMTP_SERVER`, `BREVO_PORT`, `BREVO_LOGIN`, `SMTP_KEY`: the Brevo SMTP details, set in the cloud
+  session environment only (the app never reads them). Use them to build Vercel's `EMAIL_URL`
+  (`smtp+tls://<BREVO_LOGIN with @ as %40>:<SMTP_KEY>@<SMTP_SERVER>:<BREVO_PORT>`).
+  `BREVO_API_KEY` (Brevo's API) and `BREVO_MCP_KEY` (its MCP server) are also cloud-session only,
+  for Claude's own use; the app sends mail by SMTP and never needs them, so they don't go in Vercel
 - `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`: dev only, for the preflight check and seeding
   your own Sandbox credentials
 - `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `ANTHROPIC_API_KEY`: dev only,
