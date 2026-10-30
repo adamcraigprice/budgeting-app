@@ -1098,3 +1098,16 @@ Files: vercel.json, scripts/vercel_build.py, pyproject.toml, config/settings/pro
 tests/test_vercel.py, tests/test_production_settings.py, CLAUDE.md, docs/
 Next: your one-time setup, then a /ship to the `production` branch, then tick the task.
 Milestone 6 task 2 (data export and delete) can start before that.
+
+## 2026-10-30: Vercel first deploy: empty build venv fixed
+Changed: The first production builds failed (DIRECT_DATABASE_URL unset on a `main` build, then
+`No module named 'django'`). Cause of the second: Vercel installs from pyproject.toml, which had
+no `[project]` dependencies. Added them, mirroring requirements.txt, with a test that keeps the
+two equal; verified by a clean `uv sync` and imports. Neon project `budgeting-app` (AWS us-east-1,
+Postgres only) exists; its hosts can't be reached from cloud sessions, so the first Vercel build
+is the first real connection. Brevo, Neon and DB_CONNECTION_STRING variables are documented.
+Hosts: copiamoney.vercel.app (copiafinance redirects to it). Roadmap not ticked: no successful
+live deploy yet. 2,585 tests pass, ruff clean, preflight OK, `check --deploy` clean.
+Files: pyproject.toml, tests/test_vercel.py, docs/
+Next: redeploy `production` from this fix and check the build log for migrate and
+createcachetable, a sign-up email, and the cron's host header.

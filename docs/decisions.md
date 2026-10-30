@@ -1715,3 +1715,13 @@ domain to verify.
 Alternatives: a `buildCommand` in vercel.json (overrides the pyproject hook, same effect);
 running migrations from your machine (easy to forget); Resend (needs a domain); Gmail (your
 personal address).
+
+## 2026-10-30: Runtime dependencies are declared in pyproject.toml as well as requirements.txt
+Decision: `pyproject.toml` has a `[project]` table (no build-system) whose `dependencies` mirror
+`requirements.txt`; a test fails if they differ. `requirements.txt` stays for `setup_venv.sh`.
+Why: the first Vercel build failed with `No module named 'django'`. With a pyproject.toml present
+Vercel installs from it, not from requirements.txt, and ours listed nothing, so the build hook ran
+in an empty venv. The earlier deploy decision assumed requirements.txt was installed.
+Alternatives: a build script that pip-installs requirements.txt (fixes the hook but leaves the
+function bundle empty); dropping the `[tool.vercel.scripts]` hook and pyproject (loses build-step
+migrations); generating the list from one file at build time (more moving parts).

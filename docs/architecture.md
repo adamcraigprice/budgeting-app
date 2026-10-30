@@ -93,8 +93,9 @@ Update each section as roadmap tasks land.
   through the `openai` 3.37 SDK's OpenAI-compatible API; Anthropic (optional, paid) through the
   official `anthropic` 2.3 SDK. Only `apps/ai/providers/` imports them.
 - Tests and lint: pytest + pytest-django, ruff (both configured in `pyproject.toml`)
-- Dependencies: pinned in `requirements.txt` (runtime, installed by Vercel) and
-  `requirements-dev.txt` (tests and lint)
+- Dependencies: pinned in `requirements.txt` (runtime) and `requirements-dev.txt` (tests and lint).
+  Vercel installs from `pyproject.toml`'s `[project] dependencies` instead (a pyproject without
+  them gives an empty build venv), so that list mirrors `requirements.txt` exactly; a test checks it
 
 ## Folder layout
 <!-- The top-level folders and what lives in each. -->
@@ -1507,7 +1508,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **Deploy:** Vercel deploys the `production` branch only (`git.deploymentEnabled` in
   vercel.json turns off every other branch, so merging a task into main deploys nothing). /ship
   deploys by fast-forwarding `production` to main (`git push origin main:production`). The
-  build installs `requirements.txt`, runs collectstatic with production settings (so every
+  build installs `pyproject.toml`'s dependencies (the copy of `requirements.txt`), runs collectstatic with production settings (so every
   required variable is set for the build too), then `scripts/vercel_build.py`: on production
   builds (`VERCEL_ENV=production`) only, `migrate --noinput` and `createcachetable` with
   `DATABASE_URL` swapped for `DIRECT_DATABASE_URL`; a failure fails the build, so the old
@@ -1587,6 +1588,15 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - `EMAIL_URL`, `DEFAULT_FROM_EMAIL`: production SMTP (required there), Brevo's
   `smtp+tls://<login>:<SMTP key>@smtp-relay.brevo.com:587` with the login's `@` written as `%40`;
   the from address must be a sender verified in Brevo
+- `DB_CONNECTION_STRING`: cloud-session environment only (the app never reads it): the snippet
+  copied from Neon's Connect dialog, kept so the Neon URLs can be found again. The value holds the
+  database password, so it is never committed or printed. Vercel's `DATABASE_URL` is its pooled
+  form (host contains `-pooler`) and `DIRECT_DATABASE_URL` is the same string without `-pooler`
+- `SMTP_SERVER`, `BREVO_PORT`, `BREVO_LOGIN`, `SMTP_KEY`: the Brevo SMTP details, set in the cloud
+  session environment only (the app never reads them). Use them to build Vercel's `EMAIL_URL`
+  (`smtp+tls://<BREVO_LOGIN with @ as %40>:<SMTP_KEY>@<SMTP_SERVER>:<BREVO_PORT>`).
+  `BREVO_API_KEY` (Brevo's API) and `BREVO_MCP_KEY` (its MCP server) are also cloud-session only,
+  for Claude's own use; the app sends mail by SMTP and never needs them, so they don't go in Vercel
 - `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`: dev only, for the preflight check and seeding
   your own Sandbox credentials
 - `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `ANTHROPIC_API_KEY`: dev only,
