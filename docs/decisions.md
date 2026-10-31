@@ -1744,3 +1744,15 @@ the first account is promoted once in the database.
 Alternatives: an invite page for every user (a product decision, not made); a build-step or
 variable bootstrap (puts an invite link in build logs); an email service's templates (a second
 place to keep copy, not in the repo).
+
+## 2026-10-31: Holdings without Plaid (refines "Balances and investments")
+Decision: when Plaid can't provide holdings for an item (CIBC: its institution products have no
+`investments`, so `/investments/holdings/get` answers `PRODUCTS_NOT_SUPPORTED`), the app records
+that status and says so on the account page. Users may enter holdings by hand for such accounts:
+free-text name and ticker, one snapshot per account per day that a later save replaces, shown with
+its "as of" date and the difference from the account balance. Plaid's holdings win if they start
+arriving. A CIBC holdings import is planned but waits for a sample export.
+Why: Your answers to the plan (replace the day's snapshot, free-text securities, tasks under
+Milestone 7). The sync was hiding the error, so the account looked broken.
+Alternatives: keeping every edit as history; picking only from Plaid's securities; revaluing
+manual holdings from the balance; reconnecting CIBC to add Investments (not offered).

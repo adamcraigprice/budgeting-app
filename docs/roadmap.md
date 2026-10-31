@@ -101,3 +101,7 @@ Goal: not planned yet. Promote an item with /add-feature when it's wanted.
 - [ ] Local categorization model, so even descriptions stay on the server
 - [ ] Shared login across my other apps (one account for the platform)
 - [ ] Investment returns tracking, including holdings derived from Wealthsimple CSV activity
+- [ ] Holdings status: record when Plaid can't provide holdings (`PRODUCTS_NOT_SUPPORTED`, as for the CIBC TFSA) and say so on the account page instead of an empty state (see docs/features/investment-holdings-without-plaid.md)
+- [ ] TFSA contribution room check for accounts without Plaid investment activity: test that CIBC deposits count through `registered_flow`, fix the rule if not, note on the account page
+- [ ] Manual holdings: add or edit holdings on an investment account (free-text name and ticker, quantity, price, value, currency, as-of date), replace the day's snapshot, balance vs holdings difference, net worth allocation uses it
+- [ ] CIBC holdings import (needs your fake-data header rows of a CIBC holdings or activity export): holdings parser through the import review, or holdings derived from activity (shared with the Wealthsimple item above; revisits the buys-and-sells decision)

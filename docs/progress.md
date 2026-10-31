@@ -1145,3 +1145,12 @@ place to look. Roadmap ticked. Still to confirm: the daily cron's first run (10:
 secret) and 2FA setup. Brevo SMTP key still to rotate (it appeared in a build log and in chat).
 Files: docs/
 Next: Milestone 6 task 2, data export and delete (then moving your local data into Neon).
+
+## 2026-10-31: Plan feature: investment holdings without Plaid
+Changed: Investigated why the CIBC TFSA shows a balance but no holdings: Plaid returns it as an
+investment account, but CIBC's institution products have no `investments`, so holdings answer
+`PRODUCTS_NOT_SUPPORTED`, which the sync hides. Planned four tasks (holdings status, TFSA
+contribution check, manual holdings, CIBC holdings import) under Milestone 7 and logged the
+decision. No application code.
+Files: docs/features/investment-holdings-without-plaid.md, docs/roadmap.md, docs/decisions.md, docs/progress.md
+Next: /build starts with the holdings status task. The CIBC import needs a fake-data sample of a CIBC holdings or activity export from you.
