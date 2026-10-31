@@ -16,7 +16,7 @@ from apps.banking.models import (
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
 from apps.plaid_sync import client, investments, services, sync
-from apps.plaid_sync.models import ItemStatus
+from apps.plaid_sync.models import HoldingsStatus, ItemStatus
 
 from .conftest import (
     holdings,
@@ -455,3 +455,48 @@ def test_holdings_leave_cash_accounts_that_hold_nothing(fake_plaid, item, tfsa):
     assert result.holdings == 2
     assert HoldingSnapshot.objects.filter(account__plaid_account_id="acc-chq").count() == 0
     assert HoldingSnapshot.objects.filter(account__plaid_account_id="acc-cash-like").count() == 1
+
+
+# Holdings status
+
+
+def status_of(item):
+    item.refresh_from_db()
+    return item.holdings_status
+
+
+def test_status_starts_unknown_and_becomes_ok_after_holdings(fake_plaid, item, tfsa):
+    assert status_of(item) == HoldingsStatus.UNKNOWN
+    run(item)
+    assert status_of(item) == HoldingsStatus.OK
+
+
+@pytest.mark.parametrize("code", ["PRODUCTS_NOT_SUPPORTED", "ADDITIONAL_CONSENT_REQUIRED"])
+def test_unsupported_holdings_mark_the_item_unavailable(fake_plaid, item, tfsa, code):
+    fake_plaid.holdings = client.PlaidError("ITEM_ERROR", code)
+    run(item)
+    assert status_of(item) == HoldingsStatus.UNAVAILABLE
+
+
+@pytest.mark.parametrize("code", ["PRODUCT_NOT_READY", "NO_INVESTMENT_ACCOUNTS"])
+def test_other_nothing_yet_codes_leave_the_status(fake_plaid, item, tfsa, code):
+    fake_plaid.holdings = client.PlaidError("ITEM_ERROR", code)
+    run(item)
+    assert status_of(item) == HoldingsStatus.UNKNOWN
+
+
+def test_an_item_without_the_investments_product_is_unavailable(fake_plaid, item, tfsa):
+    fake_plaid.info = fake_plaid.info.__class__(
+        **(vars(fake_plaid.info) | {"products": ["transactions"]})
+    )
+    run(item)
+    assert status_of(item) == HoldingsStatus.UNAVAILABLE
+
+
+def test_holdings_arriving_later_clear_unavailable(fake_plaid, item, tfsa):
+    fake_plaid.holdings = client.PlaidError("ITEM_ERROR", "PRODUCTS_NOT_SUPPORTED")
+    run(item)
+    assert status_of(item) == HoldingsStatus.UNAVAILABLE
+    fake_plaid.holdings = holdings()
+    run(item)
+    assert status_of(item) == HoldingsStatus.OK

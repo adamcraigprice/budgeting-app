@@ -12,6 +12,7 @@ from apps.core import fx
 from apps.core.audit import Actor
 from apps.core.money import Currency
 from apps.core.views import OwnedObjectMixin
+from apps.plaid_sync.models import HoldingsStatus
 from apps.planning import contributions as contributions_module
 
 from . import merge, services
@@ -84,6 +85,10 @@ class AccountDetail(OwnedObjectMixin, DetailView):
         context["is_investment"] = account.group in INVESTMENT_GROUPS
         context["can_merge"] = not account.archived and merge.merge_targets(account).exists()
         context.update(holdings_summary(account))
+        item = account.plaid_item
+        context["holdings_unavailable"] = bool(
+            item and item.holdings_status == HoldingsStatus.UNAVAILABLE
+        )
         context["investment_transactions"] = account.investment_transactions.select_related(
             "security"
         )[:RECENT_INVESTMENT_TRANSACTIONS]
