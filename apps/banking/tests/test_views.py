@@ -294,3 +294,56 @@ def test_usd_balances_without_a_rate_show_only_usd(client, alice, valet_down):
     assert "100.00 USD" in page and "≈" not in page
     response = client.get(reverse("account_detail", args=[usd.pk]))
     assert response.context["balances"][0].balance_cad is None
+
+
+@pytest.fixture
+def plaid_tfsa(alice):
+    from apps.plaid_sync.tests.conftest import make_credentials, make_item
+
+    item = make_item(make_credentials(alice))
+    account = services.create_account(Actor.for_user(alice), name="TFSA", type="tfsa")
+    account.plaid_item = item
+    account.plaid_account_id = "acc-tfsa"
+    account.source = "plaid"
+    account.institution_name = "CIBC"
+    account.save()
+    return account
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        ("unavailable", "CIBC doesn't share holdings through Plaid"),
+        ("unknown", "They arrive when this account syncs"),
+        ("ok", "They arrive when this account syncs"),
+    ],
+)
+def test_empty_holdings_explain_why(client, alice, plaid_tfsa, status, message):
+    plaid_tfsa.plaid_item.holdings_status = status
+    plaid_tfsa.plaid_item.save()
+    client.force_login(alice)
+    page = client.get(plaid_tfsa.get_absolute_url()).content.decode()
+    assert message in page
+
+
+def test_unavailable_status_hides_nothing_when_holdings_exist(client, alice, plaid_tfsa):
+    plaid_tfsa.plaid_item.holdings_status = "unavailable"
+    plaid_tfsa.plaid_item.save()
+    xeqt = add_security(alice, "sec-x", "XEQT.TO")
+    services.replace_holdings(
+        Actor.system(),
+        plaid_tfsa,
+        date(2026, 10, 1),
+        [
+            {
+                "security": xeqt,
+                "quantity": Decimal(1),
+                "price": None,
+                "value": Decimal(5),
+                "currency": "CAD",
+            }
+        ],
+    )
+    client.force_login(alice)
+    page = client.get(plaid_tfsa.get_absolute_url()).content.decode()
+    assert "XEQT.TO" in page and "doesn't share holdings" not in page

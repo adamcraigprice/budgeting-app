@@ -1179,7 +1179,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   Plaid's ID with the sign flipped. The date moves on only after a whole range, so a cut-short
   run repeats harmlessly. `PRODUCT_NOT_READY`, `NO_INVESTMENT_ACCOUNTS`,
   `PRODUCTS_NOT_SUPPORTED` and `ADDITIONAL_CONSENT_REQUIRED` mean nothing to read yet; other
-  errors go through the same item status handling. The sync summary counts new investment
+  errors go through the same item status handling. `PlaidItem.holdings_status` (unknown, ok,
+  unavailable) records whether Plaid provides holdings: ok after a holdings read, unavailable when
+  the item lacks the investments product or holdings answer PRODUCTS_NOT_SUPPORTED or
+  ADDITIONAL_CONSENT_REQUIRED (CIBC has no Investments in Plaid), and the account page says the
+  bank doesn't share holdings instead of an empty state. The sync summary counts new investment
   transactions (which make it "changed"), balances and holdings. A new secret for the same client_id keeps the items;
   switching to another client_id revokes the old items first.
   Webhooks (`plaid_sync/webhooks.py`, `views.webhook` at `/plaid/webhook/`: POST only, CSRF exempt,

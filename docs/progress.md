@@ -1145,3 +1145,25 @@ place to look. Roadmap ticked. Still to confirm: the daily cron's first run (10:
 secret) and 2FA setup. Brevo SMTP key still to rotate (it appeared in a build log and in chat).
 Files: docs/
 Next: Milestone 6 task 2, data export and delete (then moving your local data into Neon).
+
+## 2026-10-31: Plan feature: investment holdings without Plaid
+Changed: Investigated why the CIBC TFSA shows a balance but no holdings: Plaid returns it as an
+investment account, but CIBC's institution products have no `investments`, so holdings answer
+`PRODUCTS_NOT_SUPPORTED`, which the sync hides. Planned four tasks (holdings status, TFSA
+contribution check, manual holdings, CIBC holdings import) under Milestone 7 and logged the
+decision. No application code.
+Files: docs/features/investment-holdings-without-plaid.md, docs/roadmap.md, docs/decisions.md, docs/progress.md
+Next: /build starts with the holdings status task. The CIBC import needs a fake-data sample of a CIBC holdings or activity export from you.
+
+## 2026-10-31: Holdings status
+Changed: Added `PlaidItem.holdings_status` (unknown, ok, unavailable), set by the investments sync:
+ok after a holdings read, unavailable when the item has no investments product or Plaid answers
+PRODUCTS_NOT_SUPPORTED or ADDITIONAL_CONSENT_REQUIRED (the CIBC TFSA). The account page now says
+"CIBC doesn't share holdings through Plaid, so only this account's balance is available" instead of
+an empty state; holdings that exist are still shown. Migration 0006 (additive, default unknown),
+tests for the sync and the page. 2,628 tests pass, ruff clean, preflight OK, checked in Chromium
+with no CSP or console errors. No architectural choice beyond the field.
+Files: apps/plaid_sync/models.py, investments.py, migrations/0006_holdings_status.py,
+apps/banking/views.py, templates/banking/account_detail.html, tests, docs/
+Next: TFSA contribution room check for accounts without Plaid investment activity (Milestone 7).
+Existing items stay unknown until their next sync.

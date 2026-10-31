@@ -28,6 +28,7 @@ from apps.core.money import Currency
 from apps.imports.cleaning import collapse, strip_identifiers
 
 from . import client
+from .models import HoldingsStatus
 
 PRODUCT = "investments"
 # Plaid keeps up to 24 months.
@@ -40,6 +41,8 @@ NOTHING_YET = {
     "PRODUCTS_NOT_SUPPORTED",
     "ADDITIONAL_CONSENT_REQUIRED",
 }
+# The subset of those that mean Plaid won't give this item's holdings.
+UNAVAILABLE = {"PRODUCTS_NOT_SUPPORTED", "ADDITIONAL_CONSENT_REQUIRED"}
 CONTRIBUTION_SUBTYPES = {"contribution", "deposit"}
 CENT = Decimal("0.01")
 EIGHT_PLACES = Decimal("0.00000001")
@@ -77,17 +80,29 @@ def sync_investments(actor, item, budget):
     services.check_can_write(actor, item.user)
     result = InvestmentResult()
     if not has_investments(item):
+        _set_status(actor, item, HoldingsStatus.UNAVAILABLE)
         result.caught_up = True
         return result
     run = _Run(actor, item, result)
     try:
-        run.holdings()
+        try:
+            run.holdings()
+        except client.PlaidError as error:
+            if error.code in UNAVAILABLE:
+                _set_status(actor, item, HoldingsStatus.UNAVAILABLE)
+            raise
+        _set_status(actor, item, HoldingsStatus.OK)
         run.transactions(budget)
     except client.PlaidError as error:
         if error.code not in NOTHING_YET:
             raise
         result.caught_up = True
     return result
+
+
+def _set_status(actor, item, status):
+    if item.holdings_status != status:
+        services.update(actor, item, holdings_status=status)
 
 
 def is_contribution(account, plaid_transaction):
