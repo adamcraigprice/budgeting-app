@@ -94,3 +94,21 @@ class UserSettings(OwnedModel):
 
     def __str__(self):
         return "Settings"
+
+
+class AccountDeletion(models.Model):
+    """The trace an account delete leaves (users/deletion.py): when it happened and how much
+    was removed. Deliberately no email, user id or anything else about the person."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    deleted_at = models.DateTimeField(auto_now_add=True)
+    # Every row removed: the user's data, sign-in records, lockout records and sessions.
+    rows_deleted = models.PositiveIntegerField()
+    # Plaid items revoked (or removed after Plaid refused) by this delete.
+    plaid_items = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-deleted_at"]
+
+    def __str__(self):
+        return f"Account deleted {self.deleted_at:%Y-%m-%d}"

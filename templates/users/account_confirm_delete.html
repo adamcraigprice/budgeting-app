@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Delete your account · Budget{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Delete your account and all of your data?</h1>
+    <p>This permanently deletes your accounts, transactions, budgets, plans, AI chats, stored keys and your sign-in ({{ request.user.email }}). It can't be undone, and you'd need a new invite to come back.</p>
+    {% if plaid_items %}
+      <p>Your {{ plaid_items }} linked institution{{ plaid_items|pluralize }} will be disconnected at Plaid first. If Plaid can't be reached, nothing is deleted and you can try again.</p>
+    {% endif %}
+    <p class="muted">Want a copy? <a href="{% url 'your_data' %}">Download your data</a> first.</p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_div }}
+      <div class="form-actions">
+        <button type="submit" class="danger">Delete everything</button>
+        <a href="{% url 'your_data' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

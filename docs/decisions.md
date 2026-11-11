@@ -1715,3 +1715,24 @@ domain to verify.
 Alternatives: a `buildCommand` in vercel.json (overrides the pyproject hook, same effect);
 running migrations from your machine (easy to forget); Resend (needs a domain); Gmail (your
 personal address).
+
+## 2026-11-11: Export as CSVs, delete removes the account, an anonymous deletion record
+Decision: (1) The export is a zip with one CSV per kind of data, built generically from every
+`OwnedModel`, encrypted fields decrypted, including the audit log and AI call logs. Credentials
+(Plaid keys and access tokens, AI keys), blind indexes, the password hash and 2FA secrets are
+never exported. Text cells that could be spreadsheet formulas get a leading apostrophe. Rows are
+read in pages by (created_at, pk) rather than a server-side cursor. The export is a POST for a
+signed-in user with no extra re-auth, and is audited. (2) "Delete" removes the account and all
+of its data: Plaid items are revoked first, and when Plaid can't be reached nothing is deleted
+(as for deleting keys); a Plaid refusal doesn't block it. Lockout records with the email and
+the user's sessions go too. The staff account can delete itself like any other. (3) What stays
+is one `AccountDeletion` row (time, rows removed, Plaid items) with nothing identifying the
+person; it isn't in the admin. (4) Re-auth is the password, plus an authenticator or recovery
+code when 2FA is on, limited to 5 tries per 15 minutes per user.
+Why: Your answers (account and all data; an anonymous record; CSV per kind). A generic export
+can't forget a model added later. Keys can be read from the provider's dashboard, and an export
+file sits in a downloads folder. Revoking first means no bank link outlives the account. The
+try limit matches the lockout policy, so a borrowed session can't guess the password.
+Alternatives: JSON files; wiping data but keeping the login; no trace, or a hashed email in the
+record; a server-side cursor (Neon's pooler has none); asking for the password to export;
+deleting even when Plaid is unreachable (would leave live access tokens at Plaid).

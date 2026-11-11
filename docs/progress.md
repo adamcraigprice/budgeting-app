@@ -1098,3 +1098,21 @@ Files: vercel.json, scripts/vercel_build.py, pyproject.toml, config/settings/pro
 tests/test_vercel.py, tests/test_production_settings.py, CLAUDE.md, docs/
 Next: your one-time setup, then a /ship to the `production` branch, then tick the task.
 Milestone 6 task 2 (data export and delete) can start before that.
+
+## 2026-11-11: Data export and delete
+Changed: Built to your answers (account and all data, an anonymous record, CSV per kind). Vercel
+deploy is still waiting on your setup, so this task went first. New Your data page
+(/settings/data/, linked from Settings). Export: a streamed zip, one CSV per owned model
+(44 files), decrypted, with a README and profile; never keys, tokens, password or 2FA secrets
+(a guard test fails on a new credential-named field); formula-safe cells; audited. Delete:
+password, plus an authenticator or recovery code when 2FA is on (5 tries per 15 minutes); Plaid
+items revoked first, and Plaid unreachable deletes nothing; then keys, the user and every owned
+row, lockout records and sessions; one `AccountDeletion` row stays (time and counts only).
+Migration users 0007. Also pinned five budget summary tests to October: they broke when the
+month changed. 2,611 tests pass, ruff clean, preflight OK. Browser check clean (settings, Your
+data, delete page, a real download, wrong password, delete; desktop light and mobile dark).
+Files: apps/users/ (export.py, deletion.py, forms.py, views.py, models.py, migrations/0007,
+tests/test_export.py, tests/test_deletion.py), config/ (urls.py, settings/base.py),
+templates/users/ (data.html, account_confirm_delete.html, settings.html),
+tests/test_cross_user_access.py, apps/budgets/tests/test_summary.py, docs/
+Next: Milestone 6 task 3: audit log viewer. Vercel deploy still needs your one-time setup.

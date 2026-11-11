@@ -137,7 +137,9 @@ ACCOUNT_SESSION_REMEMBER = False
 ACCOUNT_EMAIL_SUBJECT_PREFIX = "[Budget] "
 # allauth's rate limits stay on as a second layer. Its failed-login limit is per IP only: its
 # default per-email limit would let a stranger lock you out from everywhere, which axes avoids.
-ACCOUNT_RATE_LIMITS = {"login_failed": "10/m/ip"}
+# "delete_account" is ours (users/forms.py): tries at the delete page's password and 2FA code,
+# the same 5 per 15 minutes as a lockout.
+ACCOUNT_RATE_LIMITS = {"login_failed": "10/m/ip", "delete_account": "5/15m/user"}
 
 # --- 2FA: TOTP + recovery codes, secrets encrypted by the adapter ---
 MFA_ADAPTER = "apps.users.adapters.EncryptedMFAAdapter"
