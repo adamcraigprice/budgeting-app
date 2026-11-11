@@ -1,6 +1,6 @@
 ---
 name: browser-check
-description: Check a UI change in real Chromium (Playwright) against the local dev server - sign in a test user, open the changed pages, and report CSP violations, console errors and page errors. Use in step 4 of /build when a task changes templates, static JS/CSS, CSP or auth pages; not for backend-only changes.
+description: Check a UI change in real Chromium (Playwright) against the local dev server - sign in a test user, open the changed pages, and report CSP violations, console errors and page errors. Covers error pages (404, 403, 400, CSRF, 429, 500) through a scratch settings module. Use in step 4 of /build when a task changes templates, static JS/CSS, CSP, auth pages or error pages; not for backend-only changes.
 ---
 
 Pages or flow to check: $ARGUMENTS (if empty, every page the current task added or changed)
@@ -23,10 +23,24 @@ Pages or flow to check: $ARGUMENTS (if empty, every page the current task added 
      `securitypolicyviolation` and reports `violatedDirective` and `blockedURI`
    Visit each page, record status and final path, take screenshots of new pages, print everything at the end.
 5. Read the screenshots, then stop the server's background task.
+   - **Error pages** (a task touched `templates/4xx.html`, `500.html`, `403_csrf.html`, the
+     handlers in `config/urls.py` or `core/ratelimit.py`): with DEBUG on Django shows its own
+     debug pages, so run the server on scratch settings instead. In `<scratchpad>/bc/` write
+     `bc_settings.py` (`from config.settings.local import *`, then `DEBUG = False`,
+     `WHITENOISE_USE_FINDERS = True`, `WHITENOISE_AUTOREFRESH = True`, `ROOT_URLCONF = "bc_urls"`)
+     and `bc_urls.py` (import `handler500` and `urlpatterns` from `config.urls`; add
+     `login_not_required` routes under `/bc/` that raise `RuntimeError`, `PermissionDenied` and
+     `SuspiciousOperation`, and that call `django.views.csrf.csrf_failure` and
+     `core.ratelimit.too_many`; then `*urlpatterns`). Start it with
+     `PYTHONPATH=<scratchpad>/bc DJANGO_SETTINGS_MODULE=bc_settings` and no `DJANGO_DEBUG`. Visit
+     `/no-such-page/` and each `/bc/` route signed out and signed in, and print each response's
+     status, `cache-control` and whether `content-security-policy` is set. Put "secret" in the
+     raised messages and check no page shows it. Never add these routes to the repo.
 6. Clean up: delete the test users and invites with `manage.py shell -c`.
 
 Checks that prove it worked:
 - Every page gives the expected status and lands on the expected path (signed-out pages redirect to `/accounts/login/`).
+- Error pages: the right status, our layout (the 500 stands alone), `Cache-Control: no-store`, a CSP header, and no exception text.
 - Zero CSP violations and zero page errors. Console errors are allowed only for known noise (see gotchas), named in the report.
 - Interactive parts (htmx swaps, Alpine components, charts) visibly did their job in the screenshot.
 
@@ -38,5 +52,9 @@ Gotchas:
 - Don't `pkill -f "manage.py runserver"` in a compound command: it matches and kills your own shell. Stop the background task, or run pkill on its own.
 - `runserver --noreload` keeps serving the old version of a template edited after it started:
   stop the background task and start the server again after every template fix, before re-checking.
+- On error pages the browser logs the page's own status ("Failed to load resource: 404") as a
+  console error: that is the page under test, not a problem. Anything else still counts.
+- Without `WHITENOISE_USE_FINDERS` a DEBUG-off dev server serves no CSS (there is no
+  collectstatic output), so every error page looks unstyled and the check proves nothing.
 - Django admin pages have no favicon link, so a `/favicon.ico` 404 there is expected.
 - A CSP violation means fixing the template (no inline `<script>` or `style=`), never loosening `SECURE_CSP` without asking.

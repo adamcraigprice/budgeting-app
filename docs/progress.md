@@ -1273,3 +1273,15 @@ Permissions-Policy header (everywhere but the Plaid Link pages, after a Sandbox 
 Keep the email in axes's failed sign-in log lines? `__Host-` cookie names (signs everyone out
 once)? merge-task's gotcha about Vercel deploying from main is out of date (it deploys only
 `production`). Still yours: the privacy note's wording, the Plaid guide's steps and 4 screenshots.
+
+## 2026-11-11: Project skills updated (browser-check, merge-task)
+Changed: Your answers to the hardening questions. `browser-check` now covers error pages
+(scratch DEBUG-off settings, routes that raise each error, what to check). `merge-task` no
+longer says Vercel deploys from main (only `production` deploys) and gained three lessons from
+this milestone: main moves under you, never pipe `git merge`, push after the final sync.
+Logged: failed sign-in logs keep the email; `__Host-` cookies not adopted (no measurable gain).
+Files: .claude/skills/browser-check/SKILL.md, .claude/skills/merge-task/SKILL.md, docs/
+Next: the first real /ship is yours to start. Open: Permissions-Policy header (your call after
+the explanation). Still yours: the privacy note's wording, the Plaid guide's steps and 4
+screenshots.
+

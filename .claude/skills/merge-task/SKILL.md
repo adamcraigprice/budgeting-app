@@ -33,9 +33,17 @@ Checks: the PR shows as merged, `git log origin/main -1` is its merge commit, an
 Gotchas:
 - There's no GitHub Actions CI yet, so step 1 is the only gate. If a workflow is added, wait for
   it to pass on the PR before merging (re-push a fix if it fails; never merge red).
-- Once Vercel deploys from main (Milestone 6), a merge becomes a production deploy that skips
-  /ship's review. Before the first merge after Vercel is connected, stop and ask me whether this
-  skill should keep merging.
+- Vercel deploys only the `production` branch (`git.deploymentEnabled` in vercel.json), so
+  merging into main never deploys; only /ship does, by pushing main to `production` after asking
+  me. Never push to `production` from this skill. If vercel.json stops limiting deploys to
+  `production`, stop and ask me before merging.
+- main moves under you: other sessions merge too. Step 2's fetch can bring new migrations
+  (run `manage.py migrate -v0` before preflight), changed requirements
+  (`bash scripts/setup_venv.sh`) and docs conflicts (keep both sides' entries, theirs first,
+  and re-check that your progress entry still tells the truth).
+- Never pipe `git merge` into `tail` or `head` inside an `&&` chain: the pipe hides a failed
+  merge and the chain pushes anyway. Run the merge on its own and read its result.
+- Step 6's fast-forward leaves the branch one commit ahead of its remote: push once more.
 - If the merge is refused (branch protection, a required review, a conflict GitHub sees), stop
   and tell me why; never bypass it.
 - Only merge PRs from the branch you worked on in this session, never anyone else's.

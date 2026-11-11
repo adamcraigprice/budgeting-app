@@ -1867,3 +1867,14 @@ Alternatives: a hand-written fixed-window counter on the cache; django-ratelimit
 dependency); counting failed cron requests per IP; full tracebacks in the logs; a
 Permissions-Policy header and `__Host-` cookie names (not added: see the open questions in
 progress.md); hiding the email in axes's failed sign-in lines.
+
+## 2026-11-11: Failed sign-in logs keep the email; no `__Host-` cookies for now
+Decision: django-axes's failed sign-in log lines keep the email, address and browser. The
+session and CSRF cookies keep their default names instead of the `__Host-` prefix.
+Why: Your answer on the logs: the email is what lets you help a friend who is locked out.
+`__Host-` only stops another site on a sibling subdomain from planting a cookie; the cookies are
+already Secure, host-only and (session) HttpOnly, and no other app shares the domain, so there
+is nothing to measure.
+Alternatives: logging the address only; `__Host-` names now (signs everyone out once). Revisit
+`__Host-` if another app ever shares the parent domain (the "shared login" idea).
+
