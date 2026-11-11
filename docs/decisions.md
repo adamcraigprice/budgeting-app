@@ -1840,3 +1840,30 @@ checklist needs no upkeep and can't drift from the data.
 Alternatives: an in-app invite page (for the operator, or for every user); a consent checkbox
 stored with the account; a stored checklist with manual ticks; the guide as a doc outside the app.
 
+## 2026-11-11: Hardening pass (refines "Auth details", "Plaid webhooks and the Plaid cron job", "Daily cron endpoint" and "Vendored frontend assets and built-in CSP")
+Decision: Rate limits for our own endpoints use allauth's limiter through `core/ratelimit.py`,
+with the rates beside allauth's in `ACCOUNT_RATE_LIMITS`: statement uploads 60 a minute and 300
+an hour per user, data exports 10 an hour per user, Plaid webhooks 120 a minute per sending IP
+before anything is read, and cron runs 6 an hour for the whole app, counted only once the secret
+is right. Requests to the cron without the secret are not counted. Error pages are our own
+templates and never say why; the 500 page stands alone. Every page and JSON answer is
+`Cache-Control: no-store` unless the view sets its own. Production logs go to stderr without
+exception messages or request paths (class and frames, URL pattern), root at INFO with axes
+kept at WARNING, and Django's `mail_admins` handler is dropped. `SECURE_CSP` and the other
+headers were reviewed and left as they were.
+Why: Built under auto-continue from the roadmap line. One limiter and one cache, no new
+service; the limits sit far above real use (a first import of two years of statements is under
+100 files, Plaid sends a few webhooks per item, Vercel calls the cron once a day), so they only
+stop runaway loops and floods. An unauthenticated cron request is a constant-time compare and
+a bare 401; counting it would add a cache write on the database to each one, and a 16+
+character random secret can't be guessed at any rate, while a run is up to 240 seconds of
+work. allauth's public `consume` skips GETs and the cron is a GET, so the wrapper calls the
+function behind it (pinned version, covered by a test). Exception text can quote row values
+(a database error's failing row), a provider's response body or a merchant name, and paths can
+hold invite codes and reset keys; the rule the cron already followed ("never the exception
+text") now holds for every log line. Before this, production wrote nothing for a crash (Django's
+console handler is DEBUG-only and no ADMINS are set), so a 500 couldn't be diagnosed at all.
+Alternatives: a hand-written fixed-window counter on the cache; django-ratelimit (a new
+dependency); counting failed cron requests per IP; full tracebacks in the logs; a
+Permissions-Policy header and `__Host-` cookie names (not added: see the open questions in
+progress.md); hiding the email in axes's failed sign-in lines.

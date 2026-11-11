@@ -86,7 +86,7 @@ export or delete everything.
 - [x] Data export and delete (PIPEDA): streamed export of all user data, one-click delete with re-auth (password, plus TOTP when 2FA is on), Plaid items revoked, keys deleted, audited
 - [x] Audit log viewer: user vs AI vs system changes with linked proposals, filters
 - [x] Plaid setup guide (screenshot placeholders, Trial plan notes) and friend onboarding: invite links, a privacy note before signup and in settings (one server key: what's encrypted, that I could technically read their data and keys, what the AI sees, export and delete), first-run checklist
-- [ ] Hardening pass: CSP and header review, error pages, logs without secrets, rate limits on upload/webhook/cron, /ship dry run
+- [x] Hardening pass: CSP and header review, error pages, logs without secrets, rate limits on upload/webhook/cron, /ship dry run
 
 ## Milestone 7: Later ideas
 Goal: not planned yet. Promote an item with /add-feature when it's wanted.

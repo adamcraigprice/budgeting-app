@@ -1246,3 +1246,30 @@ Next: Milestone 6 task 5: hardening pass. Yours: the privacy note's wording and 
 dashboard steps were written without you (the Plaid steps from memory, unverified); read both,
 and add the 4 screenshots.
 
+
+## 2026-11-11: Hardening pass
+Changed: Rate limits through allauth's limiter (`core/ratelimit.py`, rates in
+`ACCOUNT_RATE_LIMITS`): uploads 60/min and 300/h per user, exports 10/h per user, Plaid webhooks
+120/min per IP before anything is read, cron runs 6/h (requests without the secret stay a bare
+401 and aren't counted). Error pages (404, 403, 400, CSRF, 429 on the base layout; a standalone
+500 that keeps the theme). `Cache-Control: no-store` on every page and JSON answer. Production
+now logs to stderr (it logged nothing for a crash before) without exception messages or request
+paths. CSP and header review: nothing loosened, nothing missing that Django sets; `SECURE_CSP`
+unchanged. Log review: our own lines carry IDs, counts and job names only; axes's failed
+sign-in line has the email, address, browser and path. Plan choices (auto-continue, logged in
+decisions.md): limits far above real use, cron limit on runs only, safe tracebacks. /ship dry
+run (nothing deployed): preflight OK, 2,724 tests pass, ruff clean, `check --deploy` clean with
+stand-in production values (this session has no production variables), cron rejection tests
+pass with production settings, collectstatic and the Vercel build script tests pass, project
+skills name no missing files. Not run: /ship's full code review since the last release (there
+is no release tag yet). Browser check clean (all six error pages signed out and in; desktop
+light and mobile dark).
+Files: apps/core/ (ratelimit.py, logs.py, middleware.py, views.py, tests/test_hardening.py),
+apps/imports/views.py, apps/plaid_sync/views.py, apps/users/views.py, config/ (urls.py,
+settings/base.py, settings/production.py), templates/ (400, 403, 403_csrf, 404, 429, 500),
+tests/ (test_production_settings.py, testapp/), docs/
+Next: Milestone 6 is done; the first real /ship is yours to start. Open questions: add a
+Permissions-Policy header (everywhere but the Plaid Link pages, after a Sandbox Link check)?
+Keep the email in axes's failed sign-in log lines? `__Host-` cookie names (signs everyone out
+once)? merge-task's gotcha about Vercel deploying from main is out of date (it deploys only
+`production`). Still yours: the privacy note's wording, the Plaid guide's steps and 4 screenshots.

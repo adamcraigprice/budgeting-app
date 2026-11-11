@@ -2,13 +2,19 @@ import hmac
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
-from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.http import (
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseServerError,
+    JsonResponse,
+)
 from django.shortcuts import redirect
+from django.template import loader
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import ListView
 
-from . import audit_log, cron, navigation
+from . import audit_log, cron, navigation, ratelimit
 from .forms import AuditFilterForm, OwnedModelForm
 from .models import AuditEvent
 from .timebudget import TimeBudget
@@ -27,11 +33,23 @@ def has_cron_secret(request):
 @login_not_required
 @require_GET
 def cron_daily(request):
-    """Vercel's daily cron (GET with the secret as a Bearer token). Answers with counts only."""
+    """Vercel's daily cron (GET with the secret as a Bearer token). Answers with counts only: a
+    bare 401 without the secret, a bare 429 for more runs than ACCOUNT_RATE_LIMITS allows."""
     if not has_cron_secret(request):
         return HttpResponse(status=401)
+    # Only runs count: a request without the secret costs nothing, so it isn't worth a cache
+    # write, while a run is up to 240 seconds of work. Vercel calls once a day.
+    if not ratelimit.allow(request, "cron_run", key="daily"):
+        return HttpResponse(status=429)
     result = cron.run_daily(TimeBudget(settings.CRON_TIME_BUDGET_SECONDS))
     return JsonResponse(result.as_dict())
+
+
+def server_error(request):
+    """handler500: templates/500.html with the theme cookie and nothing else (no context
+    processors, session or database: one of them may be what failed)."""
+    context = {"theme": navigation.theme_of(request)}
+    return HttpResponseServerError(loader.get_template("500.html").render(context))
 
 
 @require_POST

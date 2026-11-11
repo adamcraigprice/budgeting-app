@@ -33,3 +33,7 @@ urlpatterns = [
     path("ai/", include("apps.ai.urls")),
     path("admin/", admin.site.urls),
 ]
+
+# 400, 403, 404 and the CSRF failure page are Django's own views with our templates
+# (templates/400.html and so on); 429.html is rendered by allauth and core/ratelimit.py.
+handler500 = "apps.core.views.server_error"

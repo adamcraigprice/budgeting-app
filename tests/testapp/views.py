@@ -1,6 +1,6 @@
 """Views written the way app views should be: scoped by the mixin, writes through services."""
 
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseNotFound
 from django.shortcuts import redirect
 from django.views.generic import DeleteView, DetailView, UpdateView
 
@@ -40,3 +40,7 @@ class NoteDelete(OwnedObjectMixin, DeleteView):
 
     def render_to_response(self, context, **kwargs):
         return HttpResponse("confirm")
+
+
+def not_found(request, exception):
+    return HttpResponseNotFound()

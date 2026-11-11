@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# A rate limit: allauth's own (it renders 429.html) and ours (core/ratelimit.py). #}
+
+{% block title %}Too many requests · Budget{% endblock %}
+
+{% block main_class %}page{% if not user.is_authenticated %} entrance{% endif %}{% endblock %}
+
+{% block content %}
+  <h1>Slow down a little</h1>
+  <p>That was a lot of requests in a short time. Wait a minute, then try again.</p>
+  <p><a class="button primary" href="{% url 'home' %}">{% if user.is_authenticated %}Back to the dashboard{% else %}Sign in{% endif %}</a></p>
+{% endblock %}

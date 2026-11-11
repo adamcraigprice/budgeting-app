@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# A failed CSRF check (Django's csrf_failure view): usually a form left open past the session's 30 idle minutes. #}
+
+{% block title %}Form expired · Budget{% endblock %}
+
+{% block main_class %}page{% if not user.is_authenticated %} entrance{% endif %}{% endblock %}
+
+{% block content %}
+  <h1>That form has expired</h1>
+  <p>Nothing was saved. Go back, reload the page and send it again. If it keeps happening, check that cookies are allowed for this site.</p>
+  <p><a class="button primary" href="{% url 'home' %}">{% if user.is_authenticated %}Back to the dashboard{% else %}Sign in{% endif %}</a></p>
+{% endblock %}

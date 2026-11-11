@@ -57,6 +57,8 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # After WhiteNoise: static files keep their own caching, everything else is never stored.
+    "apps.core.middleware.NoStoreMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -141,7 +143,17 @@ ACCOUNT_EMAIL_SUBJECT_PREFIX = ""
 # default per-email limit would let a stranger lock you out from everywhere, which axes avoids.
 # "delete_account" is ours (users/forms.py): tries at the delete page's password and 2FA code,
 # the same 5 per 15 minutes as a lockout.
-ACCOUNT_RATE_LIMITS = {"login_failed": "10/m/ip", "delete_account": "5/15m/user"}
+# The rest are ours too, counted through core/ratelimit.py (decisions.md, "Hardening pass"):
+# statement uploads and data exports per user, Plaid webhooks per sending IP (before anything is
+# verified), and cron runs that carried the right secret ("key": one count for the whole app).
+ACCOUNT_RATE_LIMITS = {
+    "login_failed": "10/m/ip",
+    "delete_account": "5/15m/user",
+    "import_upload": "60/m/user,300/h/user",
+    "data_export": "10/h/user",
+    "plaid_webhook": "120/m/ip",
+    "cron_run": "6/h/key",
+}
 
 # --- 2FA: TOTP + recovery codes, secrets encrypted by the adapter ---
 MFA_ADAPTER = "apps.users.adapters.EncryptedMFAAdapter"

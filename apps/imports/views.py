@@ -9,12 +9,15 @@ from django.views.generic import DeleteView, DetailView, FormView, ListView
 from django.views.generic.detail import SingleObjectMixin
 
 from apps.ai import suggestions
+from apps.core import ratelimit
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 
 from . import parsers, services
 from .forms import MappingForm, ReviewForm, UploadForm
 from .models import BatchStatus, ColumnMapping, ImportBatch, ImportGroup, ImportRow
+
+TOO_MANY_UPLOADS = "That's a lot of files at once. Wait a minute, then upload the rest."
 
 
 class ImportList(ListView):
@@ -30,6 +33,15 @@ class ImportUpload(FormView):
 
     form_class = UploadForm
     template_name = "imports/import_upload.html"
+
+    def post(self, request, *args, **kwargs):
+        # Every posted file counts, before it's read (ACCOUNT_RATE_LIMITS["import_upload"]).
+        if not ratelimit.allow(request, "import_upload"):
+            return self.too_many()
+        return super().post(request, *args, **kwargs)
+
+    def too_many(self):
+        return ratelimit.too_many(self.request)
 
     def get_group(self):
         pk = self.request.GET.get("group")
@@ -102,6 +114,9 @@ class ImportUploadFile(ImportUpload):
     back with the file."""
 
     http_method_names = ["post"]
+
+    def too_many(self):
+        return JsonResponse({"errors": [TOO_MANY_UPLOADS]}, status=429)
 
     def mapping_form(self, preview, data=None):
         # Each file's form gets its own element IDs, since several can be on the page at once.

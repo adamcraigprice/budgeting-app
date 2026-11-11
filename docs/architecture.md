@@ -110,6 +110,8 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
                    rotate_encryption_keys, money (Currency, money_field, currency_field),
                    validators (no_account_numbers), the `money` and `signed_money` template filters, TimeBudget
                    (timebudget), the cron job registry (cron) and the /cron/daily/ view,
+                   rate limits (ratelimit), the no-store header (middleware), production's
+                   log formatter and filter (logs), the 500 handler,
                    navigation (the sidebar's groups, items behind a user flag such as
                    term_mode, theme cookie), the `layout` context
                    processor and the /theme/ view, fx (Bank of Canada USD/CAD rates from
@@ -930,6 +932,45 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   No inline scripts or `style=` attributes
   (a test enforces it); styles come from `static/css/app.css`. Scripts may still set
   `element.style` (CSSOM, which the CSP allows): Chart.js does, and charts.js reads tokens that way.
+- **Response headers:** besides the CSP, every response carries `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and
+  `Cross-Origin-Opener-Policy: same-origin` (Django's SecurityMiddleware), plus HSTS in
+  production. `core.middleware.NoStoreMiddleware` (right after WhiteNoise, so static files keep
+  their own long-lived caching) adds `Cache-Control: no-store, private, ...` to every page and
+  JSON answer that doesn't set its own, so the Back button after signing out shows nothing.
+  Error pages carry all of them too. Tests: `apps/core/tests/test_hardening.py`.
+- **Rate limits:** all on allauth's limiter and the cache (the shared DatabaseCache in
+  production), with every rate in `ACCOUNT_RATE_LIMITS` (`base.py`). allauth applies its own
+  (signup, password reset, `login_failed` per IP) and answers with `templates/429.html`; axes
+  does the login lockout. Ours go through `core.ratelimit.allow(request, action, user=, key=)`,
+  which also counts GETs (allauth's public `consume` doesn't; this calls the function behind it):
+  `import_upload` 60 a minute and 300 an hour per user (each posted file, before it's read; the
+  multi-file endpoint answers JSON `errors` with 429, the plain form the 429 page),
+  `data_export` 10 an hour per user (a message on Your data; a refused export isn't audited),
+  `plaid_webhook` 120 a minute per sending IP (a bare 429 before the body is read) and
+  `cron_run` 6 an hour for the whole app, counted only after the secret checks out (a bare 429;
+  requests without the secret stay a bare 401 that touches no cache or database).
+  `delete_account` is in `users/forms.py`. A view adds a limit by naming a rate in the setting
+  and calling `ratelimit.allow`; `ratelimit.too_many(request)` is the 429 page.
+- **Error pages:** `templates/404.html`, `403.html`, `400.html`, `403_csrf.html` (Django's own
+  handlers and its CSRF failure view) and `429.html` extend `base.html`: the sidebar when signed
+  in, the centred card when not, and never the reason. `500.html` stands alone (no `base.html`,
+  context processors, session or database, since one of them may be what failed) and is
+  rendered by `core.views.server_error` (`handler500` in `config/urls.py`) with only the theme
+  cookie. Locally they show only with `DJANGO_DEBUG` off. `tests/testapp/urls.py` has its own
+  plain `handler404`, since its urlconf lacks the routes `base.html` links to.
+- **Logs:** production logs to stderr, which Vercel keeps (`LOGGING` in `production.py`;
+  Django's DEBUG-only console handler and `mail_admins` are dropped). `core.logs.SafeFormatter`
+  prints an exception's class and frames (file, line, function, our source line) for the whole
+  chain of causes and never its message, which can quote row values or a provider's response;
+  `core.logs.RoutePath` rewrites request log lines to status, method and URL pattern
+  (`500 GET invite/<str:code>/`), never the path, which can hold an invite code or a reset key.
+  Root level is INFO; `axes` stays at WARNING (a failed sign-in logs the email, address,
+  browser and path; a successful one logs nothing). Our own log calls carry IDs, counts and job
+  names only: `ai.gateway` (user ID, task, scanner kinds of a blocked call), `core.cron` (job
+  name, user ID), `core.fx` (dates), `users.deletion` (row and item counts). Vercel's own
+  request log still records every path, which the app can't change. Tests:
+  `apps/core/tests/test_hardening.py`, `tests/test_production_settings.py`.
 - **Frontend:** full pages extend `templates/base.html` (example: `templates/banking/account_detail.html`; see Layout and styling);
   interactive parts are HTMX partials (`request.htmx` from django-htmx) and Alpine handles small
   client state. Alpine is the CSP build, so attributes hold only simple expressions and any logic
@@ -975,7 +1016,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **Daily cron:** `core.views.cron_daily` at `/cron/daily/` is GET only (Vercel's cron sends GET)
   and `@login_not_required`. It checks `Authorization: Bearer <CRON_SECRET>` with
   `hmac.compare_digest` and answers a bare 401 otherwise, including every request while
-  CRON_SECRET is unset (`test.py` forces it empty). It then calls `core.cron.run_daily` with a
+  CRON_SECRET is unset (`test.py` forces it empty). A run past the `cron_run` limit (6 an hour,
+  see Rate limits) gets a bare 429. It then calls `core.cron.run_daily` with a
   `TimeBudget(CRON_TIME_BUDGET_SECONDS)` (240s) and answers JSON counts only (jobs, users done,
   users left, failures). An app adds a job by decorating `job(user, budget)` with
   `@core.cron.register("name")` in its own `cron.py`, imported from its `AppConfig.ready()`
