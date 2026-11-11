@@ -1878,3 +1878,14 @@ is nothing to measure.
 Alternatives: logging the address only; `__Host-` names now (signs everyone out once). Revisit
 `__Host-` if another app ever shares the parent domain (the "shared login" idea).
 
+## 2026-11-11: Permissions-Policy header, not on the Plaid Link pages
+Decision: Every answer carries a `Permissions-Policy` header that turns off 15 browser features
+the app never uses (camera, microphone, geolocation, payment, USB, sensors and so on), set by
+`core.middleware.PermissionsPolicyMiddleware`. The Plaid Link and Reconnect pages get no policy.
+Why: Your yes. It costs users nothing (no prompts) and limits what an injected script could
+do. A policy on a page also binds the iframes inside it, and banks' sign-ins inside Plaid Link
+may use features of their own, so those two pages stay as they were. `bluetooth` was dropped
+because Chromium doesn't recognize it and warns on every page.
+Alternatives: no header; the header everywhere (could break a bank's sign-in inside Link, and
+Plaid's CDN can't be reached from a cloud session to test it); an allowlist for Plaid's origin.
+

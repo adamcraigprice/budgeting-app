@@ -105,3 +105,10 @@ Goal: not planned yet. Promote an item with /add-feature when it's wanted.
 - [ ] TFSA contribution room check for accounts without Plaid investment activity: test that CIBC deposits count through `registered_flow`, fix the rule if not, note on the account page
 - [ ] Manual holdings: add or edit holdings on an investment account (free-text name and ticker, quantity, price, value, currency, as-of date), replace the day's snapshot, balance vs holdings difference, net worth allocation uses it
 - [ ] CIBC holdings import (needs your fake-data header rows of a CIBC holdings or activity export): holdings parser through the import review, or holdings derived from activity (shared with the Wealthsimple item above; revisits the buys-and-sells decision)
+
+## Your to-dos
+Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
+- [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes
+- [ ] Yours: walk the Plaid setup guide at /plaid/guide/ against your real Plaid dashboard (sign-up form, Production access and the Trial plan, rotating a secret) and send what differs
+- [ ] Yours: take the guide's 4 screenshots (Plaid sign-up form, the Keys page, the Production access request, Bank connections with Production keys and one bank linked), with client ID and secrets cropped out
+

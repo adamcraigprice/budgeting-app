@@ -938,6 +938,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   production. `core.middleware.NoStoreMiddleware` (right after WhiteNoise, so static files keep
   their own long-lived caching) adds `Cache-Control: no-store, private, ...` to every page and
   JSON answer that doesn't set its own, so the Back button after signing out shows nothing.
+  `core.middleware.PermissionsPolicyMiddleware` adds `Permissions-Policy` switching off the
+  browser features the app never uses (camera, microphone, geolocation, payment, USB and the
+  rest of `PERMISSIONS_POLICY`) on every answer except the Plaid Link and Reconnect pages
+  (`PERMISSIONS_POLICY_EXEMPT`), where Plaid's own iframe runs. Only feature names Chromium
+  recognizes: an unknown one logs a console warning on every page.
   Error pages carry all of them too. Tests: `apps/core/tests/test_hardening.py`.
 - **Rate limits:** all on allauth's limiter and the cache (the shared DatabaseCache in
   production), with every rate in `ACCOUNT_RATE_LIMITS` (`base.py`). allauth applies its own
