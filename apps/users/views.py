@@ -119,6 +119,7 @@ class FhsaSettings(FormView):
 
 
 ACCOUNT_DELETED = "Your account and all of your data were deleted."
+CODE_SPENT = "Your code was used up: use a fresh one when you try again."
 
 
 class DataPage(TemplateView):
@@ -168,6 +169,9 @@ class AccountDelete(FormView):
             deletion.delete_account(Actor.for_user(self.request.user))
         except ValidationError as error:
             form.add_error(None, error)
+            if form.needs_code:
+                # Plaid went away between the check and the revoke: the code is spent.
+                form.add_error(None, CODE_SPENT)
             return self.form_invalid(form)
         logout(self.request)
         messages.success(self.request, ACCOUNT_DELETED)

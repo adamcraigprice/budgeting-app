@@ -232,9 +232,17 @@ def test_production_log_handlers_and_levels():
         "import django; django.setup(); import logging; "
         "print([type(h).__name__ for h in logging.getLogger('django').handlers], "
         "[type(h).__name__ for h in logging.getLogger().handlers], logging.getLogger().level, "
-        "logging.getLogger('axes').level)"
+        "logging.getLogger('axes').level, "
+        "[logging.getLogger(n).isEnabledFor(logging.INFO) for n in "
+        "('httpx2', 'httpcore2', 'httpx', 'openai', 'anthropic', 'plaid', 'urllib3')], "
+        "[logging.getLogger(n).isEnabledFor(logging.INFO) for n in "
+        "('apps.users.deletion', 'django.request')])"
     )
     result = run("-c", code)
     assert result.returncode == 0, result.stderr
-    # Root at INFO; axes at WARNING, so a successful sign-in's email and address aren't logged.
-    assert result.stdout.strip() == "[] ['StreamHandler'] 20 30"
+    # Root at WARNING, so a library's INFO lines (the AI SDKs' HTTP client logs every URL, and
+    # a Cloudflare URL holds the account ID) never reach the logs; our code and Django stay at
+    # INFO; axes at WARNING, so a successful sign-in's email and address aren't logged.
+    assert result.stdout.strip() == (
+        "[] ['StreamHandler'] 30 30 [False, False, False, False, False, False, False] [True, True]"
+    )

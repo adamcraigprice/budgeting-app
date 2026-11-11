@@ -5,6 +5,8 @@ from allauth.mfa.adapter import get_adapter as get_mfa_adapter
 from allauth.mfa.base.forms import ReauthenticateForm as MFACodeForm
 from django import forms
 
+from . import deletion
+
 # The limit itself is ACCOUNT_RATE_LIMITS["delete_account"] in settings.
 RATE_LIMIT_ACTION = "delete_account"
 TOO_MANY = "Too many tries. Wait 15 minutes, then try again."
@@ -47,6 +49,9 @@ class DeleteAccountForm(forms.Form):
             self.add_error("password", WRONG_PASSWORD)
             return cleaned
         if self.needs_code:
+            # Before the code: a 2FA code (a recovery code above all) is only spent once the
+            # delete can go ahead.
+            deletion.check_plaid_reachable(self.user)
             code_form = MFACodeForm(data={"code": cleaned["code"].strip()}, user=self.user)
             if not code_form.is_valid():
                 self.add_error("code", WRONG_CODE)

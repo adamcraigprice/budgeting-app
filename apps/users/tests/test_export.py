@@ -224,3 +224,34 @@ def test_your_data_page(client, alice):
     page = client.get(reverse("your_data")).content.decode()
     assert "Download my data" in page and reverse("account_delete") in page
     assert reverse("your_data") in client.get(reverse("settings")).content.decode()
+
+
+def test_a_failure_partway_is_logged_safely_and_leaves_a_broken_zip(alice, monkeypatch, caplog):
+    seed(alice)
+    real = export.model_rows
+
+    def rows(model, user):
+        if model._meta.label_lower == "transactions.transaction":
+            raise RuntimeError("secret detail from the database")
+        return real(model, user)
+
+    monkeypatch.setattr(export, "model_rows", rows)
+    with caplog.at_level("ERROR", logger="apps.users.export"):
+        chunks = list(export.stream(alice))
+
+    assert chunks  # the first files went out before the failure
+    with pytest.raises(zipfile.BadZipFile):
+        zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
+    [record] = caplog.records
+    assert record.getMessage() == "Data export failed partway; the download was cut short."
+    assert record.exc_info[0] is RuntimeError
+
+
+def test_a_client_hanging_up_is_not_logged(alice, caplog, monkeypatch):
+    monkeypatch.setattr(export, "CSV_BATCH", 1)
+    seed(alice)
+    chunks = export.stream(alice)
+    next(chunks)
+    with caplog.at_level("ERROR", logger="apps.users.export"):
+        chunks.close()
+    assert caplog.records == []

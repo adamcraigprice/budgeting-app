@@ -11,6 +11,7 @@ Vercel's response cap.
 import csv
 import io
 import json
+import logging
 import zipfile
 from datetime import date, datetime
 from itertools import batched
@@ -27,6 +28,8 @@ from apps.core.fields import BlindIndexField
 from apps.core.models import OwnedModel
 
 from .models import Invite
+
+logger = logging.getLogger(__name__)
 
 # Credentials never leave the server, not even to their owner: an export file sits in a
 # downloads folder, and each of these can be read from the provider's own dashboard.
@@ -211,7 +214,19 @@ def _csv_bytes(rows):
 
 
 def stream(user, *, now=None):
-    """The zip, as an iterator of byte chunks for a StreamingHttpResponse."""
+    """The zip, as an iterator of byte chunks for a StreamingHttpResponse.
+
+    The status line went out with the first chunk, so a failure partway can't become an error
+    page. It's logged here, through our safe log format (the WSGI server would print the
+    exception's text), and the zip stops without its index: the download is plainly broken,
+    never a valid file that is quietly missing data. A client that hangs up isn't an error."""
+    try:
+        yield from _zip_chunks(user, now)
+    except Exception:
+        logger.exception("Data export failed partway; the download was cut short.")
+
+
+def _zip_chunks(user, now):
     when = now or timezone.now()
     pipe = _Pipe()
     with zipfile.ZipFile(pipe, "w", zipfile.ZIP_DEFLATED) as archive:

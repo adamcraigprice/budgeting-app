@@ -1295,3 +1295,16 @@ guide steps and screenshots are now tasks under "Your to-dos" in the roadmap.
 Files: apps/core/middleware.py, apps/core/tests/test_hardening.py, config/settings/base.py, docs/
 Next: /ship.
 
+## 2026-11-11: /ship review fixes
+Changed: The release review found nothing critical or high; you chose to fix the medium and
+three lows. Production logs at WARNING by default with only our code and Django at INFO, so the
+AI SDKs' request URLs (a Cloudflare one holds the account ID) never reach Vercel's logs. The
+delete page checks Plaid is reachable before spending a 2FA code, and says to use a fresh code
+if Plaid drops mid-delete. Account delete also removes the admin's history about the user. A
+failed export is logged safely and left as a broken zip. Nits not fixed (your call): a
+docstring pointing at a missing test file, `rollover_entrys.csv`, the invite code staying in
+the address bar.
+Files: config/settings/production.py, apps/users/ (deletion.py, forms.py, views.py, export.py,
+tests/test_deletion.py, tests/test_export.py), tests/test_production_settings.py, docs/
+Next: /ship continues: full test suite and production build, tag, then deploy after you say so.
+

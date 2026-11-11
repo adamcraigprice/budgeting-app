@@ -856,15 +856,20 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   cells starting with `= + - @` get a leading `'` (spreadsheet formulas); numbers don't.
   `export.stream(user)` yields the zip in pieces through an unseekable pipe (never on disk,
   never whole in memory), reading rows a page at a time by (created_at, pk), with no
-  server-side cursor. `DataExport` (POST `/settings/data/export/`) records an "export"
-  AuditEvent on the user and returns a `StreamingHttpResponse`. `users/deletion.py`
+  server-side cursor. A failure partway is logged through `SafeFormatter` and the zip stops
+  without its index, so the download is plainly broken rather than quietly short. `DataExport`
+  (POST `/settings/data/export/`) records an "export" AuditEvent on the user and returns a
+  `StreamingHttpResponse`. `users/deletion.py`
   `delete_account(actor)`: revokes every Plaid item first (`plaid_sync.services.revoke_items`:
   Plaid unreachable stops it with nothing else changed, and a retry resumes), then in one
   transaction deletes the keys, the user (every owned row cascades), axes records carrying the
-  email and the user's sessions, and writes one `AccountDeletion`. `AccountDelete`
+  email, the admin's `LogEntry` rows about the user (they belong to the staff member, so they
+  don't cascade) and the user's sessions, and writes one `AccountDeletion`. `AccountDelete`
   (`/settings/data/delete/`) asks `DeleteAccountForm` for the password, plus an authenticator
   or recovery code when 2FA is on (checked only after the password, through allauth's MFA
-  form), limited to 5 tries per 15 minutes per user (`ACCOUNT_RATE_LIMITS["delete_account"]`);
+  form; between the two, `deletion.check_plaid_reachable` asks Plaid's read-only institution
+  list with each set of keys that has items, so a code is never spent on a delete Plaid would
+  stop; if Plaid drops between that check and the revoke, the page says to use a fresh code), limited to 5 tries per 15 minutes per user (`ACCOUNT_RATE_LIMITS["delete_account"]`);
   then signs out and redirects to the login page. Tests: `users/tests/test_export.py`,
   `test_deletion.py`.
 - **Friend onboarding:** the privacy note is one partial
@@ -970,7 +975,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   chain of causes and never its message, which can quote row values or a provider's response;
   `core.logs.RoutePath` rewrites request log lines to status, method and URL pattern
   (`500 GET invite/<str:code>/`), never the path, which can hold an invite code or a reset key.
-  Root level is INFO; `axes` stays at WARNING (a failed sign-in logs the email, address,
+  Root level is WARNING, with `apps` and `django` at INFO: libraries log at INFO what we don't
+  want kept (the AI SDKs' HTTP client logs every request URL, and a Cloudflare URL holds the
+  account ID). `axes` stays at WARNING (a failed sign-in logs the email, address,
   browser and path; a successful one logs nothing). Our own log calls carry IDs, counts and job
   names only: `ai.gateway` (user ID, task, scanner kinds of a blocked call), `core.cron` (job
   name, user ID), `core.fx` (dates), `users.deletion` (row and item counts). Vercel's own
