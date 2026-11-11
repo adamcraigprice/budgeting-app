@@ -15,3 +15,46 @@ class NoStoreMiddleware:
         if not response.has_header("Cache-Control"):
             add_never_cache_headers(response)
         return response
+
+
+# Browser features this app never uses, switched off for every page and anything a page
+# embeds. A script that got onto a page couldn't turn on the camera or ask where you are.
+PERMISSIONS_POLICY = ", ".join(
+    f"{feature}=()"
+    for feature in (
+        "accelerometer",
+        "autoplay",
+        "camera",
+        "display-capture",
+        "geolocation",
+        "gyroscope",
+        "hid",
+        "magnetometer",
+        "microphone",
+        "midi",
+        "payment",
+        "screen-wake-lock",
+        "serial",
+        "usb",
+        "xr-spatial-tracking",
+    )
+)
+# Plaid Link runs in Plaid's own iframe on these pages, and some banks' sign-ins inside it
+# use features of their own (a camera for ID checks, passkeys), so they get no policy.
+PERMISSIONS_POLICY_EXEMPT = frozenset({"plaid_link", "plaid_reconnect"})
+
+
+class PermissionsPolicyMiddleware:
+    """`Permissions-Policy` on every answer except the Plaid Link pages. Nothing the user
+    sees: the browser just refuses those features."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        match = getattr(request, "resolver_match", None)
+        if match is not None and match.url_name in PERMISSIONS_POLICY_EXEMPT:
+            return response
+        response.headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
+        return response

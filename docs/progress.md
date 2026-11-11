@@ -1285,3 +1285,13 @@ Next: the first real /ship is yours to start. Open: Permissions-Policy header (y
 the explanation). Still yours: the privacy note's wording, the Plaid guide's steps and 4
 screenshots.
 
+## 2026-11-11: Permissions-Policy header
+Changed: Your yes. `core.middleware.PermissionsPolicyMiddleware` sends `Permissions-Policy` on
+every answer, turning off 15 browser features the app never uses; the Plaid Link and Reconnect
+pages get none, so Link is exactly as before. Browser check clean on 7 pages (Chromium warned
+about `bluetooth`, so it was dropped). Not done: a real Sandbox Link run, because Plaid's CDN
+is blocked from cloud sessions; link a Sandbox bank once after the deploy. Your privacy note,
+guide steps and screenshots are now tasks under "Your to-dos" in the roadmap.
+Files: apps/core/middleware.py, apps/core/tests/test_hardening.py, config/settings/base.py, docs/
+Next: /ship.
+

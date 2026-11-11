@@ -158,6 +158,7 @@ def test_exports_are_limited_per_user_and_a_refused_one_is_not_audited(client, a
 def assert_hardened(response):
     assert "script-src 'self'" in response["Content-Security-Policy"]
     assert "no-store" in response["Cache-Control"]
+    assert "camera=()" in response["Permissions-Policy"]
 
 
 def test_404_signed_out_and_signed_in(client, alice):
@@ -232,6 +233,26 @@ def test_pages_are_never_stored_and_a_view_can_still_set_its_own(client, alice):
     assert "no-store" in client.get(reverse("chart_category_breakdown"))["Cache-Control"]
     export = client.post(reverse("data_export"))
     assert export["Cache-Control"] == "no-store"
+
+
+def test_permissions_policy_everywhere_but_the_plaid_link_pages(client, alice):
+    from apps.core.middleware import PERMISSIONS_POLICY
+    from apps.plaid_sync.tests.conftest import make_credentials, make_item
+
+    assert client.get(reverse("account_login"))["Permissions-Policy"] == PERMISSIONS_POLICY
+    assert client.get(reverse("privacy"))["Permissions-Policy"] == PERMISSIONS_POLICY
+    for feature in ("camera", "microphone", "geolocation", "payment", "usb"):
+        assert f"{feature}=()" in PERMISSIONS_POLICY
+    client.force_login(alice)
+    credentials = make_credentials(alice)
+    item = make_item(credentials)
+    for name in ("home", "plaid_connections", "chart_category_breakdown", "settings"):
+        assert client.get(reverse(name))["Permissions-Policy"] == PERMISSIONS_POLICY, name
+    # Plaid's own iframe runs on these two, so they carry no policy.
+    link = client.get(reverse("plaid_link", args=[credentials.pk]))
+    reconnect = client.get(reverse("plaid_reconnect", args=[item.pk]))
+    assert link.status_code == 200 and reconnect.status_code == 200
+    assert "Permissions-Policy" not in link and "Permissions-Policy" not in reconnect
 
 
 def test_static_files_are_answered_before_the_no_store_middleware(settings):
