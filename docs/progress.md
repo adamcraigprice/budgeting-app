@@ -1167,3 +1167,16 @@ Files: apps/plaid_sync/models.py, investments.py, migrations/0006_holdings_statu
 apps/banking/views.py, templates/banking/account_detail.html, tests, docs/
 Next: TFSA contribution room check for accounts without Plaid investment activity (Milestone 7).
 Existing items stay unknown until their next sync.
+
+## 2026-11-11: Token use: hook trimmed, docs read by index
+Changed: The SessionStart hook now prints the last 25 lines of progress and only open roadmap
+tasks (about 4 KB, was about 18 KB). Added `scripts/docs_index.sh` (line-numbered index of
+architecture.md and decisions.md, optional keyword) and changed CLAUDE.md's Memory rule to read
+those two docs by section. The build skill still says to read architecture.md; CLAUDE.md wins and
+the framework skill is untouched. Compared your framework repo with .claude/ (same apart from
+~/.claude paths) and tried Graphify on a scratch copy (no changes to the project); the findings
+are in decisions.md. Also fixed five budget summary tests that broke when the date passed 31
+October (budgets defaulted to starting today); they now set `start_date`. No roadmap task.
+Files: .claude/settings.json, CLAUDE.md, scripts/docs_index.sh, tests/test_docs_index.py,
+apps/budgets/tests/test_summary.py, docs/
+Next: Milestone 7 task 2, the TFSA contribution room check.

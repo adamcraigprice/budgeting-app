@@ -2,9 +2,12 @@
 
 ## Memory
 This project keeps its memory in docs/. Before planning or coding, read
-docs/progress.md, docs/roadmap.md and docs/architecture.md. Read
-docs/decisions.md before changing anything architectural. Never contradict
-a logged decision without flagging it to me first.
+docs/progress.md and docs/roadmap.md (the session start already shows the latest progress and the
+open roadmap tasks). docs/architecture.md and docs/decisions.md are too big to read whole: run
+`bash scripts/docs_index.sh [architecture|decisions] [keyword]` for a line-numbered index, then Read
+only the sections the task touches (offset and limit). Always check docs/decisions.md for the area
+you are changing before anything architectural. Never contradict a logged decision without
+flagging it to me first.
 
 Keep each doc in the section structure it already has. Update sections in
 place rather than appending notes at the bottom.
