@@ -71,3 +71,11 @@ Always call the venv binaries directly; the shell may not have .venv activated.
 ## Framework settings
 - Skill suggestions: default
 - Auto-continue: default
+
+## Code graph (Graphify)
+The SessionStart hook rebuilds `graphify-out/` (gitignored, AST only, no LLM, about 13 s cold and under 1 s cached; `graphify` is pinned in requirements-dev.txt). Hooks nudge before a search or read; they do nothing when `.venv/bin/graphify` or the graph is missing.
+- For "where is X, what calls it, how does A reach B" questions, run `.venv/bin/graphify explain "path/file.py::name()"` or `.venv/bin/graphify path "<A>" "<B>"` before grepping. Plain `graphify query "<question>"` is noisy on this repo (it truncates): prefer explain and path with exact symbol names; a name that matches several files asks you to retry with `path::symbol()`.
+- Read raw files only for the lines the graph or grep already located (Read with offset and limit).
+- Never read graphify-out/GRAPH_REPORT.md (51 KB) except for a broad architecture review.
+- After editing code files, run `.venv/bin/graphify update .` (AST only, cached).
+- Put these rules in the prompt of any subagent that explores code.

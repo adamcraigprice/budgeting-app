@@ -1180,3 +1180,14 @@ October (budgets defaulted to starting today); they now set `start_date`. No roa
 Files: .claude/settings.json, CLAUDE.md, scripts/docs_index.sh, tests/test_docs_index.py,
 apps/budgets/tests/test_summary.py, docs/
 Next: Milestone 7 task 2, the TFSA contribution room check.
+
+## 2026-11-11: Graphify wired in as dev tooling
+Changed: Pinned `graphifyy` in requirements-dev.txt; the SessionStart hook rebuilds the gitignored
+`graphify-out/` (13 s cold, under 1 s cached, no LLM) and PreToolUse hooks nudge before searches
+and reads, all through `$CLAUDE_PROJECT_DIR/.venv/bin/graphify` and silent if it is missing. Added
+a "Code graph" section to CLAUDE.md and `.graphifyignore`. Nothing to run by hand: a fresh cloud
+session installs, builds and nudges on its own. Measured the benefit: modest, so the decision says
+to review it after a few sessions. Tests check the hooks stay portable and failure-proof.
+Files: .claude/settings.json, CLAUDE.md, requirements-dev.txt, .gitignore, .graphifyignore,
+tests/test_claude_hooks.py, docs/
+Next: Milestone 7 task 2, the TFSA contribution room check.

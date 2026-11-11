@@ -11,6 +11,43 @@
             "type": "command",
             "command": "if [ -f scripts/setup_venv.sh ]; then bash scripts/setup_venv.sh; fi",
             "timeout": 300
+          },
+          {
+            "type": "command",
+            "command": "[ -x \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" ] && (cd \"$CLAUDE_PROJECT_DIR\" && timeout 120 \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" update . >/dev/null 2>&1); true",
+            "timeout": 150
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" ] && \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" hook-guard compact || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" ] && \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" hook-guard search || true",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" ] && \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" hook-guard read || true",
+            "timeout": 10
           }
         ]
       }
