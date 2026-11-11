@@ -63,7 +63,9 @@ and weekly check-ins (`insights/cards.py`, InsightCard dismissals, `insights/che
 the dashboard's top cards and check-in notice, `prompt_data.checkin`), monthly summaries
 (`insights/summaries.py`, CheckIn kind monthly, `UserSettings.last_summary_date`, the
 `monthly_summary` cron job with a 12-month backfill, `prompt_data.monthly_summary`), the Vercel
-deploy config (vercel.json, `scripts/vercel_build.py`, production DatabaseCache; see Deploy).
+deploy config (vercel.json, `scripts/vercel_build.py`, production DatabaseCache; see Deploy), data
+export and delete (`users/export.py`, `users/deletion.py`, AccountDeletion, the Your data page at
+/settings/data/).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -116,7 +118,9 @@ apps/users/        custom User, Invite + services, allauth adapters (invite-only
                    MFA, axes username/IP), create_invite command, admin, UserSettings
                    (settings_for, term_mode_on, set_term_mode) and the Settings page at
                    /settings/ (term mode on/off; FHSA details at /settings/fhsa/:
-                   set_fhsa_settings). Planned: data export and delete
+                   set_fhsa_settings), export (the streamed zip of CSVs), deletion
+                   (delete_account), forms (DeleteAccountForm: password, plus a 2FA code),
+                   AccountDeletion, the Your data pages at /settings/data/
 apps/banking/      built: Account, BalanceSnapshot, Security, HoldingSnapshot,
                    InvestmentTransaction, services (accounts, balances, save_security,
                    replace_holdings, save_investment_transaction), account pages at /banking/
@@ -293,6 +297,8 @@ out. Every amount carries a currency code (CAD or USD).
   and week start (Monday) are code constants (`insights/checkins.py`); last_summary_date (not
   editable: the last day of the latest month the cron summarized, written or skipped); the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
   SHA-256 `code_hash` unique, created_by, created_at, expires_at, used_by one-to-one, used_at).
+  `AccountDeletion` (built: not user-owned; UUID, deleted_at, rows_deleted, plaid_items: the
+  only trace an account delete leaves, with nothing that identifies the person; not in the admin).
   allauth adds `EmailAddress` and `Authenticator` (MFA data encrypted by our adapter), axes adds
   `AccessAttempt`/`AccessLog`.
 - **banking**: `Account` (built: source manual|plaid, name (enc), last4 (enc, exactly 4 digits),
@@ -836,6 +842,27 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   service and never call
   `form.save()` (example: `NoteUpdate` in `tests/testapp/views.py`). Views, the AI apply step and
   the cron never save models directly.
+- **Data export and delete** (`/settings/data/`, linked from Settings): `users/export.py` builds
+  the export generically, so a new model is covered the day it exists: every `OwnedModel` gets
+  one CSV (`<app>/<verbose name plural>.csv`) of its stored fields, encrypted fields decrypted,
+  with a `<fk>_name` column beside links to the user's named rows, plus `account/profile.csv`
+  (email, joined, 2FA on or off) and a README. Left out: `SECRET_FIELDS` (Plaid client ID,
+  secret and access tokens, AI keys and account IDs), blind indexes, the password hash and 2FA
+  secrets. A new field whose name ends like a credential fails a test until it's listed. Text
+  cells starting with `= + - @` get a leading `'` (spreadsheet formulas); numbers don't.
+  `export.stream(user)` yields the zip in pieces through an unseekable pipe (never on disk,
+  never whole in memory), reading rows a page at a time by (created_at, pk), with no
+  server-side cursor. `DataExport` (POST `/settings/data/export/`) records an "export"
+  AuditEvent on the user and returns a `StreamingHttpResponse`. `users/deletion.py`
+  `delete_account(actor)`: revokes every Plaid item first (`plaid_sync.services.revoke_items`:
+  Plaid unreachable stops it with nothing else changed, and a retry resumes), then in one
+  transaction deletes the keys, the user (every owned row cascades), axes records carrying the
+  email and the user's sessions, and writes one `AccountDeletion`. `AccountDelete`
+  (`/settings/data/delete/`) asks `DeleteAccountForm` for the password, plus an authenticator
+  or recovery code when 2FA is on (checked only after the password, through allauth's MFA
+  form), limited to 5 tries per 15 minutes per user (`ACCOUNT_RATE_LIMITS["delete_account"]`);
+  then signs out and redirects to the login page. Tests: `users/tests/test_export.py`,
+  `test_deletion.py`.
 - **Encryption:** `core.fields.EncryptedTextField` stores a Fernet token from `core.crypto`
   (MultiFernet keys from `FIELD_ENCRYPTION_KEY`, split on commas: the first encrypts, the rest only
   decrypt). Every lookup but `isnull` raises `FieldError`. For equality and dedupe, services store

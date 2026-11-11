@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}Settings · Budget{% endblock %}
+{% block title %}Settings · Budget
+  <section class="card" aria-labelledby="your-data">
+    <h2 id="your-data">Your data</h2>
+    <p>Download everything the app holds about you, or delete your account and all of it.</p>
+    <p class="form-actions"><a class="button" href="{% url 'your_data' %}">Export or delete your data</a></p>
+  </section>
+{% endblock %}
 
 {% block content %}
   <header class="page-header">
@@ -29,5 +35,11 @@
     <h2 id="fhsa">FHSA</h2>
     <p>{% if settings.fhsa_opened_year %}Your first FHSA opened in {{ settings.fhsa_opened_year }}.{% else %}Tell the app the year your first FHSA opened to estimate your FHSA room.{% endif %}</p>
     <p class="form-actions"><a class="button" href="{% url 'fhsa_settings' %}">FHSA details</a> <a href="{% url 'contribution_room' %}">Contribution room</a></p>
+  </section>
+
+  <section class="card" aria-labelledby="your-data">
+    <h2 id="your-data">Your data</h2>
+    <p>Download everything the app holds about you, or delete your account and all of it.</p>
+    <p class="form-actions"><a class="button" href="{% url 'your_data' %}">Export or delete your data</a></p>
   </section>
 {% endblock %}

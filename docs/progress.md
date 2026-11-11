@@ -1191,3 +1191,20 @@ to review it after a few sessions. Tests check the hooks stay portable and failu
 Files: .claude/settings.json, CLAUDE.md, requirements-dev.txt, .gitignore, .graphifyignore,
 tests/test_claude_hooks.py, docs/
 Next: Milestone 7 task 2, the TFSA contribution room check.
+
+## 2026-11-11: Data export and delete
+Changed: Built to your answers (account and all data, an anonymous record, CSV per kind). New Your
+data page
+(/settings/data/, linked from Settings). Export: a streamed zip, one CSV per owned model
+(44 files), decrypted, with a README and profile; never keys, tokens, password or 2FA secrets
+(a guard test fails on a new credential-named field); formula-safe cells; audited. Delete:
+password, plus an authenticator or recovery code when 2FA is on (5 tries per 15 minutes); Plaid
+items revoked first, and Plaid unreachable deletes nothing; then keys, the user and every owned
+row, lockout records and sessions; one `AccountDeletion` row stays (time and counts only).
+Migration users 0007. 2,659 tests pass, ruff clean, preflight OK. Browser check clean (settings, Your
+data, delete page, a real download, wrong password, delete; desktop light and mobile dark).
+Files: apps/users/ (export.py, deletion.py, forms.py, views.py, models.py, migrations/0007,
+tests/test_export.py, tests/test_deletion.py), config/ (urls.py, settings/base.py),
+templates/users/ (data.html, account_confirm_delete.html, settings.html),
+tests/test_cross_user_access.py, docs/
+Next: Milestone 6 task 3: audit log viewer.

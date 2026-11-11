@@ -1,14 +1,19 @@
 from django.contrib import messages
+from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_not_required
+from django.core.exceptions import ValidationError
+from django.http import StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
 from apps.core.audit import Actor
+from apps.plaid_sync.models import PlaidItem
 from apps.planning.forms import FhsaSettingsForm
 
-from . import services
+from . import deletion, export, services
 from .adapters import INVITE_SESSION_KEY
+from .forms import DeleteAccountForm
 
 
 @login_not_required
@@ -69,3 +74,52 @@ class FhsaSettings(FormView):
         )
         messages.success(self.request, "Saved your FHSA details.")
         return redirect("contribution_room")
+
+
+ACCOUNT_DELETED = "Your account and all of your data were deleted."
+
+
+class DataPage(TemplateView):
+    """Your data: download everything, or delete everything."""
+
+    template_name = "users/data.html"
+
+
+class DataExport(View):
+    """POST streams request.user's data as a zip of CSV files (users/export.py), built from
+    their own rows only and never written to disk. Audited."""
+
+    def post(self, request):
+        export.record_export(Actor.for_user(request.user))
+        response = StreamingHttpResponse(
+            export.stream(request.user), content_type="application/zip"
+        )
+        response["Content-Disposition"] = f'attachment; filename="{export.zip_name()}"'
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class AccountDelete(FormView):
+    """Deletes request.user's account and data after their password (and 2FA code when 2FA is
+    on). When Plaid can't be reached nothing is deleted and the page says to try again."""
+
+    template_name = "users/account_confirm_delete.html"
+    form_class = DeleteAccountForm
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "request": self.request}
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["plaid_items"] = PlaidItem.objects.for_user(self.request.user).count()
+        return context
+
+    def form_valid(self, form):
+        try:
+            deletion.delete_account(Actor.for_user(self.request.user))
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        logout(self.request)
+        messages.success(self.request, ACCOUNT_DELETED)
+        return redirect("account_login")
