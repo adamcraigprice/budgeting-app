@@ -86,6 +86,9 @@ class UserSettings(OwnedModel):
     # Monthly summaries (insights/summaries.py): the last day of the latest month the daily
     # cron has handled, written or skipped for having no transactions.
     last_summary_date = models.DateField(null=True, blank=True, editable=False)
+    # The dashboard's getting-started checklist (users/onboarding.py): hidden once the user
+    # dismisses it; Settings can bring it back.
+    checklist_dismissed = models.BooleanField(default=False)
 
     class Meta:
         verbose_name = "settings"

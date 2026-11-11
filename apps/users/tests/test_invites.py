@@ -34,8 +34,12 @@ def test_signup_is_closed_without_an_invite(client):
 def test_valid_invite_opens_signup_once(client):
     invite, code = services.create_invite()
 
+    # The link opens signup for this session and shows the privacy note first
+    # (test_onboarding.py checks the note).
     response = client.get(f"/invite/{code}/")
-    assert response.status_code == 302 and response.url == "/accounts/signup/"
+    assert response.status_code == 200
+    assert "users/invite_welcome.html" in [t.name for t in response.templates]
+    assert client.get("/accounts/signup/").templates[0].name == "account/signup.html"
 
     response = signup(client, email="New.Person@Example.com")
     assert response.status_code == 302
@@ -101,7 +105,7 @@ def test_create_invite_command_prints_a_working_link(client, settings):
     assert url.startswith("https://budget.example.com/invite/")
     invite = Invite.objects.get()
     assert timedelta(days=2, hours=23) < invite.expires_at - timezone.now() <= timedelta(days=3)
-    assert client.get(url.removeprefix("https://budget.example.com")).status_code == 302
+    assert client.get(url.removeprefix("https://budget.example.com")).status_code == 200
 
 
 def test_create_invite_command_rejects_non_positive_days():

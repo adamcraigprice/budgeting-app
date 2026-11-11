@@ -1223,3 +1223,26 @@ Files: apps/core/ (audit_log.py, forms.py, views.py, tests/test_audit_log.py), c
 templates/core/audit_log.html, templates/users/ (settings.html, data.html), static/css/app.css,
 tests/test_cross_user_access.py, docs/
 Next: Milestone 6 task 4: Plaid setup guide and friend onboarding.
+
+## 2026-11-11: Plaid setup guide and friend onboarding
+Changed: Invite links now open a page with the privacy note before signup (one server key, what's
+encrypted and what isn't, that the operator could technically read data and keys, what the AI
+sees, export and delete); the same note is public at /privacy/ and linked from signup, Settings
+and Your data. New getting-started checklist on the dashboard (accounts, transactions, income,
+budget; two-factor and AI optional), gone once the four core steps are done or hidden (Settings
+brings it back). New Plaid setup guide at /plaid/guide/ (Sandbox, Trial plan and its 10-bank
+limit, rotating keys) with 4 screenshot placeholders. Plan choices (auto-continue, logged in
+decisions.md): invites still come from the admin (no invite page for every user), no stored
+consent, checklist computed from data. Migration users 0008. 2,694 tests pass, ruff clean,
+preflight OK. Browser check clean (invite, signup, privacy, guide, dashboard, settings, hide and
+show; desktop light and mobile dark).
+Files: apps/users/ (onboarding.py, views.py, services.py, models.py, migrations/0008,
+tests/test_onboarding.py, tests/test_invites.py), apps/plaid_sync/ (views.py, urls.py,
+tests/test_guide.py), apps/insights/views.py, config/urls.py, templates/users/ (privacy.html,
+invite_welcome.html, partials/, settings.html, data.html), templates/plaid_sync/guide.html,
+templates/account/signup.html, templates/insights/dashboard.html, static/css/app.css,
+tests/test_cross_user_access.py, docs/
+Next: Milestone 6 task 5: hardening pass. Yours: the privacy note's wording and the guide's Plaid
+dashboard steps were written without you (the Plaid steps from memory, unverified); read both,
+and add the 4 screenshots.
+

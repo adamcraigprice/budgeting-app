@@ -296,7 +296,7 @@ out. Every amount carries a currency code (CAD or USD).
   the app's records) and last_checkin_date (not editable: the Sunday ending the latest week the
   cron checked in on, written or skipped) are built; the check-ins' time zone (America/Toronto)
   and week start (Monday) are code constants (`insights/checkins.py`); last_summary_date (not
-  editable: the last day of the latest month the cron summarized, written or skipped); the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
+  editable: the last day of the latest month the cron summarized, written or skipped); checklist_dismissed (default off: hides the dashboard's getting-started checklist); the AI toggle and model choices live in `ai.AISettings`). `Invite` (built: UUID,
   SHA-256 `code_hash` unique, created_by, created_at, expires_at, used_by one-to-one, used_at).
   `AccountDeletion` (built: not user-owned; UUID, deleted_at, rows_deleted, plaid_items: the
   only trace an account delete leaves, with nothing that identifies the person; not in the admin).
@@ -552,7 +552,8 @@ Planned patterns get an example file path once they're built.
 - **Auth:** `LoginRequiredMiddleware` makes every view private; a public view needs
   `@login_not_required` (allauth's own views have it; example: `apps/users/views.py`). Signup is
   open only when `request.session["invite_id"]` points at a usable invite
-  (`InviteOnlyAccountAdapter` in `apps/users/adapters.py`); `/invite/<code>/` sets it and
+  (`InviteOnlyAccountAdapter` in `apps/users/adapters.py`); `/invite/<code>/` sets it and shows
+  the privacy note with a "Create your account" link to signup (see Friend onboarding), and
   `services.redeem_invite` marks it used in the same transaction as the new user. Login is email +
   password, then TOTP or a recovery code when 2FA is on. Axes (`AxesStandaloneBackend` first in
   `AUTHENTICATION_BACKENDS`) locks an email + IP pair after 5 failures for 15 minutes; it takes the
@@ -864,6 +865,24 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   form), limited to 5 tries per 15 minutes per user (`ACCOUNT_RATE_LIMITS["delete_account"]`);
   then signs out and redirects to the login page. Tests: `users/tests/test_export.py`,
   `test_deletion.py`.
+- **Friend onboarding:** the privacy note is one partial
+  (`templates/users/partials/privacy_note.html`: the short version, what's encrypted and what
+  isn't, what the operator could technically read and use, Plaid, what the AI sees, export and
+  delete) fed by `users.views.privacy_context()`, which passes the AI lists from
+  `ai/data_rules.py` word for word. It shows on the invite page before signup
+  (`users/invite_welcome.html`), at the public `/privacy/` (`PrivacyNote`,
+  `@login_not_required`; signed out it links nowhere private), and is linked from the signup
+  page (`templates/account/signup.html` extends allauth's), Settings, Your data, the checklist
+  and the Plaid guide. A change to what's encrypted, the admin, the hosts or the delete record
+  must update the note. No consent is stored. The getting-started checklist
+  (`users/onboarding.py`, `checklist(user)`) is computed per view from the user's own rows:
+  accounts, transactions, income, budget, plus optional two-factor and AI. The dashboard shows
+  it (`users/partials/checklist.html`) until the four core steps are done or the user hides it
+  (`UserSettings.checklist_dismissed`, POST `/settings/checklist/`, `ChecklistToggle`, audited);
+  Settings can bring it back. The Plaid setup guide (`/plaid/guide/`, `plaid_sync.views.SetupGuide`,
+  static) covers Sandbox, the Trial plan and its limits, and rotating keys; `screenshot-placeholder`
+  paragraphs mark where screenshots go. Linked from Bank connections, the keys form, the
+  checklist and Settings. Tests: `users/tests/test_onboarding.py`, `plaid_sync/tests/test_guide.py`.
 - **Change log** (`/settings/changes/`, `core.views.AuditLog`, linked from Settings and Your
   data): a read-only, GET-only list of request.user's AuditEvents, newest first, 50 a page.
   `core/audit_log.py` words each event (`present`): actor as You, AI or Automatic; action as

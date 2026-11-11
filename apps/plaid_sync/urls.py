@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path("", views.Connections.as_view(), name="plaid_connections"),
+    path("guide/", views.SetupGuide.as_view(), name="plaid_guide"),
     path(
         "keys/new/<str:environment>/",
         views.CredentialsCreate.as_view(),

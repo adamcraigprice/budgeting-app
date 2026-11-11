@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}You're invited · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>You're invited</h1>
+      <p class="muted">This link lets you create one account. It works until {{ invite.expires_at|date:"N j, Y" }}. Please read the privacy note first: it says what the person who invited you could technically see.</p>
+    </div>
+  </header>
+
+  {% include "users/partials/privacy_note.html" %}
+
+  <section class="card" id="continue" aria-labelledby="continue-heading">
+    <h2 id="continue-heading">Happy with that?</h2>
+    <p>Creating an account means you've read the note above. You can read it again at any time under Settings, and delete your account whenever you like.</p>
+    <p class="form-actions"><a class="button primary" href="{% url 'account_signup' %}">Create your account</a></p>
+  </section>
+{% endblock %}
