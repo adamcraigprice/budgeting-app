@@ -1722,7 +1722,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 ## Project skills
 <!-- Procedures saved as skills in .claude/skills/. Name and one line each. -->
 - `browser-check`: run the dev server, sign in a test user, drive changed pages in Chromium and
-  report CSP violations, console errors and page errors (for UI changes in /build step 4).
+  report CSP violations, console errors and page errors (for UI changes in /build step 4);
+  error pages are checked on scratch DEBUG-off settings with routes that raise each error.
 - `add-owned-feature`: build a user-owned data feature (OwnedModel, audited services,
   OwnedModelForm, scoped views with GET confirm pages, cross-user cases, tests, browser check),
   copying `apps/banking/`.
@@ -1730,7 +1731,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   with historical models, a separate migration to make it required, drift check, backfill tried
   on a scratch SQLite DB), copying `apps/imports/migrations/0002-0003`.
 - `merge-task`: after each task's commit, re-run the gate, merge main in, push, open a PR into
-  main and merge it (merge commit), then fast-forward the branch to main.
+  main and merge it (merge commit), then fast-forward the branch to main and push. Merging
+  never deploys: Vercel deploys only `production`.
 - `add-chart`: add a chart (Decimal aggregation in `apps/insights/charts.py`, string-amount
   serializer, read-only `ChartView`, table fallback, `charts.js` component, cross-user exemption,
   tests, browser check), copying the dashboard's three charts.
