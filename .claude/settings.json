@@ -5,12 +5,49 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f docs/progress.md ] || [ -f docs/roadmap.md ]; then echo '=== PROJECT MEMORY: latest progress (docs/progress.md) ==='; tail -n 40 docs/progress.md 2>/dev/null; echo; echo '=== ROADMAP (docs/roadmap.md) ==='; cat docs/roadmap.md 2>/dev/null; fi"
+            "command": "if [ -f docs/progress.md ] || [ -f docs/roadmap.md ]; then echo '=== PROJECT MEMORY: latest progress (docs/progress.md, last 25 lines) ==='; tail -n 25 docs/progress.md 2>/dev/null; echo; echo '=== OPEN ROADMAP TASKS (docs/roadmap.md: milestone headings and unchecked tasks, cut to 170 chars) ==='; grep -E '^## |^- \\[ \\]' docs/roadmap.md 2>/dev/null | cut -c1-170; fi"
           },
           {
             "type": "command",
             "command": "if [ -f scripts/setup_venv.sh ]; then bash scripts/setup_venv.sh; fi",
             "timeout": 300
+          },
+          {
+            "type": "command",
+            "command": "[ -x \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" ] && (cd \"$CLAUDE_PROJECT_DIR\" && timeout 120 \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" update . >/dev/null 2>&1); true",
+            "timeout": 150
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" ] && \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" hook-guard compact || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" ] && \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" hook-guard search || true",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" ] && \"$CLAUDE_PROJECT_DIR/.venv/bin/graphify\" hook-guard read || true",
+            "timeout": 10
           }
         ]
       }

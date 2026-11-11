@@ -1,0 +1,47 @@
+{% load i18n %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{ app_name }}</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .bg { background-color: #0e131a !important; }
+    .card { background-color: #161c25 !important; border-color: #2a3441 !important; }
+    .text { color: #e5e9ef !important; }
+    .muted { color: #a2acba !important; }
+    .rule { border-color: #2a3441 !important; }
+    .brand, .link { color: #8ab0ff !important; }
+    .foot a { color: #a2acba !important; }
+    .code { background-color: #1e2632 !important; color: #e5e9ef !important; }
+  }
+  @media (max-width: 520px) { .card { padding: 24px 20px !important; } }
+</style>
+</head>
+<body class="bg" style="margin:0;padding:0;background-color:#f5f6f8;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">{% block preheader %}{% endblock %}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bg" style="background-color:#f5f6f8;">
+  <tr><td align="center" style="padding:32px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+      <tr><td class="brand" style="padding:0 4px 16px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;font-size:20px;font-weight:700;letter-spacing:-0.01em;color:#2d58c8;">
+        {{ app_name }}
+      </td></tr>
+      <tr><td class="card" style="background-color:#ffffff;border:1px solid #dde2e9;border-radius:12px;padding:32px 32px 28px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
+        <h1 class="text" style="margin:0 0 16px;font-size:22px;line-height:1.3;font-weight:650;color:#18202b;">{% block heading %}{% endblock %}</h1>
+        <div class="text" style="font-size:16px;line-height:1.6;color:#18202b;">
+          {% block content %}{% endblock %}
+        </div>
+        {% block action %}{% endblock %}
+        {% block after %}{% endblock %}
+      </td></tr>
+      <tr><td class="muted foot" style="padding:20px 8px 0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;font-size:13px;line-height:1.5;color:#586374;text-align:center;">
+        {% block footer %}{% blocktrans %}You received this email because of activity on your {{ app_name }} account.{% endblocktrans %}{% endblock %}<br>
+        <a href="{{ app_url }}" style="color:#586374;">{{ app_url }}</a>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>

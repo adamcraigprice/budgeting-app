@@ -1,5 +1,6 @@
-# Tests and lint only; Vercel installs requirements.txt, never this file.
+# Tests, lint and the Graphify code graph (dev tooling only); Vercel installs requirements.txt, never this file.
 pytest==9.1.1
 pytest-django==4.14.0
 ruff==0.17.1
 reportlab==5.1.0
+graphifyy==0.9.106

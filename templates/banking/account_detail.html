@@ -105,7 +105,7 @@
           </table>
         </div>
       {% else %}
-        <div class="empty"><p>No holdings yet. {% if account.is_plaid %}They arrive when this account syncs, if the bank shares investments with Plaid.{% else %}Holdings come from Plaid-linked accounts.{% endif %}</p></div>
+        <div class="empty"><p>{% if holdings_unavailable %}{{ account.institution_name|default:"This bank" }} doesn't share holdings through Plaid, so only this account's balance is available.{% else %}No holdings yet. {% if account.is_plaid %}They arrive when this account syncs, if the bank shares investments with Plaid.{% else %}Holdings come from Plaid-linked accounts.{% endif %}{% endif %}</p></div>
       {% endif %}
     </section>
 

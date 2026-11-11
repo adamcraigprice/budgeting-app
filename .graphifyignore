@@ -1,0 +1,5 @@
+static/vendor/
+staticfiles/
+*.csv
+.env*
+sample_data/

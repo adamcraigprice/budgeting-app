@@ -95,8 +95,9 @@ Update each section as roadmap tasks land.
   through the `openai` 3.37 SDK's OpenAI-compatible API; Anthropic (optional, paid) through the
   official `anthropic` 2.3 SDK. Only `apps/ai/providers/` imports them.
 - Tests and lint: pytest + pytest-django, ruff (both configured in `pyproject.toml`)
-- Dependencies: pinned in `requirements.txt` (runtime, installed by Vercel) and
-  `requirements-dev.txt` (tests and lint)
+- Dependencies: pinned in `requirements.txt` (runtime) and `requirements-dev.txt` (tests and lint).
+  Vercel installs from `pyproject.toml`'s `[project] dependencies` instead (a pyproject without
+  them gives an empty build venv), so that list mirrors `requirements.txt` exactly; a test checks it
 
 ## Folder layout
 <!-- The top-level folders and what lives in each. -->
@@ -559,7 +560,13 @@ Planned patterns get an example file path once they're built.
   per IP only. `authenticate()` needs the request (axes). Sessions expire after 30 idle minutes
   (`SESSION_COOKIE_AGE` + `SESSION_SAVE_EVERY_REQUEST`), with no "remember me". The admin registers
   User and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
-  through allauth (`secure_admin_login`), so 2FA and lockouts apply. Tests:
+  through allauth (`secure_admin_login`), so 2FA and lockouts apply. Superusers add invites in the
+  admin (Invites, Add invite): `InviteAdmin.add_view` calls `services.create_invite` and shows the
+  link once on a no-cache page (the list can't show it again, only a hash is stored); `create_invite`
+  is the shell equivalent. Account emails (confirmation, reset, security notices) are branded: HTML
+  layouts with inline styles and a dark-mode media query in `templates/account/email/` and
+  `templates/mfa/email/`, a plain-text part, and `app_name`/`app_url` from the adapter's `send_mail`
+  (`APP_NAME` in settings, `APP_BASE_URL`), so no email says the host name. Tests:
   `apps/users/tests/test_auth.py`, `test_invites.py`.
 - **Categorization:** `apps/transactions/services.py`. A category the user picks (on a manual
   transaction, an edit or the list's htmx dropdown) has source `user`, is never overwritten by rules
@@ -1199,7 +1206,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   Plaid's ID with the sign flipped. The date moves on only after a whole range, so a cut-short
   run repeats harmlessly. `PRODUCT_NOT_READY`, `NO_INVESTMENT_ACCOUNTS`,
   `PRODUCTS_NOT_SUPPORTED` and `ADDITIONAL_CONSENT_REQUIRED` mean nothing to read yet; other
-  errors go through the same item status handling. The sync summary counts new investment
+  errors go through the same item status handling. `PlaidItem.holdings_status` (unknown, ok,
+  unavailable) records whether Plaid provides holdings: ok after a holdings read, unavailable when
+  the item lacks the investments product or holdings answer PRODUCTS_NOT_SUPPORTED or
+  ADDITIONAL_CONSENT_REQUIRED (CIBC has no Investments in Plaid), and the account page says the
+  bank doesn't share holdings instead of an empty state. The sync summary counts new investment
   transactions (which make it "changed"), balances and holdings. A new secret for the same client_id keeps the items;
   switching to another client_id revokes the old items first.
   Webhooks (`plaid_sync/webhooks.py`, `views.webhook` at `/plaid/webhook/`: POST only, CSRF exempt,
@@ -1534,7 +1545,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **Deploy:** Vercel deploys the `production` branch only (`git.deploymentEnabled` in
   vercel.json turns off every other branch, so merging a task into main deploys nothing). /ship
   deploys by fast-forwarding `production` to main (`git push origin main:production`). The
-  build installs `requirements.txt`, runs collectstatic with production settings (so every
+  build installs `pyproject.toml`'s dependencies (the copy of `requirements.txt`), runs collectstatic with production settings (so every
   required variable is set for the build too), then `scripts/vercel_build.py`: on production
   builds (`VERCEL_ENV=production`) only, `migrate --noinput` and `createcachetable` with
   `DATABASE_URL` swapped for `DIRECT_DATABASE_URL`; a failure fails the build, so the old
@@ -1613,7 +1624,18 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   unset (locally), the endpoint rejects every request
 - `EMAIL_URL`, `DEFAULT_FROM_EMAIL`: production SMTP (required there), Brevo's
   `smtp+tls://<login>:<SMTP key>@smtp-relay.brevo.com:587` with the login's `@` written as `%40`;
-  the from address must be a sender verified in Brevo
+  the from address must be a sender you verified in Brevo (Senders & IP), written as
+  `Copia <you@example.com>`. Never the `<id>.brevosend.com` address: Brevo shows that as the From
+  header of mail it sends for a verified Gmail sender, but rejects it as a sender itself
+- `DB_CONNECTION_STRING`: cloud-session environment only (the app never reads it): the snippet
+  copied from Neon's Connect dialog, kept so the Neon URLs can be found again. The value holds the
+  database password, so it is never committed or printed. Vercel's `DATABASE_URL` is its pooled
+  form (host contains `-pooler`) and `DIRECT_DATABASE_URL` is the same string without `-pooler`
+- `SMTP_SERVER`, `BREVO_PORT`, `BREVO_LOGIN`, `SMTP_KEY`: the Brevo SMTP details, set in the cloud
+  session environment only (the app never reads them). Use them to build Vercel's `EMAIL_URL`
+  (`smtp+tls://<BREVO_LOGIN with @ as %40>:<SMTP_KEY>@<SMTP_SERVER>:<BREVO_PORT>`).
+  `BREVO_API_KEY` (Brevo's API) and `BREVO_MCP_KEY` (its MCP server) are also cloud-session only,
+  for Claude's own use; the app sends mail by SMTP and never needs them, so they don't go in Vercel
 - `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET`: dev only, for the preflight check and seeding
   your own Sandbox credentials
 - `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `ANTHROPIC_API_KEY`: dev only,
@@ -1621,6 +1643,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   uses through the gateway)
 - `VERCEL_ENV`: set by Vercel (production, preview or development), so `scripts/vercel_build.py`
   migrates only for production builds
+- `VERCEL_URL`: set by Vercel to the running deployment's own hostname; `production.py` adds it to
+  `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`, so that one deployment URL works besides the stable
+  domains in `DJANGO_ALLOWED_HOSTS` (no other `*.vercel.app` host is allowed)
 
 ## Project skills
 <!-- Procedures saved as skills in .claude/skills/. Name and one line each. -->

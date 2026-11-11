@@ -1716,6 +1716,79 @@ Alternatives: a `buildCommand` in vercel.json (overrides the pyproject hook, sam
 running migrations from your machine (easy to forget); Resend (needs a domain); Gmail (your
 personal address).
 
+## 2026-10-30: Runtime dependencies are declared in pyproject.toml as well as requirements.txt
+Decision: `pyproject.toml` has a `[project]` table (no build-system) whose `dependencies` mirror
+`requirements.txt`; a test fails if they differ. `requirements.txt` stays for `setup_venv.sh`.
+Why: the first Vercel build failed with `No module named 'django'`. With a pyproject.toml present
+Vercel installs from it, not from requirements.txt, and ours listed nothing, so the build hook ran
+in an empty venv. The earlier deploy decision assumed requirements.txt was installed.
+Alternatives: a build script that pip-installs requirements.txt (fixes the hook but leaves the
+function bundle empty); dropping the `[tool.vercel.scripts]` hook and pyproject (loses build-step
+migrations); generating the list from one file at build time (more moving parts).
+
+## 2026-10-30: A deployment's own Vercel URL is allowed
+Decision: `production.py` adds Vercel's `VERCEL_URL` (this deployment's hostname) to
+`ALLOWED_HOSTS` and `https://<it>` to `CSRF_TRUSTED_ORIGINS`. `DJANGO_ALLOWED_HOSTS` and
+`APP_BASE_URL` stay the stable domain (copiamoney.vercel.app); invite and email links still use it.
+Why: per-deployment URLs returned 400, and Vercel's cron may call the deployment's hostname.
+Alternatives: `.vercel.app` in `DJANGO_ALLOWED_HOSTS` (accepts any Vercel hostname); leaving it
+(deployment URLs stay unusable).
+
+## 2026-10-30: Invites from the admin, and branded account emails
+Decision: superusers create invites in the admin (an "Add invite" page that shows the link once);
+the list stays read-only and `create_invite` stays. Account emails get HTML layouts with a
+plain-text part, branded with `APP_NAME` ("Copia") and `APP_BASE_URL`, with no subject prefix.
+Why: Vercel has no shell, so every invite meant a local setup with production variables; allauth's
+default emails were plain text saying "Hello from <host>". Adding an invite needs a superuser, so
+the first account is promoted once in the database.
+Alternatives: an invite page for every user (a product decision, not made); a build-step or
+variable bootstrap (puts an invite link in build logs); an email service's templates (a second
+place to keep copy, not in the repo).
+
+## 2026-10-31: Holdings without Plaid (refines "Balances and investments")
+Decision: when Plaid can't provide holdings for an item (CIBC: its institution products have no
+`investments`, so `/investments/holdings/get` answers `PRODUCTS_NOT_SUPPORTED`), the app records
+that status and says so on the account page. Users may enter holdings by hand for such accounts:
+free-text name and ticker, one snapshot per account per day that a later save replaces, shown with
+its "as of" date and the difference from the account balance. Plaid's holdings win if they start
+arriving. A CIBC holdings import is planned but waits for a sample export.
+Why: Your answers to the plan (replace the day's snapshot, free-text securities, tasks under
+Milestone 7). The sync was hiding the error, so the account looked broken.
+Alternatives: keeping every edit as history; picking only from Plaid's securities; revaluing
+manual holdings from the balance; reconnecting CIBC to add Investments (not offered).
+
+## 2026-11-11: Read the big docs by index; token tools evaluated
+Decision: sessions read docs/architecture.md and docs/decisions.md through `scripts/docs_index.sh`
+(line-numbered sections, optional keyword) and Read only the sections the task touches, instead of
+whole files (about 285 KB together). The SessionStart hook shows the last 25 lines of progress and
+only the milestone headings and unchecked roadmap tasks (about 4 KB, was about 18 KB). Evaluated
+and not adopted for now: TokenEconomizer (what it learns lives in `~/.tokeneconomizer`, which a
+cloud container loses at session end), Token Savior (MCP server, cloud support and where its memory
+lives unchecked), LangGraph (an application framework, and the app's LLM calls must go through the
+gateway). Graphify built a code graph of this repo in 13 s without an LLM (6,747 nodes) and answers
+call-path questions in about 1 KB; it stays an optional local tool, since its report is 51 KB, the
+graph is 7.9 MB and its always-on mode edits CLAUDE.md and adds a hook.
+Why: Your request to cut token use; the docs and the hook were the measured costs.
+Alternatives: committing a Graphify graph; installing TokenEconomizer in cloud sessions; splitting
+the docs into many files (breaks the one-file-per-doc structure).
+
+## 2026-11-11: Graphify adopted as dev tooling (refines "Read the big docs by index")
+Decision: `graphifyy==0.9.106` is in requirements-dev.txt (never in requirements.txt), so
+setup_venv installs it every session. The SessionStart hook runs `graphify update .` (AST only, no
+LLM; about 13 s cold, under 1 s cached) to build the gitignored `graphify-out/`, and PreToolUse
+hooks nudge before a Grep, Bash search, Read or Glob. Every hook calls
+`$CLAUDE_PROJECT_DIR/.venv/bin/graphify` and does nothing if it or the graph is missing (the
+installer's own command hardcodes a machine path, so it wasn't used). `.graphifyignore` leaves out
+vendored JS, CSVs and env files. CLAUDE.md gained a "Code graph" section: prefer `explain` and
+`path` with exact symbols, never read the 51 KB report, rebuild after code edits.
+Why: Your approval to adopt it. Measured on this repo: an `explain` answers "what calls this and
+what does it call" in 1 to 1.5 KB, against 15 to 40 KB for the files that mention the symbol, but
+grep lines plus a ranged Read are already small, so the saving is modest and unproven; the nudges
+cost a few hundred bytes. Free-text `graphify query` was noisy (803 nodes for a holdings question).
+Review after a few sessions; remove the hooks, the pin and the CLAUDE.md section to roll back.
+Alternatives: committing graph.json (7.9 MB, rewritten whole each build); the installer's
+always-on mode as is; Token Savior's MCP server; not adopting it.
+
 ## 2026-11-11: Export as CSVs, delete removes the account, an anonymous deletion record
 Decision: (1) The export is a zip with one CSV per kind of data, built generically from every
 `OwnedModel`, encrypted fields decrypted, including the audit log and AI call logs. Credentials

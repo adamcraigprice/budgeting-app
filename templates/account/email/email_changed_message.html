@@ -1,0 +1,3 @@
+{% extends "account/email/base_notification.html" %}
+{% block heading %}Your email address was changed{% endblock %}
+{% block notification_message %}The email address on your {{ app_name }} account was changed from <strong>{{ from_email }}</strong> to <strong>{{ to_email }}</strong>.{% endblock %}

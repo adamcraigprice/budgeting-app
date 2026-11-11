@@ -20,6 +20,13 @@ class Status(models.TextChoices):
     SANDBOX_ONLY = "sandbox_only", "Sandbox only"
 
 
+class HoldingsStatus(models.TextChoices):
+    UNKNOWN = "unknown", "Unknown"
+    OK = "ok", "OK"
+    # Plaid can't provide holdings for this item (e.g. CIBC doesn't offer Investments).
+    UNAVAILABLE = "unavailable", "Unavailable"
+
+
 class ItemStatus(models.TextChoices):
     OK = "ok", "OK"
     LOGIN_REQUIRED = "login_required", "Login required"
@@ -107,6 +114,10 @@ class PlaidItem(OwnedModel):
     # The end of the last date range of investment transactions read in full; the next run
     # starts a week before it. Empty until the first full read (730 days).
     investments_synced_through = models.DateField(null=True, blank=True)
+    # Whether Plaid provides holdings for this item, set by the investments sync.
+    holdings_status = models.CharField(
+        max_length=12, choices=HoldingsStatus.choices, default=HoldingsStatus.UNKNOWN
+    )
     # When a webhook last said Plaid has new data. While set, the item is due for a sync; a
     # sync that catches up clears it.
     sync_requested_at = models.DateTimeField(null=True, blank=True)

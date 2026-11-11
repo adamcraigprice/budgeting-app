@@ -64,6 +64,15 @@ def test_pyproject_points_vercel_at_the_build_script():
     assert PYPROJECT["tool"]["vercel"]["scripts"]["build"] == "python scripts/vercel_build.py"
 
 
+def test_pyproject_lists_the_runtime_dependencies_vercel_installs():
+    # Vercel installs from pyproject.toml when it has a [project] table (or even without one,
+    # from nothing), so requirements.txt alone leaves the build and the function without Django.
+    lines = (ROOT / "requirements.txt").read_text().splitlines()
+    pinned = [line.strip() for line in lines if line.strip() and not line.startswith("#")]
+    assert PYPROJECT["project"]["dependencies"] == pinned
+    assert "build-system" not in PYPROJECT
+
+
 class Recorder:
     def __init__(self, returncodes=()):
         self.calls = []

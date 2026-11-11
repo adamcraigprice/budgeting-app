@@ -1,0 +1,13 @@
+{% extends "account/email/base_message.html" %}
+{% block preheader %}A change was made to your {{ app_name }} account.{% endblock %}
+{% block content %}
+<p style="margin:0 0 16px;">{% block notification_message %}{% endblock %}</p>
+<p style="margin:0 0 12px;">If this was you, there's nothing more to do. If you don't recognize this change, reset your password and review your security settings right away.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" class="rule" style="margin:20px 0 0;border-top:1px solid #dde2e9;width:100%;">
+  <tr><td class="muted" style="padding-top:16px;font-size:14px;line-height:1.7;color:#586374;">
+    <strong>IP address:</strong> {{ ip }}<br>
+    <strong>Browser:</strong> {{ user_agent }}<br>
+    <strong>Date:</strong> {{ timestamp }}
+  </td></tr>
+</table>
+{% endblock %}

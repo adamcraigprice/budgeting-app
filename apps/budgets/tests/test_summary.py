@@ -12,7 +12,7 @@ OCT = Span.containing(Period.MONTHLY, date(2026, 10, 1))
 
 def test_net_spending_counts_subcategories_and_refunds(alice, dining, spend):
     coffee = Category.objects.create(user=alice, name="Coffee", parent=dining)
-    Budget.objects.create(user=alice, category=dining, amount="250.00", start_date=OCT.start)
+    Budget.objects.create(user=alice, category=dining, amount="250.00", start_date=OCT_1)
     spend(dining, "100.10")
     spend(coffee, "4.95")
     spend(dining, "-20.00")  # a refund
@@ -26,7 +26,7 @@ def test_net_spending_counts_subcategories_and_refunds(alice, dining, spend):
 def test_transfers_other_users_and_usd_without_a_rate_are_left_out(
     alice, bob, dining, spend, valet_down
 ):
-    Budget.objects.create(user=alice, category=dining, amount="100", start_date=OCT.start)
+    Budget.objects.create(user=alice, category=dining, amount="100", start_date=OCT_1)
     usd = Account.objects.create(user=alice, name="US card", type="credit_card", currency="USD")
     spend(dining, "30")
     spend(dining, "40", account=usd)
@@ -47,7 +47,7 @@ def test_transfers_other_users_and_usd_without_a_rate_are_left_out(
 
 
 def test_usd_rows_count_at_the_rate_on_their_date(alice, dining, spend, usd_rates, valet_down):
-    Budget.objects.create(user=alice, category=dining, amount="100", start_date=OCT.start)
+    Budget.objects.create(user=alice, category=dining, amount="100", start_date=OCT_1)
     usd = Account.objects.create(user=alice, name="US card", type="credit_card", currency="USD")
     usd_rates({date(2026, 10, 9): "1.4000", date(2026, 10, 13): "1.3500"})
     spend(dining, "30")
@@ -99,10 +99,10 @@ def test_converted_amounts_and_totals(alice, dining, spend):
 def test_daily_and_weekly_budgets_use_the_days_in_the_month(alice, dining):
     groceries = Category.objects.get(user=alice, name="Groceries")
     Budget.objects.create(
-        user=alice, category=dining, amount="5.00", period="daily", start_date=OCT.start
+        user=alice, category=dining, amount="5.00", period="daily", start_date=OCT_1
     )
     Budget.objects.create(
-        user=alice, category=groceries, amount="70.00", period="weekly", start_date=OCT.start
+        user=alice, category=groceries, amount="70.00", period="weekly", start_date=OCT_1
     )
     february = Span.containing(Period.MONTHLY, date(2027, 2, 1))
     assert [row.amount for row in overview(alice, OCT).rows] == [
@@ -122,7 +122,7 @@ def test_only_budgets_active_in_the_period(alice, dining):
 
 
 def test_meter_bounds(alice, dining, spend):
-    Budget.objects.create(user=alice, category=dining, amount="100.00", start_date=OCT.start)
+    Budget.objects.create(user=alice, category=dining, amount="100.00", start_date=OCT_1)
     spend(dining, "130")
     [row] = overview(alice, OCT).rows
     assert (row.meter_low, row.meter_high, row.meter_value) == (

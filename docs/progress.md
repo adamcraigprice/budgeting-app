@@ -1099,20 +1099,112 @@ tests/test_vercel.py, tests/test_production_settings.py, CLAUDE.md, docs/
 Next: your one-time setup, then a /ship to the `production` branch, then tick the task.
 Milestone 6 task 2 (data export and delete) can start before that.
 
+## 2026-10-30: Vercel first deploy: empty build venv fixed
+Changed: The first production builds failed (DIRECT_DATABASE_URL unset on a `main` build, then
+`No module named 'django'`). Cause of the second: Vercel installs from pyproject.toml, which had
+no `[project]` dependencies. Added them, mirroring requirements.txt, with a test that keeps the
+two equal; verified by a clean `uv sync` and imports. Neon project `budgeting-app` (AWS us-east-1,
+Postgres only) exists; its hosts can't be reached from cloud sessions, so the first Vercel build
+is the first real connection. Brevo, Neon and DB_CONNECTION_STRING variables are documented.
+Hosts: copiamoney.vercel.app (copiafinance redirects to it). Roadmap not ticked: no successful
+live deploy yet. 2,585 tests pass, ruff clean, preflight OK, `check --deploy` clean.
+Files: pyproject.toml, tests/test_vercel.py, docs/
+Next: redeploy `production` from this fix and check the build log for migrate and
+createcachetable, a sign-up email, and the cron's host header.
+
+## 2026-10-30: Allow a deployment's own Vercel URL
+Changed: The first deploy works on copiamoney.vercel.app and copiafinance.vercel.app (a Vercel
+redirect), but a per-deployment URL answered 400. `production.py` now adds `VERCEL_URL` (that
+deployment's own hostname) to `ALLOWED_HOSTS` and the CSRF trusted origins; test added. 2,586 tests
+pass, ruff clean. Roadmap not ticked: still to confirm migrations ran on Neon, a sign-up email
+arrives and the cron's first run (10:00 UTC) isn't rejected.
+Files: config/settings/production.py, tests/test_production_settings.py, docs/
+Next: your checks above, then tick the Vercel deploy task and rotate the Brevo SMTP key.
+
+## 2026-10-30: First live deploy works; admin invites and branded emails
+Changed: The deploy is live on copiamoney.vercel.app: Neon has all 88 migrations, the first invite
+was created over Neon's HTTPS SQL endpoint, the sign-up worked and Brevo delivered the
+confirmation email. Made the emails look professional: branded HTML layouts (light and dark) and
+text parts for confirmation, password reset, account notices and 2FA notices, named "Copia" with no
+subject prefix. Superusers can now create invites in the admin ("Add invite", the link shown once,
+1 to 30 days). Checked the rendered emails in Chromium in both colour schemes. Making the first
+account staff was blocked in this session, so it is a one-line SQL for you. Roadmap not ticked:
+the daily cron's first run (10:00 UTC) and the 2FA setup are still to confirm.
+Files: apps/users/ (admin.py, adapters.py, tests/test_emails.py, tests/test_invites.py),
+templates/account/email/, templates/mfa/email/, templates/admin/users/invite/, config/settings/base.py, docs/
+Next: promote your account, push `production`, then confirm the cron and rotate the Brevo key.
+
+## 2026-10-30: Vercel deploy live and verified
+Changed: The app is live on copiamoney.vercel.app (copiafinance redirects). Verified: migrations on
+Neon (88), invite from the admin, sign-up, the Brevo confirmation email, branded emails and the
+admin "Add invite" page. A second sign-up's email was rejected by Brevo because
+DEFAULT_FROM_EMAIL had been set to the brevosend.com address (my wrong advice); it now uses the
+verified Gmail sender with the display name `Copia <...>` and the email arrives. Django can't see
+that rejection (Brevo accepts the message, then rejects it), so Brevo's Transactional logs are the
+place to look. Roadmap ticked. Still to confirm: the daily cron's first run (10:00 UTC, host and
+secret) and 2FA setup. Brevo SMTP key still to rotate (it appeared in a build log and in chat).
+Files: docs/
+Next: Milestone 6 task 2, data export and delete (then moving your local data into Neon).
+
+## 2026-10-31: Plan feature: investment holdings without Plaid
+Changed: Investigated why the CIBC TFSA shows a balance but no holdings: Plaid returns it as an
+investment account, but CIBC's institution products have no `investments`, so holdings answer
+`PRODUCTS_NOT_SUPPORTED`, which the sync hides. Planned four tasks (holdings status, TFSA
+contribution check, manual holdings, CIBC holdings import) under Milestone 7 and logged the
+decision. No application code.
+Files: docs/features/investment-holdings-without-plaid.md, docs/roadmap.md, docs/decisions.md, docs/progress.md
+Next: /build starts with the holdings status task. The CIBC import needs a fake-data sample of a CIBC holdings or activity export from you.
+
+## 2026-10-31: Holdings status
+Changed: Added `PlaidItem.holdings_status` (unknown, ok, unavailable), set by the investments sync:
+ok after a holdings read, unavailable when the item has no investments product or Plaid answers
+PRODUCTS_NOT_SUPPORTED or ADDITIONAL_CONSENT_REQUIRED (the CIBC TFSA). The account page now says
+"CIBC doesn't share holdings through Plaid, so only this account's balance is available" instead of
+an empty state; holdings that exist are still shown. Migration 0006 (additive, default unknown),
+tests for the sync and the page. 2,628 tests pass, ruff clean, preflight OK, checked in Chromium
+with no CSP or console errors. No architectural choice beyond the field.
+Files: apps/plaid_sync/models.py, investments.py, migrations/0006_holdings_status.py,
+apps/banking/views.py, templates/banking/account_detail.html, tests, docs/
+Next: TFSA contribution room check for accounts without Plaid investment activity (Milestone 7).
+Existing items stay unknown until their next sync.
+
+## 2026-11-11: Token use: hook trimmed, docs read by index
+Changed: The SessionStart hook now prints the last 25 lines of progress and only open roadmap
+tasks (about 4 KB, was about 18 KB). Added `scripts/docs_index.sh` (line-numbered index of
+architecture.md and decisions.md, optional keyword) and changed CLAUDE.md's Memory rule to read
+those two docs by section. The build skill still says to read architecture.md; CLAUDE.md wins and
+the framework skill is untouched. Compared your framework repo with .claude/ (same apart from
+~/.claude paths) and tried Graphify on a scratch copy (no changes to the project); the findings
+are in decisions.md. Also fixed five budget summary tests that broke when the date passed 31
+October (budgets defaulted to starting today); they now set `start_date`. No roadmap task.
+Files: .claude/settings.json, CLAUDE.md, scripts/docs_index.sh, tests/test_docs_index.py,
+apps/budgets/tests/test_summary.py, docs/
+Next: Milestone 7 task 2, the TFSA contribution room check.
+
+## 2026-11-11: Graphify wired in as dev tooling
+Changed: Pinned `graphifyy` in requirements-dev.txt; the SessionStart hook rebuilds the gitignored
+`graphify-out/` (13 s cold, under 1 s cached, no LLM) and PreToolUse hooks nudge before searches
+and reads, all through `$CLAUDE_PROJECT_DIR/.venv/bin/graphify` and silent if it is missing. Added
+a "Code graph" section to CLAUDE.md and `.graphifyignore`. Nothing to run by hand: a fresh cloud
+session installs, builds and nudges on its own. Measured the benefit: modest, so the decision says
+to review it after a few sessions. Tests check the hooks stay portable and failure-proof.
+Files: .claude/settings.json, CLAUDE.md, requirements-dev.txt, .gitignore, .graphifyignore,
+tests/test_claude_hooks.py, docs/
+Next: Milestone 7 task 2, the TFSA contribution room check.
+
 ## 2026-11-11: Data export and delete
-Changed: Built to your answers (account and all data, an anonymous record, CSV per kind). Vercel
-deploy is still waiting on your setup, so this task went first. New Your data page
+Changed: Built to your answers (account and all data, an anonymous record, CSV per kind). New Your
+data page
 (/settings/data/, linked from Settings). Export: a streamed zip, one CSV per owned model
 (44 files), decrypted, with a README and profile; never keys, tokens, password or 2FA secrets
 (a guard test fails on a new credential-named field); formula-safe cells; audited. Delete:
 password, plus an authenticator or recovery code when 2FA is on (5 tries per 15 minutes); Plaid
 items revoked first, and Plaid unreachable deletes nothing; then keys, the user and every owned
 row, lockout records and sessions; one `AccountDeletion` row stays (time and counts only).
-Migration users 0007. Also pinned five budget summary tests to October: they broke when the
-month changed. 2,611 tests pass, ruff clean, preflight OK. Browser check clean (settings, Your
+Migration users 0007. 2,659 tests pass, ruff clean, preflight OK. Browser check clean (settings, Your
 data, delete page, a real download, wrong password, delete; desktop light and mobile dark).
 Files: apps/users/ (export.py, deletion.py, forms.py, views.py, models.py, migrations/0007,
 tests/test_export.py, tests/test_deletion.py), config/ (urls.py, settings/base.py),
 templates/users/ (data.html, account_confirm_delete.html, settings.html),
-tests/test_cross_user_access.py, apps/budgets/tests/test_summary.py, docs/
-Next: Milestone 6 task 3: audit log viewer. Vercel deploy still needs your one-time setup.
+tests/test_cross_user_access.py, docs/
+Next: Milestone 6 task 3: audit log viewer.
