@@ -1771,3 +1771,20 @@ graph is 7.9 MB and its always-on mode edits CLAUDE.md and adds a hook.
 Why: Your request to cut token use; the docs and the hook were the measured costs.
 Alternatives: committing a Graphify graph; installing TokenEconomizer in cloud sessions; splitting
 the docs into many files (breaks the one-file-per-doc structure).
+
+## 2026-11-11: Graphify adopted as dev tooling (refines "Read the big docs by index")
+Decision: `graphifyy==0.9.106` is in requirements-dev.txt (never in requirements.txt), so
+setup_venv installs it every session. The SessionStart hook runs `graphify update .` (AST only, no
+LLM; about 13 s cold, under 1 s cached) to build the gitignored `graphify-out/`, and PreToolUse
+hooks nudge before a Grep, Bash search, Read or Glob. Every hook calls
+`$CLAUDE_PROJECT_DIR/.venv/bin/graphify` and does nothing if it or the graph is missing (the
+installer's own command hardcodes a machine path, so it wasn't used). `.graphifyignore` leaves out
+vendored JS, CSVs and env files. CLAUDE.md gained a "Code graph" section: prefer `explain` and
+`path` with exact symbols, never read the 51 KB report, rebuild after code edits.
+Why: Your approval to adopt it. Measured on this repo: an `explain` answers "what calls this and
+what does it call" in 1 to 1.5 KB, against 15 to 40 KB for the files that mention the symbol, but
+grep lines plus a ranged Read are already small, so the saving is modest and unproven; the nudges
+cost a few hundred bytes. Free-text `graphify query` was noisy (803 nodes for a holdings question).
+Review after a few sessions; remove the hooks, the pin and the CLAUDE.md section to roll back.
+Alternatives: committing graph.json (7.9 MB, rewritten whole each build); the installer's
+always-on mode as is; Token Savior's MCP server; not adopting it.
