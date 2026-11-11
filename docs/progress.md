@@ -1308,3 +1308,19 @@ Files: config/settings/production.py, apps/users/ (deletion.py, forms.py, views.
 tests/test_deletion.py, tests/test_export.py), tests/test_production_settings.py, docs/
 Next: /ship continues: full test suite and production build, tag, then deploy after you say so.
 
+## 2026-11-11: Release v1.0 (first tagged release)
+Changed: /ship of everything since the `production` branch was last pushed (13 commits): data
+export and delete, the change log, the Plaid setup guide and friend onboarding (privacy note,
+getting-started checklist), the hardening pass (rate limits, error pages, no-store, safe
+production logs), the Permissions-Policy header, the release review fixes, and the holdings
+status work from main. Review: nothing critical or high; the medium (library request URLs in
+logs) and three lows were fixed (PR 77). Checks: preflight OK, 2,732 tests pass, ruff clean,
+`check --deploy` clean (stand-in production values), CRON_SECRET rejection tests pass with
+production settings, collectstatic and Vercel build tests pass, no missing migrations. Project
+skills: every file they point at exists. No README to update. Migrations that run in the
+build: plaid_sync 0006, users 0007 and 0008.
+Files: docs/progress.md
+Next: after the deploy, link one Plaid Sandbox bank (Link carries no Permissions-Policy, but
+it wasn't tried end to end) and download one export to confirm Vercel streams it. Your
+to-dos: the privacy note, the Plaid guide steps and its 4 screenshots.
+
