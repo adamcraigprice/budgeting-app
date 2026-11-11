@@ -31,6 +31,12 @@
     <p class="form-actions"><a class="button" href="{% url 'fhsa_settings' %}">FHSA details</a> <a href="{% url 'contribution_room' %}">Contribution room</a></p>
   </section>
 
+  <section class="card" aria-labelledby="privacy">
+    <h2 id="privacy">Privacy</h2>
+    <p>What's encrypted, what the person who runs this app could technically read (your data and your keys), what the AI sees, and how to export or delete everything.</p>
+    <p class="form-actions"><a class="button" href="{% url 'privacy' %}">Read the privacy note</a></p>
+  </section>
+
   <section class="card" aria-labelledby="your-data">
     <h2 id="your-data">Your data</h2>
     <p>Download everything the app holds about you, or delete your account and all of it.</p>
@@ -41,5 +47,20 @@
     <h2 id="change-log">Change log</h2>
     <p>Every change to your data, and whether you, the AI or the app itself made it.</p>
     <p class="form-actions"><a class="button" href="{% url 'audit_log' %}">See the change log</a></p>
+  </section>
+
+  <section class="card" aria-labelledby="getting-started">
+    <h2 id="getting-started">Getting started</h2>
+    {% if checklist.dismissed %}
+      <p>You hid the getting-started checklist ({{ checklist.done_count }} of {{ checklist.steps|length }} steps done).</p>
+      <form method="post" action="{% url 'checklist_toggle' %}" class="form-actions">
+        {% csrf_token %}
+        <button type="submit" name="checklist" value="show">Show it on the dashboard again</button>
+        <a href="{% url 'plaid_guide' %}">Plaid setup guide</a>
+      </form>
+    {% else %}
+      <p>{% if checklist.complete %}You've finished the getting-started checklist.{% else %}The getting-started checklist is on your <a href="{% url 'home' %}">dashboard</a> ({{ checklist.done_count }} of {{ checklist.steps|length }} steps done).{% endif %}</p>
+      <p class="form-actions"><a class="button" href="{% url 'plaid_guide' %}">Plaid setup guide</a></p>
+    {% endif %}
   </section>
 {% endblock %}

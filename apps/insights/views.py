@@ -18,6 +18,7 @@ from apps.core.views import OwnedObjectMixin
 from apps.plaid_sync.models import PlaidItem
 from apps.planning import contributions, recurring
 from apps.transactions.views import safe_next
+from apps.users import onboarding
 
 from . import cards, charts, checkins, trends
 from .models import CardKind, CheckIn, CheckInKind
@@ -90,6 +91,7 @@ class Dashboard(TemplateView):
                 user, today, audit=subscriptions, warnings=room_warnings, projection=projection
             ),
             checkin=checkins.latest_unread(user),
+            checklist=onboarding.checklist(user),
         )
         return context
 

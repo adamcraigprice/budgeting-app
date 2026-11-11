@@ -8,6 +8,7 @@
       <h1>Bank connections</h1>
       <p class="muted">Your own Plaid keys link your banks. Plaid is read-only here: nothing can move money.</p>
     </div>
+    <div class="actions"><a class="button" href="{% url 'plaid_guide' %}">Plaid setup guide</a></div>
   </header>
 
   <div class="grid">
@@ -94,7 +95,7 @@
 
   <section class="card">
     <h2>Where to find your keys</h2>
-    <p>In your Plaid dashboard, open <a href="https://dashboard.plaid.com/developers/keys" rel="noopener noreferrer" target="_blank">Developers → Keys</a>. Copy the client ID and the secret for the environment you're connecting. Each environment has its own secret.</p>
+    <p>In your Plaid dashboard, open <a href="https://dashboard.plaid.com/developers/keys" rel="noopener noreferrer" target="_blank">Developers → Keys</a>. Copy the client ID and the secret for the environment you're connecting. Each environment has its own secret. New to Plaid? The <a href="{% url 'plaid_guide' %}">setup guide</a> walks through it, including the Trial plan's limits.</p>
     <p>Keys are encrypted before they're stored, and only their last 4 characters are ever shown. Deleting your keys disconnects every institution linked with them.</p>
   </section>
 {% endblock %}

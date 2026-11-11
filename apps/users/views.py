@@ -4,26 +4,52 @@ from django.contrib.auth.decorators import login_not_required
 from django.core.exceptions import ValidationError
 from django.http import StreamingHttpResponse
 from django.shortcuts import redirect, render
+from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
+from apps.ai import data_rules
 from apps.core.audit import Actor
 from apps.plaid_sync.models import PlaidItem
 from apps.planning.forms import FhsaSettingsForm
 
-from . import deletion, export, services
+from . import deletion, export, onboarding, services
 from .adapters import INVITE_SESSION_KEY
 from .forms import DeleteAccountForm
 
 
+def privacy_context():
+    """What the privacy note needs: the AI lists, word for word as the AI settings page shows
+    them."""
+    return {
+        "allowed": data_rules.ALLOWED,
+        "never": data_rules.NEVER,
+        "no_training": data_rules.NO_TRAINING,
+    }
+
+
 @login_not_required
 def accept_invite(request, code):
-    """Opens signup for this session if the invite is usable; the code itself is not kept."""
+    """Opens signup for this session if the invite is usable (the code itself is not kept),
+    and shows the privacy note before the sign-up form."""
     invite = services.find_usable_invite(code)
     if invite is None:
         return render(request, "users/invite_invalid.html", status=404)
     request.session[INVITE_SESSION_KEY] = str(invite.pk)
-    return redirect("account_signup")
+    context = {"invite": invite, **privacy_context()}
+    return render(request, "users/invite_welcome.html", context)
+
+
+@method_decorator(login_not_required, name="dispatch")
+class PrivacyNote(TemplateView):
+    """What's encrypted, what the person running the app could read, what the AI sees, and
+    how to export or delete. Public, so it can be read before signing up; it shows nothing
+    about any user."""
+
+    template_name = "users/privacy.html"
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(**kwargs) | privacy_context()
 
 
 TERM_MODE_ON = "Term mode is on."
@@ -38,7 +64,22 @@ class SettingsPage(TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["settings"] = services.settings_for(self.request.user)
+        context["checklist"] = onboarding.checklist(self.request.user)
         return context
+
+
+CHECKLIST_HIDDEN = "Checklist hidden. You can bring it back from Settings."
+CHECKLIST_SHOWN = "The getting-started checklist is back on your dashboard."
+
+
+class ChecklistToggle(View):
+    """POST `checklist=hide` or `show`. Only ever changes request.user's settings."""
+
+    def post(self, request):
+        hide = request.POST.get("checklist") == "hide"
+        services.set_checklist_dismissed(Actor.for_user(request.user), hide)
+        messages.success(request, CHECKLIST_HIDDEN if hide else CHECKLIST_SHOWN)
+        return redirect("home")
 
 
 class TermModeToggle(View):

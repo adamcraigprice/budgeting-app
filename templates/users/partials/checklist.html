@@ -1,0 +1,23 @@
+{# The getting-started checklist (users/onboarding.py). `checklist` is a Checklist. #}
+<section class="card checklist" aria-labelledby="checklist-heading">
+  <header class="card-header">
+    <h2 id="checklist-heading">Getting started</h2>
+    <span class="muted">{{ checklist.done_count }} of {{ checklist.steps|length }} done</span>
+  </header>
+  <p>A few steps to make the app yours. Do them in any order. If you haven't yet, read the <a href="{% url 'privacy' %}">privacy note</a>.</p>
+  <ol class="checklist-steps">
+    {% for step in checklist.steps %}
+      <li{% if step.done %} class="done"{% endif %}>
+        <p><strong>{{ step.title }}</strong>{% if step.done %} <span class="badge success">Done</span>{% elif step.optional %} <span class="badge">Optional</span>{% endif %}</p>
+        {% if not step.done %}
+          <p class="muted">{{ step.help }}</p>
+          <p class="form-actions">{% for label, url in step.links %}<a{% if forloop.first %} class="button small"{% endif %} href="{{ url }}">{{ label }}</a> {% endfor %}</p>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ol>
+  <form method="post" action="{% url 'checklist_toggle' %}" class="form-actions">
+    {% csrf_token %}
+    <button type="submit" name="checklist" value="hide" class="small">Hide this checklist</button>
+  </form>
+</section>

@@ -1,0 +1,74 @@
+{# The privacy note: shown on the invite page before signup and at /privacy/. Facts only; the AI lists come word for word from apps/ai/data_rules.py. #}
+<section class="card" aria-labelledby="privacy-short">
+  <h2 id="privacy-short">The short version</h2>
+  <ul>
+    <li>This is a private, invite-only app run by one person: the friend who invited you. It isn't a company, and nobody is paid to look after it.</li>
+    <li>Your data is yours alone. No other user can see it, and you can download or delete all of it whenever you like.</li>
+    <li>Sensitive fields are encrypted, but with one key that the server holds. So the person who runs the app could technically read your data, and your Plaid and AI keys too. Only join if you trust them with that.</li>
+  </ul>
+</section>
+
+<section class="card" aria-labelledby="privacy-encrypted">
+  <h2 id="privacy-encrypted">What's encrypted</h2>
+  <p>One server key encrypts the sensitive fields before they're saved, which protects them in backups or a leaked copy of the database:</p>
+  <ul>
+    <li>Account names, the last 4 digits of an account, and notes.</li>
+    <li>The original descriptions of your transactions and the text read from statements you import.</li>
+    <li>Your Plaid keys and bank access tokens, and your AI keys.</li>
+    <li>AI chat messages and the record of what was sent to the AI.</li>
+    <li>Your two-factor secret and recovery codes.</li>
+  </ul>
+  <p>Not encrypted, so the app can search and add them up: your email address, amounts, balances, dates, cleaned-up merchant names and category names. Your password is stored only as a one-way hash, so nobody can read it back.</p>
+  <p>Never stored at all: full account, card, transit or institution numbers (they're stripped during import), and the statement files you upload, which are read in memory and not kept.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-operator">
+  <h2 id="privacy-operator">What the person who runs this could see</h2>
+  <p>The app has to open your data while you're away, to sync your banks each day and write your check-ins. That is why the key lives on the server and isn't made from your password, and it means:</p>
+  <ul>
+    <li>The person who runs the app has access to the server, the database and that key. They could technically decrypt and read everything you keep here.</li>
+    <li>That includes your Plaid keys, bank access tokens and AI keys, which they could technically use. Plaid access here is read-only, so nothing can move money. Use keys you can revoke at Plaid or your AI provider, and set a monthly spend limit on a paid AI key.</li>
+    <li>The app's admin pages list only users (email addresses) and invites, never accounts, transactions or anything else financial. Reading your data would take deliberately going around the app.</li>
+  </ul>
+  <p>The app runs on Vercel with a Neon database, and account emails go out through Brevo. Those services hold or carry the data in the form described above.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-plaid">
+  <h2 id="privacy-plaid">Your banks and Plaid</h2>
+  <p>Linking a bank is optional and uses your own Plaid keys. The app asks Plaid only for transactions, balances and investments, never for products that return full account numbers or personal details. Your bank password goes to Plaid, never to this app. You can skip Plaid entirely, add accounts by hand and import statements.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-ai">
+  <h2 id="privacy-ai">What the AI sees</h2>
+  <p>AI is off unless you turn it on, and it runs only with your own API key. While it's off, nothing is sent to an AI provider. It only suggests: nothing changes until you confirm it.</p>
+  <div class="grid">
+    <div>
+      <h3>The AI may see:</h3>
+      <ul>
+        {% for line in allowed %}<li>{{ line }}</li>{% endfor %}
+      </ul>
+    </div>
+    <div>
+      <h3>The AI never sees:</h3>
+      <ul>
+        {% for line in never %}<li>{{ line }}</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+  <p>{{ no_training }}</p>
+  <p>Everything sent is recorded for you to check{% if user.is_authenticated %} under <a href="{% url 'ai_activity' %}">AI activity</a>{% else %} under AI activity{% endif %}.</p>
+</section>
+
+<section class="card" aria-labelledby="privacy-yours">
+  <h2 id="privacy-yours">Export and delete</h2>
+  <ul>
+    <li><strong>Export:</strong> one download with everything the app holds about you, as spreadsheet files. Your password, two-factor secret and keys are left out.</li>
+    <li><strong>Delete:</strong> deleting your account disconnects your banks at Plaid, then permanently removes your keys and every record. All that stays is an anonymous note that a deletion happened, with no email or anything else about you.</li>
+    <li><strong>Change log:</strong> every change to your data is listed, with whether you, the AI or the app made it.</li>
+  </ul>
+  {% if user.is_authenticated %}
+    <p class="form-actions"><a class="button" href="{% url 'your_data' %}">Export or delete your data</a> <a href="{% url 'audit_log' %}">Change log</a></p>
+  {% else %}
+    <p class="muted">Once you've signed in, both are under Settings, in Your data.</p>
+  {% endif %}
+</section>

@@ -1822,3 +1822,21 @@ the event holds keeps the page cheap and can't leak a value the log never kept. 
 the rows they describe, so linking to the changed object would often be a dead link.
 Alternatives: a history tab on every object page; resolving linked IDs to names; a free-text
 search (values sit in JSON and some are encrypted).
+
+## 2026-11-11: Friend onboarding (refines "Operator trust model" and "Invites from the admin")
+Decision: invite links stay as they are (superusers make them in the admin or with
+`create_invite`); no invite page for every user was added, since that is still an open product
+decision. The link now lands on a page that shows the privacy note before the sign-up form. The
+note is also public at `/privacy/` and linked from signup, Settings and Your data. It shows the
+AI lists word for word from `ai/data_rules.py`, names the operator as "the person who runs this
+app" rather than by name, and stores no consent. The first-run checklist is computed from the
+user's own data (accounts, transactions, income, budget; two-factor and AI optional), shown on
+the dashboard until the four core steps are done or the user hides it; only the dismissal is
+stored (`UserSettings.checklist_dismissed`). The Plaid setup guide is a static in-app page with
+text placeholders where screenshots will go.
+Why: Built under auto-continue from the roadmap line, the vision and the trust-model decisions.
+A public note can be read before an account exists and holds nothing about any user. A computed
+checklist needs no upkeep and can't drift from the data.
+Alternatives: an in-app invite page (for the operator, or for every user); a consent checkbox
+stored with the account; a stored checklist with manual ticks; the guide as a doc outside the app.
+

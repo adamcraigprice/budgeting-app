@@ -70,6 +70,16 @@ def set_term_mode(actor, on, *, user=None):
     return core_services.update(actor, current, term_mode=on)
 
 
+def set_checklist_dismissed(actor, dismissed, *, user=None):
+    """Hides the dashboard's getting-started checklist, or brings it back."""
+    owner = user or actor.user
+    core_services.check_can_write(actor, owner)
+    current = UserSettings.objects.filter(user=owner).first()
+    if current is None:
+        return core_services.create(actor, UserSettings, user=owner, checklist_dismissed=dismissed)
+    return core_services.update(actor, current, checklist_dismissed=dismissed)
+
+
 def set_fhsa_settings(actor, *, opened_year, contributed_before, user=None):
     """The year the user's first FHSA opened and what went in before the app's records began,
     for the FHSA room estimate (planning/contributions.py). Either can be empty."""

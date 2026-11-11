@@ -57,6 +57,13 @@ class Connections(TemplateView):
         return context
 
 
+class SetupGuide(TemplateView):
+    """How to get your own Plaid keys, from Sandbox to the Trial plan, and what the Trial
+    plan's limits mean here. Static: it shows nothing about the user."""
+
+    template_name = "plaid_sync/guide.html"
+
+
 class CredentialsCreate(FormView):
     form_class = KeysForm
     template_name = "plaid_sync/credentials_form.html"

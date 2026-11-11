@@ -1668,3 +1668,38 @@ form.card.wide {
 .audit-log details td {
   overflow-wrap: anywhere;
 }
+
+/* Getting-started checklist (dashboard) */
+.checklist-steps {
+  margin: 0 0 1rem;
+  padding-left: 1.5rem;
+}
+
+.checklist-steps li {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.checklist-steps li:first-child {
+  border-top: 0;
+}
+
+.checklist-steps p {
+  margin: 0 0 0.35rem;
+}
+
+.checklist-steps li.done strong {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* Setup guides: where a screenshot will go */
+.screenshot-placeholder {
+  margin: 1rem 0;
+  padding: 2rem 1.5rem;
+  background: var(--surface-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+  text-align: center;
+}
