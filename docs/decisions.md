@@ -1756,3 +1756,18 @@ Why: Your answers to the plan (replace the day's snapshot, free-text securities,
 Milestone 7). The sync was hiding the error, so the account looked broken.
 Alternatives: keeping every edit as history; picking only from Plaid's securities; revaluing
 manual holdings from the balance; reconnecting CIBC to add Investments (not offered).
+
+## 2026-11-11: Read the big docs by index; token tools evaluated
+Decision: sessions read docs/architecture.md and docs/decisions.md through `scripts/docs_index.sh`
+(line-numbered sections, optional keyword) and Read only the sections the task touches, instead of
+whole files (about 285 KB together). The SessionStart hook shows the last 25 lines of progress and
+only the milestone headings and unchecked roadmap tasks (about 4 KB, was about 18 KB). Evaluated
+and not adopted for now: TokenEconomizer (what it learns lives in `~/.tokeneconomizer`, which a
+cloud container loses at session end), Token Savior (MCP server, cloud support and where its memory
+lives unchecked), LangGraph (an application framework, and the app's LLM calls must go through the
+gateway). Graphify built a code graph of this repo in 13 s without an LLM (6,747 nodes) and answers
+call-path questions in about 1 KB; it stays an optional local tool, since its report is 51 KB, the
+graph is 7.9 MB and its always-on mode edits CLAUDE.md and adds a hook.
+Why: Your request to cut token use; the docs and the hook were the measured costs.
+Alternatives: committing a Graphify graph; installing TokenEconomizer in cloud sessions; splitting
+the docs into many files (breaks the one-file-per-doc structure).
