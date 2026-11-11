@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}Change log · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'settings' %}">← Settings</a></p>
+      <h1>Change log</h1>
+      <p class="muted">Every change to your data, newest first. <strong>You</strong> made it yourself, <strong>AI</strong> is a proposal you confirmed, and <strong>Automatic</strong> is the app itself, such as a bank sync or the daily update.</p>
+    </div>
+  </header>
+
+  <form method="get" class="filters" aria-label="Filter the change log">
+    {{ filter_form.as_div }}
+    <div class="form-actions">
+      <button type="submit">Filter</button>
+      <a href="{% url 'audit_log' %}">Clear</a>
+    </div>
+  </form>
+
+  {% if entries %}
+    <div class="table-scroll">
+      <table class="audit-log">
+        <thead>
+          <tr><th scope="col">When</th><th scope="col">Made by</th><th scope="col">Change</th></tr>
+        </thead>
+        <tbody>
+          {% for entry in entries %}
+            <tr>
+              <td>{{ entry.event.created_at|date:"M j, Y, H:i" }}</td>
+              <td>
+                {% if entry.event.actor_type == "ai" %}<span class="badge warning">{{ entry.actor }}</span>
+                {% elif entry.event.actor_type == "system" %}<span class="badge">{{ entry.actor }}</span>
+                {% else %}<span class="badge success">{{ entry.actor }}</span>{% endif %}
+              </td>
+              <td>
+                {{ entry.action }} <strong>{{ entry.type }}</strong>{% if entry.summary %}: {{ entry.summary|truncatechars:80 }}{% endif %}
+                {% if entry.event.proposal %}
+                  <br><a href="{% url 'ai_proposal' entry.event.proposal.pk %}">See the AI proposal you confirmed</a>
+                {% elif entry.event.actor_type == "ai" %}
+                  <br><small class="muted">The proposal behind this change has been deleted.</small>
+                {% endif %}
+                {% if entry.changes %}
+                  <details>
+                    <summary>{{ entry.changes|length }} value{{ entry.changes|length|pluralize }}</summary>
+                    <table>
+                      <thead>
+                        <tr><th scope="col">Field</th>{% if entry.show_old %}<th scope="col">Before</th>{% endif %}<th scope="col">{% if entry.show_old %}After{% else %}Value{% endif %}</th></tr>
+                      </thead>
+                      <tbody>
+                        {% for change in entry.changes %}
+                          <tr>
+                            <th scope="row">{{ change.label }}</th>
+                            {% if change.hidden %}
+                              <td{% if entry.show_old %} colspan="2"{% endif %} class="muted">Changed (stored encrypted, so the log doesn't keep the value)</td>
+                            {% else %}
+                              {% if entry.show_old %}<td>{{ change.old|truncatechars:120 }}</td>{% endif %}
+                              <td>{{ change.new|truncatechars:120 }}</td>
+                            {% endif %}
+                          </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </details>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if is_paginated %}
+      <p class="pager">
+        {% if page_obj.has_previous %}<a class="button small" href="{% querystring page=page_obj.previous_page_number %}">Newer</a>{% endif %}
+        <span class="muted">Page {{ page_obj.number }} of {{ paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a class="button small" href="{% querystring page=page_obj.next_page_number %}">Older</a>{% endif %}
+      </p>
+    {% endif %}
+  {% else %}
+    <div class="empty">
+      {% if filter_form.has_changed %}
+        <p>No changes match these filters.</p>
+        <a class="button" href="{% url 'audit_log' %}">Clear the filters</a>
+      {% else %}
+        <p>No changes yet. Everything you, the AI or the app changes will be listed here.</p>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

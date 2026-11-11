@@ -545,6 +545,7 @@ EXEMPT_ROUTES = {
     "term_mode_toggle": "turns request.user's own term mode on or off; no owned object in the URL",
     "fhsa_settings": "edits request.user's own FHSA settings; no owned object in the URL",
     "your_data": "links to request.user's own export and delete; nothing owned in the URL",
+    "audit_log": "lists request.user's own audit events only (core/tests/test_audit_log.py)",
     "data_export": "exports request.user's rows only (users/tests/test_export.py)",
     "account_delete": "deletes request.user after re-auth (users/tests/test_deletion.py)",
     "contribution_room": "request.user's room and contributions only (test_contributions.py)",

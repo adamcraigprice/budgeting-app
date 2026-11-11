@@ -17,6 +17,7 @@ urlpatterns = [
     path("settings/data/", user_views.DataPage.as_view(), name="your_data"),
     path("settings/data/export/", user_views.DataExport.as_view(), name="data_export"),
     path("settings/data/delete/", user_views.AccountDelete.as_view(), name="account_delete"),
+    path("settings/changes/", core_views.AuditLog.as_view(), name="audit_log"),
     path("settings/term-mode/", user_views.TermModeToggle.as_view(), name="term_mode_toggle"),
     path("accounts/", include("allauth.urls")),
     path("banking/", include("apps.banking.urls")),

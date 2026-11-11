@@ -65,7 +65,8 @@ the dashboard's top cards and check-in notice, `prompt_data.checkin`), monthly s
 `monthly_summary` cron job with a 12-month backfill, `prompt_data.monthly_summary`), the Vercel
 deploy config (vercel.json, `scripts/vercel_build.py`, production DatabaseCache; see Deploy), data
 export and delete (`users/export.py`, `users/deletion.py`, AccountDeletion, the Your data page at
-/settings/data/).
+/settings/data/), the change log (`core/audit_log.py`, `AuditFilterForm`, the page at
+/settings/changes/).
 Update each section as roadmap tasks land.
 
 ## Stack
@@ -104,7 +105,7 @@ Update each section as roadmap tasks land.
 ```
 config/            settings package (base, local, production, test), urls, wsgi
 apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (EncryptedTextField,
-                   BlindIndexField), OwnedModel + AuditEvent, audit (Actor, diffs), services
+                   BlindIndexField), OwnedModel + AuditEvent, audit (Actor, diffs), audit_log + AuditFilterForm (the change log at /settings/changes/), services
                    (audited create/update/delete), OwnedObjectMixin, OwnedModelForm,
                    rotate_encryption_keys, money (Currency, money_field, currency_field),
                    validators (no_account_numbers), the `money` and `signed_money` template filters, TimeBudget
@@ -863,6 +864,16 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   form), limited to 5 tries per 15 minutes per user (`ACCOUNT_RATE_LIMITS["delete_account"]`);
   then signs out and redirects to the login page. Tests: `users/tests/test_export.py`,
   `test_deletion.py`.
+- **Change log** (`/settings/changes/`, `core.views.AuditLog`, linked from Settings and Your
+  data): a read-only, GET-only list of request.user's AuditEvents, newest first, 50 a page.
+  `core/audit_log.py` words each event (`present`): actor as You, AI or Automatic; action as
+  Added, Changed, Deleted or the capitalised verb; the model's verbose name (the raw
+  `object_type` if the model is gone); a summary (an update's changed fields, otherwise the
+  row's name-like value); and the values, with encrypted fields as "changed" only, as stored.
+  An AI event links to its proposal (`ai_proposal`), or says the proposal was deleted.
+  `core.forms.AuditFilterForm` filters by actor, action and object type (the choices are the
+  ones in the user's own log) and by local-day date range; an invalid filter shows everything.
+  The page adds no model, service or write. Tests: `core/tests/test_audit_log.py`.
 - **Encryption:** `core.fields.EncryptedTextField` stores a Fernet token from `core.crypto`
   (MultiFernet keys from `FIELD_ENCRYPTION_KEY`, split on commas: the first encrypts, the rest only
   decrypt). Every lookup but `isnull` raises `FieldError`. For equality and dedupe, services store

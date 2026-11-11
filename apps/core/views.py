@@ -6,9 +6,11 @@ from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
+from django.views.generic import ListView
 
-from . import cron, navigation
-from .forms import OwnedModelForm
+from . import audit_log, cron, navigation
+from .forms import AuditFilterForm, OwnedModelForm
+from .models import AuditEvent
 from .timebudget import TimeBudget
 
 
@@ -73,3 +75,23 @@ class OwnedObjectMixin:
         if issubclass(self.get_form_class(), OwnedModelForm):
             kwargs["user"] = self.request.user
         return kwargs
+
+
+class AuditLog(ListView):
+    """request.user's change log, newest first: who made each change (them, the AI through a
+    proposal they confirmed, or the app itself), what changed, and the proposal behind an AI
+    change. Read-only: nothing here edits or deletes an event."""
+
+    template_name = "core/audit_log.html"
+    paginate_by = 50
+
+    def get_queryset(self):
+        self.filter_form = AuditFilterForm(self.request.GET or None, user=self.request.user)
+        events = AuditEvent.objects.for_user(self.request.user).select_related("proposal")
+        return self.filter_form.filter(events).order_by("-created_at", "-id")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["filter_form"] = self.filter_form
+        context["entries"] = [audit_log.present(event) for event in context["object_list"]]
+        return context

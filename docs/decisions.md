@@ -1809,3 +1809,16 @@ try limit matches the lockout policy, so a borrowed session can't guess the pass
 Alternatives: JSON files; wiping data but keeping the login; no trace, or a hashed email in the
 record; a server-side cursor (Neon's pooler has none); asking for the password to export;
 deleting even when Plaid is unreachable (would leave live access tokens at Plaid).
+
+## 2026-11-11: Change log page (audit log viewer)
+Decision: The audit log is one read-only page, "Change log", at /settings/changes/ (linked from
+Settings and Your data), not a per-object history. It lists the user's own AuditEvents newest
+first, 50 a page, with badges for You, AI and Automatic, filters for who, kind of change, kind of
+thing and a date range, and a link from each AI change to the proposal the user confirmed. Values
+are shown as the log stores them (IDs for linked rows, encrypted fields as "changed" only);
+nothing is looked up or decrypted for the page, and it adds no model or migration.
+Why: The roadmap asks for user vs AI vs system, linked proposals and filters. Showing only what
+the event holds keeps the page cheap and can't leak a value the log never kept. Events outlive
+the rows they describe, so linking to the changed object would often be a dead link.
+Alternatives: a history tab on every object page; resolving linked IDs to names; a free-text
+search (values sit in JSON and some are encrypted).

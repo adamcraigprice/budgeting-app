@@ -1,12 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Settings · Budget
-  <section class="card" aria-labelledby="your-data">
-    <h2 id="your-data">Your data</h2>
-    <p>Download everything the app holds about you, or delete your account and all of it.</p>
-    <p class="form-actions"><a class="button" href="{% url 'your_data' %}">Export or delete your data</a></p>
-  </section>
-{% endblock %}
+{% block title %}Settings · Budget{% endblock %}
 
 {% block content %}
   <header class="page-header">
@@ -41,5 +35,11 @@
     <h2 id="your-data">Your data</h2>
     <p>Download everything the app holds about you, or delete your account and all of it.</p>
     <p class="form-actions"><a class="button" href="{% url 'your_data' %}">Export or delete your data</a></p>
+  </section>
+
+  <section class="card" aria-labelledby="change-log">
+    <h2 id="change-log">Change log</h2>
+    <p>Every change to your data, and whether you, the AI or the app itself made it.</p>
+    <p class="form-actions"><a class="button" href="{% url 'audit_log' %}">See the change log</a></p>
   </section>
 {% endblock %}

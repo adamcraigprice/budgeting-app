@@ -1639,3 +1639,32 @@ form.card.wide {
 .checkin-text > :last-child {
   margin-bottom: 0;
 }
+
+/* ---------- Change log ---------- */
+
+.audit-log > tbody > tr > td {
+  vertical-align: top;
+}
+
+.audit-log > tbody > tr > td:first-child {
+  white-space: nowrap;
+}
+
+.audit-log > tbody > tr > td:last-child {
+  min-width: 17rem;
+}
+
+@media (max-width: 40rem) {
+  .audit-log > tbody > tr > td:first-child {
+    white-space: normal;
+  }
+}
+
+.audit-log details table {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.9em;
+}
+
+.audit-log details td {
+  overflow-wrap: anywhere;
+}
