@@ -73,3 +73,32 @@ SECURE_REFERRER_POLICY = "same-origin"
 # spoofed (Vercel's request-headers docs). Lockouts and allauth rate limits key on it.
 ALLAUTH_TRUSTED_CLIENT_IP_HEADER = "X-Real-IP"
 ACCOUNT_DEFAULT_HTTP_PROTOCOL = "https"
+
+# --- Logs: stderr (Vercel keeps it), without exception messages or request paths ---
+# apps/core/logs.py says why. Django's own handlers are dropped: its console one is DEBUG-only
+# and mail_admins would email request details. INFO lets our count-only lines through.
+# A failed sign-in is still logged by axes with the email, address, browser and path it came from.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "safe": {
+            "()": "apps.core.logs.SafeFormatter",
+            "format": "%(levelname)s %(name)s: %(message)s",
+        }
+    },
+    "filters": {"route_path": {"()": "apps.core.logs.RoutePath"}},
+    "handlers": {
+        "stderr": {
+            "class": "logging.StreamHandler",
+            "formatter": "safe",
+            "filters": ["route_path"],
+        }
+    },
+    "root": {"handlers": ["stderr"], "level": "INFO"},
+    "loggers": {
+        "django": {"handlers": [], "level": "INFO", "propagate": True},
+        # At INFO axes would name the email and address of every sign-in; failures stay.
+        "axes": {"level": "WARNING"},
+    },
+}

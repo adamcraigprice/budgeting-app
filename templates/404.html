@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# Any 404: an unknown URL, or another user's object (the same page, so nothing leaks). #}
+
+{% block title %}Page not found · Budget{% endblock %}
+
+{% block main_class %}page{% if not user.is_authenticated %} entrance{% endif %}{% endblock %}
+
+{% block content %}
+  <h1>We can't find that page</h1>
+  <p>The link may be old or mistyped, or the page may belong to something that was deleted.</p>
+  <p><a class="button primary" href="{% url 'home' %}">{% if user.is_authenticated %}Back to the dashboard{% else %}Sign in{% endif %}</a></p>
+{% endblock %}

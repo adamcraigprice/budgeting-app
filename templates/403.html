@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# PermissionDenied. Says nothing about why. #}
+
+{% block title %}Not allowed · Budget{% endblock %}
+
+{% block main_class %}page{% if not user.is_authenticated %} entrance{% endif %}{% endblock %}
+
+{% block content %}
+  <h1>You can't open that page</h1>
+  <p>Your account doesn't have access to it.</p>
+  <p><a class="button primary" href="{% url 'home' %}">{% if user.is_authenticated %}Back to the dashboard{% else %}Sign in{% endif %}</a></p>
+{% endblock %}

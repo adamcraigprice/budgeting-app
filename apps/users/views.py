@@ -9,6 +9,7 @@ from django.views import View
 from django.views.generic import FormView, TemplateView
 
 from apps.ai import data_rules
+from apps.core import ratelimit
 from apps.core.audit import Actor
 from apps.plaid_sync.models import PlaidItem
 from apps.planning.forms import FhsaSettingsForm
@@ -126,11 +127,18 @@ class DataPage(TemplateView):
     template_name = "users/data.html"
 
 
+TOO_MANY_EXPORTS = "You've downloaded your data several times this hour. Try again later."
+
+
 class DataExport(View):
     """POST streams request.user's data as a zip of CSV files (users/export.py), built from
-    their own rows only and never written to disk. Audited."""
+    their own rows only and never written to disk. Audited, and limited per user
+    (ACCOUNT_RATE_LIMITS["data_export"]): an export reads and decrypts everything."""
 
     def post(self, request):
+        if not ratelimit.allow(request, "data_export"):
+            messages.error(request, TOO_MANY_EXPORTS)
+            return redirect("your_data")
         export.record_export(Actor.for_user(request.user))
         response = StreamingHttpResponse(
             export.stream(request.user), content_type="application/zip"

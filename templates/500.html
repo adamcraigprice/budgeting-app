@@ -1,0 +1,24 @@
+{% load static %}<!doctype html>
+{# A crash (core.views.server_error). Stands alone: no base.html, no context processors, no #}
+{# session or database, since whatever broke may be one of them. Never shows the error. #}
+<html lang="en"{% if theme and theme != "system" %} data-theme="{{ theme }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Something went wrong · Budget</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body>
+  <div class="app signed-out">
+    <header class="topbar">
+      <a class="brand" href="/">Budget</a>
+    </header>
+    <main id="main" class="page entrance">
+      <h1>Something went wrong</h1>
+      <p>That's our fault, not yours. Nothing you entered on this page was saved unless you saw it confirmed. Try again in a minute.</p>
+      <p><a class="button primary" href="/">Back to the start</a></p>
+    </main>
+  </div>
+</body>
+</html>

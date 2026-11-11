@@ -165,6 +165,8 @@ def test_cron_rejects_requests_without_the_secret_with_production_settings():
     # The right secret gets through, so the 401s above it come from the secret check.
     accepted = (
         "from django.core.management import call_command; call_command('migrate', verbosity=0); "
+        # The run is counted against its rate limit in the cache, as the build makes it.
+        "call_command('createcachetable', verbosity=0); "
         "r = c.get('/cron/daily/', HTTP_AUTHORIZATION='Bearer cron-secret-only-for-this-test-123', "
         "**kw); print(r.status_code, r['Content-Type'])"
     )
@@ -184,3 +186,55 @@ def test_cron_rejects_every_request_when_the_secret_is_unset_in_production():
     )  # fmt: skip
     assert result.returncode == 0, result.stderr
     assert result.stdout.split() == ["401", "401", "401"]
+
+
+# A crash on a URL that holds an invite code, with production's logging: stderr names the
+# exception's class, the URL pattern and our own frames, never the message or the code.
+LOG_PROBE = """
+import django; django.setup()
+from django.conf import settings
+from django.test import Client
+from apps.users import services
+# No collectstatic here, so no manifest for the pages' stylesheet link.
+settings.STORAGES["staticfiles"]["BACKEND"] = (
+    "django.contrib.staticfiles.storage.StaticFilesStorage"
+)
+def fail(code):
+    raise RuntimeError("EXCEPTION-TEXT-" + "THAT-MUST-NOT-BE-LOGGED")
+services.find_usable_invite = fail
+c = Client(raise_request_exception=False)
+r = c.get("/invite/INVITE-CODE-IN-THE-PATH/", secure=True, HTTP_HOST="budget.example.com")
+print(r.status_code, r["Cache-Control"], "Something went wrong" in r.content.decode())
+r = c.get("/no-such/PATH-OF-A-404/", secure=True, HTTP_HOST="budget.example.com")
+print(r.status_code)
+"""
+
+
+def test_production_logs_have_no_exception_text_and_no_request_path():
+    result = run("-c", LOG_PROBE)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split()[0] == "500" and "no-store" in result.stdout
+    assert result.stdout.split()[-2:] == ["True", "404"]
+    log = result.stderr
+    assert "ERROR django.request: 500 GET invite/<str:code>/" in log
+    assert "builtins.RuntimeError (message withheld)" in log
+    assert "apps/users/views.py" in log
+    assert "WARNING django.request: 404 GET (no route)" in log
+    assert "THAT-MUST-NOT-BE-LOGGED" not in log.replace(
+        'RuntimeError("EXCEPTION-TEXT-" + "THAT-MUST-NOT-BE-LOGGED")', ""
+    )
+    assert "INVITE-CODE-IN-THE-PATH" not in log
+    assert "PATH-OF-A-404" not in log
+
+
+def test_production_log_handlers_and_levels():
+    code = (
+        "import django; django.setup(); import logging; "
+        "print([type(h).__name__ for h in logging.getLogger('django').handlers], "
+        "[type(h).__name__ for h in logging.getLogger().handlers], logging.getLogger().level, "
+        "logging.getLogger('axes').level)"
+    )
+    result = run("-c", code)
+    assert result.returncode == 0, result.stderr
+    # Root at INFO; axes at WARNING, so a successful sign-in's email and address aren't logged.
+    assert result.stdout.strip() == "[] ['StreamHandler'] 20 30"

@@ -12,6 +12,7 @@ from django.views.generic import DeleteView, DetailView, FormView, TemplateView
 from django.views.generic.detail import SingleObjectMixin
 
 from apps.banking.models import Account
+from apps.core import ratelimit
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
 from apps.core.views import OwnedObjectMixin
@@ -310,7 +311,11 @@ class ItemDisconnect(OwnedObjectMixin, DeleteView):
 @require_POST
 def webhook(request):
     """Plaid's webhooks (APP_BASE_URL/plaid/webhook/, set on each item at Link). Answers 200
-    once verified and handled, and a bare 400 for anything unverified, whatever the reason."""
+    once verified and handled, and a bare 400 for anything unverified, whatever the reason.
+    More than ACCOUNT_RATE_LIMITS["plaid_webhook"] from one address gets a bare 429 before
+    anything is read; Plaid sends a webhook again later, and the daily cron syncs regardless."""
+    if not ratelimit.allow(request, "plaid_webhook"):
+        return HttpResponse(status=429)
     length = request.headers.get("Content-Length", "")
     if length.isdigit() and int(length) > webhooks.MAX_BODY_BYTES:
         return HttpResponseBadRequest()
