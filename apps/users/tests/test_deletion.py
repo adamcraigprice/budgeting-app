@@ -18,7 +18,7 @@ from apps.banking.models import Account
 from apps.core.audit import Actor
 from apps.core.models import AuditEvent, OwnedModel
 from apps.plaid_sync import client as plaid_client
-from apps.plaid_sync.models import PlaidCredentials, PlaidItem
+from apps.plaid_sync.models import PlaidCredentials, PlaidItem, Status
 from apps.plaid_sync.tests.conftest import make_credentials, make_item
 from apps.transactions.models import Transaction
 from apps.users import deletion
@@ -36,6 +36,7 @@ def removed(monkeypatch):
     """Plaid answers every revoke; the list holds the access tokens it was asked to remove."""
     calls = []
     monkeypatch.setattr(plaid_client, "remove_item", lambda credentials, token: calls.append(token))
+    monkeypatch.setattr(plaid_client, "validate", lambda *args: Status.CONNECTED)
     return calls
 
 
@@ -252,3 +253,78 @@ def test_deleting_one_user_leaves_the_others_audit_log(alice, bob, removed):
     deletion.delete_account(Actor.for_user(alice))
     assert AuditEvent.objects.filter(user=bob).count() == before
     assert not AuditEvent.objects.exclude(user=bob).exists()
+
+
+def unreachable(*args):
+    raise plaid_client.Unreachable
+
+
+def test_2fa_code_is_kept_when_plaid_is_unreachable_before_the_delete(client, alice, monkeypatch):
+    seed(alice)
+    TOTP.activate(alice, TOTP_SECRET)
+    code = RecoveryCodes.activate(alice).get_unused_codes()[0]
+    monkeypatch.setattr(plaid_client, "validate", unreachable)
+    monkeypatch.setattr(plaid_client, "remove_item", unreachable)
+    client.force_login(alice)
+
+    response = client.post(URL, {"password": PASSWORD, "code": code})
+
+    assert response.status_code == 200 and "reach Plaid" in response.content.decode()
+    assert "used up" not in response.content.decode()
+    fresh = RecoveryCodes(Authenticator.objects.get(user=alice, type="recovery_codes"))
+    assert code in fresh.get_unused_codes()
+    assert User.objects.filter(pk=alice.pk).exists()
+    assert PlaidItem.objects.filter(user=alice).count() == 2
+
+
+def test_the_plaid_check_needs_the_password_first(client, alice, monkeypatch):
+    seed(alice)
+    TOTP.activate(alice, TOTP_SECRET)
+    checked = []
+    monkeypatch.setattr(plaid_client, "validate", lambda *args: checked.append(args))
+    client.force_login(alice)
+    client.post(URL, {"password": "not-my-password", "code": "000000"})
+    assert checked == []
+
+
+def test_page_says_the_code_was_spent_when_plaid_drops_mid_delete(client, alice, monkeypatch):
+    seed(alice)
+    TOTP.activate(alice, TOTP_SECRET)
+    monkeypatch.setattr(plaid_client, "validate", lambda *args: Status.CONNECTED)
+    monkeypatch.setattr(plaid_client, "remove_item", unreachable)
+    client.force_login(alice)
+
+    response = client.post(URL, {"password": PASSWORD, "code": current_totp()})
+
+    page = response.content.decode()
+    assert response.status_code == 200 and "reach Plaid" in page and "use a fresh one" in page
+    assert User.objects.filter(pk=alice.pk).exists()
+
+
+def test_no_plaid_check_without_linked_items(alice, monkeypatch):
+    make_credentials(alice)
+    monkeypatch.setattr(plaid_client, "validate", unreachable)
+    deletion.check_plaid_reachable(alice)  # keys with no items: nothing to revoke, no call
+
+
+def test_admin_history_about_the_user_goes_but_other_entries_stay(alice, bob, removed):
+    from django.contrib.admin.models import CHANGE, LogEntry
+    from django.contrib.contenttypes.models import ContentType
+
+    staff = User.objects.create_user("staff@example.com", PASSWORD, is_staff=True)
+    user_type = ContentType.objects.get_for_model(User)
+    for target in (alice, bob):
+        LogEntry.objects.create(
+            user=staff,
+            content_type=user_type,
+            object_id=str(target.pk),
+            object_repr=target.email,
+            action_flag=CHANGE,
+        )
+    alice_id = str(alice.pk)
+
+    deletion.delete_account(Actor.for_user(alice))
+
+    assert not LogEntry.objects.filter(object_id=alice_id).exists()
+    assert not LogEntry.objects.filter(object_repr="alice@example.com").exists()
+    assert LogEntry.objects.filter(object_id=str(bob.pk), user=staff).exists()

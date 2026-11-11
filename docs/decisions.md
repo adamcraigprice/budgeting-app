@@ -1889,3 +1889,18 @@ because Chromium doesn't recognize it and warns on every page.
 Alternatives: no header; the header everywhere (could break a bank's sign-in inside Link, and
 Plaid's CDN can't be reached from a cloud session to test it); an allowlist for Plaid's origin.
 
+## 2026-11-11: Release review fixes (logs at WARNING by default, delete and export edge cases)
+Decision: (1) Production's root logger is WARNING; only `apps` and `django` log at INFO.
+(2) For 2FA users the delete page asks Plaid (read-only) whether it can be reached after the
+password and before the code, so a code is only spent on a delete that can go ahead. (3) An
+account delete also removes the admin's history entries about the user. (4) An export that
+fails partway is logged safely and left as a broken zip, never closed into a valid but
+incomplete one.
+Why: The /ship review: at INFO, the AI SDKs' HTTP client logged every request URL, and a
+Cloudflare URL holds the account ID; a recovery code could be spent on a delete Plaid then
+stopped; admin history named a deleted user by email; a failed export bypassed the safe log
+format. You chose to fix all four.
+Alternatives: quieting only the HTTP client loggers (the next library could do the same);
+revoking Plaid items before the code check (someone with only the password could disconnect
+banks); closing the zip with what had been written.
+

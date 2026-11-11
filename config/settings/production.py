@@ -95,8 +95,11 @@ LOGGING = {
             "filters": ["route_path"],
         }
     },
-    "root": {"handlers": ["stderr"], "level": "INFO"},
+    # Root at WARNING: libraries log full request URLs at INFO (the AI SDKs' HTTP client does,
+    # and a Cloudflare URL holds the account ID), so only our own code and Django get INFO.
+    "root": {"handlers": ["stderr"], "level": "WARNING"},
     "loggers": {
+        "apps": {"level": "INFO"},
         "django": {"handlers": [], "level": "INFO", "propagate": True},
         # At INFO axes would name the email and address of every sign-in; failures stay.
         "axes": {"level": "WARNING"},
