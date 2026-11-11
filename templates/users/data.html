@@ -14,7 +14,7 @@
   <section class="card" aria-labelledby="export">
     <h2 id="export">Download your data</h2>
     <p>A zip of spreadsheet (CSV) files with everything the app holds about you: accounts, balances, transactions, budgets, plans, goals, check-ins, AI chats and activity, and the log of every change. Descriptions and notes the app stores encrypted are readable in the files, so keep the download as safe as a bank statement.</p>
-    <p class="muted">Not included: your password, your two-factor secret, and your Plaid and AI keys. The download is noted in your change log.</p>
+    <p class="muted">Not included: your password, your two-factor secret, and your Plaid and AI keys. The download is noted in your <a href="{% url 'audit_log' %}">change log</a>.</p>
     <form method="post" action="{% url 'data_export' %}" class="form-actions">
       {% csrf_token %}
       <button type="submit" class="primary">Download my data</button>

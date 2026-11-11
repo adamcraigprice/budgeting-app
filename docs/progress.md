@@ -1208,3 +1208,18 @@ tests/test_export.py, tests/test_deletion.py), config/ (urls.py, settings/base.p
 templates/users/ (data.html, account_confirm_delete.html, settings.html),
 tests/test_cross_user_access.py, docs/
 Next: Milestone 6 task 3: audit log viewer.
+
+## 2026-11-11: Audit log viewer
+Changed: New Change log page at /settings/changes/ (linked from Settings and Your data): your own
+audit events newest first, 50 a page, badged You, AI or Automatic, each with its values (before
+and after for an edit; encrypted fields only say they changed) and, for an AI change, a link to
+the proposal you confirmed. Filters: who, kind of change, kind of thing, date range. Read-only, no
+model or migration. Plan choices (auto-continue, logged in decisions.md): one page under
+Settings, values shown as stored, no links to the changed rows. Also fixed the Settings page's
+title block, which had swallowed a copy of the Your data card. 2,674 tests pass, ruff clean,
+preflight OK. Browser check clean (settings, Your data, the log, filter, proposal link, paging;
+desktop light and mobile dark).
+Files: apps/core/ (audit_log.py, forms.py, views.py, tests/test_audit_log.py), config/urls.py,
+templates/core/audit_log.html, templates/users/ (settings.html, data.html), static/css/app.css,
+tests/test_cross_user_access.py, docs/
+Next: Milestone 6 task 4: Plaid setup guide and friend onboarding.
