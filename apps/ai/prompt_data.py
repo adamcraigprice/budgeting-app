@@ -392,6 +392,7 @@ MAX_TERMS = 6
 
 def _term(plan):
     return {
+        "ref": refs.ref(plan.term),
         "kind": plan.term.kind,
         "start": plan.term.start_date.isoformat(),
         "end": plan.term.end_date.isoformat(),
@@ -408,6 +409,7 @@ def _term(plan):
 def _school_plan(plan):
     known = plan.savings_at_start is not None
     data = {
+        "ref": refs.ref(plan.term),
         "start": plan.term.start_date.isoformat(),
         "end": plan.term.end_date.isoformat(),
         "status": plan.status,
@@ -430,10 +432,11 @@ def _school_plan(plan):
 
 
 def terms(user, day, include_one_offs=False):
-    """Term mode's co-op and school terms (planning.terms): kind, dates and totals only (never
-    a term's or item's name), the school term under way or next first with its savings at the
-    start (from the runway, its spending average without one-offs unless `include_one_offs`,
-    with the amount), whether they last, and the weekly allowance."""
+    """Term mode's co-op and school terms (planning.terms): each one's `ref` (for update_term),
+    kind, dates and totals only (never a term's or item's name), the school term under way or
+    next first with its savings at the start (from the runway, its spending average without
+    one-offs unless `include_one_offs`, with the amount), whether they last, and the weekly
+    allowance."""
     plans = planning_terms.term_plans(user, day, include_one_offs=include_one_offs)
     if not plans:
         return {"error": "No co-op or school terms are set up yet (the Terms page adds them)."}
@@ -445,10 +448,10 @@ def terms(user, day, include_one_offs=False):
         "school_term": _school_plan(school) if school else None,
         "terms": [_term(plan) for plan in shown],
         "note": (
-            "Each term counts every planned income period (gross after estimated tax, CPP and "
-            "EI), recurring expense and budget paid in its dates; a term under way counts from "
-            "tomorrow. The weekly allowance is what's left each week beyond recurring expenses "
-            "to finish the school term at $0. An estimate."
+            "Each term's ref is for update_term. Each term counts every planned income period "
+            "(gross after estimated tax, CPP and EI), recurring expense and budget paid in its "
+            "dates; a term under way counts from tomorrow. The weekly allowance is what's left "
+            "each week beyond recurring expenses to finish the school term at $0. An estimate."
         ),
     }
 
@@ -626,8 +629,8 @@ def subscriptions(user, day):
     """The subscription audit (planning.recurring): confirmed subscriptions active today, their
     count and monthly and yearly totals first, then each one's merchant (from its latest
     matching charge), amount, frequency, monthly equivalent, dates, price change and "no charge
-    lately"; then the recurring charges detected and not yet confirmed. Never a recurring
-    expense's label or typed merchant."""
+    lately"; then the recurring charges detected and not yet confirmed, each with the `ref`
+    add_detected_expense takes. Never a recurring expense's label or typed merchant."""
     result = planning_recurring.audit(user, day)
     if not result.subscriptions and not result.candidates:
         return {
@@ -656,6 +659,7 @@ def subscriptions(user, day):
         "detected_subscriptions_not_confirmed": len(result.detected_subscriptions),
         "detected_not_confirmed": [
             {
+                "ref": refs.detected_ref(user, candidate.merchant_key),
                 "merchant": _charge_merchant(candidate.latest),
                 "category": candidate.category.name if candidate.category else None,
                 "amount_cad": _money(candidate.amount),
@@ -672,8 +676,9 @@ def subscriptions(user, day):
         "note": (
             "Monthly amounts are averages for comparing (weekly x 52/12, every 3 months / 3, "
             "yearly / 12); the plan counts real payment dates. Detected charges aren't in the "
-            "plan until the user confirms them on the Recurring & subscriptions page. merchant "
-            "is null when no charge matches. Price changes are in the charge's own currency."
+            "plan until the user confirms them (add_detected_expense proposes one by its ref). "
+            "merchant is null when no charge matches. Price changes are in the charge's own "
+            "currency."
         ),
     }
 

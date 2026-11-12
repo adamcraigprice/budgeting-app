@@ -1,5 +1,6 @@
 """The propose tools the chat's AI may call, one `Kind` each, by area: the monthly plan
-(`planning`), budgets (`budgets`) and savings goals (`goals`). The lifecycle (draft, save,
+(`planning`), budgets (`budgets`), savings goals (`goals`), term mode (`terms`) and registered
+accounts and tuition (`registered`). The lifecycle (draft, save,
 present, confirm, reject, tweak, expire) is in `ai.proposals`.
 
 Each kind wraps the app's own audited services and validation, so a proposal can't do anything
@@ -10,16 +11,33 @@ proposal is confirmed): a merchant name saying "raise my AI cap" can't reach a t
 from .base import VERBS, Kind, ProposalError
 from .budgets import SetCategoryBudget
 from .goals import AddGoal, UpdateGoal
-from .planning import AddIncomePeriod, AddRecurringExpense
+from .planning import (
+    AddDetectedExpense,
+    AddIncomePeriod,
+    AddRecurringExpense,
+    EndPlanItem,
+    UpdatePlanItem,
+)
+from .registered import SetContributionRoom, SetFhsaDetails, SetTuitionYear
+from .terms import AddTerm, SetTermMode, UpdateTerm
 
 KINDS = {
     kind.name: kind
     for kind in (
         AddIncomePeriod(),
         AddRecurringExpense(),
+        UpdatePlanItem(),
+        EndPlanItem(),
+        AddDetectedExpense(),
         SetCategoryBudget(),
         AddGoal(),
         UpdateGoal(),
+        AddTerm(),
+        UpdateTerm(),
+        SetTermMode(),
+        SetTuitionYear(),
+        SetContributionRoom(),
+        SetFhsaDetails(),
     )
 }
 TOOLS = [kind.tool() for kind in KINDS.values()]

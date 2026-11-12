@@ -8,7 +8,7 @@ from unittest.mock import ANY
 
 import pytest
 
-from apps.ai import chat, gateway, prompt_data, proposals, providers, scanner, toolsets
+from apps.ai import chat, gateway, prompt_data, proposals, providers, refs, scanner, toolsets
 from apps.ai.models import ChatMessage, Conversation, FinancialProfile
 from apps.ai.providers import RawToolCall
 from apps.ai.schema import validate
@@ -19,6 +19,7 @@ from apps.budgets.models import Budget
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
+from apps.planning import recurring
 from apps.transactions import services as transactions
 from apps.transactions.models import Category
 
@@ -573,6 +574,7 @@ def test_terms_tool(alice):
     assert label == "Terms"
     assert list(data) == ["school_term", "terms", "note"]
     assert data["school_term"] == {
+        "ref": refs.ref(school),
         "start": "2026-12-01",
         "end": "2026-12-31",
         "status": "upcoming",
@@ -591,6 +593,7 @@ def test_terms_tool(alice):
         ("school", "upcoming", "2026-12-01"),
     ]
     assert data["terms"][1]["planned_spending_cad"] == "800.00"
+    assert data["terms"][1]["ref"] == refs.ref(school)
     assert "Jordan" not in json.dumps(data) and "4567" not in json.dumps(data)
     tools = chat.tools_for(alice)
     names = [t["name"] for t in tools]
@@ -605,7 +608,7 @@ def test_terms_tool_only_with_term_mode(alice):
 
     assert "get_terms" not in [t["name"] for t in chat.tools_for(alice)]
     every = {t["name"] for t in chat.tools_for(alice)}
-    assert every == {t["name"] for t in chat.TOOLS} | {"use_tools"}
+    assert every == {t["name"] for t in chat.TOOLS} - {"update_term"} | {"use_tools"}
     with pytest.raises(chat.ToolInputError):
         chat.run_tool(alice, "get_terms", {}, TODAY)
     set_term_mode(Actor.for_user(alice), True)
@@ -801,8 +804,10 @@ def test_subscriptions_tool(alice):
     assert gym["merchant"] is None and gym["no_charge_lately"] is True
     assert gym["frequency"] == "quarterly" and gym["next_payment"] == "2027-01-10"
     assert data["detected_subscriptions_not_confirmed"] == 0
+    [detected] = recurring.audit(alice, TODAY).candidates
     assert data["detected_not_confirmed"] == [
         {
+            "ref": refs.detected_ref(alice, detected.merchant_key),
             "merchant": "Venmo",
             "category": None,
             "amount_cad": "40.00",

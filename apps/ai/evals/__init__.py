@@ -15,16 +15,27 @@ as Decimal, dates, category names ignoring case) except `label` (or a goal's `na
 `label_words`, ignoring case) and the fields in `ignore`; `accept` widens a field to a list of
 values or a {"from", "to"} range; `absent` fields must be empty. A case passes when every
 expected proposal is made with every field right and nothing else is proposed. `expect: "none"`
-cases pass when nothing is proposed (the right answer asks or explains)."""
+cases pass when nothing is proposed (the right answer asks or explains).
+
+A case about something already in the plan ("my rent goes up") lists the `rows` it needs (an
+income or recurring expense, each with a `model` and its fields); they're added for the user
+just for that case (`seeded`) and deleted after, and an expected `ref` of "@<label>" means the
+ref of the row with that label. A proposal's `ref` is scored by the row its draft names."""
 
 import itertools
 import json
-from dataclasses import dataclass, field
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from .. import proposals
+from apps.planning.models import IncomePeriod, RecurringExpense
+
+from .. import proposals, refs
+
+# The models a case's `rows` may add, by name.
+ROW_MODELS = {"income": IncomePeriod, "expense": RecurringExpense}
 
 CASES_FILE = Path(__file__).with_name("cases.json")
 EXPECTS = ("propose", "none")
@@ -57,6 +68,7 @@ class Case:
     expect: str
     proposals: list
     note: str = ""
+    rows: list = field(default_factory=list)
 
 
 def load(path=CASES_FILE):
@@ -69,10 +81,36 @@ def load(path=CASES_FILE):
             expect=c["expect"],
             note=c.get("note", ""),
             proposals=[Expected(**p) for p in c["proposals"]],
+            rows=c.get("rows", []),
         )
         for c in data["cases"]
     ]
     return date.fromisoformat(data["today"]), cases
+
+
+@contextmanager
+def seeded(user, case):
+    """The case with its `rows` added for `user` and "@<label>" refs in its expected
+    arguments resolved; the rows are deleted afterwards (they're never audited: the eval's own
+    scaffolding, like a test's)."""
+    made = []
+    try:
+        for row in case.rows:
+            fields = {k: v for k, v in row.items() if k != "model"}
+            made.append(ROW_MODELS[row["model"]].objects.create(user=user, **fields))
+        by_label = {obj.label: refs.ref(obj) for obj in made}
+        expected = []
+        for item in case.proposals:
+            ref = item.arguments.get("ref", "")
+            if ref.startswith("@"):
+                item = replace(
+                    item, arguments={**item.arguments, "ref": by_label.get(ref[1:], ref)}
+                )
+            expected.append(item)
+        yield replace(case, proposals=expected)
+    finally:
+        for obj in made:
+            type(obj).objects.filter(pk=obj.pk).delete()
 
 
 # --- Comparing values ---
@@ -154,9 +192,21 @@ class Score:
     problems: list = field(default_factory=list)
 
 
+# Field kinds holding the row a proposal changes (not one it merely mentions, a category).
+NAMED_ROWS = ("income", "expense", "goal", "term")
+
+
+def _named_ref(found):
+    """The ref of the row a draft names (an update's or an end's), or None."""
+    for name, value in found.values.items():
+        if found.kind.fields.get(name) in NAMED_ROWS and value is not None:
+            return refs.ref(value)
+    return None
+
+
 def _compare(expected, found):
     """(fields checked, fields right, problems) for one expected proposal and one draft."""
-    values = found.values
+    values = {**found.values, "ref": _named_ref(found)}
     problems, right = [], 0
     names = expected.checked_fields()
     for name in names:

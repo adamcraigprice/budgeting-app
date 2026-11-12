@@ -58,10 +58,16 @@ def test_use_tools_is_a_strict_tool_naming_every_toolset(alice):
 
 def test_words_pick_toolsets_earliest_mention_first():
     assert toolsets.from_words("How much did I spend on dining?") == []
-    assert toolsets.from_words("Cap groceries at $400; my rent goes up") == ["budgets", "plan"]
-    assert toolsets.from_words("my rent goes up, cap groceries") == ["plan", "budgets"]
+    plan = ["plan", "plan_items"]
+    assert toolsets.from_words("Cap groceries at $400; my rent goes up") == ["budgets", *plan]
+    assert toolsets.from_words("my rent goes up, cap groceries") == [*plan, "budgets"]
+    assert toolsets.from_words("I quit at the end of the month") == ["plan_items"]
+    assert toolsets.from_words("Add my detected Netflix charge")[:1] == ["subscriptions"]
+    assert toolsets.from_words("My T2202 says $6,800") == ["registered"]
+    assert toolsets.from_words("Turn on term mode") == ["terms"]
     assert toolsets.from_words("How long will my savings last?") == ["forecasts"]
     assert toolsets.from_words("How much TFSA room do I have?") == ["registered"]
+    assert toolsets.from_words("My tuition is $6,800") == ["plan", "plan_items", "registered"]
     assert toolsets.from_words("Save $10k for a car") == ["goals"]
     assert toolsets.from_words("When did I last buy from Amazon?")[:1] == ["transactions"]
 

@@ -1464,3 +1464,22 @@ tools task will need to split it.
 Files: apps/ai/{toolsets,chat,gateway,views,models}.py, apps/ai/migrations/0010_chatmessage_toolsets.py,
 templates/ai/partials/chat_panel.html, apps/ai/tests/{test_toolsets,test_chat}.py, tests/leak/test_leaks.py
 Next: Milestone 9 task 3: planning tools.
+
+## 2026-11-12: Planning tools (Milestone 9 task 3)
+Changed: Nine propose kinds: `update_plan_item` and `end_plan_item` (income and expenses by
+ref; a change with `from_date` ends the item the day before its next payment and starts a
+copy with the change), `add_detected_expense` (a "det-" ref from get_subscriptions, confirmed
+as the page does), `add_term` (the templates), `update_term` (term mode only), `set_term_mode`,
+`set_tuition_year`, `set_contribution_room` and `set_fhsa_details` (create or update; room's
+note never touched). Savings effect counts only plan rows (a split's two rows, a term's items).
+Toolsets split: plan (adds), plan_items, subscriptions, registered, terms; every group still
+fits the 6,500 budget alone. Eval: 7 new cases (18), cases can seed plan rows and use "@label"
+refs. Key choices (decisions.md): one update/end pair for both models (fits the budget),
+splitting from a date, add_term offered with term mode off. Live (Groq gpt-oss-120b, the 7 new
+cases): 7/7 passed, 23/23 fields, every call ok, 2,028-3,583 tokens in per call (first calls
+2,028-2,665, up from 1,818-2,018: income words now load both plan groups).
+Files: apps/ai/kinds/{planning,terms,registered,base,goals,__init__}.py, apps/ai/{refs,proposals,
+prompt_data,chat,toolsets,forms}.py, apps/ai/evals/{__init__.py,cases.json},
+apps/ai/management/commands/ai_eval.py, apps/ai/tests/{test_planning_proposals,test_chat,
+test_eval,test_proposals,test_toolsets}.py, tests/leak/test_leaks.py
+Next: Milestone 9 task 4: money-side tools.

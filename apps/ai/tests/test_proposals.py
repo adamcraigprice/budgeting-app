@@ -66,9 +66,18 @@ def test_tools_are_strict_and_named_by_their_verb():
     assert set(proposals.KINDS) == {
         "add_income_period",
         "add_recurring_expense",
+        "update_plan_item",
+        "end_plan_item",
+        "add_detected_expense",
         "set_category_budget",
         "add_goal",
         "update_goal",
+        "add_term",
+        "update_term",
+        "set_term_mode",
+        "set_tuition_year",
+        "set_contribution_room",
+        "set_fhsa_details",
     }
     assert proposals.TOOLS == [kind.tool() for kind in proposals.KINDS.values()]
     for tool in proposals.TOOLS:

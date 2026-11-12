@@ -22,6 +22,7 @@ from apps.ai.models import (
     ProposalBundle,
 )
 from apps.ai.providers import RawToolCall
+from apps.planning.models import IncomePeriod, RecurringExpense
 
 from .conftest import ANTHROPIC_KEY, GROQ_KEY, make_key, reply
 
@@ -50,9 +51,9 @@ def drafts_for(user, case, **changes):
 # --- The cases ---
 
 
-def test_eleven_cases_with_unique_ids():
-    assert len(CASES) == 11
-    assert len({c.id for c in CASES}) == 11
+def test_eighteen_cases_with_unique_ids():
+    assert len(CASES) == 18
+    assert len({c.id for c in CASES}) == 18
     assert {c.expect for c in CASES} == {"propose", "none"}
 
 
@@ -66,7 +67,9 @@ def test_the_coop_case_covers_asking_instead_of_proposing():
 def test_expected_answers_match_the_schemas_and_validate(alice, case):
     """Offline: each expected call fits its tool's schema and is a valid draft for a user with
     the default categories on the cases' today, and so is every accepted alternative."""
-    assert evals.check_case(alice, case, TODAY) == []
+    with evals.seeded(alice, case) as case:
+        assert evals.check_case(alice, case, TODAY) == []
+    assert not RecurringExpense.objects.exists() and not IncomePeriod.objects.exists()
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])

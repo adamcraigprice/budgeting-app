@@ -248,7 +248,7 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    tweak, expire_stale; bundles: effect, bundle_result, confirm_bundle,
                    reject_bundle, present_bundle), AIProposal, ProposalBundle, the
                    proposal pages at /ai/proposals/ and /ai/proposals/bundles/<pk>/,
-                   evals/ (the AI eval: cases.json, 10 natural-language updates with
+                   evals/ (the AI eval: cases.json, 18 natural-language updates with
                    expected proposals; load, score, check_case), ai_eval (DEBUG: the
                    scorecard command)
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
@@ -1508,7 +1508,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
   the tools picked for the turn (**toolsets**, `ai/toolsets.py`: the core reads get_accounts,
   get_spending, get_income_expenses and get_categories on every call, plus groups budgets,
-  plan, forecasts, goals, transactions, accounts and registered; `toolsets.candidates` orders
+  plan (adding income or a planned cost), plan_items (get_plan_items, update_plan_item,
+  end_plan_item), subscriptions (get_subscriptions, add_detected_expense), forecasts, goals,
+  transactions, accounts, registered (room, FHSA details, tuition) and terms (get_terms,
+  add_term, update_term, set_term_mode); income and planned-cost words pick both plan groups; `toolsets.candidates` orders
   them by a `use_tools` request, the page the chat was opened from (`?from=<page>` on
   `/ai/chat/`, kept as the form's hidden `page`, `toolsets.PAGES`), the question's words
   (earliest mention first) and toolsets the chat's last 5 answers used (`ChatMessage.toolsets`,
@@ -1549,9 +1552,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   amount (a fund's frequency last), never a goal's, fund's or account's name; `get_runway` sends `prompt_data.runway`'s totals,
   never account names, with `runway_with_planned_income` as its first key, since live runs
   quoted the no-income figure instead, and the prompt says to lead with it; with term mode on,
-  `tools_for(user)` adds `get_terms`: `prompt_data.terms`, kinds, dates and totals only, never a
-  term's or item's name, the current or next school term first, and `run_tool` refuses it with
-  term mode off) plus the propose tools, and runs each read
+  `tools_for(user)` adds `get_terms` and `update_term`: `prompt_data.terms`, each term's ref,
+  kinds, dates and totals only, never a term's or item's name, the current or next school term
+  first, and `run_tool` refuses it with term mode off; get_subscriptions' detected charges
+  carry a `det-` ref for add_detected_expense) plus the propose tools, and runs each read
   call through `run_tool` (a bad date goes back as `{"error"}`) and each propose call through
   `proposals.draft` (kept as a draft, at most 10 a turn, saved with the answer) for at most 5 rounds, each started only with 65s of the
   200s `TimeBudget` left. Calls ask Groq for max_tokens 2,000 (`routing.Task.provider_max_tokens`)
@@ -1614,18 +1618,22 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `fake_keycheck` fixture stands in for `keycheck.validate`; the root conftest makes
   `keycheck._get` raise).
 - **AI proposals:** read tools return Python-computed aggregates. The propose tools are kinds in
-  `apps/ai/kinds/` (`KINDS`: `add_income_period`, `add_recurring_expense` in `planning.py`,
-  `set_category_budget` in `budgets.py`, `add_goal`, `update_goal` in `goals.py`; `base.py` has
-  `Kind`, the schemas and parsers; strict schemas, money as text like "795.00", categories by the
+  `apps/ai/kinds/` (`KINDS`: `add_income_period`, `add_recurring_expense`, `update_plan_item`,
+  `end_plan_item`, `add_detected_expense` in `planning.py`, `set_category_budget` in
+  `budgets.py`, `add_goal`, `update_goal` in `goals.py`, `add_term`, `update_term`,
+  `set_term_mode` in `terms.py`, `set_tuition_year`, `set_contribution_room`,
+  `set_fhsa_details` in `registered.py`; `base.py` has `Kind`, the schemas and parsers; strict schemas, money as text like "795.00", categories by the
   user's own expense category name, rows by `ref`); `apps/ai/proposals.py` has the lifecycle. A
   kind's name starts with its verb (`VERBS`: add, set, update, end, delete; stored as
   `AIProposal.verb`), it lists the models its `apply` `writes`, and `_check_written` rolls a
   confirm back when anything else, or anything on `kinds.NEVER_AVAILABLE`, was written. Its
   `check_values(values, today)` and `check_draft(obj, earlier, today)` hold the chat-turn checks
   (dates already over, the same budget or goal twice). Refs (`apps/ai/refs.py`): `ref(obj)` is a
-  prefix (inc, exp, goal, fund, cat) and 8 letters from `crypto.blind_index` of owner and id
+  prefix (inc, exp, goal, fund, cat, term) and 8 letters from `crypto.blind_index` of owner and id
   (purpose `ai.ref.<prefix>`); `find(user, type, value, rows=None)` matches only the user's own
-  rows of that type (active goals, funds and categories). Read tools hand them out:
+  rows of that type (active goals, funds and categories); a detected recurring charge isn't a
+  row, so `detected_ref(user, merchant_key)` ("det-") hashes owner and merchant key and
+  `find_detected` matches it among `planning.recurring.audit`'s candidates. Read tools hand them out:
   `get_goals_and_funds` (goals), `get_plan_items` (`prompt_data.plan_items`: income and recurring
   expenses not yet ended, at most 40 each, with label (null when `scanner.scan_text` flags it),
   kind, amount, basis, frequency, monthly equivalent, dates, status, category and subscription
@@ -1639,7 +1647,23 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   model gets `Kind.model_summary` (`Draft.model_summary`, "Change goal goal-…"), and goal
   previews (target, date, saved, per month and week, now vs new) carry no names. In a chat
   turn a target date already past is refused with its next date, and one goal is changed
-  once per bundle. `draft` parses the call (Decimal, dates, the category), builds the unsaved object and
+  once per bundle. The planning kinds: `update_plan_item` (an income's or expense's ref; amount,
+  frequency, basis for income, category for expenses, start_date, or `from_date`: then the
+  item ends the day before its next payment on or after that date (from_date itself when the
+  frequency changes) and a copy with the change, source ai, starts then; one-offs can't split)
+  and `end_plan_item` (ref, end_date; not for one-offs; the preview counts the payments
+  dropped in the year after) build a fresh copy of the row each time (`build` runs at draft,
+  check and apply) and change one item once per bundle; `add_detected_expense` (det ref,
+  optional is_subscription) re-finds the candidate and applies `confirm_detected`;
+  `add_term` (kind, name scanner-checked like a goal's, dates, optional pay, pay_basis,
+  pay_frequency, rent, a school term's tuition) previews the template's unsaved items and
+  applies `create_term_from_template`; `update_term` (term mode on; name, dates) never tells the
+  model the stored name; `set_term_mode`, `set_tuition_year` and `set_contribution_room` (a
+  negative room allowed, the note never written or shown) create or update by year (and type),
+  `set_fhsa_details` keeps whichever detail isn't given. Plain tweak forms live in `ai/forms.py`
+  (`ProposalForm.model_data`). `proposals.plan_objects` feeds `effect` each object's
+  `plan_changes` (a split's two rows, a term's items) and drops what the plan doesn't count
+  (terms, settings, room, tuition), so those have no savings effect. `draft` parses the call (Decimal, dates, the category), builds the unsaved object and
   runs its `full_clean`; any problem goes back to the model as `{"error"}` (an unknown
   category lists the user's expense categories), never filled in by guessing. A valid call is
   a draft whose summary and preview (each payment, frequency, dates, total and payments by month
@@ -1677,12 +1701,19 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   holding a recurring expense active today are fixed costs and left out, as is uncategorized
   spending; at most 8, biggest saving first, with the total and what it comes to a month.
   Tests: `apps/ai/tests/test_proposals.py` (with the guard tests),
-  `test_proposal_views.py`, `test_refs.py` (refs, get_plan_items, get_categories); the leak test's chat round calls a propose tool too.
-  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 11 chat
-  messages (a savings goal, `add_goal`, is the 11th; a goal's `name` is scored by
+  `test_proposal_views.py`, `test_refs.py` (refs, get_plan_items, get_categories),
+  `test_planning_proposals.py` (the planning, term and registered kinds); the leak test's chat
+  round calls every propose tool, good calls and failing ones.
+  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 18 chat
+  messages (a savings goal, `add_goal`, is the 11th; a goal's or term's `name` is scored by
   `label_words` like a label) (co-op plus rent, written out and in shorthand; net biweekly part-time pay; a
   phone plan; one-off tuition; a one-off gross bonus; a weekly budget; two budgets at once;
-  and two that must propose nothing: a job with no pay given, and a delete/cancel request),
+  rent going up from January and quitting a job (each with its own `rows`); a year's
+  tuition; TFSA room; FHSA details; term mode on; a school term with rent and tuition;
+  and two that must propose nothing: a job with no pay given, and a delete request).
+  A case's `rows` (income or expenses) are added for the user only while it runs
+  (`evals.seeded`, deleted after, also around the offline check) and "@<label>" in an
+  expected `ref` becomes that row's ref; a draft's `ref` is scored by the row it names,
   each with `expect` (`propose` or `none`) and expected calls: `arguments` (one right answer),
   `label_words`, `accept` (a list of values or a `{from, to}` range), `ignore` and `absent`.
   `evals.score(case, drafts, answer)` pairs drafts with expected calls of the same tool (the

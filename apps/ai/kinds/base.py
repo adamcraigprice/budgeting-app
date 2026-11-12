@@ -10,9 +10,11 @@ from django.core.exceptions import ValidationError
 from apps.banking.models import Account
 from apps.budgets.models import FundKind, SinkingFund
 from apps.budgets.periods import Period, Span
-from apps.planning.models import IncomePeriod, RecurringExpense
+from apps.planning.models import IncomePeriod, RecurringExpense, Term
 from apps.planning.schedule import Frequency
 from apps.transactions.models import Category, CategoryKind
+
+from .. import scanner
 
 # Months of payments a preview lists.
 PREVIEW_MONTHS = 12
@@ -75,6 +77,28 @@ def parse_saved_money(value):
             "the amount if they didn't give one."
         )
     return Decimal(text).quantize(Decimal("0.01"))
+
+
+def parse_signed_money(value):
+    """Like `parse_saved_money`, but a leading minus is allowed (an overcontribution)."""
+    text = value.strip()
+    negative = text.startswith("-")
+    amount = parse_saved_money(text.removeprefix("-"))
+    return -amount if negative else amount
+
+
+def typed_name(value, what):
+    """A name the user typed in chat (a goal's, a term's): the scanner checks it like chat
+    text (and the model's validator refuses account numbers)."""
+    name = value.strip()
+    found = sorted({finding.kind for finding in scanner.scan_text(name)})
+    if found:
+        held = ", ".join(scanner.LABELS[kind] for kind in found)
+        raise ProposalError(
+            f"The {what}'s name looks like it holds a {held}. Use a short name without it, or "
+            f"ask the user what to call the {what}."
+        )
+    return name
 
 
 def parse_date(value, name):
@@ -200,6 +224,7 @@ OBJECT_FIELDS = {
         lambda user: RecurringExpense.objects.for_user(user).select_related("category"),
         "That expense no longer exists.",
     ),
+    "term": (lambda user: Term.objects.for_user(user), "That term no longer exists."),
 }
 
 
@@ -218,8 +243,8 @@ class Kind:
     description = ""
     properties = {}
     required = ()
-    # Field name -> "money" | "date" | "text" | "bool", or a key of OBJECT_FIELDS (stored by
-    # its id).
+    # Field name -> "money" | "date" | "text" | "int" | "bool", or a key of OBJECT_FIELDS
+    # (stored by its id).
     fields = {}
     writes = ()
 

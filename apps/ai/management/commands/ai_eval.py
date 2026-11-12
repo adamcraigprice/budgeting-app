@@ -1,10 +1,10 @@
-"""DEBUG only: runs the AI eval (`apps/ai/evals/cases.json`) against one provider and model
-and prints a scorecard. Each case is the first turn of a new chat run by `chat.dry_run`: the
-app's own prompt, profile and tools, through the gateway with the given user's own saved key
-for that provider (no key from the environment; `seed_dev_credentials` saves yours), saving no
-chat or proposal. Calls are logged and counted against the user's monthly tokens like any
-other. Waits for the provider's rate limits are slept through, so a run on a free tier takes a
-few minutes."""
+"""DEBUG only: runs the AI eval (`apps/ai/evals/cases.json`) against one provider and model and
+prints a scorecard. Each case is the first turn of a new chat run by `chat.dry_run`: the app's
+own prompt, profile and tools, through the gateway with the given user's own saved key for that
+provider (no key from the environment; `seed_dev_credentials` saves yours), saving no chat or
+proposal (a case's own plan rows are added for it and deleted after). Calls are logged and
+counted against the user's monthly tokens like any other. Waits for the provider's rate limits
+are slept through, so a run on a free tier takes a few minutes."""
 
 import time
 
@@ -111,13 +111,15 @@ class Command(BaseCommand):
     def run_case(self, user, item, today, number, totals):
         started = time.monotonic()
         try:
-            turn = chat.dry_run(user, item.message, today)
+            # A case's own rows (an expense its message changes) exist only while it runs.
+            with evals.seeded(user, item) as item:
+                turn = chat.dry_run(user, item.message, today)
+                result = evals.score(item, turn.drafts, turn.answer)
         except (chat.ChatError, ValidationError) as error:
             message = getattr(error, "message", None) or " ".join(error.messages)
             self.stdout.write(f"{number:>2} {item.id:<24} ERROR  {message}")
             return evals.Score(case=item, passed=False, problems=[f"error: {message}"])
         seconds = time.monotonic() - started
-        result = evals.score(item, turn.drafts, turn.answer)
         totals["in"] += turn.tokens_in
         totals["out"] += turn.tokens_out
         totals["calls"] += turn.rounds

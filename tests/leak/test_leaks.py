@@ -699,6 +699,46 @@ def every_tool_call(user):
         ref = refs.ref(goal)
         calls.append(("update_goal", {"ref": ref, "target_date": "2099-12-31"}))
     calls.append(("update_goal", {"ref": "goal-nope", "target_amount": "5"}))
+    # The planning kinds: changes and ends by ref (their summaries name refs, never labels or
+    # term names), detected charges, terms, term mode, tuition, room (its note never shown)
+    # and the FHSA details; and calls that error.
+    later = (days[-1] + timedelta(days=40)).isoformat()
+    for item in [*IncomePeriod.objects.for_user(user), *RecurringExpense.objects.for_user(user)]:
+        ref = refs.ref(item)
+        calls.append(("update_plan_item", {"ref": ref, "amount": "123.45", "from_date": later}))
+        calls.append(("end_plan_item", {"ref": ref, "end_date": later}))
+    calls.append(("update_plan_item", {"ref": "exp-nope", "amount": "5"}))
+    calls.append(("end_plan_item", {"ref": "inc-nope", "end_date": "bad date"}))
+    for candidate in recurring.audit(user, days[-1]).candidates:
+        calls.append(
+            ("add_detected_expense", {"ref": refs.detected_ref(user, candidate.merchant_key)})
+        )
+    calls.append(("add_detected_expense", {"ref": "det-nope"}))
+    for term in Term.objects.for_user(user):
+        calls.append(("update_term", {"ref": refs.ref(term), "end_date": later}))
+    calls.append(("update_term", {"ref": "term-nope", "name": "x"}))
+    calls.append(
+        (
+            "add_term",
+            {
+                "kind": "school",
+                "name": "Fall term",
+                "start_date": "2099-09-02",
+                "end_date": "2099-12-19",
+                "pay": "400",
+                "rent": "900",
+                "tuition": "4000",
+            },
+        )
+    )
+    calls.append(("set_term_mode", {"on": False}))
+    calls.append(("set_term_mode", {"on": True}))
+    calls.append(("set_tuition_year", {"year": days[-1].year, "tuition": "6800"}))
+    for row in ContributionRoom.objects.for_user(user):
+        calls.append(("set_contribution_room", {"kind": row.kind, "year": row.year, "room": "1"}))
+    calls.append(("set_contribution_room", {"kind": "fhsa", "year": 2022, "room": "1"}))
+    calls.append(("set_fhsa_details", {"opened_year": 2024, "contributed_before": "100"}))
+    calls.append(("set_fhsa_details", {}))
     return calls
 
 

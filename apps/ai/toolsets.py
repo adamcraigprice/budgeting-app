@@ -36,6 +36,12 @@ class Toolset:
     words: str
 
 
+# Words for income and planned costs: they pick both the plan's adds and its items (to change).
+PLAN_WORDS = (
+    r"income|\bpay|paid|salary|wage|\bjob|co-?op|bonus|\braise|\brent\b|\bbills?\b|expense|"
+    r"\bplan\b|phone|tuition|insurance|mortgage|loan"
+)
+
 TOOLSETS = {
     toolset.key: toolset
     for toolset in (
@@ -47,12 +53,22 @@ TOOLSETS = {
         ),
         Toolset(
             "plan",
-            "the plan's income and recurring expenses, subscriptions, adding income or a "
-            "planned cost",
-            ("get_plan_items", "get_subscriptions", "add_income_period", "add_recurring_expense"),
-            r"income|\bpay|paid|salary|wage|\bjob|co-?op|bonus|\braise|\brent\b|\bbills?\b|"
-            r"subscri|recurring|expense|\bplan\b|phone|tuition|insurance|mortgage|loan|"
-            r"\bgym|membership|netflix|spotify",
+            "adding income or a planned cost",
+            ("add_income_period", "add_recurring_expense"),
+            PLAN_WORDS + r"|\bnew\b|subscri|netflix|spotify",
+        ),
+        Toolset(
+            "plan_items",
+            "the plan's income and recurring expenses with refs, changing or ending one",
+            ("get_plan_items", "update_plan_item", "end_plan_item"),
+            PLAN_WORDS + r"|\bquit|goes up|went up|going up|\bends?\b|ending|\bstop|no longer|"
+            r"anymore|\bchange|\bgym|membership",
+        ),
+        Toolset(
+            "subscriptions",
+            "subscriptions and detected recurring charges, adding a detected one",
+            ("get_subscriptions", "add_detected_expense"),
+            r"subscri|recurring|detected|netflix|spotify|\bgym|membership",
         ),
         Toolset(
             "forecasts",
@@ -83,9 +99,20 @@ TOOLSETS = {
         ),
         Toolset(
             "registered",
-            "TFSA, FHSA and RRSP contribution room, co-op and school terms",
-            ("get_contribution_room", "get_terms"),
-            r"tfsa|fhsa|rrsp|contribut|\broom\b|\bterms?\b|school|semester|tuition",
+            "TFSA, FHSA and RRSP room, FHSA details, a year's tuition (T2202)",
+            (
+                "get_contribution_room",
+                "set_contribution_room",
+                "set_fhsa_details",
+                "set_tuition_year",
+            ),
+            r"tfsa|fhsa|rrsp|contribut|\broom\b|tuition|t2202|\bnoa\b|notice of assessment",
+        ),
+        Toolset(
+            "terms",
+            "co-op and school terms, adding or changing one, term mode",
+            ("get_terms", "add_term", "update_term", "set_term_mode"),
+            r"\bterms?\b|school|semester|student|\bstudy|studying",
         ),
     )
 }
@@ -94,8 +121,9 @@ WORDS = {key: re.compile(toolset.words, re.IGNORECASE) for key, toolset in TOOLS
 # The page the chat was opened from (`?from=` on the chat's URL) and the toolset it brings.
 PAGES = {
     "budgets": "budgets",
-    "plan": "plan",
-    "subscriptions": "plan",
+    "plan": "plan_items",
+    "subscriptions": "subscriptions",
+    "recurring": "subscriptions",
     "goals": "goals",
     "funds": "goals",
     "runway": "forecasts",
@@ -104,7 +132,8 @@ PAGES = {
     "holdings": "accounts",
     "accounts": "accounts",
     "room": "registered",
-    "terms": "registered",
+    "tuition": "registered",
+    "terms": "terms",
 }
 
 OF_TOOL = {name: toolset.key for toolset in TOOLSETS.values() for name in toolset.tools}
