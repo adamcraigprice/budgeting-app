@@ -47,8 +47,10 @@ from apps.core.timebudget import TimeBudget
 from apps.planning import recurring as planning_recurring
 from apps.planning import scenarios
 from apps.planning.forms import ScenarioInput
+from apps.planning.models import Trip
 from apps.planning.runway import DEFAULT_TRAILING, TRAILING_MONTHS
 from apps.planning.schedule import Frequency
+from apps.transactions import oneoffs
 from apps.transactions.models import Category, CategoryKind, Transaction, TransactionKind
 from apps.users.services import term_mode_on
 
@@ -105,6 +107,8 @@ runway_with_planned_income first (it is the answer), then the no-income figure.
 - "What if" (a habit, a category cut, a purchase, income change): call get_scenario without \
 asking for a habit's cost (it defaults to their average); give extra saved vs recent spending \
 first, then vs the plan, and say the link under the answer opens it.
+- Averages leave out one-off spending (trips, large purchases): when one_off_spending_left_out_\
+of_averages is given, say the average doesn't count that amount and what it was.
 - Investing: general education only (diversification, fees, risk, what TFSA, FHSA and RRSP \
 accounts are). Never recommend buying, selling or holding a specific stock, fund, ETF, \
 cryptocurrency or other security, and never predict prices or returns. If asked for picks, \
@@ -120,6 +124,12 @@ Financial profile (computed by the app):
 {profile}"""
 
 DATE = {"type": "string", "maxLength": 10, "description": "A date as YYYY-MM-DD."}
+# The optional argument of the tools that return averages (decisions.md, "One-off expenses
+# left out of forecasts"): left out by default, the amount always in the result.
+INCLUDE_ONE_OFFS = {
+    "type": "boolean",
+    "description": "Count one-off spending (trips, large purchases) in averages. Default false.",
+}
 SCENARIO_MONEY = {"type": "string", "maxLength": 20}
 SCENARIO_DATE = {"type": "string", "maxLength": 10}
 # get_scenario's change types -> scenarios.Kind.
@@ -200,19 +210,24 @@ READ_TOOLS = [
         {
             "months": {"type": "integer", "minimum": 1, "maximum": 12},
             "end_month": {"type": "string", "maxLength": 7, "description": "YYYY-MM"},
+            "include_one_offs": INCLUDE_ONE_OFFS,
         },
         ["months"],
     ),
     _tool(
         "get_week_tightening",
-        "Per category: caps to tighten this week's spending. No arguments.",
+        "Per category: caps to tighten this week's spending against the usual week.",
+        {"include_one_offs": INCLUDE_ONE_OFFS},
     ),
     _tool(
         "get_runway",
         "How long liquid savings (cash less credit cards) last at the average monthly "
         "spending of the last `months` full months (default 3): with planned income, with "
         "none, and counting TFSA and non-registered investments, plus the months ahead.",
-        {"months": {"type": "integer", "enum": list(TRAILING_MONTHS)}},
+        {
+            "months": {"type": "integer", "enum": list(TRAILING_MONTHS)},
+            "include_one_offs": INCLUDE_ONE_OFFS,
+        },
     ),
     _tool(
         "get_goals_and_funds",
@@ -249,6 +264,7 @@ READ_TOOLS = [
         'unless named. Amounts are CAD text like "25.00"; dates YYYY-MM-DD.',
         {
             "months": {"type": "integer", "enum": list(scenarios.HORIZONS)},
+            "include_one_offs": INCLUDE_ONE_OFFS,
             "changes": {
                 "type": "array",
                 "minItems": 1,
@@ -312,7 +328,8 @@ TERM_TOOLS = [
         "Co-op and school terms: each term's income, planned spending and left over, and for "
         "the current or next school term the savings at its start, whether they last, when "
         "they run out and a weekly allowance. Answer with those amounts and dates, not key "
-        "names. No arguments.",
+        "names.",
+        {"include_one_offs": INCLUDE_ONE_OFFS},
     ),
 ]
 PROPOSAL_LABEL = "Proposed a change"
@@ -407,7 +424,16 @@ class _Wait(Exception):
 
 # --- The financial profile cache ---
 
-PROFILE_SOURCES = (Account, BalanceSnapshot, HoldingSnapshot, Transaction, Category, Budget)
+# Trip: its dates decide which expenses are one-offs, left out of the profile's averages.
+PROFILE_SOURCES = (
+    Account,
+    BalanceSnapshot,
+    HoldingSnapshot,
+    Transaction,
+    Category,
+    Budget,
+    Trip,
+)
 
 
 def _fingerprint(user, today):
@@ -535,11 +561,22 @@ def _scenario(user, arguments, today):
     if not entry.is_valid():
         raise ToolInputError(entry.errors_text(SCENARIO_ARGUMENT_NAMES))
     levers = entry.levers
-    result = prompt_data.scenario(user, today, levers, months)
+    include = _include_one_offs(arguments)
+    result = prompt_data.scenario(user, today, levers, months, include)
     label = f"{TOOL_LABELS['get_scenario']}, {months} months"
     if "error" in result:
         return result, label
-    return result, {"label": label, "url": scenarios.page_url(levers, months)}
+    url = scenarios.page_url(levers, months)
+    if include:
+        url += f"&one_offs={oneoffs.INCLUDE}"
+    return result, {"label": label, "url": url}
+
+
+def _include_one_offs(arguments):
+    value = arguments.get("include_one_offs", False)
+    if not isinstance(value, bool):
+        raise ToolInputError("include_one_offs must be true or false.")
+    return value
 
 
 def run_tool(user, name, arguments, today):
@@ -553,19 +590,23 @@ def run_tool(user, name, arguments, today):
     if name == "get_income_expenses":
         end = _month(arguments.get("end_month"), today)
         span = Span.containing(Period.MONTHLY, end)
-        result = prompt_data.income_expenses(user, span, arguments["months"])
+        include = _include_one_offs(arguments)
+        result = prompt_data.income_expenses(user, span, arguments["months"], include)
         return result, TOOL_LABELS[name]
     if name == "get_week_tightening":
-        return prompt_data.week_tightening(user, today), TOOL_LABELS[name]
+        include = _include_one_offs(arguments)
+        return prompt_data.week_tightening(user, today, include), TOOL_LABELS[name]
     if name == "get_runway":
         months = arguments.get("months", DEFAULT_TRAILING)
         if months not in TRAILING_MONTHS:
             raise ToolInputError("Months must be 3, 6 or 12.")
-        return prompt_data.runway(user, today, months), TOOL_LABELS[name]
+        include = _include_one_offs(arguments)
+        return prompt_data.runway(user, today, months, include), TOOL_LABELS[name]
     if name == "get_terms":
         if not term_mode_on(user):
             raise ToolInputError("Term mode is off, so there are no terms to read.")
-        return prompt_data.terms(user, today), TOOL_LABELS[name]
+        include = _include_one_offs(arguments)
+        return prompt_data.terms(user, today, include), TOOL_LABELS[name]
     if name == "get_goals_and_funds":
         return prompt_data.goals_and_funds(user, today), TOOL_LABELS[name]
     if name == "get_subscriptions":

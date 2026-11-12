@@ -44,6 +44,7 @@ from apps.plaid_sync import sync
 from apps.plaid_sync.models import PlaidItem
 from apps.plaid_sync.tests.conftest import make_credentials
 from apps.planning import recurring
+from apps.planning import services as planning_services
 from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term
 from apps.planning.scenarios import Kind, Lever
 from apps.transactions.models import Category, CategoryKind, Transaction
@@ -115,10 +116,23 @@ def sync_plaid(user, fake_plaid):
     return item
 
 
+# A trip's name is encrypted and never reaches the AI (it sees "1 trip", amounts and dates).
+TRIP_NAME = "Visiting Mateo Okafor at 88 Larkspur Cres"
+
+
+def plant_trip(user):
+    """A trip over the planted rows' first weeks, so its expenses are one-offs that every
+    average leaves out and says it left out."""
+    first = transaction_days(user)[0]
+    return planning_services.create_trip(
+        Actor.for_user(user), name=TRIP_NAME, start_date=first, end_date=first + timedelta(days=60)
+    )
+
+
 @pytest.fixture
 def planted(alice, fake_plaid):
     """Alice with every fake statement imported and confirmed, two more waiting for review,
-    and a Plaid item synced from the fake payloads."""
+    a Plaid item synced from the fake payloads, and a trip whose name carries canaries."""
     import_statements(alice)
     actor = Actor.for_user(alice)
     for name, data, kind in statements.statement_inputs():
@@ -126,6 +140,7 @@ def planted(alice, fake_plaid):
             account = banking.create_account(actor, user=alice, name="Pending", type=kind)
             imports.create_batch(actor, account, data)
     sync_plaid(alice, fake_plaid)
+    plant_trip(alice)
     return alice
 
 
@@ -591,10 +606,18 @@ def every_tool_call(user):
         for name in ("get_spending", "get_budgets"):
             calls.append((name, {"period": span.period, "date": span.start.isoformat()}))
     calls.append(("get_income_expenses", {"months": 12, "end_month": days[-1].strftime("%Y-%m")}))
+    calls.append(
+        (
+            "get_income_expenses",
+            {"months": 6, "end_month": days[-1].strftime("%Y-%m"), "include_one_offs": True},
+        )
+    )
     calls.append(("get_week_tightening", {}))
+    calls.append(("get_week_tightening", {"include_one_offs": True}))
     calls.append(("get_runway", {}))
-    calls.append(("get_runway", {"months": 12}))
+    calls.append(("get_runway", {"months": 12, "include_one_offs": True}))
     calls.append(("get_terms", {}))
+    calls.append(("get_terms", {"include_one_offs": True}))
     calls.append(("get_goals_and_funds", {}))
     calls.append(("get_subscriptions", {}))
     calls.append(("get_contribution_room", {}))
@@ -613,7 +636,14 @@ def every_tool_call(user):
         )
     )
     calls.append(
-        ("get_scenario", {"months": 12, "changes": [{"type": "add_expense", "amount": "9"}]})
+        (
+            "get_scenario",
+            {
+                "months": 12,
+                "include_one_offs": True,
+                "changes": [{"type": "add_expense", "amount": "9"}],
+            },
+        )
     )
     calls.append(("get_scenario", {"changes": [{"type": "cancel_subscription", "merchant": "x"}]}))
     calls.append(("get_scenario", {"changes": [{"type": "set_category", "category": "Nope"}]}))
@@ -756,6 +786,22 @@ def test_the_summary_names_what_its_prompt_leaves_out(planted):
     assert_prompt_safe(payloads)
     sent = json.dumps(payloads).casefold()
     assert [name for name in names if name.casefold() in sent] == []
+
+
+def test_the_planted_trip_is_left_out_of_averages_by_count_not_name(planted):
+    """The trip really leaves rows out of the averages the AI reads; they say "1 trip"."""
+    days = transaction_days(planted)
+    span = Span.containing(Period.MONTHLY, days[-1])
+    sent = [
+        prompt_data.income_expenses(planted, span, 12),
+        prompt_data.financial_profile(planted, span.next().start),
+    ]
+    left_out = sent[0]["one_off_spending_left_out_of_averages"]
+    assert Decimal(left_out["amount_cad"]) > 0
+    assert "1 trip" in left_out["made_up_of"]
+    assert "1 trip" in json.dumps(sent[1])
+    assert_prompt_safe(sent)
+    assert "okafor" not in json.dumps(sent).casefold()
 
 
 @pytest.mark.parametrize("name", sorted(BUILDER_CASES))

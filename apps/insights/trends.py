@@ -65,6 +65,7 @@ class Row:
     category_id: object
     merchant_key: str
     merchant_name: str
+    pk: object = None  # the transaction's id
 
 
 @dataclass
@@ -93,7 +94,7 @@ def expense_rows(user, first, last, exclude=None):
         if cad is None:
             result.unconverted += 1
         else:
-            result.rows.append(Row(day, -cad, category_id, key, name))
+            result.rows.append(Row(day, -cad, category_id, key, name, pk))
     return result
 
 

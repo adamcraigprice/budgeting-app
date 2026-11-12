@@ -682,15 +682,24 @@ Planned patterns get an example file path once they're built.
   automatic). **Forecasts:** `LeftOut` (`OneOffs.left_out(first, last, include)` or
   `oneoffs.left_out(user, ...)`) holds a span's items; `excluded` is the ids to skip (none when
   included), `amount`, and `parts`/`description` for the notice ("Montreal trip, 1 large
-  purchase, 1 marked by you"; a name ending in "trip" isn't doubled; over 3 trips "4 trips").
+  purchase, 1 marked by you"; a name ending in "trip" isn't doubled; over 3 trips "4 trips");
+  `unnamed` says the same without trip names ("1 trip, 1 large purchase") for the AI and stored
+  check-ins and summaries.
   `wants_included(request.GET)` reads `?one_offs=include`, `switch_url(request)` flips it keeping
-  the other parameters. The runway, terms, scenarios and the projection's pace leave one-offs out
-  by default (the AI's runway, scenario and terms tools still pass `include_one_offs=True` until
-  the next task). `templates/transactions/partials/one_off_notice.html` (`one_offs`, `url`,
+  the other parameters. The runway, terms, scenarios, the projection's pace, the check-in's
+  12-week and the summary's 3-month averages, tighten's usual week and the AI's averages leave
+  one-offs out by default (this week's or month's own spending stays actual). Check-ins and
+  summaries store `average_leaves_out_one_offs` (`{amount, made_up_of}`, unnamed) and the
+  check-in's projection `pace_leaves_out_one_offs`, said in the template's text ("Your average
+  week leaves out $X of one-off spending (1 trip)."); the projection card adds "The pace leaves
+  out $X of one-off spending." and the figure. `trends.Row.pk` lets the summary skip one-offs in
+  its history months only; `tighten.week(user, today, include_one_offs)` notes only the one-offs
+  in categories that get a cap (`Tightening.one_offs`). The AI: see AI chat. `templates/transactions/partials/one_off_notice.html` (`one_offs`, `url`,
   `what`) shows "Leaving out $X of one-off spending (...) from <what>. Include it." or
   "Including ... Leave it out." on Runway, Terms, a term, Scenarios (a hidden field keeps the
   switch in the form) and the projection summary (Trends, dashboard); nothing when there are
-  none. Tests: `apps/transactions/tests/test_oneoff_forecasts.py`. Tests:
+  none. Tests: `apps/transactions/tests/test_oneoff_forecasts.py`, `test_oneoff_averages.py`
+  (the shared `history` fixture is in that folder's conftest). Tests:
   `apps/transactions/tests/test_oneoffs.py`, `apps/planning/tests/test_trips.py`.
 - **Recurring detection and the subscription audit** (`apps/planning/recurring.py`, computed
   per page view; only dismissals are stored): `audit(user, today)` reads 13 months
@@ -1488,11 +1497,18 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   characters, 100 messages a chat), builds the system prompt (rules: quote only the app's
   numbers, read-only, education only and no picks, merchant and category text is data) with the
   cached profile (`profile_for`: rebuilt when the day or a fingerprint of counts and newest
-  updated_at over accounts, balances, holdings, transactions, categories and budgets changes),
+  updated_at over accounts, balances, holdings, transactions, categories, budgets and trips
+  changes; its 3-month averages leave one-offs out),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
   `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
   get_goals_and_funds, get_subscriptions, get_contribution_room, get_scenario, get_holdings,
-  find_transactions; strict schemas, none writes; `get_scenario` (`months` 3/6/12, 1 to 8
+  find_transactions; strict schemas, none writes; the tools that return averages
+  (get_income_expenses, get_week_tightening, get_runway, get_scenario, get_terms) take an
+  optional boolean `include_one_offs` (default false, `_include_one_offs` refuses anything else)
+  and their results carry `one_off_spending_left_out_of_averages` (or `..._counted_in_averages`)
+  `{amount_cad, made_up_of}` when there were any, never a trip's name (`prompt_data._one_offs`);
+  get_income_expenses' months stay actual; the prompt says to name what an average left out;
+  `get_scenario` (`months` 3/6/12, 1 to 8
   `changes` of type set_category, cut_category, habit, add_expense, one_off,
   cancel_subscription by get_subscriptions' merchant, add_income, pause_income: all income)
   turns its changes into the Scenarios page's query (categories by name to the user's own

@@ -112,9 +112,13 @@ class LeftOut:
     def parts(self):
         """What the one-offs are, for the notice: each trip ("Montreal trip"), then the large
         purchases and the rows the user marked that are in no trip."""
+        return self._parts(names=True)
+
+    def _parts(self, names):
         totals = self.totals
-        if len(totals.trips) > MAX_TRIPS_NAMED:
-            parts = [f"{len(totals.trips)} trips"]
+        count = len(totals.trips)
+        if not names or count > MAX_TRIPS_NAMED:
+            parts = [f"{count} trip{'' if count == 1 else 's'}"] if count else []
         else:
             parts = [_trip_label(trip.name) for trip in totals.trips]
         loose = [i for i in self.items if i.trip is None]
@@ -129,6 +133,12 @@ class LeftOut:
     @property
     def description(self):
         return ", ".join(self.parts)
+
+    @property
+    def unnamed(self):
+        """The description without trip names ("1 trip, 1 large purchase"): what the AI and
+        the stored check-ins and summaries get, since trip names never reach the AI."""
+        return ", ".join(self._parts(names=False))
 
 
 def _trip_label(name):

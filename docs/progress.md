@@ -1390,3 +1390,24 @@ apps/planning/{runway,terms,scenarios,views}.py, apps/ai/prompt_data.py,
 templates/transactions/partials/one_off_notice.html, runway/terms/term_detail/scenarios/trends
 templates, projection_summary.html, apps/transactions/tests/test_oneoff_forecasts.py
 Next: Milestone 8 task 4: averages in check-ins, summaries, tighten and the AI.
+
+## 2026-11-12: Averages leave one-offs out (Milestone 8 task 4)
+Changed: The check-in's 12-week and the summary's 3-month averages and tighten's usual week
+leave one-offs out (the week's or month's own spending stays actual) and say the amount in their
+text; the check-in's projection line and the projection card note what the pace leaves out. The
+AI profile's averages and the runway, scenario, terms, tighten and income-expenses tools leave
+them out by default, take `include_one_offs` and report `{amount_cad, made_up_of}`; Trip joins
+the profile fingerprint; the leak tests plant a trip named with canaries. Key choices: stored
+check-ins and summaries say "1 trip" (the numbers reach the AI), never the name; tighten notes
+only one-offs in capped categories; income-expenses months stay actual, only averages change;
+one prompt line, added after a live run left the amount unsaid. Live check (Groq gpt-oss-120b):
+"usual monthly spending" quoted $200.00 "not counting $2,140.00 (1 trip and 1 large
+purchase)", 3,946 tokens in (was 3,904); asked to count the trip it called
+get_income_expenses with include_one_offs and gave $846.67, but wrote "CAD 2 140.00" with a space
+so the checker flagged "140.00". Two older tests' data had a now one-off purchase (fixed).
+Files: apps/transactions/oneoffs.py, apps/insights/{checkins,summaries,cards,trends}.py,
+apps/budgets/tighten.py, apps/ai/{prompt_data,chat}.py, tests/leak/test_leaks.py,
+apps/transactions/tests/{conftest,test_oneoff_averages}.py
+Next: Milestone 8 is done. Milestone 9 task 1: proposal framework for changes. The dev user
+still has the live check's "Live check chequing" account and "Job" income period (cleanup was
+blocked by a permission check).

@@ -68,7 +68,7 @@ def test_subcategories_roll_into_their_parent_and_biggest_saving_comes_first(ali
     coffee = Category.objects.create(user=alice, name="Coffee", parent=dining)
     shopping = Category.objects.get(user=alice, name="Shopping")
     usual(spend, coffee, "40.00")
-    usual(spend, shopping, "300.00")
+    usual(spend, shopping, "200.00")  # under the one-off rule's $250
     caps = tighten.week(alice, TODAY).caps
     assert [cap.category.name for cap in caps] == ["Shopping", "Dining"]
-    assert [cap.cap for cap in caps] == [Decimal("240.00"), Decimal("30.00")]
+    assert [cap.cap for cap in caps] == [Decimal("160.00"), Decimal("30.00")]
