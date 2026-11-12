@@ -1358,3 +1358,18 @@ out the row itself but counts same-day rows; no history means not one-off. Brows
 Files: apps/transactions/{models,oneoffs,forms,services,views,urls}.py, migration 0007,
 templates/transactions/{one_off_list,transaction_one_off}.html, tests/test_oneoffs.py
 Next: Milestone 8 task 2: Trips.
+
+## 2026-11-12: Trips (Milestone 8 task 2)
+Changed: `planning.Trip` (name encrypted, first and last day included, at most 90 days) with
+audited services, migration 0006 and Planning → Trips (list with what each trip leaves out, add,
+edit, delete). `oneoffs.py` gains the TRIP reason ("In trip: <name>", badge "trip"): every
+expense in a trip's dates of any size, except recurring bills; the user's yes/no still wins.
+`Totals` now has `trips` and `others`; `trip_totals(trip)`. The One-off spending page has a Trips
+card. Key choices: a trip beats the large-purchase reason; overlapping trips are allowed (a
+shared day goes to the earlier trip); a user-marked row inside a trip still counts in that trip's
+total; deleting a trip puts its rows back on the automatic rule. Cross-user cases added. Browser
+check clean.
+Files: apps/planning/{models,services,forms,views,urls}.py, migration 0006,
+apps/transactions/{oneoffs,views}.py, apps/core/navigation.py, templates/planning/trip*.html,
+templates/transactions/one_off_list.html, apps/planning/tests/test_trips.py
+Next: Milestone 8 task 3: forecasts leave one-offs out.

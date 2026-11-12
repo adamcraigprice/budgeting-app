@@ -1954,3 +1954,13 @@ step keeps prompts small and changes easy to check.
 Alternatives: sending every tool (over the limit); an AI router call before each turn (doubles
 calls); one long setup conversation with one big confirm; a questionnaire; hiding the manual tabs.
 
+
+## 2026-11-12: Trip details: inclusive dates, overlaps allowed, the trip reason first
+Decision: A trip's 90-day limit counts both its first and last day. Trips may overlap; a day two
+trips share belongs to the one that started first. Inside a trip the reason is "In trip: <name>"
+even when the row would also pass the large-purchase rule; a row the user marked yes keeps
+"Marked by you" but still counts in that trip's total; recurring bills and the user's "no" stay
+in. Deleting a trip only puts its rows back on the automatic rule.
+Why: The spec left these open; each keeps the page honest (one reason per row, totals that add
+up) without refusing input a user could reasonably enter (a side trip inside a longer one).
+Alternatives: refusing overlaps; the large reason first; a user-marked row outside trip totals.

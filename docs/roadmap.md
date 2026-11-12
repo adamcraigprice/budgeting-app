@@ -110,7 +110,7 @@ Goal: not planned yet. Promote an item with /add-feature when it's wanted.
 Goal: a trip or a big single purchase no longer inflates predictions; every forecast says how much
 one-off spending it left out and can include it. Spec: docs/features/one-off-expenses.md.
 - [x] One-off detection and marking: `Transaction.one_off` (auto/yes/no) + migration, `transactions/oneoffs.py` (12-month category medians, $250 and 3x rule, recurring charges never one-off, reasons and totals), the One-off choice on the transaction form, a list badge, the One-off spending page with Mark / Unmark, tests
-- [ ] Trips: `planning.Trip` (name enc, start and end, at most 90 days) with audited services and pages under Planning → Trips; expenses in a trip's dates are one-off except recurring bills; trips on the One-off spending page; cross-user cases
+- [x] Trips: `planning.Trip` (name enc, start and end, at most 90 days) with audited services and pages under Planning → Trips; expenses in a trip's dates are one-off except recurring bills; trips on the One-off spending page; cross-user cases
 - [ ] Forecasts leave one-offs out: optional exclusion in `charts.income_vs_expenses` / `trends.expense_rows`, used by the runway, terms, scenarios (incl. `category_stats`) and the month-end projection; the shared "Leaving out $X" notice with the `?one_offs=include` switch on those pages and the dashboard; browser check
 - [ ] Averages in check-ins, summaries, tighten and the AI: the check-in's 12-week and the summary's 3-month averages and tighten's usual week without one-offs (with the amount noted); the AI profile and average tools without one-offs plus `include_one_offs`, Trip in the profile fingerprint, leak test with a planted trip name; live AI check
 

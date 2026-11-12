@@ -70,6 +70,7 @@ class TestSidebar:
             "Monthly plan",
             "Runway",
             "Scenarios",
+            "Trips",
             "Recurring &amp; subscriptions",
             "Budgets",
             "Sinking funds",
@@ -91,11 +92,12 @@ class TestSidebar:
         assert "Terms" not in labels()
         set_term_mode(Actor.for_user(alice), True)
         planning = labels()[9:]
-        assert planning[:5] == [
+        assert planning[:6] == [
             "Monthly plan",
             "Runway",
             "Terms",
             "Scenarios",
+            "Trips",
             "Recurring &amp; subscriptions",
         ]
         html = signed_in.get(reverse("terms")).content.decode()

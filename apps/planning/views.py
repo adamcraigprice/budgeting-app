@@ -31,6 +31,7 @@ from .forms import (
     ScenarioInput,
     TermForm,
     TermTemplateForm,
+    TripForm,
     TuitionYearForm,
 )
 from .models import (
@@ -41,6 +42,7 @@ from .models import (
     RoomKind,
     Term,
     TermKind,
+    Trip,
     TuitionYear,
 )
 from .netpay import NetPay, estimate
@@ -552,3 +554,52 @@ class TermUpdate(TermViews, UpdateMixin, UpdateView):
 
 class TermDelete(TermViews, DeleteMixin, DeleteView):
     template_name = "planning/term_confirm_delete.html"
+
+
+class TripList(TemplateView):
+    """request.user's trips, newest first, each with the spending it leaves out of forecasts."""
+
+    template_name = "planning/trips.html"
+
+    def get_context_data(self, **kwargs):
+        from apps.transactions.oneoffs import OneOffs
+
+        context = super().get_context_data(**kwargs)
+        trips = sorted(
+            Trip.objects.for_user(self.request.user),
+            key=lambda t: (t.start_date, t.end_date, t.name),
+            reverse=True,
+        )
+        rows = []
+        if trips:
+            found = OneOffs.for_user(
+                self.request.user,
+                min(t.start_date for t in trips),
+                max(t.end_date for t in trips),
+            )
+            for trip in trips:
+                rows.append((trip, found.trip_totals(trip)))
+        context.update(rows=rows, today=timezone.localdate())
+        return context
+
+
+class TripViews:
+    model = Trip
+    form_class = TripForm
+    noun = "trip"
+    success_url_name = "trip_list"
+    create_item = staticmethod(services.create_trip)
+    update_item = staticmethod(services.update_trip)
+    delete_item = staticmethod(services.delete_trip)
+
+
+class TripCreate(TripViews, CreateMixin, FormView):
+    template_name = "planning/trip_form.html"
+
+
+class TripUpdate(TripViews, UpdateMixin, UpdateView):
+    template_name = "planning/trip_form.html"
+
+
+class TripDelete(TripViews, DeleteMixin, DeleteView):
+    template_name = "planning/trip_confirm_delete.html"

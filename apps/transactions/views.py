@@ -201,8 +201,8 @@ def mark_one_offs(user, transactions):
 
 
 class OneOffList(TemplateView):
-    """Every one-off in the last 12 months with its reason, totals per month, and the rows the
-    user kept in, each with Mark / Unmark."""
+    """Every one-off in the last 12 months with its reason, totals per month, the trips in those
+    months with what each leaves out, and the rows the user kept in, each with Mark / Unmark."""
 
     template_name = "transactions/one_off_list.html"
 
@@ -216,6 +216,7 @@ class OneOffList(TemplateView):
             months=found.by_month(),
             totals=found.totals(),
             kept_in=found.kept_in,
+            trips=[(trip, found.trip_totals(trip)) for trip in reversed(found.trips)],
             min_amount=oneoffs.MIN_AMOUNT,
             multiple=oneoffs.MULTIPLE,
             next=self.request.get_full_path(),

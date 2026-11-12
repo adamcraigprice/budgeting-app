@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}{% if object %}Edit {{ object.name }}{% else %}Add a trip{% endif %} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'trip_list' %}">← Trips</a></p>
+      <h1>{% if object %}Edit {{ object.name }}{% else %}Add a trip{% endif %}</h1>
+      <p class="muted">Spending while you're away (flights, hotels, meals, taxis) is left out of your forecasts, so one trip doesn't make every month look more expensive. Your actual totals and budgets still count it.</p>
+    </div>
+    {% if object %}<div class="actions"><a class="button" href="{% url 'trip_delete' object.pk %}">Delete</a></div>{% endif %}
+  </header>
+  <form method="post" class="card">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{% url 'trip_list' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

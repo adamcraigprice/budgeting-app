@@ -41,7 +41,9 @@ monthly savings, Confirm all at /ai/proposals/bundles/<pk>/) and "tighten my bud
 (PendingTurn, `chat.resume`, `/ai/chat/turns/<pk>/`, `/ai/chat/wait/<turn>/`,
 `static/js/chat.js`), the AI eval (`ai/evals/`: `cases.json` and scoring, `chat.dry_run`,
 `gateway.model_override`, `manage.py ai_eval`), the runway (`planning/runway.py`, `/planning/runway/`,
-the chat's `get_runway` tool), term mode (UserSettings and the Settings page at /settings/, Term,
+the chat's `get_runway` tool), one-off spending and trips (`Transaction.one_off`,
+`transactions/oneoffs.py`, the One-off spending page at /transactions/one-offs/, Trip and the
+Trips pages at /planning/trips/), term mode (UserSettings and the Settings page at /settings/, Term,
 `planning/terms.py`, the Terms pages at /planning/terms/, the chat's `get_terms` tool), rollover
 and safe to spend (RolloverEntry, `budgets/rollover.py`, `budgets/signals.py`, the
 `settle_rollovers` cron job, the safe-to-spend and set-aside cards on /budgets/ and the dashboard),
@@ -191,6 +193,8 @@ apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule 
                    /planning/ (the net pay estimate at /planning/net-pay/, tuition at
                    /planning/tuition/), runway (liquid savings, trailing spending, the
                    projection with planned income; the Runway page at /planning/runway/),
+                   Trip (the Trips pages at /planning/trips/; every expense in its dates is
+                   one-off spending, transactions/oneoffs.py),
                    Term, terms (term mode: a term's plan, savings at its start from the
                    runway, run-out day and weekly allowance; the Terms pages at
                    /planning/terms/, templates in services.create_term_from_template),
@@ -445,7 +449,11 @@ out. Every amount carries a currency code (CAD or USD).
   basic amount less Ontario tax) and the Health Premium. No Ontario tuition credit (ended 2017).
   Side income is taxed like a job; net income periods aren't added in. Tables in `tax_tables.py`
   (2025, 2026); a later year uses the latest table and says so. Each amount rounds to the cent
-  once, at the end. `Term` (built: kind coop|school, name (enc),
+  once, at the end. `Trip` (built: name (enc, `no_account_numbers`), start and end dates (both
+  included, end not before start, at most `MAX_TRIP_DAYS` 90 days); audited
+  `services.create_trip`/`update_trip`/`delete_trip`; pages under /planning/trips/ (Planning →
+  Trips: the list with each trip's one-off total, add, edit, delete); deleting one only puts its
+  expenses back on the automatic rule; overlapping trips are allowed). `Term` (built: kind coop|school, name (enc),
   start and end dates (both required, included); deleting one leaves its items, unlinked). A
   term is a layer over the plan: its plan (`terms.py`, computed on the fly) counts every income
   period, recurring expense and budget paid in its dates, linked or not, month by month (budgets
@@ -648,22 +656,27 @@ Planned patterns get an example file path once they're built.
   `apps/budgets/tests/test_funds.py`, `test_goals.py`.
 - **One-off spending** (`apps/transactions/oneoffs.py`, computed when read):
   `OneOffs.for_user(user, first, last)` loads the user's expense rows with money out from 12
-  months before `first` to `last` (USD in CAD at the date's rate) and the recurring keys
-  (every `RecurringExpense`'s `expense_keys`, plus merchants with a `recurring.regular_run`
-  among those rows unless dismissed). A row in the span is one-off when `one_off` is yes
-  (reason "Marked by you"), or, on auto, when it's at least `MIN_AMOUNT` $250 CAD, its merchant
-  isn't recurring, and it's at least `MULTIPLE` 3x the median of the other purchases in its
+  months before `first` to `last` (USD in CAD at the date's rate), the user's `planning.Trip`s
+  overlapping the span, and the recurring keys (every `RecurringExpense`'s `expense_keys`, plus
+  merchants with a `recurring.regular_run` among those rows unless dismissed). A row in the span
+  is one-off when `one_off` is yes (reason "Marked by you"), or, on auto, when its merchant isn't
+  recurring and either a trip's dates hold it (any amount, reason "In trip: Montreal", badge
+  "trip"; a day two trips share goes to the one that started first; this wins over the large
+  rule) or it's at least `MIN_AMOUNT` $250 CAD and `MULTIPLE` 3x the median of the other purchases in its
   top-level category dated in the 12 months up to its date (every expense when fewer than
   `MIN_PURCHASES` 5, or when uncategorized; no median at all means not one-off; reason "4.0x
   your usual Travel purchase"). `no` always wins (listed in `kept_in`). `reason(row)`,
-  `items(first, last)`, `excluded_ids`, `totals` (CAD amount, count) and `by_month` answer for
-  any span inside. Pages: the list's "One-off · large purchase" badge (`mark_one_offs` sets
+  `items(first, last)`, `excluded_ids`, `totals` (CAD amount, count, `trips` holding any of the
+  items, earliest first, and `others`, the count in no trip), `trip_totals(trip)` (items whose
+  date the trip holds, user-marked ones included), `trips` and `by_month` answer for any span
+  inside; each `Item` carries its `trip`. Pages: the list's "One-off · large purchase" / "· trip" badge (`mark_one_offs` sets
   `one_off_reason` on a page of rows), the detail's One-off line, `transaction_one_off`
   (`transactions/<id>/one-off/`, GET form, POST also from Mark / Unmark with `next`;
   `services.set_one_off`, audited) and `one_off_list` (`transactions/one-offs/`: the last 12
-  months by month with totals, Unmark sets no, "Kept in by you" with Mark one-off and Back to
-  automatic). Trips and the forecasts' exclusion come in the next Milestone 8 tasks. Tests:
-  `apps/transactions/tests/test_oneoffs.py`.
+  months by month with totals, a Trips card with each trip in those months and what it leaves
+  out (or an Add a trip prompt), Unmark sets no, "Kept in by you" with Mark one-off and Back to
+  automatic). The forecasts' exclusion comes in the next Milestone 8 tasks. Tests:
+  `apps/transactions/tests/test_oneoffs.py`, `apps/planning/tests/test_trips.py`.
 - **Recurring detection and the subscription audit** (`apps/planning/recurring.py`, computed
   per page view; only dismissals are stored): `audit(user, today)` reads 13 months
   (`LOOKBACK_MONTHS`, `months_before`) of the user's expense rows with money out (never

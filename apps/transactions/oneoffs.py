@@ -1,16 +1,19 @@
 """One-off spending: big single expenses that forecasts leave out (decisions.md, "One-off
 expenses left out of forecasts"). Actual totals, charts and budgets never use this.
 
-An expense row is a one-off when the user said so (`Transaction.one_off` yes), or, left on
-automatic, when it is at least MIN_AMOUNT in CAD and at least MULTIPLE times the median purchase
-in its top-level category over the WINDOW_MONTHS before its date (every expense when the
-category has fewer than MIN_PURCHASES there, or the row is uncategorized), and its merchant
-isn't a recurring charge (a recurring expense covers it, or detection finds a regular run). The
-user's "no" always wins. Nothing automatic is stored: the status is worked out when read, so a
-row's status follows its category's history rather than which page asks.
+An expense row is a one-off when the user said so (`Transaction.one_off` yes). Left on
+automatic, it is one when its merchant isn't a recurring charge (a recurring expense covers it,
+or detection finds a regular run) and either it falls in one of the user's trips
+(`planning.Trip`, any amount: rent paid while away stays in) or it is at least MIN_AMOUNT in
+CAD and at least MULTIPLE times the median purchase in its top-level category over the
+WINDOW_MONTHS before its date (every expense when the category has fewer than MIN_PURCHASES
+there, or the row is uncategorized). The user's "no" always wins. Nothing automatic is stored:
+the status is worked out when read, so a row's status follows its category's history and trips
+rather than which page asks.
 
 Money is Decimal: USD rows count in CAD at the Bank of Canada rate on their date; a row with no
-rate can't be compared and is only a one-off when the user marked it."""
+rate can't be compared, so it is only a one-off when the user marked it or it is in a trip (and
+then isn't in the totals' amount)."""
 
 import statistics
 from bisect import bisect_left, bisect_right
@@ -31,16 +34,18 @@ ZERO = Decimal("0.00")
 TENTH = Decimal("0.1")
 
 LARGE = "large"
+TRIP = "trip"
 USER = "user"
 # The badge's short words for each reason.
-SHORT = {LARGE: "large purchase", USER: "marked by you"}
+SHORT = {LARGE: "large purchase", TRIP: "trip", USER: "marked by you"}
 
 
 @dataclass(frozen=True)
 class Reason:
-    kind: str  # LARGE or USER
+    kind: str  # LARGE, TRIP or USER
     multiple: Decimal | None = None  # the row over its median, to one decimal (LARGE only)
     category: str = ""  # the top-level category compared against; "" for every expense
+    trip: str = ""  # the trip's name (TRIP only): for the page, never for the AI
 
     @property
     def short(self):
@@ -49,6 +54,8 @@ class Reason:
     def __str__(self):
         if self.kind == USER:
             return "Marked by you"
+        if self.kind == TRIP:
+            return f"In trip: {self.trip}"
         usual = f"your usual {self.category} purchase" if self.category else "your usual purchase"
         return f"{self.multiple}x {usual}"
 
@@ -58,6 +65,7 @@ class Item:
     transaction: Transaction
     cad: Decimal | None  # money out, positive, in CAD (None: a USD row with no rate)
     reason: Reason
+    trip: object = None  # the trip whose dates hold the row, whatever the reason
 
     @property
     def date(self):
@@ -68,6 +76,8 @@ class Item:
 class Totals:
     amount: Decimal  # in CAD; rows with no rate aren't in it
     count: int
+    trips: tuple = ()  # the trips holding any of the one-offs, earliest first
+    others: int = 0  # how many of the one-offs are in no trip
 
 
 @dataclass
@@ -110,9 +120,11 @@ def _recurring_keys(user, rows):
 class OneOffs:
     """The one-offs among request.user's expenses from `first` to `last`, loaded once."""
 
-    def __init__(self, first, last, rows, recurring_keys):
+    def __init__(self, first, last, rows, recurring_keys, trips=()):
         self.first, self.last = first, last
         self._recurring = recurring_keys
+        # Overlapping trips: a day belongs to the one that started first.
+        self._trips = sorted(trips, key=lambda t: (t.start_date, t.end_date, t.name))
         # (date, cad, pk) per top-level category id, and for every expense, oldest first.
         self._by_category = defaultdict(list)
         self._every = []
@@ -132,9 +144,10 @@ class OneOffs:
             if row.one_off == OneOff.NO:
                 self.kept_in.append(row)
                 continue
-            reason = self._reason(row, cad)
+            trip = self._trip(row.date)
+            reason = self._reason(row, cad, trip)
             if reason is not None:
-                self._items[row.pk] = Item(row, cad, reason)
+                self._items[row.pk] = Item(row, cad, reason, trip)
         self.kept_in.reverse()
 
     @classmethod
@@ -154,7 +167,18 @@ class OneOffs:
         )
         rates = fx.rates_for(r.date for r in rows if r.currency != Currency.CAD)
         rows = [(row, rates.to_cad(-row.amount, row.currency, row.date)) for row in rows]
-        return cls(first, last, rows, _recurring_keys(user, rows))
+        from apps.planning.models import Trip
+
+        trips = Trip.objects.for_user(user).filter(start_date__lte=last, end_date__gte=first)
+        return cls(first, last, rows, _recurring_keys(user, rows), list(trips))
+
+    @property
+    def trips(self):
+        """The user's trips overlapping the span, earliest first."""
+        return list(self._trips)
+
+    def _trip(self, day):
+        return next((t for t in self._trips if t.start_date <= day <= t.end_date), None)
 
     def _median(self, entries, row):
         """The median purchase among `entries` in the WINDOW_MONTHS up to the row's date
@@ -167,10 +191,14 @@ class OneOffs:
         amounts = [cad for _, cad, pk in entries[low:high] if pk != row.pk]
         return (statistics.median(amounts) if amounts else None), len(amounts)
 
-    def _reason(self, row, cad):
+    def _reason(self, row, cad, trip):
         if row.one_off == OneOff.YES:
             return Reason(USER)
-        if cad is None or cad < MIN_AMOUNT or row.merchant_key in self._recurring:
+        if row.merchant_key in self._recurring:
+            return None
+        if trip is not None:
+            return Reason(TRIP, trip=trip.name)
+        if cad is None or cad < MIN_AMOUNT:
             return None
         top = _top(row)
         median, count, name = None, 0, ""
@@ -201,9 +229,11 @@ class OneOffs:
         return {i.transaction.pk for i in self.items(first, last)}
 
     def totals(self, first=None, last=None):
-        items = self.items(first, last)
-        amount = sum((i.cad for i in items if i.cad is not None), ZERO)
-        return Totals(amount, len(items))
+        return _totals(self.items(first, last))
+
+    def trip_totals(self, trip):
+        """The one-offs in `trip`'s dates (within the span) that it holds."""
+        return _totals([i for i in self.items() if i.trip is not None and i.trip.pk == trip.pk])
 
     def by_month(self):
         """The span's one-offs grouped by month, newest month first, with each month's total."""
@@ -215,3 +245,11 @@ class OneOffs:
             Month(key, items, sum((i.cad for i in items if i.cad is not None), ZERO))
             for key, items in months.items()
         ]
+
+
+def _totals(items):
+    amount = sum((i.cad for i in items if i.cad is not None), ZERO)
+    trips = {i.trip.pk: i.trip for i in items if i.trip is not None}
+    ordered = sorted(trips.values(), key=lambda t: (t.start_date, t.end_date, t.name))
+    others = sum(1 for i in items if i.trip is None)
+    return Totals(amount, len(items), tuple(ordered), others)
