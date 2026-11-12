@@ -239,9 +239,9 @@ READ_TOOLS = [
     ),
     _tool(
         "get_plan_items",
-        "The plan's income and recurring expenses that haven't ended, each with a ref: an "
-        "income's kind, amount, gross or net, frequency and dates; an expense's amount, "
-        "frequency, dates, category and whether it's a subscription. No labels. No arguments.",
+        "The plan's income and recurring expenses that haven't ended, each with a ref and "
+        "label: an income's kind, amount, gross or net, frequency and dates; an expense's "
+        "amount, frequency, dates, category and whether it's a subscription. No arguments.",
     ),
     _tool(
         "get_categories",

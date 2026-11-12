@@ -1431,3 +1431,12 @@ Files: apps/ai/{kinds/,refs.py,proposals.py,prompt_data.py,chat.py,models.py},
 apps/ai/migrations/0009_proposal_verb.py, apps/budgets/funds.py, apps/ai/tests/{test_refs,
 test_proposals,test_goal_proposals,test_chat}.py, tests/leak/test_leaks.py
 Next: Milestone 9 task 2: toolsets and the prompt budget.
+
+## 2026-11-12: Plan items' labels in get_plan_items (follow-up to Milestone 9 task 1)
+Changed: Your decision: `get_plan_items` now sends income and recurring expense labels (null when
+the scanner flags one); the tool and note say so. Leak tests: `PLAN_LABELS` allowed for the
+plan_items builder and on the wire, a planted label with an email is sent as null, every other
+builder still strict. Live check (Groq): "when did my phone plan start" called get_plan_items
+and named "LIVE phone plan" with its date and amount, unverified empty, 8,460 tokens over 2 calls.
+Files: apps/ai/{prompt_data,chat}.py, apps/ai/tests/test_refs.py, tests/leak/test_leaks.py
+Next: Milestone 9 task 2: toolsets and the prompt budget.

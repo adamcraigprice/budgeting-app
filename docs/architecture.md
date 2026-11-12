@@ -1612,9 +1612,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   (purpose `ai.ref.<prefix>`); `find(user, type, value, rows=None)` matches only the user's own
   rows of that type (active goals, funds and categories). Read tools hand them out:
   `get_goals_and_funds` (goals), `get_plan_items` (`prompt_data.plan_items`: income and recurring
-  expenses not yet ended, at most 40 each, with kind, amount, basis, frequency, monthly
-  equivalent, dates, status, category and subscription flag, never a label or typed merchant,
-  plus ended and not-shown counts) and `get_categories` (`prompt_data.categories`: active
+  expenses not yet ended, at most 40 each, with label (null when `scanner.scan_text` flags it),
+  kind, amount, basis, frequency, monthly equivalent, dates, status, category and subscription
+  flag, never a typed merchant, plus ended and not-shown counts; the leak tests allow exactly
+  the planted plan labels, `PLAN_LABELS`, for this builder and on the wire) and `get_categories` (`prompt_data.categories`: active
   categories in tree order with ref, name, kind and parent, at most 100). `add_goal` (name, target_amount, target_date, optional
   start_date and starting_amount; no account, which Tweak's GoalForm can link) checks the
   name with `scanner.scan_text` like chat text; `update_goal` (ref, new target_amount
