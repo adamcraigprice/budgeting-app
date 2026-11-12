@@ -118,7 +118,7 @@ one-off spending it left out and can include it. Spec: docs/features/one-off-exp
 Goal: anything editable can be changed by asking the chat (confirm still required), the chat
 explains what a change saves, and a beginner can set everything up in a guided chat. Spec:
 docs/features/ai-first-setup.md. Trip tasks come after Milestone 8.
-- [ ] Proposal framework for changes: split proposals.py into `ai/kinds/`, generic object refs (`ai/refs.py`, replacing goal_ref), `update_`/`end_` verbs, `AIProposal.verb` + migration, guard tests (new prefixes, the never-available list, "fund" allowed), read tools `get_plan_items` and `get_categories` with leak cases, profile fingerprint sources
+- [x] Proposal framework for changes: split proposals.py into `ai/kinds/`, generic object refs (`ai/refs.py`, replacing goal_ref), `update_`/`end_` verbs, `AIProposal.verb` + migration, guard tests (new prefixes, the never-available list, "fund" allowed), read tools `get_plan_items` and `get_categories` with leak cases, profile fingerprint sources
 - [ ] Toolsets and the prompt budget: tool groups, Python picker (question words, opening page, toolsets used earlier), `use_tools` tool, the 6,500-token budget test for every combination, live Groq free-tier check
 - [ ] Planning tools: update and end income periods and recurring expenses, tuition years, terms (incl. templates), contribution room, FHSA details, term mode, confirm a detected recurring charge; eval cases
 - [ ] Money-side tools: manual accounts (add, update, archive, record a balance), categories (add, rename, archive), recategorize transactions found by `find_transactions`, merchant labels, sinking funds (add, update); eval cases

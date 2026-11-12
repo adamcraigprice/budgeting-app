@@ -35,11 +35,9 @@ today takes off what's still needed this month spread over the days left in it
 Savings goals ("$10k by August") are funds of kind goal (one-off only), counted the same way:
 they share a linked account's split with the funds, have their own line in the plan and come
 off safe to spend today with them. `Book(user, today, changes)` works as if unsaved or edited
-funds (an AI proposal's goal) were saved. `goal_ref` is the opaque reference the chat's AI uses
-for a goal instead of its name or id."""
+funds (an AI proposal's goal) were saved."""
 
 import calendar
-import hmac
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -48,10 +46,10 @@ from decimal import ROUND_HALF_UP, ROUND_UP, Decimal
 from django.utils import timezone
 
 from apps.banking.models import BalanceSnapshot
-from apps.core import crypto, fx
+from apps.core import fx
 from apps.core.money import Currency
 
-from .models import FundAdjustment, FundKind, SinkingFund
+from .models import FundAdjustment, SinkingFund
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -72,27 +70,6 @@ STATE_LABELS = {
     State.ON_TRACK: "On track",
     State.BEHIND: "Behind",
 }
-
-
-# Letters only, so a reference never looks like a number to the redaction scanner.
-REF_ALPHABET = "abcdefghjkmnpqrstuvwxyz"
-REF_LENGTH = 8
-
-
-def goal_ref(fund):
-    """The goal's opaque reference for the AI ("goal-kqmzrtwp"): a keyed hash of its id, so it
-    stays the same between chat turns, says nothing about the goal and can't be guessed from
-    another one. The AI names a goal only by it; `find_goal` checks it's the user's own."""
-    digest = bytes.fromhex(crypto.blind_index(str(fund.pk), "ai.goal_ref"))
-    letters = "".join(REF_ALPHABET[b % len(REF_ALPHABET)] for b in digest[:REF_LENGTH])
-    return f"goal-{letters}"
-
-
-def find_goal(user, ref):
-    """The user's own active goal whose `goal_ref` is `ref`, or None."""
-    ref = (ref or "").strip().lower()
-    goals = SinkingFund.objects.for_user(user).filter(kind=FundKind.GOAL, archived=False)
-    return next((g for g in goals if hmac.compare_digest(goal_ref(g), ref)), None)
 
 
 def _up(amount):

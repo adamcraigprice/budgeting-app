@@ -1,5 +1,5 @@
 """The goal propose tools: add_goal (a savings goal from what the user typed, scanner-checked)
-and update_goal (a new target or date for a goal named only by its opaque goal_ref), with
+and update_goal (a new target or date for a goal named only by its opaque ref), with
 Python previews, the savings effect through the monthly plan, tweak (linking an account) and
 confirm through the services, audited as the AI."""
 
@@ -9,11 +9,10 @@ from decimal import Decimal
 
 import pytest
 
-from apps.ai import chat, proposals
+from apps.ai import chat, proposals, refs
 from apps.ai.providers import RawToolCall
 from apps.ai.schema import validate
 from apps.banking.models import Account
-from apps.budgets import funds
 from apps.budgets.models import FundKind, SinkingFund
 from apps.core.models import AuditEvent
 from apps.core.timebudget import TimeBudget
@@ -64,9 +63,9 @@ def test_the_goal_tools_take_no_account_or_name_to_update():
     update = proposals.KINDS["update_goal"].tool()["parameters"]
     validate(add, CAR)
     validate(add, {"name": "Car", "target_amount": "10000.00", "target_date": "2027-08-31"})
-    validate(update, {"goal_ref": "goal-abcdefgh", "target_date": "2027-12-31"})
+    validate(update, {"ref": "goal-abcdefgh", "target_date": "2027-12-31"})
     assert "account" not in add["properties"] and "frequency" not in add["properties"]
-    assert set(update["properties"]) == {"goal_ref", "target_amount", "target_date"}
+    assert set(update["properties"]) == {"ref", "target_amount", "target_date"}
 
 
 def test_an_add_goal_draft_has_a_python_preview(alice):
@@ -189,12 +188,10 @@ def test_tweak_can_link_one_of_my_accounts(alice, bob):
 
 def test_update_goal_names_the_goal_by_its_ref_only(alice):
     goal = make_goal(alice)
-    ref = funds.goal_ref(goal)
-    assert ref == funds.goal_ref(SinkingFund.objects.get())  # stable
+    ref = refs.ref(goal)
+    assert ref == refs.ref(SinkingFund.objects.get())  # stable
     assert ref.startswith("goal-") and len(ref) == 13 and not any(c.isdigit() for c in ref)
-    found = proposals.draft(
-        alice, "update_goal", {"goal_ref": ref.upper(), "target_amount": "12000"}
-    )
+    found = proposals.draft(alice, "update_goal", {"ref": ref.upper(), "target_amount": "12000"})
     assert found.values["goal"] == goal
     assert found.summary == ("Change the goal “Jordan's car”: target $12,000.00 (was $10,000.00)")
     assert found.model_summary == f"Change goal {ref}: target $12,000.00 (was $10,000.00)"
@@ -219,34 +216,32 @@ def test_update_goal_refuses_refs_that_are_not_my_active_goals(alice, bob):
         user=alice, name="Trip", target_amount="500", target_date=date(2027, 1, 31)
     )
     for ref in ("goal-nope", "", str(make_goal(alice).pk)):
-        with pytest.raises(proposals.ProposalError, match="no goal with that goal_ref"):
-            proposals.draft(alice, "update_goal", {"goal_ref": ref, "target_amount": "5"})
+        with pytest.raises(proposals.ProposalError, match="no goal with that ref"):
+            proposals.draft(alice, "update_goal", {"ref": ref, "target_amount": "5"})
     for other in (bobs, archived, fund):
-        ref = funds.goal_ref(other)
-        with pytest.raises(proposals.ProposalError, match="no goal with that goal_ref"):
-            proposals.draft(alice, "update_goal", {"goal_ref": ref, "target_amount": "5"})
+        ref = refs.ref(other)
+        with pytest.raises(proposals.ProposalError, match="no goal with that ref"):
+            proposals.draft(alice, "update_goal", {"ref": ref, "target_amount": "5"})
 
 
 def test_update_goal_needs_a_change_and_once_per_bundle(alice):
-    ref = funds.goal_ref(make_goal(alice))
+    ref = refs.ref(make_goal(alice))
     with pytest.raises(proposals.ProposalError, match="Give a new target_amount"):
-        proposals.draft(alice, "update_goal", {"goal_ref": ref})
-    first = proposals.draft(alice, "update_goal", {"goal_ref": ref, "target_amount": "12000"})
+        proposals.draft(alice, "update_goal", {"ref": ref})
+    first = proposals.draft(alice, "update_goal", {"ref": ref, "target_amount": "12000"})
     with pytest.raises(proposals.ProposalError, match="already proposed a change to this goal"):
-        proposals.draft(
-            alice, "update_goal", {"goal_ref": ref, "target_date": "2027-12-31"}, [first]
-        )
+        proposals.draft(alice, "update_goal", {"ref": ref, "target_date": "2027-12-31"}, [first])
     with pytest.raises(proposals.ProposalError, match="target date is over"):
         proposals.draft(
-            alice, "update_goal", {"goal_ref": ref, "target_date": "2026-01-31"}, today=TODAY
+            alice, "update_goal", {"ref": ref, "target_date": "2026-01-31"}, today=TODAY
         )
 
 
 def test_confirming_an_update_changes_only_target_and_date(alice):
     goal = make_goal(alice)
-    ref = funds.goal_ref(goal)
+    ref = refs.ref(goal)
     proposal = propose(
-        alice, "update_goal", {"goal_ref": ref, "target_amount": "12000", "target_date": ""}
+        alice, "update_goal", {"ref": ref, "target_amount": "12000", "target_date": ""}
     )
     form = proposals.tweak_form(proposal, {"target_amount": "11000", "target_date": "2027-12-31"})
     assert set(form.fields) == {"target_amount", "target_date"}
@@ -266,9 +261,7 @@ def test_confirming_an_update_changes_only_target_and_date(alice):
 
 def test_an_archived_goal_can_no_longer_be_confirmed(alice):
     goal = make_goal(alice)
-    proposal = propose(
-        alice, "update_goal", {"goal_ref": funds.goal_ref(goal), "target_amount": "12000"}
-    )
+    proposal = propose(alice, "update_goal", {"ref": refs.ref(goal), "target_amount": "12000"})
     SinkingFund.objects.filter(pk=goal.pk).update(archived=True)
     assert proposals.present(proposal).problem == "The goal no longer exists or is archived."
 
@@ -287,13 +280,13 @@ def ready(alice):
 
 def test_a_chat_turn_reads_goal_refs_then_proposes_an_update(ready, fake_llm):
     goal = make_goal(ready)
-    ref = funds.goal_ref(goal)
+    ref = refs.ref(goal)
     fake_llm.replies = [
         reply(tool_calls=[RawToolCall("c1", "get_goals_and_funds", "{}")]),
         reply(
             tool_calls=[
                 RawToolCall(
-                    "c2", "update_goal", json.dumps({"goal_ref": ref, "target_date": "2027-12-31"})
+                    "c2", "update_goal", json.dumps({"ref": ref, "target_date": "2027-12-31"})
                 ),
                 RawToolCall(
                     "c3",

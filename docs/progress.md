@@ -1411,3 +1411,23 @@ apps/transactions/tests/{conftest,test_oneoff_averages}.py
 Next: Milestone 8 is done. Milestone 9 task 1: proposal framework for changes. The dev user
 still has the live check's "Live check chequing" account and "Job" income period (cleanup was
 blocked by a permission check).
+
+## 2026-11-12: Proposal framework for changes (Milestone 9 task 1)
+Changed: `apps/ai/proposals.py` split: the five kinds moved to `apps/ai/kinds/` (base, planning,
+budgets, goals; per-kind `check_values`/`check_draft` replace the isinstance checks in `draft`),
+proposals.py keeps the lifecycle. `ai/refs.py` replaces `funds.goal_ref`/`find_goal` with
+per-user HMAC refs for goals, funds, income, expenses and categories; update_goal takes `ref`.
+`AIProposal.verb` + migration 0009 (backfill checked on a scratch DB). Kinds declare `writes`;
+confirm rolls back anything else or anything on `NEVER_AVAILABLE`. New read tools
+`get_plan_items` (no labels) and `get_categories`, with leak cases (canary labels never reach
+the wire); the profile fingerprint gained IncomePeriod, RecurringExpense, SinkingFund, Term and
+UserSettings. Guard tests: verbs, money-moving words ("fund" allowed), the never list. Key
+choices: no labels in get_plan_items (ask when ambiguous), refs hash owner + id, `end_`/`delete_`
+are allowed verbs with no tools yet. Live check (Groq gpt-oss-120b): "what's in my plan" called
+get_plan_items and quoted its amounts (unverified empty); "push my car goal to $12,000" read
+the goal's ref and proposed update_goal; 4,026-4,465 tokens in per call (was 3,946), each turn
+waited about 32 s for the minute's tokens.
+Files: apps/ai/{kinds/,refs.py,proposals.py,prompt_data.py,chat.py,models.py},
+apps/ai/migrations/0009_proposal_verb.py, apps/budgets/funds.py, apps/ai/tests/{test_refs,
+test_proposals,test_goal_proposals,test_chat}.py, tests/leak/test_leaks.py
+Next: Milestone 9 task 2: toolsets and the prompt budget.

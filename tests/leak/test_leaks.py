@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from apps.ai import chat, gateway, prompt_data, scanner, suggestions
+from apps.ai import chat, gateway, prompt_data, refs, scanner, suggestions
 from apps.ai.models import CallStatus, LLMCallLog
 from apps.ai.tests.conftest import (
     ANTHROPIC_KEY,
@@ -30,7 +30,6 @@ from apps.ai.tests.conftest import (
 )
 from apps.banking import services as banking
 from apps.banking.models import Account, HoldingSnapshot, Security
-from apps.budgets import funds
 from apps.budgets.models import Budget, FundAdjustment, FundKind, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
@@ -546,6 +545,11 @@ BUILDER_CASES = {
         prompt_data.goals_and_funds(with_funds(user), day)
         for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
     ],
+    "plan_items": lambda user: [
+        prompt_data.plan_items(with_plan(user), day)
+        for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
+    ],
+    "categories": lambda user: [prompt_data.categories(user)],
     "subscriptions": lambda user: [
         prompt_data.subscriptions(with_subscriptions(user), day)
         for day in transaction_days(user)[-1:] + transaction_days(user)[:1]
@@ -619,6 +623,8 @@ def every_tool_call(user):
     calls.append(("get_terms", {}))
     calls.append(("get_terms", {"include_one_offs": True}))
     calls.append(("get_goals_and_funds", {}))
+    calls.append(("get_plan_items", {}))
+    calls.append(("get_categories", {}))
     calls.append(("get_subscriptions", {}))
     calls.append(("get_contribution_room", {}))
     calls.append(
@@ -670,9 +676,9 @@ def every_tool_call(user):
         ("add_goal", {"name": "Car", "target_amount": "10000", "target_date": "2099-08-31"})
     )
     for goal in SinkingFund.objects.for_user(user).filter(kind=FundKind.GOAL):
-        ref = funds.goal_ref(goal)
-        calls.append(("update_goal", {"goal_ref": ref, "target_date": "2099-12-31"}))
-    calls.append(("update_goal", {"goal_ref": "goal-nope", "target_amount": "5"}))
+        ref = refs.ref(goal)
+        calls.append(("update_goal", {"ref": ref, "target_date": "2099-12-31"}))
+    calls.append(("update_goal", {"ref": "goal-nope", "target_amount": "5"}))
     return calls
 
 

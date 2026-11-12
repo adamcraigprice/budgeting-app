@@ -6,12 +6,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.utils import timezone
 
-from apps.ai import chat, proposals
-from apps.ai.models import AIProposal, ProposalBundle, ProposalStatus
+from apps.ai import chat, kinds, proposals
+from apps.ai.models import AIProposal, ProposalBundle, ProposalStatus, ProposalVerb
 from apps.ai.providers import RawToolCall
 from apps.ai.schema import validate
 from apps.budgets.models import Budget
@@ -45,6 +46,7 @@ RENT = {
     "end_date": "2027-04-01",
     "category": "rent",
 }
+BUDGET = {"category": "Dining", "amount": "250", "period": "monthly"}
 
 
 def propose(user, name, arguments):
@@ -60,7 +62,7 @@ def dining(user):
 # --- The tools ---
 
 
-def test_tools_are_strict_and_only_add_set_or_update():
+def test_tools_are_strict_and_named_by_their_verb():
     assert set(proposals.KINDS) == {
         "add_income_period",
         "add_recurring_expense",
@@ -68,23 +70,77 @@ def test_tools_are_strict_and_only_add_set_or_update():
         "add_goal",
         "update_goal",
     }
+    assert proposals.TOOLS == [kind.tool() for kind in proposals.KINDS.values()]
     for tool in proposals.TOOLS:
-        assert tool["name"].startswith(("add_", "set_", "update_"))
-        assert not any(
-            word in tool["name"]
-            for word in ("delete", "remove", "archive", "transfer", "pay", "fund")
-        )
-        assert tool["parameters"]["additionalProperties"] is False
         kind = proposals.KINDS[tool["name"]]
+        assert kind.verb in kinds.VERBS
+        assert tool["name"].startswith(f"{kind.verb}_")
+        assert tool["parameters"]["additionalProperties"] is False
         properties = tool["parameters"]["properties"]
-        # Every argument is a stored field (update_goal's goal_ref resolves to its goal).
-        assert set(properties) - {"goal_ref"} <= set(kind.fields)
+        # Every argument is a stored field (a ref resolves to the row it names).
+        assert set(properties) - {"ref"} <= set(kind.fields)
         # Money is text, never a JSON number (a float).
         for name, kind_of_field in kind.fields.items():
             if kind_of_field == "money" and name in properties:
                 assert properties[name]["type"] == "string"
     validate(proposals.KINDS["add_income_period"].tool()["parameters"], COOP)
     validate(proposals.KINDS["add_recurring_expense"].tool()["parameters"], RENT)
+
+
+def test_the_verbs_are_the_proposal_verbs():
+    assert set(kinds.VERBS) == set(ProposalVerb.values)
+
+
+def test_no_tool_moves_money():
+    for name in proposals.KINDS:
+        words = set(name.split("_"))
+        assert not words & set(kinds.MONEY_MOVING_WORDS), name
+    # "fund" is a word for sinking funds, not for moving money: allowed in tool names.
+    assert "fund" not in kinds.MONEY_MOVING_WORDS
+
+
+def test_no_kind_writes_what_the_ai_may_never_reach():
+    for label in kinds.NEVER_AVAILABLE:
+        django_apps.get_model(label)  # each entry names a real model
+    for area in (
+        "plaid_sync.PlaidCredentials",
+        "plaid_sync.PlaidItem",
+        "ai.LLMCredential",
+        "ai.AISettings",
+        "users.User",
+        "users.Invite",
+        "mfa.Authenticator",
+        "core.AuditEvent",
+        "imports.ImportBatch",
+        "imports.ColumnMapping",
+    ):
+        assert area in kinds.NEVER_AVAILABLE
+    for kind in proposals.KINDS.values():
+        assert kind.writes, kind.name
+        for model in kind.writes:
+            assert model._meta.label not in kinds.NEVER_AVAILABLE, kind.name
+        for word in ("plaid", "key", "token", "cap", "invite", "import", "export", "audit"):
+            assert word not in kind.name.split("_"), kind.name
+
+
+def test_confirm_refuses_a_write_outside_the_kinds_own_models(alice, monkeypatch):
+    kind = proposals.KINDS["add_income_period"]
+    monkeypatch.setattr(type(kind), "writes", (RecurringExpense,))
+    proposal = proposals.save(alice, None, None, [proposals.draft(alice, kind.name, COOP)])[0]
+    with pytest.raises(ValidationError, match="tried to change something it can't"):
+        proposals.confirm(alice, proposal)
+    assert not IncomePeriod.objects.exists()
+    proposal.refresh_from_db()
+    assert proposal.status == ProposalStatus.PENDING
+
+
+def test_a_saved_proposal_keeps_its_verb(alice):
+    drafts = [
+        proposals.draft(alice, "add_income_period", COOP),
+        proposals.draft(alice, "set_category_budget", BUDGET),
+    ]
+    saved = proposals.save(alice, None, None, drafts)
+    assert [p.verb for p in saved] == [ProposalVerb.ADD, ProposalVerb.SET]
 
 
 def test_an_income_draft_has_a_python_preview(alice):
