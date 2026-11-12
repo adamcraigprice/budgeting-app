@@ -4,6 +4,17 @@ from django.core.validators import RegexValidator
 from apps.budgets.models import Budget, SinkingFund
 from apps.core.forms import OwnedModelForm
 from apps.plaid_sync.forms import KEY_ATTRS
+from apps.planning.forms import (
+    DATE,
+    ContributionRoomForm,
+    FhsaSettingsForm,
+    TermForm,
+    TermTemplateForm,
+)
+from apps.planning.models import Basis
+from apps.planning.schedule import Frequency
+from apps.transactions.forms import category_choices
+from apps.transactions.models import CategoryKind
 
 from . import routing
 from .models import Provider
@@ -105,3 +116,89 @@ class GoalChangeForm(OwnedModelForm):
         fields = ["target_amount", "target_date"]
         widgets = {"target_date": forms.DateInput(attrs={"type": "date"})}
         labels = {"target_date": "Target date"}
+
+
+# --- Tweaking proposals whose values aren't one model form's fields ---
+
+
+class ProposalForm(forms.Form):
+    """A plain form for tweaking a proposal: `model_data` hands its cleaned values back to
+    `proposals.tweak` (empty ones as None)."""
+
+    def __init__(self, data=None, *, user=None, **kwargs):
+        super().__init__(data, **kwargs)
+        self.user = user
+
+    def model_data(self):
+        return {name: (value if value != "" else None) for name, value in self.cleaned_data.items()}
+
+
+MONEY = {"min_value": 0, "max_value": 10_000_000, "decimal_places": 2}
+
+
+class PlanItemChangeForm(ProposalForm):
+    """Tweaking a proposed change to an income or recurring expense (the item stays)."""
+
+    amount = forms.DecimalField(label="New amount each payment (CAD)", required=False, **MONEY)
+    frequency = forms.ChoiceField(
+        label="Paid", required=False, choices=[("", "No change"), *Frequency.choices]
+    )
+    basis = forms.ChoiceField(
+        label="Amount is", required=False, choices=[("", "No change"), *Basis.choices]
+    )
+    category = forms.ModelChoiceField(queryset=None, required=False, empty_label="No change")
+    start_date = forms.DateField(label="New first payment", required=False, widget=DATE)
+    from_date = forms.DateField(
+        label="Change from",
+        required=False,
+        widget=DATE,
+        help_text="Optional. It ends the day before and goes on with the change from then.",
+    )
+
+    def __init__(self, *args, income, **kwargs):
+        super().__init__(*args, **kwargs)
+        if income:
+            del self.fields["category"]
+        else:
+            del self.fields["basis"]
+            self.fields["category"].queryset = category_choices(self.user, None).filter(
+                kind=CategoryKind.EXPENSE
+            )
+
+
+class EndDateForm(ProposalForm):
+    end_date = forms.DateField(label="Last day", widget=DATE)
+
+
+class DetectedChargeForm(ProposalForm):
+    is_subscription = forms.BooleanField(label="Subscription", required=False)
+
+
+class TermModeForm(ProposalForm):
+    on = forms.BooleanField(label="Term mode on", required=False)
+
+
+class TermTemplateProposalForm(TermTemplateForm):
+    """Tweaking a proposed term: the template's own form (its kind stays)."""
+
+    def model_data(self):
+        return {name: (value if value != "" else None) for name, value in self.cleaned_data.items()}
+
+
+class FhsaProposalForm(FhsaSettingsForm):
+    def model_data(self):
+        return dict(self.cleaned_data)
+
+
+class TermChangeForm(TermForm):
+    """Tweaking a proposed change to a term: its name and dates (its kind stays)."""
+
+    class Meta(TermForm.Meta):
+        fields = ["name", "start_date", "end_date"]
+
+
+class RoomProposalForm(ContributionRoomForm):
+    """Tweaking proposed contribution room: the type, year and room (never the note)."""
+
+    class Meta(ContributionRoomForm.Meta):
+        fields = ["kind", "year", "room"]

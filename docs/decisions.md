@@ -2027,3 +2027,31 @@ without an AI call.
 Alternatives: at most N groups (breaks as Milestone 9 adds tools); a tool called outside the
 offered set run anyway (the gateway already rejects a call to a tool it didn't send); trimming
 history to make room (changes what the chat remembers).
+
+## 2026-11-12: Planning tools: one change and one end tool for plan items, changes from a date split the item, more toolsets (refines "Proposal kinds package, opaque refs, verbs and the never-available guard" and "Toolset details")
+Decision: Income periods and recurring expenses share `update_plan_item` and `end_plan_item`
+(the ref's prefix says which). A change with `from_date` ends the item the day before its next
+payment on or after that date (that date itself when the frequency changes) and starts a copy
+with the change (source ai), so earlier months keep the old amount; without it the item is
+edited in place. `end_plan_item` only sets an end date (deletes come later). A detected
+recurring charge gets a "det-" ref (owner + merchant key) from get_subscriptions and
+`add_detected_expense` confirms it as the page does. `add_term` uses the term templates (term
+name scanner-checked, never sent back), `update_term` changes a name or dates (term mode on
+only, like get_terms) and `set_term_mode` turns the mode on or off; `add_term` is offered even
+with term mode off and says the term stays hidden. `set_tuition_year`, `set_contribution_room`
+(negative room allowed, the note never touched) and `set_fhsa_details` (an omitted detail is
+kept) create or update by year and type. The savings effect counts only what the monthly plan
+counts (`plan_objects`): a split's two rows and a term's items yes, settings, room and tuition
+no. Toolsets: plan (adds), plan_items (get_plan_items, update, end), subscriptions,
+registered (room, FHSA details, tuition) and terms (get_terms, add, update, term mode); income
+and planned-cost words pick both plan groups. The eval gains 7 cases; a case can seed its own
+plan rows and name them as "@<label>" refs.
+Why: Separate update and end tools per model would not fit one group under the 6,500-token
+budget (the plan group was already at about 6,465); one pair costs about 630 tokens. Splitting
+from a date keeps the plan's past and near months right ("rent goes up in January"), which an
+in-place edit would rewrite. Ref-based cases need rows the eval user may not have. Product
+calls made during /build with auto-continue on (the split, add_term with term mode off, the
+groups); change any you'd like.
+Alternatives: update_income_period/update_recurring_expense and end_ variants (four schemas,
+over the budget with get_plan_items); always editing in place (rewrites earlier months);
+get_plan_items in the core reads (every call pays for it); ref cases left out of the eval.

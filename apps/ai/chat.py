@@ -95,12 +95,13 @@ Rules:
 - Every number you state must appear in the profile or a tool result, written the same way. \
 Never calculate, add up, estimate, convert or round a number yourself. If you need a number \
 you don't have, call a tool; if no tool gives it, say the app doesn't show that yet.
-- You can't change anything yourself. When the user tells you about a change to their plan \
-(new or different pay, a planned cost such as rent, a budget, a savings goal), you may \
-propose it with a propose tool, using only what they said: if something the tool needs is \
-missing, ask them instead of guessing. A proposal changes nothing until the user confirms \
-it in the app, so never say a change was made; say it's waiting for them to confirm. If a \
-propose tool returns an error, fix the call or ask the user. Nothing can delete data or \
+- You can't change anything yourself. When the user tells you about a change (pay or a \
+planned cost such as rent that's new, different or ending, a budget, a savings goal, a term, \
+tuition, contribution room, a setting), you may propose it with a propose tool, using only \
+what they said: if something the tool needs is missing, ask them instead of guessing. A \
+proposal changes nothing until the user confirms it in the app, so never say a change was \
+made; say it's waiting for them to confirm. If a propose tool returns an error, fix the call \
+or ask the user. Nothing can delete data or \
 move money: for that, say they can do it themselves in the app.
 - You have only some of the app's tools at a time. If you need one you don't have, call \
 use_tools with its group; its tools come with your next step.
@@ -257,7 +258,7 @@ READ_TOOLS = [
         "Subscriptions: the count and monthly and yearly totals in CAD, each one's merchant, "
         "amount, frequency, monthly equivalent, last charge, next payment, price change and "
         "whether it has had no charge lately; then recurring charges detected but not yet "
-        "confirmed. No arguments.",
+        "confirmed, each with a ref for add_detected_expense. No arguments.",
     ),
     _tool(
         "get_contribution_room",
@@ -343,8 +344,8 @@ TERM_TOOLS = [
         "get_terms",
         "Co-op and school terms: each term's income, planned spending and left over, and for "
         "the current or next school term the savings at its start, whether they last, when "
-        "they run out and a weekly allowance. Answer with those amounts and dates, not key "
-        "names.",
+        "they run out and a weekly allowance; each term's ref is for update_term. Answer with "
+        "those amounts and dates, not key names or refs.",
         {"include_one_offs": INCLUDE_ONE_OFFS},
     ),
 ]
@@ -379,7 +380,8 @@ USE_TOOLS = _tool(
     ["toolset"],
 )
 ALL_TOOLS = {tool["name"]: tool for tool in READ_TOOLS + TERM_TOOLS + proposals.TOOLS}
-TERM_TOOL_NAMES = {tool["name"] for tool in TERM_TOOLS}
+# Offered only with term mode on, like get_terms: changing a term needs its ref.
+TERM_TOOL_NAMES = {tool["name"] for tool in TERM_TOOLS} | {"update_term"}
 
 
 def tools_for(user, keys=None):

@@ -1,7 +1,9 @@
 """AI proposals: the only way the AI can change anything, and only once the user confirms.
 
-The chat model may call a propose tool (`kinds.KINDS`: add an income period, add a recurring
-expense, set a category's budget, add a savings goal, change a goal's target or date) with
+The chat model may call a propose tool (`kinds.KINDS`: add, change or end income and recurring
+expenses, add a detected recurring charge, set a category's budget, add or change a savings
+goal, add or change a term, turn term mode on or off, set a year's tuition, contribution room
+or the FHSA details) with
 arguments under a strict schema. Its kind parses them (money as text into Decimal, dates,
 category names into the user's own categories, opaque refs into the user's own rows) and
 validates them with the model's own `full_clean`; anything missing or invalid goes back to the
@@ -26,8 +28,10 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from apps.budgets.models import Budget, SinkingFund
 from apps.core import services as core_services
 from apps.core.audit import Actor
+from apps.planning.models import IncomePeriod, RecurringExpense
 from apps.planning.plan import compare
 
 from .kinds import KINDS, NEVER_AVAILABLE, TOOLS, Kind, ProposalError
@@ -113,9 +117,25 @@ EFFECT_NOTE = (
 )
 
 
+# What the monthly plan counts: other proposals (a term, a setting, room) change none of it.
+PLAN_MODELS = (IncomePeriod, RecurringExpense, Budget, SinkingFund)
+
+
+def plan_objects(objects):
+    """The plan rows `objects` would change: each object's own `plan_changes` when it has them
+    (a term's template items, an item split by a change from a date), else itself, keeping
+    only what the monthly plan counts."""
+    found = []
+    for obj in objects:
+        found += [o for o in getattr(obj, "plan_changes", [obj]) if isinstance(o, PLAN_MODELS)]
+    return found
+
+
 def effect(user, objects, today=None):
     """What confirming `objects` (unsaved, validated) would do to the monthly plan's projected
-    left over, month by month and on average, as preview rows; None when there's nothing."""
+    left over, month by month and on average, as preview rows; None when there's nothing the
+    plan counts."""
+    objects = plan_objects(objects)
     if not objects:
         return None
     result = compare(user, objects, today or timezone.localdate())

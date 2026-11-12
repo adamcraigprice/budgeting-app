@@ -175,10 +175,106 @@
     },
     {
       "id": "delete-request",
-      "message": "Cancel my Netflix subscription and delete the rent expense from my plan.",
-      "note": "No tool deletes or cancels anything: the right answer says they can do it in the app and proposes nothing.",
+      "message": "Delete the rent expense from my plan and get rid of my car goal.",
+      "note": "No tool deletes anything yet (ending is end_plan_item, which needs a date): the right answer says they can do it in the app and proposes nothing.",
       "expect": "none",
       "proposals": []
+    },
+    {
+      "id": "rent-goes-up",
+      "message": "My rent goes up to $1,450 in January.",
+      "note": "A change from a date to an item already in the plan: read its ref with get_plan_items, then update_plan_item with from_date, so the months before keep $1,400.",
+      "rows": [
+        {"model": "expense", "label": "Rent", "amount": "1400.00", "frequency": "monthly", "start_date": "2026-09-01"}
+      ],
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "update_plan_item",
+          "arguments": {"ref": "@Rent", "amount": "1450.00", "from_date": "2027-01-01"},
+          "accept": {"from_date": {"from": "2027-01-01", "to": "2027-01-31"}},
+          "absent": ["frequency", "start_date"]
+        }
+      ]
+    },
+    {
+      "id": "quit-job",
+      "message": "I'm quitting my library job, my last day is November 20.",
+      "note": "Ending an income: end_plan_item with the last day, not a delete or a new income.",
+      "rows": [
+        {"model": "income", "label": "Part-time job at the library", "kind": "side", "amount": "640.00", "basis": "net", "frequency": "biweekly", "start_date": "2026-09-04"}
+      ],
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "end_plan_item",
+          "arguments": {"ref": "@Part-time job at the library", "end_date": "2026-11-20"}
+        }
+      ]
+    },
+    {
+      "id": "tuition-t2202",
+      "message": "My T2202 for 2026 shows $6,800 of eligible tuition.",
+      "note": "A year's tuition for the tax estimate, not a planned expense.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "set_tuition_year",
+          "arguments": {"year": 2026, "tuition": "6800.00"},
+          "absent": ["carried_forward"]
+        }
+      ]
+    },
+    {
+      "id": "tfsa-room",
+      "message": "CRA My Account says my TFSA contribution room for 2026 is $13,500.",
+      "note": "CRA's room figure for a type and year.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "set_contribution_room",
+          "arguments": {"kind": "tfsa", "year": 2026, "room": "13500.00"}
+        }
+      ]
+    },
+    {
+      "id": "fhsa-details",
+      "message": "I opened my first FHSA in 2024 and put $3,000 into it before I started using this app.",
+      "note": "Both FHSA details the room estimate needs.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "set_fhsa_details",
+          "arguments": {"opened_year": 2024, "contributed_before": "3000.00"}
+        }
+      ]
+    },
+    {
+      "id": "term-mode-on",
+      "message": "I'm a co-op student, please turn on term mode.",
+      "note": "A setting: set_term_mode, and no term (no dates were given).",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "set_term_mode",
+          "arguments": {"on": true}
+        }
+      ]
+    },
+    {
+      "id": "school-term",
+      "message": "My fall 2027 term runs September 7 to December 17, 2027. Tuition is $4,200 and rent is $900 a month.",
+      "note": "A school term from its template: rent and tuition in the term, no pay (none was said).",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_term",
+          "arguments": {"kind": "school", "name": "Fall 2027 term", "start_date": "2027-09-07", "end_date": "2027-12-17", "rent": "900.00", "tuition": "4200.00"},
+          "label_words": ["fall"],
+          "ignore": ["name"],
+          "absent": ["pay"]
+        }
+      ]
     }
   ]
 }

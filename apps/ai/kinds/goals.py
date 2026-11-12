@@ -9,7 +9,7 @@ from apps.budgets import funds as budget_funds
 from apps.budgets import services as budget_services
 from apps.budgets.models import FundFrequency, FundKind, SinkingFund
 
-from .. import refs, scanner
+from .. import refs
 from .base import (
     DATE,
     LABEL,
@@ -24,21 +24,8 @@ from .base import (
     parse_money,
     parse_saved_money,
     ref_property,
+    typed_name,
 )
-
-
-def _goal_name(value):
-    """A goal's name from the chat: what the user typed, so the scanner checks it like chat
-    text (and the model's validator refuses account numbers)."""
-    name = value.strip()
-    found = sorted({finding.kind for finding in scanner.scan_text(name)})
-    if found:
-        what = ", ".join(scanner.LABELS[kind] for kind in found)
-        raise ProposalError(
-            f"The goal's name looks like it holds a {what}. Use a short name without it, or "
-            "ask the user what to call the goal."
-        )
-    return name
 
 
 def _goal_rows(status, saved=True):
@@ -121,7 +108,7 @@ class AddGoal(GoalKind):
 
     def parse(self, user, arguments):
         return {
-            "name": _goal_name(arguments["name"]),
+            "name": typed_name(arguments["name"], "goal"),
             "target_amount": parse_money(arguments["target_amount"]),
             "target_date": parse_date(arguments["target_date"], "target_date"),
             "start_date": optional(arguments, "start_date", parse_date, "start_date"),
