@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}One-off · {{ transaction.merchant_name }} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{{ transaction.get_absolute_url }}">← {{ transaction.merchant_name }}</a></p>
+      <h1>Is {{ transaction.merchant_name }} one-off spending?</h1>
+      <p class="muted">{{ transaction.date }} · {{ transaction.amount|money }} {{ transaction.currency }}.
+        {% if transaction.one_off_reason %}Left out of forecasts now ({{ transaction.one_off_reason }}).{% else %}Counted in forecasts now.{% endif %}</p>
+    </div>
+  </header>
+  <p>Forecasts such as your runway and scenarios average your recent spending. One-off spending (a trip, a big single purchase) is left out of those averages, so it doesn't make next month look more expensive. Your actual totals, charts and budgets always count it.</p>
+  <form method="post" class="card">
+    {% csrf_token %}
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Save</button>
+      <a href="{{ transaction.get_absolute_url }}">Cancel</a>
+    </div>
+  </form>
+  <p><a href="{% url 'one_off_list' %}">All one-off spending</a></p>
+{% endblock %}

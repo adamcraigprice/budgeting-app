@@ -1,0 +1,217 @@
+"""One-off spending: big single expenses that forecasts leave out (decisions.md, "One-off
+expenses left out of forecasts"). Actual totals, charts and budgets never use this.
+
+An expense row is a one-off when the user said so (`Transaction.one_off` yes), or, left on
+automatic, when it is at least MIN_AMOUNT in CAD and at least MULTIPLE times the median purchase
+in its top-level category over the WINDOW_MONTHS before its date (every expense when the
+category has fewer than MIN_PURCHASES there, or the row is uncategorized), and its merchant
+isn't a recurring charge (a recurring expense covers it, or detection finds a regular run). The
+user's "no" always wins. Nothing automatic is stored: the status is worked out when read, so a
+row's status follows its category's history rather than which page asks.
+
+Money is Decimal: USD rows count in CAD at the Bank of Canada rate on their date; a row with no
+rate can't be compared and is only a one-off when the user marked it."""
+
+import statistics
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+
+from apps.core import fx
+from apps.core.money import Currency
+
+from .models import OneOff, Transaction, TransactionKind
+
+MIN_AMOUNT = Decimal("250.00")
+MULTIPLE = Decimal("3")
+WINDOW_MONTHS = 12
+MIN_PURCHASES = 5
+ZERO = Decimal("0.00")
+TENTH = Decimal("0.1")
+
+LARGE = "large"
+USER = "user"
+# The badge's short words for each reason.
+SHORT = {LARGE: "large purchase", USER: "marked by you"}
+
+
+@dataclass(frozen=True)
+class Reason:
+    kind: str  # LARGE or USER
+    multiple: Decimal | None = None  # the row over its median, to one decimal (LARGE only)
+    category: str = ""  # the top-level category compared against; "" for every expense
+
+    @property
+    def short(self):
+        return SHORT[self.kind]
+
+    def __str__(self):
+        if self.kind == USER:
+            return "Marked by you"
+        usual = f"your usual {self.category} purchase" if self.category else "your usual purchase"
+        return f"{self.multiple}x {usual}"
+
+
+@dataclass(frozen=True)
+class Item:
+    transaction: Transaction
+    cad: Decimal | None  # money out, positive, in CAD (None: a USD row with no rate)
+    reason: Reason
+
+    @property
+    def date(self):
+        return self.transaction.date
+
+
+@dataclass(frozen=True)
+class Totals:
+    amount: Decimal  # in CAD; rows with no rate aren't in it
+    count: int
+
+
+@dataclass
+class Month:
+    month: object  # the month's first day
+    items: list
+    total: Decimal
+
+
+def _top(row):
+    """The top-level category a row's purchase is compared within (None: uncategorized)."""
+    category = row.category
+    if category is None:
+        return None
+    return category.parent if category.parent_id else category
+
+
+def _recurring_keys(user, rows):
+    """Merchant keys of the user's recurring charges: those a recurring expense covers, and
+    those detection finds a regular run for among `rows` (unless the user dismissed it)."""
+    from apps.planning import recurring
+    from apps.planning.models import RecurringDismissal, RecurringExpense
+
+    keys = set()
+    for expense in RecurringExpense.objects.for_user(user):
+        keys |= recurring.expense_keys(expense)
+    dismissed = set(
+        RecurringDismissal.objects.for_user(user).values_list("merchant_key", flat=True)
+    )
+    groups = defaultdict(list)
+    for row, cad in rows:
+        if cad is not None and row.merchant_key:
+            groups[row.merchant_key].append(recurring.Charge(row, -row.amount, cad))
+    for key, charges in groups.items():
+        if key not in dismissed and recurring.regular_run(charges):
+            keys.add(key)
+    return keys
+
+
+class OneOffs:
+    """The one-offs among request.user's expenses from `first` to `last`, loaded once."""
+
+    def __init__(self, first, last, rows, recurring_keys):
+        self.first, self.last = first, last
+        self._recurring = recurring_keys
+        # (date, cad, pk) per top-level category id, and for every expense, oldest first.
+        self._by_category = defaultdict(list)
+        self._every = []
+        for row, cad in rows:
+            if cad is None:
+                continue
+            entry = (row.date, cad, row.pk)
+            self._every.append(entry)
+            top = _top(row)
+            if top is not None:
+                self._by_category[top.pk].append(entry)
+        self._items = {}
+        self.kept_in = []  # rows in the span the user said are never one-off, newest first
+        for row, cad in rows:
+            if not first <= row.date <= last:
+                continue
+            if row.one_off == OneOff.NO:
+                self.kept_in.append(row)
+                continue
+            reason = self._reason(row, cad)
+            if reason is not None:
+                self._items[row.pk] = Item(row, cad, reason)
+        self.kept_in.reverse()
+
+    @classmethod
+    def for_user(cls, user, first, last):
+        from apps.planning.recurring import months_before
+
+        rows = list(
+            Transaction.objects.for_user(user)
+            .filter(
+                kind=TransactionKind.EXPENSE,
+                amount__lt=0,
+                date__gte=months_before(first, WINDOW_MONTHS),
+                date__lte=last,
+            )
+            .select_related("account", "category__parent")
+            .order_by("date", "created_at")
+        )
+        rates = fx.rates_for(r.date for r in rows if r.currency != Currency.CAD)
+        rows = [(row, rates.to_cad(-row.amount, row.currency, row.date)) for row in rows]
+        return cls(first, last, rows, _recurring_keys(user, rows))
+
+    def _median(self, entries, row):
+        """The median purchase among `entries` in the WINDOW_MONTHS up to the row's date
+        (not counting the row itself), with how many there were."""
+        from apps.planning.recurring import months_before
+
+        dates = [e[0] for e in entries]
+        low = bisect_left(dates, months_before(row.date, WINDOW_MONTHS))
+        high = bisect_right(dates, row.date)
+        amounts = [cad for _, cad, pk in entries[low:high] if pk != row.pk]
+        return (statistics.median(amounts) if amounts else None), len(amounts)
+
+    def _reason(self, row, cad):
+        if row.one_off == OneOff.YES:
+            return Reason(USER)
+        if cad is None or cad < MIN_AMOUNT or row.merchant_key in self._recurring:
+            return None
+        top = _top(row)
+        median, count, name = None, 0, ""
+        if top is not None:
+            median, count = self._median(self._by_category[top.pk], row)
+            name = top.name
+        if count < MIN_PURCHASES:
+            median, count = self._median(self._every, row)
+            name = ""
+        if median is None or cad < MULTIPLE * median:
+            return None
+        multiple = (cad / median).quantize(TENTH, rounding=ROUND_HALF_UP)
+        return Reason(LARGE, multiple, name)
+
+    def reason(self, transaction):
+        """Why a row in the span is a one-off, or None when it isn't one."""
+        item = self._items.get(transaction.pk)
+        return item.reason if item else None
+
+    def items(self, first=None, last=None):
+        """The one-offs from `first` to `last` (the whole span by default), newest first."""
+        first, last = first or self.first, last or self.last
+        found = [i for i in self._items.values() if first <= i.date <= last]
+        found.sort(key=lambda i: (i.date, i.transaction.created_at), reverse=True)
+        return found
+
+    def excluded_ids(self, first=None, last=None):
+        return {i.transaction.pk for i in self.items(first, last)}
+
+    def totals(self, first=None, last=None):
+        items = self.items(first, last)
+        amount = sum((i.cad for i in items if i.cad is not None), ZERO)
+        return Totals(amount, len(items))
+
+    def by_month(self):
+        """The span's one-offs grouped by month, newest month first, with each month's total."""
+        months = {}
+        for item in self.items():
+            key = item.date.replace(day=1)
+            months.setdefault(key, []).append(item)
+        return [
+            Month(key, items, sum((i.cad for i in items if i.cad is not None), ZERO))
+            for key, items in months.items()
+        ]

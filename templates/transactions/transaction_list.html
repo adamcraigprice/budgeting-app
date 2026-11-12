@@ -17,6 +17,7 @@
     </div>
     {% if has_accounts %}
       <div class="actions">
+        <a class="button" href="{% url 'one_off_list' %}">One-off spending</a>
         {% if ai_suggestion_count %}<a class="button" href="{% url 'ai_suggestions' %}">AI suggestions ({{ ai_suggestion_count }})</a>{% endif %}
         <a class="button primary" href="{% url 'transaction_create' %}">Add a transaction</a>
       </div>

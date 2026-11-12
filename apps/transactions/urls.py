@@ -10,6 +10,7 @@ urlpatterns = [
     path("categories/<uuid:pk>/delete/", views.CategoryDelete.as_view(), name="category_delete"),
     path("transactions/", views.TransactionList.as_view(), name="transaction_list"),
     path("transactions/new/", views.TransactionCreate.as_view(), name="transaction_create"),
+    path("transactions/one-offs/", views.OneOffList.as_view(), name="one_off_list"),
     path("transactions/<uuid:pk>/", views.TransactionDetail.as_view(), name="transaction_detail"),
     path(
         "transactions/<uuid:pk>/edit/",
@@ -40,6 +41,11 @@ urlpatterns = [
         "transactions/<uuid:pk>/room/",
         views.TransactionRegisteredFlow.as_view(),
         name="transaction_registered_flow",
+    ),
+    path(
+        "transactions/<uuid:pk>/one-off/",
+        views.TransactionOneOff.as_view(),
+        name="transaction_one_off",
     ),
     path(
         "transactions/<uuid:pk>/label/",

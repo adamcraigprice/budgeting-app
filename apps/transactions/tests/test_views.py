@@ -244,7 +244,7 @@ def test_imported_rows_get_the_short_form(signed_in, alice, chequing):
     Transaction.objects.filter(pk=transaction.pk).update(source="import")
     url = reverse("transaction_update", args=[transaction.pk])
     form = signed_in.get(url).context["form"]
-    assert set(form.fields) == {"merchant_name", "category", "notes"}
+    assert set(form.fields) == {"merchant_name", "category", "one_off", "notes"}
     signed_in.post(url, {"merchant_name": "Pizza Nova Queen", "amount": "-999"})
     transaction.refresh_from_db()
     assert (transaction.merchant_name, transaction.amount) == (

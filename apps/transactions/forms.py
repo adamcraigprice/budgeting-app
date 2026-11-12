@@ -9,12 +9,18 @@ from apps.core.validators import no_account_numbers
 from .models import (
     LABEL_HELP,
     Category,
+    OneOff,
     RegisteredFlow,
     Transaction,
     TransactionKind,
     auto_registered_flow,
 )
 from .services import AUTO_FLOW
+
+ONE_OFF_HELP = (
+    "One-off spending (a trip, a big single purchase) is left out of forecasts. Automatic "
+    "spots large purchases for you."
+)
 
 
 def category_choices(user, current=None):
@@ -51,7 +57,18 @@ class CategoryDeleteForm(forms.Form):
         self.fields["move_to"].queryset = category_choices(category.user).exclude(pk=category.pk)
 
 
-class TransactionForm(OwnedModelForm):
+class OneOffChoiceMixin:
+    """The One-off choice is optional: a post without it keeps the row's current choice."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["one_off"].required = False
+
+    def clean_one_off(self):
+        return self.cleaned_data.get("one_off") or self.instance.one_off
+
+
+class TransactionForm(OneOffChoiceMixin, OwnedModelForm):
     """The amount is entered as a positive number plus spent/received, and stored signed."""
 
     direction = forms.ChoiceField(
@@ -62,14 +79,23 @@ class TransactionForm(OwnedModelForm):
 
     class Meta:
         model = Transaction
-        fields = ["account", "date", "merchant_name", "amount", "category", "notes"]
+        fields = ["account", "date", "merchant_name", "amount", "category", "one_off", "notes"]
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
             "notes": forms.Textarea(attrs={"rows": 3}),
         }
-        help_texts = {"merchant_name": "Who you paid or who paid you."}
+        help_texts = {"merchant_name": "Who you paid or who paid you.", "one_off": ONE_OFF_HELP}
 
-    field_order = ["account", "date", "merchant_name", "direction", "amount", "category", "notes"]
+    field_order = [
+        "account",
+        "date",
+        "merchant_name",
+        "direction",
+        "amount",
+        "category",
+        "one_off",
+        "notes",
+    ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -102,13 +128,14 @@ class TransactionForm(OwnedModelForm):
         return cleaned
 
 
-class SyncedTransactionForm(OwnedModelForm):
+class SyncedTransactionForm(OneOffChoiceMixin, OwnedModelForm):
     """Imported and synced rows: only the merchant, category and notes change."""
 
     class Meta:
         model = Transaction
-        fields = ["merchant_name", "category", "notes"]
+        fields = ["merchant_name", "category", "one_off", "notes"]
         widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
+        help_texts = {"one_off": ONE_OFF_HELP}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -146,6 +173,12 @@ class RegisteredFlowForm(forms.Form):
         field.initial = (
             transaction.registered_flow if transaction.registered_flow_set_by_user else AUTO_FLOW
         )
+
+
+class OneOffForm(forms.Form):
+    one_off = forms.ChoiceField(
+        choices=OneOff.choices, widget=forms.RadioSelect, label="One-off", help_text=ONE_OFF_HELP
+    )
 
 
 class TransferForm(forms.Form):
