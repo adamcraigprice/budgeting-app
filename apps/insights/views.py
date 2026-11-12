@@ -17,6 +17,7 @@ from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 from apps.plaid_sync.models import PlaidItem
 from apps.planning import contributions, recurring
+from apps.transactions import oneoffs
 from apps.transactions.views import safe_next
 from apps.users import onboarding
 
@@ -66,7 +67,8 @@ class Dashboard(TemplateView):
         income = charts.income_vs_expenses(user, span)
         subscriptions = recurring.audit(user, today)
         room_warnings = contributions.Book(user, today).warnings
-        projection = trends.projection(user, this_month, today)
+        include = oneoffs.wants_included(self.request.GET)
+        projection = trends.projection(user, this_month, today, include)
         context.update(
             span=span,
             is_this_month=span == this_month,
@@ -87,6 +89,7 @@ class Dashboard(TemplateView):
             subscriptions=subscriptions,
             room_warnings=room_warnings,
             projection=projection if span == this_month else None,
+            one_offs_url=oneoffs.switch_url(self.request),
             insights=cards.insights_for(
                 user, today, audit=subscriptions, warnings=room_warnings, projection=projection
             ),
@@ -196,7 +199,8 @@ class Trends(TemplateView):
         this_month = charts.month_containing(today)
         span = parse_month(self.request.GET.get("month")) or this_month
         url = reverse("trends")
-        projection = trends.projection(user, span, today)
+        include = oneoffs.wants_included(self.request.GET)
+        projection = trends.projection(user, span, today, include)
         context.update(
             span=span,
             is_this_month=span == this_month,
@@ -204,6 +208,10 @@ class Trends(TemplateView):
             next_url=f"{url}?month={span.next().start:%Y-%m}",
             this_month_url=url,
             api_query=f"?month={span.start:%Y-%m}",
+            # The projection chart counts one-offs as the page does.
+            projection_query=f"?month={span.start:%Y-%m}"
+            + (f"&one_offs={oneoffs.INCLUDE}" if include else ""),
+            one_offs_url=oneoffs.switch_url(self.request),
             changes=trends.month_over_month(user, span),
             weeks=trends.week_over_week(user, span, today),
             savings=trends.savings_rate(user, span),
@@ -317,7 +325,8 @@ class ProjectionView(ChartView):
     serializer_class = ProjectionSerializer
 
     def compute(self, user, span):
-        return trends.projection(user, span, timezone.localdate())
+        include = oneoffs.wants_included(self.request.query_params)
+        return trends.projection(user, span, timezone.localdate(), include)
 
 
 class NetWorthView(ChartView):

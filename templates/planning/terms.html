@@ -30,6 +30,7 @@
       {% include "planning/partials/school_stats.html" with plan=school %}
     </section>
   {% endif %}
+  {% include "transactions/partials/one_off_notice.html" with url=one_offs_url what="the spending average behind the savings forecast" %}
 
   {% if plans %}
     <div class="table-scroll">

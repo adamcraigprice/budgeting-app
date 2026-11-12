@@ -97,7 +97,8 @@ def test_a_month_starting_after_its_first_week_is_left_out(alice):
     spend(alice, where, "-50.00", date(2026, 8, 8))
     spend(alice, where, "-600.00", date(2026, 9, 20))
     spend(alice, where, "-10.00", date(2026, 10, 2))
-    result = runway.spending(alice, TODAY, 3)
+    # $600 is 12x the one purchase before it, a one-off: counted back in here.
+    result = runway.spending(alice, TODAY, 3, include_one_offs=True)
     assert [span.start for span in result.spans] == [date(2026, 9, 1)]
     assert result.average == Decimal("600.00")
 

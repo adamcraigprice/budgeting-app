@@ -16,6 +16,7 @@ from apps.planning.models import IncomePeriod, RecurringExpense, Term
 from apps.planning.plan import Planner
 from apps.planning.runway import ProjectedMonth, Segment
 from apps.transactions.models import Category
+from apps.transactions.oneoffs import LeftOut
 
 pytestmark = pytest.mark.django_db
 
@@ -73,7 +74,11 @@ def school(alice):
 
 def projection(liquid, today=BEFORE, months=()):
     return SimpleNamespace(
-        ready=True, today=today, funds=SimpleNamespace(liquid=Decimal(liquid)), months=list(months)
+        ready=True,
+        today=today,
+        funds=SimpleNamespace(liquid=Decimal(liquid)),
+        months=list(months),
+        spending=SimpleNamespace(one_offs=LeftOut()),
     )
 
 

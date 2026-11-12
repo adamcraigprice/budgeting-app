@@ -7,7 +7,8 @@ investments too"); FHSA and RRSP never count (withdrawals are taxed or restricte
 credit and loans aren't subtracted, since their payments are part of spending.
 
 Current spending is the average monthly net spending (counted as budgets and charts count it:
-expense rows in CAD, USD converted) over the last `months` full calendar months, leaving out
+expense rows in CAD, USD converted, but one-off spending left out unless the page includes it)
+over the last `months` full calendar months, leaving out
 any month the user's transactions don't cover (within a week at either end), so a statement
 history that starts in August doesn't average in an empty July.
 
@@ -27,6 +28,7 @@ from apps.banking.models import AccountGroup, AccountType
 from apps.budgets.periods import Period, Span
 from apps.insights import charts
 from apps.transactions.models import Transaction
+from apps.transactions.oneoffs import LeftOut, OneOffs
 
 from .models import Basis
 from .plan import Planner
@@ -87,6 +89,8 @@ class Spending:
     amounts: list = field(default_factory=list)
     unconverted: int = 0
     newest: object = None  # the newest transaction's date
+    # The one-offs in the counted months: left out of the amounts, or counted with include.
+    one_offs: LeftOut = field(default_factory=LeftOut)
 
     @property
     def rows(self):
@@ -192,22 +196,30 @@ def funds(user, today):
     return found
 
 
-def spending(user, today, months=DEFAULT_TRAILING):
-    """Average net spending over the last `months` full months the transactions cover."""
-    result = Spending(months)
+def spending(user, today, months=DEFAULT_TRAILING, include_one_offs=False):
+    """Average net spending over the last `months` full months the transactions cover, one-off
+    spending (`transactions.oneoffs`) left out unless `include_one_offs`."""
+    result = Spending(months, one_offs=LeftOut(include=include_one_offs))
     dates = Transaction.objects.for_user(user).order_by("date").values_list("date", flat=True)
     first = dates.first()
     if first is None:
         return result
     result.newest = dates.last()
     last_full = Span.containing(Period.MONTHLY, today).previous()
-    history = charts.income_vs_expenses(user, last_full, months)
+    start = charts.months_ending(last_full, months)[0].start
+    found = OneOffs.for_user(user, start, last_full.end)
+    excluded = found.left_out(include=include_one_offs).excluded
+    history = charts.income_vs_expenses(user, last_full, months, exclude=excluded)
     result.unconverted = history.unconverted
     cover = timedelta(days=COVER_DAYS - 1)
     for span, amount in zip(history.spans, history.expenses, strict=True):
         if first <= span.start + cover and result.newest >= span.end - cover:
             result.spans.append(span)
             result.amounts.append(amount)
+    if result.spans:
+        result.one_offs = found.left_out(
+            result.spans[0].start, result.spans[-1].end, include_one_offs
+        )
     return result
 
 
@@ -259,11 +271,12 @@ def outcome(start, segments, today, income=True):
     return result or Outcome(start, None), months
 
 
-def runway(user, today, months=DEFAULT_TRAILING):
-    """The runway on `today`, averaging spending over the last `months` full months."""
+def runway(user, today, months=DEFAULT_TRAILING, include_one_offs=False):
+    """The runway on `today`, averaging spending over the last `months` full months (one-offs
+    left out unless `include_one_offs`)."""
     if months not in TRAILING_MONTHS:
         months = DEFAULT_TRAILING
-    result = Runway(today, funds(user, today), spending(user, today, months))
+    result = Runway(today, funds(user, today), spending(user, today, months, include_one_offs))
     average = result.spending.average
     if average is None or not result.funds.has_accounts:
         return result

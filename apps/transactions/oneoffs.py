@@ -80,6 +80,86 @@ class Totals:
     others: int = 0  # how many of the one-offs are in no trip
 
 
+@dataclass(frozen=True)
+class LeftOut:
+    """The one-offs a forecast leaves out of its average, or counts back in when the page asked
+    to include them (`?one_offs=include`). Forecasts pass `excluded` to the row helpers."""
+
+    items: tuple = ()
+    include: bool = False
+
+    @property
+    def ids(self):
+        return frozenset(i.transaction.pk for i in self.items)
+
+    @property
+    def excluded(self):
+        """The rows to leave out: none when the page includes them."""
+        return frozenset() if self.include else self.ids
+
+    @property
+    def totals(self):
+        return _totals(self.items)
+
+    @property
+    def amount(self):
+        return self.totals.amount
+
+    def __bool__(self):
+        return bool(self.items)
+
+    @property
+    def parts(self):
+        """What the one-offs are, for the notice: each trip ("Montreal trip"), then the large
+        purchases and the rows the user marked that are in no trip."""
+        totals = self.totals
+        if len(totals.trips) > MAX_TRIPS_NAMED:
+            parts = [f"{len(totals.trips)} trips"]
+        else:
+            parts = [_trip_label(trip.name) for trip in totals.trips]
+        loose = [i for i in self.items if i.trip is None]
+        large = sum(1 for i in loose if i.reason.kind != USER)
+        marked = len(loose) - large
+        if large:
+            parts.append(f"{large} large purchase{'' if large == 1 else 's'}")
+        if marked:
+            parts.append(f"{marked} marked by you")
+        return parts
+
+    @property
+    def description(self):
+        return ", ".join(self.parts)
+
+
+def _trip_label(name):
+    return name if name.casefold().rstrip().endswith("trip") else f"{name} trip"
+
+
+INCLUDE = "include"  # the `one_offs` query value that counts one-offs back in
+MAX_TRIPS_NAMED = 3
+
+
+def wants_included(params):
+    """Whether a page's query (`request.GET`) asks to count one-offs (`?one_offs=include`)."""
+    return params.get("one_offs") == INCLUDE
+
+
+def switch_url(request):
+    """The page's own URL with the one-off switch flipped, other parameters kept."""
+    params = request.GET.copy()
+    if wants_included(params):
+        params.pop("one_offs")
+    else:
+        params["one_offs"] = INCLUDE
+    query = params.urlencode()
+    return f"{request.path}?{query}" if query else request.path
+
+
+def left_out(user, first, last, include=False):
+    """The user's one-offs from `first` to `last` as a LeftOut."""
+    return OneOffs.for_user(user, first, last).left_out(include=include)
+
+
 @dataclass
 class Month:
     month: object  # the month's first day
@@ -230,6 +310,10 @@ class OneOffs:
 
     def totals(self, first=None, last=None):
         return _totals(self.items(first, last))
+
+    def left_out(self, first=None, last=None, include=False):
+        """The one-offs from `first` to `last` as a forecast's LeftOut."""
+        return LeftOut(tuple(self.items(first, last)), include)
 
     def trip_totals(self, trip):
         """The one-offs in `trip`'s dates (within the span) that it holds."""

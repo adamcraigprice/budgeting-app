@@ -85,6 +85,7 @@
 
     <h2>Current spending</h2>
     <p>${{ runway.spending.average|money }} a month on average{% if runway.spending.spans|length < runway.spending.asked %}, over the {{ runway.spending.spans|length }} full month{{ runway.spending.spans|length|pluralize }} your transactions cover{% endif %}.</p>
+    {% include "transactions/partials/one_off_notice.html" with one_offs=runway.spending.one_offs url=one_offs_url what="this average" %}
     <div class="table-scroll">
       <table>
         <thead><tr><th>Month</th><th class="num">Spent</th></tr></thead>

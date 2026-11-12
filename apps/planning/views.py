@@ -1,4 +1,5 @@
 from datetime import date
+from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import messages
@@ -19,6 +20,7 @@ from django.views.generic import (
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
+from apps.transactions import oneoffs
 from apps.users.services import term_mode_on
 
 from . import scenarios, services
@@ -111,11 +113,14 @@ class Terms(TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        plans = term_plans(self.request.user, timezone.localdate())
+        include = oneoffs.wants_included(self.request.GET)
+        plans = term_plans(self.request.user, timezone.localdate(), include_one_offs=include)
         context.update(
             term_mode=term_mode_on(self.request.user),
             plans=plans,
             school=next_school_term(plans),
+            one_offs=next((p.one_offs for p in plans if p.one_offs is not None), None),
+            one_offs_url=oneoffs.switch_url(self.request),
         )
         return context
 
@@ -131,10 +136,14 @@ class TermDetail(OwnedObjectMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
-        plans = term_plans(user, timezone.localdate(), Term.objects.for_user(user))
+        include = oneoffs.wants_included(self.request.GET)
+        plans = term_plans(
+            user, timezone.localdate(), Term.objects.for_user(user), include_one_offs=include
+        )
         context.update(
             plan=next(p for p in plans if p.term.pk == self.object.pk),
             term_mode=term_mode_on(user),
+            one_offs_url=oneoffs.switch_url(self.request),
         )
         return context
 
@@ -300,16 +309,24 @@ class Runway(TemplateView):
             months = int(self.request.GET.get("months", DEFAULT_TRAILING))
         except ValueError:
             months = DEFAULT_TRAILING
-        result = runway(self.request.user, timezone.localdate(), months)
+        include = oneoffs.wants_included(self.request.GET)
+        result = runway(self.request.user, timezone.localdate(), months, include)
         url = reverse("runway")
         context.update(
             runway=result,
-            choices=[
-                (n, f"{n} months", url if n == DEFAULT_TRAILING else f"{url}?months={n}")
-                for n in TRAILING_MONTHS
-            ],
+            choices=[(n, f"{n} months", _runway_url(url, n, include)) for n in TRAILING_MONTHS],
+            one_offs_url=oneoffs.switch_url(self.request),
         )
         return context
+
+
+def _runway_url(url, months, include):
+    params = {}
+    if months != DEFAULT_TRAILING:
+        params["months"] = months
+    if include:
+        params["one_offs"] = oneoffs.INCLUDE
+    return f"{url}?{urlencode(params)}" if params else url
 
 
 class Scenarios(TemplateView):
@@ -325,10 +342,13 @@ class Scenarios(TemplateView):
         context = super().get_context_data(**kwargs)
         user, today = self.request.user, timezone.localdate()
         entry = ScenarioInput(user, self.request.GET)
+        include = oneoffs.wants_included(self.request.GET)
         result = error = None
         if entry.is_valid():
             try:
-                result = scenarios.simulate(user, entry.levers, today, entry.months)
+                result = scenarios.simulate(
+                    user, entry.levers, today, entry.months, include_one_offs=include
+                )
             except scenarios.ScenarioError as problem:
                 error = problem.message
         spans = scenarios.window(today, entry.months)
@@ -337,6 +357,8 @@ class Scenarios(TemplateView):
             result=result,
             error=error,
             horizons=scenarios.HORIZONS,
+            include_one_offs=include,
+            one_offs_url=oneoffs.switch_url(self.request),
             first=spans[0],
             last=spans[-1],
         )

@@ -86,6 +86,7 @@ class TermPlan:
     savings_at_start: Decimal | None = None  # None: no runway yet, a past term or too far off
     runs_out: object = None
     previous_coop: object = None  # the TermPlan of the co-op term just before a school term
+    one_offs: object = None  # the runway's LeftOut when the savings at the start use its average
 
     @property
     def is_school(self):
@@ -226,6 +227,9 @@ def plan_term(term, planner, today, projection=None):
     plan.expense_lines = list(expenses.values())
     if projection is not None and status != Status.PAST:
         plan.savings_at_start = savings_on(projection, first - timedelta(days=1))
+        if plan.savings_at_start is not None and first - timedelta(days=1) > today:
+            # Projected forward at the runway's spending average, so its one-offs matter.
+            plan.one_offs = projection.spending.one_offs
     if plan.savings_at_start is not None:
         balance = plan.savings_at_start
         if balance < 0:
@@ -243,16 +247,17 @@ def plan_term(term, planner, today, projection=None):
     return plan
 
 
-def term_plans(user, today, terms=None):
+def term_plans(user, today, terms=None, include_one_offs=False):
     """Every term of the user (or `terms`) planned, oldest first, sharing one Planner and one
-    runway; each school term gets the co-op term that ended last before it."""
+    runway (one-offs left out of its spending average unless `include_one_offs`); each school
+    term gets the co-op term that ended last before it."""
     terms = list(Term.objects.for_user(user) if terms is None else terms)
     if not terms:
         return []
     planner = Planner(user)
     projection = None
     if any(status_of(term, today) != Status.PAST for term in terms):
-        projection = runway_module.runway(user, today)
+        projection = runway_module.runway(user, today, include_one_offs=include_one_offs)
     plans = [plan_term(term, planner, today, projection) for term in terms]
     plans.sort(key=lambda p: (p.term.start_date, p.term.end_date, p.term.name.casefold()))
     coops = [p for p in plans if p.term.kind == TermKind.COOP]
