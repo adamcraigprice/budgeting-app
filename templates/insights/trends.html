@@ -22,7 +22,7 @@
     </p>
   </div>
 
-  <section class="card" x-data="projection" data-url="{% url 'chart_projection' %}{{ api_query }}" aria-labelledby="projection-heading">
+  <section class="card" x-data="projection" data-url="{% url 'chart_projection' %}{{ projection_query }}" aria-labelledby="projection-heading">
     <h2 id="projection-heading">Month-end projection</h2>
     {% if projection.is_current %}
       {% include "insights/partials/projection_summary.html" %}

@@ -458,7 +458,8 @@ out. Every amount carries a currency code (CAD or USD).
   term is a layer over the plan: its plan (`terms.py`, computed on the fly) counts every income
   period, recurring expense and budget paid in its dates, linked or not, month by month (budgets
   prorated by days; gross pay after `NetPay`), from tomorrow for a term under way. Savings at
-  its start are the runway's with-income projection on the day before (today's liquid savings
+  its start are the runway's with-income projection on the day before (one-offs left out of
+  its average unless `?one_offs=include`; `TermPlan.one_offs` is set when that average is used) (today's liquid savings
   for a term under way, none for a past term or past the 60-month horizon); from there the
   term's own left over moves them, evenly within each month, giving the end balance or the
   run-out day. A school term's weekly allowance is (savings at start + income − recurring
@@ -473,7 +474,8 @@ out. Every amount carries a currency code (CAD or USD).
   period or all of them from a date, optionally until a date, keeping the old paydays) over the
   next 3, 6 or 12 full months from the 1st of next month. Two baselines side by side: recent
   spending (planned income less the runway's 3-month trailing average, a category lever
-  replacing that category's own average, recurring changes added) and the plan
+  replacing that category's own average from `category_stats(..., exclude=)` with the same
+  one-offs left out, recurring changes added) and the plan
   (`plan.compare(..., start=)`, category levers as edited or new budgets; a cut on an
   unbudgeted category leaves the plan alone, with a note). The page's GET query
   (`months`, `l0-kind`, `l0-category`, ...) is the scenario; `scenarios.query` writes it.
@@ -481,7 +483,9 @@ out. Every amount carries a currency code (CAD or USD).
   accounts counted in net worth at today's value (`networth.summary`) less credit card balances
   owed; TFSA and non-registered accounts give a second figure, FHSA and RRSP never count, lines
   of credit and loans aren't subtracted. Current spending averages net expense spending (as
-  budgets and charts count it) over the last 3, 6 or 12 full months (`?months=`, default 3),
+  budgets and charts count it, one-offs left out unless `?one_offs=include`; `Spending.one_offs`
+  is the `LeftOut` of the counted months) over the last 3, 6 or 12 full months (`?months=`,
+  default 3; the months links keep the switch),
   counting only months the transactions cover (first transaction by the 7th, newest from the
   last 7 days). The projection runs from tomorrow for 60 months: this month's remaining days
   (spending prorated, only income paid after today), then each month's planned income (income
@@ -675,7 +679,18 @@ Planned patterns get an example file path once they're built.
   `services.set_one_off`, audited) and `one_off_list` (`transactions/one-offs/`: the last 12
   months by month with totals, a Trips card with each trip in those months and what it leaves
   out (or an Add a trip prompt), Unmark sets no, "Kept in by you" with Mark one-off and Back to
-  automatic). The forecasts' exclusion comes in the next Milestone 8 tasks. Tests:
+  automatic). **Forecasts:** `LeftOut` (`OneOffs.left_out(first, last, include)` or
+  `oneoffs.left_out(user, ...)`) holds a span's items; `excluded` is the ids to skip (none when
+  included), `amount`, and `parts`/`description` for the notice ("Montreal trip, 1 large
+  purchase, 1 marked by you"; a name ending in "trip" isn't doubled; over 3 trips "4 trips").
+  `wants_included(request.GET)` reads `?one_offs=include`, `switch_url(request)` flips it keeping
+  the other parameters. The runway, terms, scenarios and the projection's pace leave one-offs out
+  by default (the AI's runway, scenario and terms tools still pass `include_one_offs=True` until
+  the next task). `templates/transactions/partials/one_off_notice.html` (`one_offs`, `url`,
+  `what`) shows "Leaving out $X of one-off spending (...) from <what>. Include it." or
+  "Including ... Leave it out." on Runway, Terms, a term, Scenarios (a hidden field keeps the
+  switch in the form) and the projection summary (Trends, dashboard); nothing when there are
+  none. Tests: `apps/transactions/tests/test_oneoff_forecasts.py`. Tests:
   `apps/transactions/tests/test_oneoffs.py`, `apps/planning/tests/test_trips.py`.
 - **Recurring detection and the subscription audit** (`apps/planning/recurring.py`, computed
   per page view; only dismissals are stored): `audit(user, today)` reads 13 months
@@ -746,7 +761,8 @@ Planned patterns get an example file path once they're built.
   rolling subcategories into their parent (uncategorized rows are their own group, key `none`).
   `category_breakdown(user, span)` gives one month's slices (largest first, share to one decimal
   place, a link to the transactions; a group whose refunds outweigh its spending is left out).
-  `spending_over_time` and `income_vs_expenses` cover the 12 months ending with the span;
+  `spending_over_time` and `income_vs_expenses` cover the 12 months ending with the span
+  (`income_vs_expenses(..., exclude=)` skips the given transaction ids: only forecasts pass it);
   over time draws the top 8 groups and puts the rest in "Everything else". The dashboard
   (`insights.views.Dashboard`, URL name `home`, `?month=YYYY-MM`) renders a table per chart, and
   `static/js/charts.js` fetches the same numbers from `CategoryBreakdownView`,
@@ -759,7 +775,7 @@ Planned patterns get an example file path once they're built.
   outside Alpine's reactive state (Chart.js breaks inside its proxies).
 - **Trends:** `apps/insights/trends.py` counts as the charts do (net expense rows in CAD,
   subcategories rolled up, rows with no rate counted) from its own `expense_rows`, which also
-  carries the merchant. `month_over_month` (top 8 groups this month vs last, the rest as
+  carries the merchant (`exclude=` skips ids; only forecasts pass it). `month_over_month` (top 8 groups this month vs last, the rest as
   "Everything else"), `week_over_week` (12 Monday weeks ending with the month's last week, or this
   week; the average leaves out a week still going), `savings_rate` ((income - spending) / income
   per month from `income_vs_expenses`, None with no income), `top_merchants` (top 10 by net
@@ -771,7 +787,8 @@ Planned patterns get an example file path once they're built.
   spent so far + recurring expenses still due from today, a payment counting as paid if its
   merchant or label was charged in the 7 days before its date + the everyday pace for the days
   after today; the pace is the 3 full months before this month, from the first transaction on,
-  with charges matching any recurring expense left out, per day; set against
+  with charges matching any recurring expense and one-offs left out (`include_one_offs`, from
+  `?one_offs=include` on Trends, the dashboard and `ProjectionView`), per day; `Projection.one_offs`; set against
   `Planner.month().total_spending`. A past month is its actual spending, a future one nothing).
   The Trends page (`insights.views.Trends`, URL name `trends`, Overview in the sidebar,
   `?month=`) renders a table per chart and the calendar as an HTML table (no Chart.js plugin);

@@ -14,8 +14,8 @@ rolled into their parent). All sums are Decimal, in Python; the browser only dra
 - `streaks`: no-spend days (no money out on an expense row) and days without dining out (the
   category named "Dining" and its subcategories, found by name) in the month.
 - `projection`: this month's spending so far, plus recurring expenses still due, plus the
-  everyday pace (trailing PACE_MONTHS full months' spending, recurring charges left out, per
-  day) for the days left; set against the monthly plan's spending."""
+  everyday pace (trailing PACE_MONTHS full months' spending, recurring charges and one-offs
+  left out, per day) for the days left; set against the monthly plan's spending."""
 
 from bisect import bisect_right
 from collections import defaultdict
@@ -33,6 +33,7 @@ from apps.planning.models import RecurringExpense
 from apps.planning.plan import Planner
 from apps.planning.recurring import expense_keys
 from apps.transactions.models import Category, Transaction, TransactionKind
+from apps.transactions.oneoffs import LeftOut, OneOffs
 
 from . import charts
 from .charts import OTHER_COLOR, OTHER_NAME, TOP_CATEGORIES, UNCATEGORIZED_GROUP, ZERO
@@ -72,17 +73,22 @@ class Rows:
     unconverted: int = 0
 
 
-def expense_rows(user, first, last):
-    """The user's expense rows dated `first` to `last` (days), in CAD."""
+def expense_rows(user, first, last, exclude=None):
+    """The user's expense rows dated `first` to `last` (days), in CAD. Forecasts pass
+    `exclude` (transaction ids: the one-offs they leave out); charts and actual totals don't."""
     found = list(
         Transaction.objects.for_user(user)
         .filter(kind=TransactionKind.EXPENSE, date__gte=first, date__lte=last)
         .order_by("date", "created_at")
-        .values_list("date", "amount", "currency", "category_id", "merchant_key", "merchant_name")
+        .values_list(
+            "pk", "date", "amount", "currency", "category_id", "merchant_key", "merchant_name"
+        )
     )
-    rates = fx.rates_for(row[0] for row in found if row[2] != Currency.CAD)
+    rates = fx.rates_for(row[1] for row in found if row[3] != Currency.CAD)
     result = Rows()
-    for day, amount, currency, category_id, key, name in found:
+    for pk, day, amount, currency, category_id, key, name in found:
+        if exclude and pk in exclude:
+            continue
         cad = rates.to_cad(amount, currency, day)
         if cad is None:
             result.unconverted += 1
@@ -441,6 +447,7 @@ class Projection:
     pace_days: int = 0  # days of history the pace comes from
     planned: Decimal | None = None  # the monthly plan's spending, None with no plan
     unconverted: int = 0
+    one_offs: LeftOut = field(default_factory=LeftOut)  # left out of (or counted in) the pace
 
     @property
     def is_current(self):
@@ -490,22 +497,26 @@ def first_transaction_date(user):
     )
 
 
-def _pace(user, today, bill_keys):
-    """(everyday spending per day, days counted) over the PACE_MONTHS full months before
-    today's month, from the first transaction on, leaving out recurring expenses' charges."""
+def _pace(user, today, bill_keys, include_one_offs=False):
+    """(everyday spending per day, days counted, LeftOut) over the PACE_MONTHS full months
+    before today's month, from the first transaction on, leaving out recurring expenses'
+    charges and, unless `include_one_offs`, one-off spending (`transactions.oneoffs`)."""
     last = Span.containing(Period.MONTHLY, today).previous()
     first = charts.months_ending(last, PACE_MONTHS)[0]
     oldest = first_transaction_date(user)
     if oldest is None or oldest > last.end:
-        return ZERO, 0
+        return ZERO, 0, LeftOut(include=include_one_offs)
     start = max(first.start, oldest)
-    found = expense_rows(user, start, last.end)
+    one_offs = OneOffs.for_user(user, start, last.end).left_out(include=include_one_offs)
+    found = expense_rows(user, start, last.end, exclude=one_offs.excluded)
     everyday = sum((r.spent for r in found.rows if r.merchant_key not in bill_keys), ZERO)
     days = (last.end - start).days + 1
-    return _cents(max(everyday, ZERO) / days), days
+    return _cents(max(everyday, ZERO) / days), days, one_offs
 
 
-def projection(user, span, today):
+def projection(user, span, today, include_one_offs=False):
+    """This month's projection (spent so far is actual; the everyday pace leaves one-offs out
+    unless `include_one_offs`), a past month's actual spending, or nothing for a future one."""
     days = [span.start + timedelta(days=n) for n in range(span.days)]
     result = Projection(span, today, days, [None] * span.days, [None] * span.days)
     plan = Planner(user, today=today).month(span.start)
@@ -543,7 +554,7 @@ def projection(user, span, today):
             if not paid:
                 result.bills.append(Bill(expense, due, expense.amount))
     result.bills.sort(key=lambda bill: (bill.day, bill.expense.label.casefold()))
-    result.pace, result.pace_days = _pace(user, today, bill_keys)
+    result.pace, result.pace_days, result.one_offs = _pace(user, today, bill_keys, include_one_offs)
 
     due = defaultdict(lambda: ZERO)
     for bill in result.bills:

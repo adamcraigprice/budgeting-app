@@ -1,6 +1,7 @@
 """The scenario simulator. Hand-worked numbers: today is 15 Oct 2026, so a 6-month scenario runs
 November 2026 to April 2027. Recent spending (July to September) is $100 a month on dining (four
-$25 meals each month) and $300 on groceries: $400 a month. Take-home pay is $2,000 on the 1st,
+$25 meals each month) and $300 on groceries: $400 a month (the groceries marked never one-off,
+since $300 is over 3x the usual $25 purchase). Take-home pay is $2,000 on the 1st,
 so savings against recent spending are $1,600 a month; the plan (income, nothing budgeted) leaves
 $2,000 a month."""
 
@@ -18,7 +19,7 @@ from apps.planning.forms import ScenarioInput
 from apps.planning.models import IncomePeriod, RecurringExpense
 from apps.planning.scenarios import Kind, Lever, ScenarioError, simulate
 from apps.transactions import services as transactions
-from apps.transactions.models import Category
+from apps.transactions.models import Category, OneOff, Transaction
 
 pytestmark = pytest.mark.django_db
 
@@ -55,6 +56,7 @@ def saver(alice):
         for day in (1, 8, 15, 22):
             spend(alice, account, "Dining", "-25.00", date(2026, month, day))
         spend(alice, account, "Groceries", "-300.00", date(2026, month, 1 if month < 9 else 28))
+    Transaction.objects.filter(user=alice, amount=D("-300.00")).update(one_off=OneOff.NO)
     IncomePeriod.objects.create(
         user=alice,
         label="Day job",

@@ -237,7 +237,8 @@ def runway(user, day, months=planning_runway.DEFAULT_TRAILING):
     (planning.runway): totals only (no account names), the months averaged, how long it lasts
     with planned income, with none, and counting TFSA and non-registered investments, and the
     first months of the projection."""
-    result = planning_runway.runway(user, day, months)
+    # Counts one-offs until the AI gets averages without them and the amount (next task).
+    result = planning_runway.runway(user, day, months, include_one_offs=True)
     funds = result.funds
     data = {
         "today": day.isoformat(),
@@ -297,7 +298,8 @@ def scenario(user, day, levers, months=planning_scenarios.DEFAULT_HORIZON):
     label), both baselines' totals and each month's change. An `error` when it can't be
     worked out."""
     try:
-        result = planning_scenarios.simulate(user, levers, day, months)
+        # Counts one-offs until the AI gets averages without them and the amount (next task).
+        result = planning_scenarios.simulate(user, levers, day, months, include_one_offs=True)
     except planning_scenarios.ScenarioError as error:
         return {"error": error.message}
     recent = {"error": "Needs a full month of transactions; only the plan comparison works."}
@@ -387,7 +389,8 @@ def terms(user, day):
     """Term mode's co-op and school terms (planning.terms): kind, dates and totals only (never
     a term's or item's name), the school term under way or next first with its savings at the
     start (from the runway), whether they last, and the weekly allowance."""
-    plans = planning_terms.term_plans(user, day)
+    # Counts one-offs until the AI gets averages without them and the amount (next task).
+    plans = planning_terms.term_plans(user, day, include_one_offs=True)
     if not plans:
         return {"error": "No co-op or school terms are set up yet (the Terms page adds them)."}
     school = planning_terms.next_school_term(plans)

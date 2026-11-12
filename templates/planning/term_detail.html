@@ -34,6 +34,7 @@
   {% elif plan.end_balance is not None %}
     <p class="note">Savings go from {% include "planning/partials/signed.html" with amount=plan.savings_at_start %} {% if plan.status == "current" %}now{% else %}at the start (projected from your <a href="{% url 'runway' %}">runway</a>){% endif %} to {% include "planning/partials/signed.html" with amount=plan.end_balance %} at the end.</p>
   {% endif %}
+  {% include "transactions/partials/one_off_notice.html" with one_offs=plan.one_offs url=one_offs_url what="the spending average behind these savings" %}
 
   <h2>Month by month</h2>
   <div class="table-scroll">

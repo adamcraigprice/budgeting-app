@@ -1373,3 +1373,20 @@ Files: apps/planning/{models,services,forms,views,urls}.py, migration 0006,
 apps/transactions/{oneoffs,views}.py, apps/core/navigation.py, templates/planning/trip*.html,
 templates/transactions/one_off_list.html, apps/planning/tests/test_trips.py
 Next: Milestone 8 task 3: forecasts leave one-offs out.
+
+## 2026-11-12: Forecasts leave one-offs out (Milestone 8 task 3)
+Changed: `charts.income_vs_expenses`, `trends.expense_rows` and `scenarios.category_stats` take
+an optional `exclude` (ids); only forecasts pass it, so charts and actual totals are unchanged.
+The runway, terms, scenarios and the projection's pace leave one-offs out by default and carry a
+`LeftOut` (amount, "Montreal trip, 1 large purchase"); `?one_offs=include` counts them back in.
+One notice partial on Runway, Terms, a term, Scenarios, Trends and the dashboard. Key choices:
+the amount covers only the months actually averaged; the AI's runway, scenario and terms tools
+still count one-offs (`include_one_offs=True`) until task 4 adds the amount to what they return;
+check-ins and cards get the projection without one-offs already (same number as the dashboard);
+two older tests' data had a purchase that is now a one-off (fixture marks it never / test
+includes). Browser check clean (no CSP or page errors, switch round-trips on all five pages).
+Files: apps/transactions/oneoffs.py, apps/insights/{charts,trends,views}.py,
+apps/planning/{runway,terms,scenarios,views}.py, apps/ai/prompt_data.py,
+templates/transactions/partials/one_off_notice.html, runway/terms/term_detail/scenarios/trends
+templates, projection_summary.html, apps/transactions/tests/test_oneoff_forecasts.py
+Next: Milestone 8 task 4: averages in check-ins, summaries, tighten and the AI.

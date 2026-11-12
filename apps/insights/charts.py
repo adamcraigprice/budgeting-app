@@ -144,16 +144,17 @@ def spending_over_time(user, span, count=MONTHS):
     return result
 
 
-def income_vs_expenses(user, span, count=MONTHS):
+def income_vs_expenses(user, span, count=MONTHS, exclude=None):
     """Monthly income (net of reversals) and net spending for the `count` months ending with
-    `span`."""
+    `span`. Forecasts pass `exclude` (transaction ids: the one-offs they leave out); charts
+    and actual totals don't."""
     spans = months_ending(span, count)
     result = IncomeExpenses(spans, income=[ZERO] * len(spans), expenses=[ZERO] * len(spans))
     index = {s.start: i for i, s in enumerate(spans)}
     for day, amount, _group in _rows(user, TransactionKind.INCOME, spans[0], spans[-1], {}, result):
         result.income[index[day.replace(day=1)]] += amount
     for day, amount, _group in _rows(
-        user, TransactionKind.EXPENSE, spans[0], spans[-1], {}, result
+        user, TransactionKind.EXPENSE, spans[0], spans[-1], {}, result, exclude
     ):
         result.expenses[index[day.replace(day=1)]] -= amount
     return result
@@ -169,16 +170,19 @@ def _groups(user):
     return groups
 
 
-def _rows(user, kind, first, last, groups, result):
+def _rows(user, kind, first, last, groups, result, exclude=None):
     """(date, CAD amount, Group) for the user's rows of `kind` from `first` to `last` (spans),
-    counting rows with no exchange rate in `result.unconverted`."""
+    counting rows with no exchange rate in `result.unconverted`. Rows whose id is in `exclude`
+    are skipped."""
     rows = list(
         Transaction.objects.for_user(user)
         .filter(kind=kind, date__gte=first.start, date__lte=last.end)
-        .values_list("date", "amount", "currency", "category_id")
+        .values_list("pk", "date", "amount", "currency", "category_id")
     )
-    rates = fx.rates_for(day for day, _amount, currency, _id in rows if currency != Currency.CAD)
-    for day, amount, currency, category_id in rows:
+    rates = fx.rates_for(row[1] for row in rows if row[3] != Currency.CAD)
+    for pk, day, amount, currency, category_id in rows:
+        if exclude and pk in exclude:
+            continue
         cad = rates.to_cad(amount, currency, day)
         if cad is None:
             result.unconverted += 1

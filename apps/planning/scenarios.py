@@ -16,8 +16,8 @@ The window is the next `months` full calendar months, from the 1st of next month
 month is shown against two baselines side by side:
 - recent spending (`Actual`): planned income (as the runway counts it: income periods, gross
   pay after estimated deductions) less the average monthly spending of the last 3 full months
-  (`runway.spending`); levers change that spending (a category lever replaces the category's
-  own average) and the income;
+  (`runway.spending`, one-offs left out unless the page includes them); levers change that
+  spending (a category lever replaces the category's own average) and the income;
 - the monthly plan (`plan.compare` over the same months): category levers become budgets,
   the others unsaved recurring expenses and income periods, as an AI proposal's would.
 The change is what the scenario adds to (or takes from) savings each month and in total."""
@@ -194,9 +194,10 @@ class CategoryStats:
         return _cents(self.outflow / self.purchases) if self.purchases else None
 
 
-def category_stats(user, spans):
+def category_stats(user, spans, exclude=None):
     """Top-level category id -> CategoryStats over `spans` (expense rows in CAD, USD at the
-    row's date; a subcategory counts in its parent)."""
+    row's date; a subcategory counts in its parent), skipping the rows whose id is in `exclude`
+    (the one-offs the average leaves out)."""
     stats = defaultdict(CategoryStats)
     if not spans:
         return stats
@@ -210,11 +211,11 @@ def category_stats(user, spans):
             date__lte=spans[-1].end,
             category__isnull=False,
         )
-        .values_list("date", "amount", "currency", "category_id")
+        .values_list("pk", "date", "amount", "currency", "category_id")
     )
-    rates = fx.rates_for(day for day, _a, currency, _c in rows if currency != Currency.CAD)
-    for day, amount, currency, category_id in rows:
-        if day.replace(day=1) not in starts:
+    rates = fx.rates_for(row[1] for row in rows if row[3] != Currency.CAD)
+    for pk, day, amount, currency, category_id in rows:
+        if day.replace(day=1) not in starts or (exclude and pk in exclude):
             continue
         cad = rates.to_cad(amount, currency, day)
         if cad is None:
@@ -389,15 +390,17 @@ def _change_income(item, amount, start, end, horizon_end):
 
 
 class _Builder:
-    def __init__(self, user, today, months):
+    def __init__(self, user, today, months, include_one_offs=False):
         self.user = user
         self.today = today
         self.months = months
         self.spans = window(today, months)
         self.first, self.last = self.spans[0].start, self.spans[-1].end
-        self.spending = runway.spending(user, today, TRAILING_MONTHS)
+        self.spending = runway.spending(user, today, TRAILING_MONTHS, include_one_offs)
         self.counted = len(self.spending.spans)
-        self.stats = category_stats(user, self.spending.spans)
+        self.stats = category_stats(
+            user, self.spending.spans, exclude=self.spending.one_offs.excluded
+        )
         self.budgets = {b.category_id: b for b in Budget.objects.for_user(user)}
         self.changes = []  # unsaved or edited items for the planners
         self.category_deltas = []  # (category, monthly amount per span or a cut share)
@@ -587,13 +590,14 @@ def check(levers):
             seen.add(lever.category.pk)
 
 
-def simulate(user, levers, today, months=DEFAULT_HORIZON):
-    """The scenario's month-by-month savings against recent spending and against the plan.
-    Raises ScenarioError when it can't be worked out."""
+def simulate(user, levers, today, months=DEFAULT_HORIZON, include_one_offs=False):
+    """The scenario's month-by-month savings against recent spending (one-offs left out of
+    its averages unless `include_one_offs`) and against the plan. Raises ScenarioError when it
+    can't be worked out."""
     if months not in HORIZONS:
         months = DEFAULT_HORIZON
     check(levers)
-    builder = _Builder(user, today, months)
+    builder = _Builder(user, today, months, include_one_offs)
     result = Result(today, months, levers, spending=builder.spending)
     for lever in levers:
         text, ai_text = builder.lever(lever)
