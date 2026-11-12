@@ -1921,3 +1921,36 @@ right as its category's history grows; constants match the insight cards' no-set
 Alternatives: marking only by hand; big purchases only (a trip's meals would stay in); one
 global setting; leaving one-offs out of budgets too; storing the computed flag on each row.
 
+## 2026-11-12: AI-first data entry: change, end and delete proposals (supersedes the "no deletes" parts)
+Decision: The chat gets proposal tools for nearly everything a user can edit, with the verbs add,
+set, update, end (end date or archive) and delete. Delete proposals cover user-entered planning
+rows (budgets, income periods, recurring expenses, goals and sinking funds, trips, terms, tuition
+years, contribution room entries), merchant labels and manual transactions; accounts and
+categories can only be archived. A delete shows in red with what goes with it, is confirmed on its
+own and is never part of Confirm all. Still unchanged: the AI never writes without the user's
+confirm, never moves money, and can never touch Plaid keys, items or links, AI keys, AI settings
+or the token cap, 2FA, invites, imports, the account, its export or delete, Plaid-synced amounts
+and dates, or the audit log; a guard test lists those. Every kind writes through the app's own
+audited services and form validation. The AI sees opaque per-user references, never keys.
+Why: Your answers: make the chat the main way to fill the app in, deletes included after
+confirmation. It supersedes "no tool deletes data" in "AI only proposes, the user confirms"
+(2026-10-22) and "AI proposals" (2026-10-25), and "no archive or delete tools" / read-only funds
+and room in the goal planning, sinking funds and contribution room decisions (2026-10-26). You
+were told it overturns them when you chose it.
+Alternatives: add, change and end without deletes (kept the old rule); adds only.
+
+## 2026-11-12: Toolsets picked in Python to fit the free tier; a topic-by-topic setup chat
+Decision: Tools are grouped into toolsets. Each chat call sends the core read tools plus toolsets
+picked in Python (question words, the page the chat was opened from, the setup topic, toolsets
+used earlier); `use_tools` lets the model load another for its next round. A test keeps every
+combination under 6,500 estimated tokens including Groq's 2,000 max_tokens. The setup chat is a
+`Conversation` of kind setup with a stored topic; topics open with an app-written message (no AI
+call), send only that topic's tools and messages, end in one bundle to confirm, and move on with
+Next or Skip buttons. Pages and forms stay; the app works with AI off; Ask AI leads the menu and
+each editable page links to the chat with a prefilled question that is never sent on its own.
+Why: Your answers (topic by topic; AI first, tabs kept). About 45 tool schemas would pass the free
+tier's 8,000 tokens a minute by themselves; picking in Python costs no extra call; a topic per
+step keeps prompts small and changes easy to check.
+Alternatives: sending every tool (over the limit); an AI router call before each turn (doubles
+calls); one long setup conversation with one big confirm; a questionnaire; hiding the manual tabs.
+
