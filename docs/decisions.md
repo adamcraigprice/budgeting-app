@@ -1904,3 +1904,20 @@ Alternatives: quieting only the HTTP client loggers (the next library could do t
 revoking Plaid items before the code check (someone with only the password could disconnect
 banks); closing the zip with what had been written.
 
+## 2026-11-12: One-off expenses left out of forecasts (refines the runway, scenario, projection, check-in and summary averages)
+Decision: Forecasts (runway, terms, scenarios, the month-end projection's pace, the check-in's
+12-week average, the summary's 3-month average, tighten's usual week, the AI's averages) leave
+out one-off expenses by default and say how much they left out; each page can include them with
+`?one_offs=include`, never saved. A single expense is a one-off when it is at least $250 CAD and
+at least 3x the median purchase in its top-level category over the 12 months before it (all
+expenses when the category has fewer than 5), and isn't a recurring charge; every expense inside
+a user's Trip dates is one-off except recurring bills; the user's per-transaction choice
+(`one_off` yes/no) always wins. The automatic status is computed when read, never stored.
+Thresholds are code constants. Actual totals, charts and budgets are unchanged. The windows,
+coverage rules and formulas of the earlier decisions stay; only which rows they average changes.
+Why: Your answers (auto-detect with overrides, trips by date, forecasts only with a per-page
+switch). A trip lifted every average for months. Computing at read time keeps a row's status
+right as its category's history grows; constants match the insight cards' no-settings rule.
+Alternatives: marking only by hand; big purchases only (a trip's meals would stay in); one
+global setting; leaving one-offs out of budgets too; storing the computed flag on each row.
+

@@ -106,6 +106,14 @@ Goal: not planned yet. Promote an item with /add-feature when it's wanted.
 - [ ] Manual holdings: add or edit holdings on an investment account (free-text name and ticker, quantity, price, value, currency, as-of date), replace the day's snapshot, balance vs holdings difference, net worth allocation uses it
 - [ ] CIBC holdings import (needs your fake-data header rows of a CIBC holdings or activity export): holdings parser through the import review, or holdings derived from activity (shared with the Wealthsimple item above; revisits the buys-and-sells decision)
 
+## Milestone 8: One-off expenses in forecasts
+Goal: a trip or a big single purchase no longer inflates predictions; every forecast says how much
+one-off spending it left out and can include it. Spec: docs/features/one-off-expenses.md.
+- [ ] One-off detection and marking: `Transaction.one_off` (auto/yes/no) + migration, `transactions/oneoffs.py` (12-month category medians, $250 and 3x rule, recurring charges never one-off, reasons and totals), the One-off choice on the transaction form, a list badge, the One-off spending page with Mark / Unmark, tests
+- [ ] Trips: `planning.Trip` (name enc, start and end, at most 90 days) with audited services and pages under Planning → Trips; expenses in a trip's dates are one-off except recurring bills; trips on the One-off spending page; cross-user cases
+- [ ] Forecasts leave one-offs out: optional exclusion in `charts.income_vs_expenses` / `trends.expense_rows`, used by the runway, terms, scenarios (incl. `category_stats`) and the month-end projection; the shared "Leaving out $X" notice with the `?one_offs=include` switch on those pages and the dashboard; browser check
+- [ ] Averages in check-ins, summaries, tighten and the AI: the check-in's 12-week and the summary's 3-month averages and tighten's usual week without one-offs (with the amount noted); the AI profile and average tools without one-offs plus `include_one_offs`, Trip in the profile fingerprint, leak test with a planted trip name; live AI check
+
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes
