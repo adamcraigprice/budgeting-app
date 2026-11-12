@@ -1829,6 +1829,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - `merge-task`: after each task's commit, re-run the gate, merge main in, push, open a PR into
   main and merge it (merge commit), then fast-forward the branch to main and push. Merging
   never deploys: Vercel deploys only `production`.
+- `add-proposal-kind`: add a propose tool (a Kind in `apps/ai/kinds/`: parse with refs and
+  money as text, Python summary and preview, apply through the audited service, `writes`, Tweak
+  form, chat-turn checks), with guard, leak and eval coverage and a live check, copying
+  `apps/ai/kinds/goals.py`.
 - `add-chart`: add a chart (Decimal aggregation in `apps/insights/charts.py`, string-amount
   serializer, read-only `ChartView`, table fallback, `charts.js` component, cross-user exemption,
   tests, browser check), copying the dashboard's three charts.

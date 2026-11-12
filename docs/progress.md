@@ -1440,3 +1440,10 @@ builder still strict. Live check (Groq): "when did my phone plan start" called g
 and named "LIVE phone plan" with its date and amount, unverified empty, 8,460 tokens over 2 calls.
 Files: apps/ai/{prompt_data,chat}.py, apps/ai/tests/test_refs.py, tests/leak/test_leaks.py
 Next: Milestone 9 task 2: toolsets and the prompt budget.
+
+## 2026-11-12: Project skill add-proposal-kind
+Changed: Added `.claude/skills/add-proposal-kind/SKILL.md` (your approval): the steps for a new
+propose tool in `apps/ai/kinds/` (service first, Kind with refs, preview, `writes` and Tweak
+form, registration, tests, leak and eval cases, live check), copying `apps/ai/kinds/goals.py`.
+Files: .claude/skills/add-proposal-kind/SKILL.md, docs/architecture.md
+Next: Milestone 9 task 2: toolsets and the prompt budget.
