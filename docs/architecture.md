@@ -345,7 +345,9 @@ out. Every amount carries a currency code (CAD or USD).
   editable in forms: set on every save by `auto_registered_flow` (in a TFSA, FHSA or RRSP money
   in is a contribution and out a withdrawal, except income-category rows and transfers linked
   to an account of the same type; every other account's rows are none) unless
-  `registered_flow_set_by_user`). An imported row merged with its Plaid duplicate becomes
+  `registered_flow_set_by_user`), `one_off` (built: auto|yes|no, the user's say on whether the
+  row is one-off spending, left out of forecasts; on both transaction forms and its own page;
+  whether an auto row is one-off is computed by `transactions/oneoffs.py`, never stored). An imported row merged with its Plaid duplicate becomes
   source plaid with no `import_batch`. Contributions from Plaid investment accounts are
   `InvestmentTransaction.is_contribution`; every other row's is its `registered_flow`.
   `MerchantRule` (built: merchant_key unique per user, category, source learned|default|ai; only
@@ -644,6 +646,24 @@ Planned patterns get an example file path once they're built.
   only the user's own active goal with that ref. The fund views take `kind` (`KindMixin`: a
   row of the other kind is a 404, GoalForm has no Repeats). Tests:
   `apps/budgets/tests/test_funds.py`, `test_goals.py`.
+- **One-off spending** (`apps/transactions/oneoffs.py`, computed when read):
+  `OneOffs.for_user(user, first, last)` loads the user's expense rows with money out from 12
+  months before `first` to `last` (USD in CAD at the date's rate) and the recurring keys
+  (every `RecurringExpense`'s `expense_keys`, plus merchants with a `recurring.regular_run`
+  among those rows unless dismissed). A row in the span is one-off when `one_off` is yes
+  (reason "Marked by you"), or, on auto, when it's at least `MIN_AMOUNT` $250 CAD, its merchant
+  isn't recurring, and it's at least `MULTIPLE` 3x the median of the other purchases in its
+  top-level category dated in the 12 months up to its date (every expense when fewer than
+  `MIN_PURCHASES` 5, or when uncategorized; no median at all means not one-off; reason "4.0x
+  your usual Travel purchase"). `no` always wins (listed in `kept_in`). `reason(row)`,
+  `items(first, last)`, `excluded_ids`, `totals` (CAD amount, count) and `by_month` answer for
+  any span inside. Pages: the list's "One-off · large purchase" badge (`mark_one_offs` sets
+  `one_off_reason` on a page of rows), the detail's One-off line, `transaction_one_off`
+  (`transactions/<id>/one-off/`, GET form, POST also from Mark / Unmark with `next`;
+  `services.set_one_off`, audited) and `one_off_list` (`transactions/one-offs/`: the last 12
+  months by month with totals, Unmark sets no, "Kept in by you" with Mark one-off and Back to
+  automatic). Trips and the forecasts' exclusion come in the next Milestone 8 tasks. Tests:
+  `apps/transactions/tests/test_oneoffs.py`.
 - **Recurring detection and the subscription audit** (`apps/planning/recurring.py`, computed
   per page view; only dismissals are stored): `audit(user, today)` reads 13 months
   (`LOOKBACK_MONTHS`, `months_before`) of the user's expense rows with money out (never

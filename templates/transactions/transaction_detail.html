@@ -35,6 +35,13 @@
       · <a href="{% url 'transaction_recategorize' transaction.pk %}">Change</a>
     </dd>
     <dt>Counts as</dt><dd>{{ transaction.get_kind_display }}</dd>
+    <dt>One-off</dt>
+    <dd>
+      {% if transaction.one_off_reason %}Yes, left out of forecasts <small>({{ transaction.one_off_reason }})</small>
+      {% elif transaction.one_off == "no" %}No <small>(set by you: always counted in forecasts)</small>
+      {% else %}No <small>(worked out automatically)</small>{% endif %}
+      · <a href="{% url 'transaction_one_off' transaction.pk %}">Change</a>
+    </dd>
     {% if transaction.is_registered %}
       <dt>Contribution room</dt>
       <dd>{{ transaction.get_registered_flow_display }} <small>({% if transaction.registered_flow_set_by_user %}set by you{% else %}worked out automatically{% endif %})</small> · <a href="{% url 'transaction_registered_flow' transaction.pk %}">Change</a></dd>

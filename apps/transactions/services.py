@@ -17,6 +17,7 @@ from .models import (
     MerchantAlias,
     MerchantLabel,
     MerchantRule,
+    OneOff,
     RegisteredFlow,
     RuleSource,
     Transaction,
@@ -460,6 +461,15 @@ def set_registered_flow(actor, transaction, flow):
     return services.update(
         actor, transaction, registered_flow=flow, registered_flow_set_by_user=True
     )
+
+
+def set_one_off(actor, transaction, choice):
+    """The user says whether a row is one-off spending (yes), never one-off (no), or hands it
+    back to the automatic rule (auto). Any row (manual, imported or synced) can take it."""
+    services.check_can_write(actor, transaction.user)
+    if choice not in OneOff.values:
+        raise ValidationError("Pick automatic, always one-off or never one-off.")
+    return services.update(actor, transaction, one_off=choice)
 
 
 def refresh_registered_flows(user):

@@ -6,20 +6,30 @@ from django.db.models import Count, Sum
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.generic import DeleteView, DetailView, FormView, ListView, UpdateView
+from django.views.generic import (
+    DeleteView,
+    DetailView,
+    FormView,
+    ListView,
+    TemplateView,
+    UpdateView,
+)
 from django.views.generic.detail import SingleObjectMixin
 
 from apps.ai import suggestions
 from apps.banking.models import Account
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
+from apps.planning.recurring import months_before
 
-from . import labels, services
+from . import labels, oneoffs, services
 from .forms import (
     CategoryDeleteForm,
     CategoryForm,
     LabelForm,
+    OneOffForm,
     RecategorizeForm,
     RegisteredFlowForm,
     SyncedTransactionForm,
@@ -161,6 +171,7 @@ class TransactionList(ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["filter_form"] = self.filter_form
+        mark_one_offs(self.request.user, context["object_list"])
         context["totals"] = (
             self.filtered.order_by("currency")
             .values("currency")
@@ -173,6 +184,41 @@ class TransactionList(ListView):
         context["ai_suggestion_count"] = suggestions.pending(user).count()
         context["ai_queued"] = (
             suggestions.is_ready(user) and suggestions.queued_transactions(user).exists()
+        )
+        return context
+
+
+def mark_one_offs(user, transactions):
+    """Sets `one_off_reason` on each of `transactions` (a page of rows): why it's left out of
+    forecasts, or None."""
+    transactions = list(transactions)
+    if not transactions:
+        return
+    dates = [t.date for t in transactions]
+    found = oneoffs.OneOffs.for_user(user, min(dates), max(dates))
+    for transaction in transactions:
+        transaction.one_off_reason = found.reason(transaction)
+
+
+class OneOffList(TemplateView):
+    """Every one-off in the last 12 months with its reason, totals per month, and the rows the
+    user kept in, each with Mark / Unmark."""
+
+    template_name = "transactions/one_off_list.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        today = timezone.localdate()
+        found = oneoffs.OneOffs.for_user(
+            self.request.user, months_before(today, oneoffs.WINDOW_MONTHS), today
+        )
+        context.update(
+            months=found.by_month(),
+            totals=found.totals(),
+            kept_in=found.kept_in,
+            min_amount=oneoffs.MIN_AMOUNT,
+            multiple=oneoffs.MULTIPLE,
+            next=self.request.get_full_path(),
         )
         return context
 
@@ -219,6 +265,7 @@ class TransactionDetail(OwnedObjectMixin, DetailView):
         context = super().get_context_data(**kwargs)
         context["similar_count"] = services.similar_transactions(self.object).count()
         context.update(label_context(self.object))
+        mark_one_offs(self.request.user, [self.object])
         return context
 
 
@@ -294,6 +341,7 @@ class TransactionRecategorize(OwnedObjectMixin, SingleObjectMixin, FormView):
         )
         others = services.similar_transactions(transaction).count()
         if self.request.htmx:
+            mark_one_offs(self.request.user, [transaction])
             return render(
                 self.request,
                 "transactions/partials/transaction_row.html",
@@ -359,6 +407,35 @@ class TransactionRegisteredFlow(OwnedObjectMixin, SingleObjectMixin, FormView):
         )
         messages.success(self.request, "Saved how it counts toward contribution room.")
         return redirect(self.object)
+
+
+class TransactionOneOff(OwnedObjectMixin, SingleObjectMixin, FormView):
+    """GET shows whether a row is one-off spending, POST sets it (the Mark / Unmark buttons
+    post here too, with `next`)."""
+
+    model = Transaction
+    form_class = OneOffForm
+    template_name = "transactions/transaction_one_off.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_initial(self):
+        return {"one_off": self.object.one_off}
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        mark_one_offs(self.request.user, [self.object])
+        context["next"] = safe_next(self.request, "")
+        return context
+
+    def form_valid(self, form):
+        services.set_one_off(
+            Actor.for_user(self.request.user), self.object, form.cleaned_data["one_off"]
+        )
+        messages.success(self.request, "Saved whether it's one-off spending.")
+        return redirect(safe_next(self.request, self.object.get_absolute_url()))
 
 
 class TransactionTransfer(OwnedObjectMixin, SingleObjectMixin, FormView):

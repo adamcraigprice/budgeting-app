@@ -1346,3 +1346,15 @@ Files: docs/features/ai-first-setup.md, docs/roadmap.md, docs/decisions.md, docs
 Next: Milestone 8 (one-off expenses) is first in the roadmap; Milestone 9 starts after it, or
 sooner if you say so (only its trip task depends on Milestone 8).
 
+## 2026-11-12: One-off detection and marking (Milestone 8 task 1)
+Changed: `Transaction.one_off` (auto/yes/no, default auto, no backfill) and
+`transactions/oneoffs.py`: $250 CAD and 3x the 12-month median of the row's top-level category
+(all expenses under 5 purchases or uncategorized), recurring merchants (plan or detected, not
+dismissed) never, the user's choice always wins; reasons, totals and months. The choice is on
+both transaction forms (optional in posts) and its own page; the list badge, the detail line and
+the One-off spending page (Transactions → One-off spending) with Unmark, Mark one-off and Back to
+automatic. Key choices: Unmark sets "never" (automatic would mark it again); the median leaves
+out the row itself but counts same-day rows; no history means not one-off. Browser check clean.
+Files: apps/transactions/{models,oneoffs,forms,services,views,urls}.py, migration 0007,
+templates/transactions/{one_off_list,transaction_one_off}.html, tests/test_oneoffs.py
+Next: Milestone 8 task 2: Trips.

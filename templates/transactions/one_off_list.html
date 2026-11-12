@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}One-off spending · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'transaction_list' %}">← Transactions</a></p>
+      <h1>One-off spending</h1>
+      {% if totals.count %}<p class="muted">{{ totals.count }} one-off{{ totals.count|pluralize }} in the last 12 months, {{ totals.amount|money }} CAD.</p>{% endif %}
+    </div>
+  </header>
+  <p>Forecasts (your runway, terms, scenarios and the month-end projection) average your recent spending, and leave these out so one big purchase doesn't make every month look more expensive. Your actual totals, charts and budgets still count them. A purchase is one-off on its own when it's at least ${{ min_amount|money }} and at least {{ multiple }}x your usual purchase in its category, and isn't a recurring bill. Your choice on a transaction always wins.</p>
+
+  {% for month in months %}
+    <section class="card" aria-labelledby="month-{{ forloop.counter }}">
+      <h2 id="month-{{ forloop.counter }}">{{ month.month|date:"F Y" }} <small class="muted">{{ month.total|money }} CAD</small></h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Merchant</th><th class="num">Amount</th><th>Why</th><th><span class="visually-hidden">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            {% for item in month.items %}
+              <tr>
+                <td>{{ item.date|date:"Y-m-d" }}</td>
+                <td><a href="{{ item.transaction.get_absolute_url }}">{{ item.transaction.merchant_name }}</a></td>
+                <td class="num">{{ item.transaction.amount|money }} {{ item.transaction.currency }}</td>
+                <td>{{ item.reason }}</td>
+                <td class="row-actions">
+                  <form method="post" action="{% url 'transaction_one_off' item.transaction.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ next }}">
+                    <input type="hidden" name="one_off" value="no">
+                    <button type="submit" class="small">Unmark</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% empty %}
+    <div class="empty">
+      <p>No one-off spending in the last 12 months. Mark a transaction one-off from its page, or let the app spot large purchases as they come in.</p>
+      <a class="button" href="{% url 'transaction_list' %}">Go to transactions</a>
+    </div>
+  {% endfor %}
+
+  {% if kept_in %}
+    <section class="card" aria-labelledby="kept-in-heading">
+      <h2 id="kept-in-heading">Kept in by you</h2>
+      <p class="muted">You said these are never one-off, so forecasts count them.</p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Merchant</th><th class="num">Amount</th><th><span class="visually-hidden">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            {% for transaction in kept_in %}
+              <tr>
+                <td>{{ transaction.date|date:"Y-m-d" }}</td>
+                <td><a href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a></td>
+                <td class="num">{{ transaction.amount|money }} {{ transaction.currency }}</td>
+                <td class="row-actions">
+                  <form method="post" action="{% url 'transaction_one_off' transaction.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ next }}">
+                    <input type="hidden" name="one_off" value="yes">
+                    <button type="submit" class="small">Mark one-off</button>
+                  </form>
+                  <form method="post" action="{% url 'transaction_one_off' transaction.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ next }}">
+                    <input type="hidden" name="one_off" value="auto">
+                    <button type="submit" class="small">Back to automatic</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

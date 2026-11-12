@@ -403,6 +403,7 @@ CASES: dict[str, Case] = {
     "transaction_unmark_transfer": Case(make_transaction),
     "transaction_label": Case(make_e_transfer, post_data={"label": "Taken"}),
     "transaction_registered_flow": Case(make_tfsa_deposit, post_data={"flow": "none"}),
+    "transaction_one_off": Case(make_transaction, post_data={"one_off": "yes"}),
     "room_update": Case(
         make_room, post_data={"kind": "tfsa", "year": "2026", "room": "1.00", "note": ""}
     ),
@@ -518,6 +519,7 @@ EXEMPT_ROUTES = {
     "transaction_list": "lists request.user's transactions only (transactions/tests/test_views.py)",
     "transaction_create": "creates a transaction in one of request.user's accounts (test_views.py)",
     "label_list": "lists request.user's labels only (apps/transactions/tests/test_views.py)",
+    "one_off_list": "lists request.user's one-offs only (transactions/tests/test_oneoffs.py)",
     "import_list": "lists request.user's imports only (apps/imports/tests/test_views.py)",
     "import_upload": "imports into one of request.user's accounts (imports/tests/test_views.py)",
     "import_upload_file": "the same, in JSON; the group must be request.user's (test_views.py)",

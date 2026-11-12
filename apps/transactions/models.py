@@ -154,6 +154,15 @@ def auto_registered_flow(transaction):
     return RegisteredFlow.CONTRIBUTION if amount > 0 else RegisteredFlow.WITHDRAWAL
 
 
+class OneOff(models.TextChoices):
+    """The user's say on whether a row is one-off spending, left out of forecasts
+    (`transactions/oneoffs.py`). Automatic rows are worked out when read, never stored."""
+
+    AUTO = "auto", "Automatic"
+    YES = "yes", "Always one-off"
+    NO = "no", "Never one-off"
+
+
 class TransactionSource(models.TextChoices):
     MANUAL = "manual"
     IMPORT = "import"
@@ -216,6 +225,8 @@ class Transaction(OwnedModel):
         editable=False,
     )
     registered_flow_set_by_user = models.BooleanField(default=False, editable=False)
+    # Forecasts leave one-offs out (oneoffs.py); only the user sets this, auto is the rule.
+    one_off = models.CharField("one-off", max_length=4, choices=OneOff.choices, default=OneOff.AUTO)
 
     class Meta:
         ordering = ["-date", "-created_at"]
