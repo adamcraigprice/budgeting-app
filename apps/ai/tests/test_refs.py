@@ -1,6 +1,6 @@
 """Opaque references (`ai.refs`) and the read tools that hand them out: get_plan_items (income
-and recurring expenses, never their labels) and get_categories. Also the financial profile's
-cache following the plan's rows."""
+and recurring expenses with their labels, unless the scanner flags one) and get_categories.
+Also the financial profile's cache following the plan's rows."""
 
 import json
 from datetime import date
@@ -101,7 +101,7 @@ def test_plan_items_tool(alice):
     rent = make_expense(alice)
     phone = make_expense(
         alice,
-        label="Phone 4519 0300",
+        label="Phone, bills to jordan.q@example.com",
         amount="45.00",
         start_date=date(2027, 1, 1),
         category=None,
@@ -120,6 +120,7 @@ def test_plan_items_tool(alice):
     assert data["income"] == [
         {
             "ref": refs.ref(income),
+            "label": "Co-op at Jordan Quinlan's firm",
             "kind": "coop",
             "amount_cad": "10000.00",
             "basis": "gross",
@@ -133,6 +134,7 @@ def test_plan_items_tool(alice):
     assert data["recurring_expenses"] == [
         {
             "ref": refs.ref(rent),
+            "label": "Rent to Priya Raman",
             "amount_cad": "795.00",
             "frequency": "monthly",
             "monthly_cad": "795.00",
@@ -144,6 +146,8 @@ def test_plan_items_tool(alice):
         },
         {
             "ref": refs.ref(phone),
+            # The scanner flags the email, so the label isn't sent at all.
+            "label": None,
             "amount_cad": "45.00",
             "frequency": "monthly",
             "monthly_cad": "45.00",
@@ -156,8 +160,8 @@ def test_plan_items_tool(alice):
     ]
     assert data["ended_not_shown"] == {"income": 1, "recurring_expenses": 0}
     text = json.dumps(data)
-    for typed in ("Jordan", "Quinlan", "Priya", "4519", "Old job", "Phone"):
-        assert typed not in text
+    for hidden in ("example.com", "Phone", "Old job"):
+        assert hidden not in text
     # The refs it gives find the rows.
     assert refs.find(alice, "income", data["income"][0]["ref"]) == income
 

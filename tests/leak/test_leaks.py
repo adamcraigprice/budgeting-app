@@ -70,16 +70,22 @@ def without_call_ids(value):
     }
 
 
-def problems(payload):
-    """What in the payload must never reach a prompt: scanner kinds and canaries found."""
+def problems(payload, allowed=()):
+    """What in the payload must never reach a prompt: scanner kinds and canaries found.
+    `allowed` holds typed text that may reach it (plan items' labels), left out of the
+    canary search."""
     payload = without_call_ids(payload)
     text = json.dumps(payload, ensure_ascii=False, default=str).casefold()
+    for typed in allowed:
+        text = text.replace(typed.casefold(), "")
     found = scanner.kinds(payload)
     return found + [f"name/address: {canary}" for canary in statements.CANARIES if canary in text]
 
 
-def assert_prompt_safe(payloads):
-    flagged = [(payload, found) for payload in payloads for found in [problems(payload)] if found]
+def assert_prompt_safe(payloads, allowed=()):
+    flagged = [
+        (payload, found) for payload in payloads for found in [problems(payload, allowed)] if found
+    ]
     assert not flagged, "Sensitive text would reach a prompt:\n" + "\n".join(
         f"{found}: {payload}" for payload, found in flagged
     )
@@ -181,9 +187,16 @@ def with_budgets(user):
     return user
 
 
+# Plan items' labels the AI may see (your decision): only `plan_items` sends them.
+PLAN_LABELS = ("Co-op at Jordan Quinlan's firm", "Rent to Priya Raman", "Jordan's PayPal plan")
+# Builders that may send some typed text, and which.
+ALLOWED_TEXT = {"plan_items": PLAN_LABELS}
+
+
 def with_plan(user):
-    """Income periods and a recurring expense whose labels carry canaries (the plan and
-    tightening builders send totals and category names only, never these labels)."""
+    """Income periods and recurring expenses whose labels carry canaries (the plan and
+    tightening builders send totals and category names only; plan_items sends the labels,
+    except one holding an email, which the scanner flags)."""
     if IncomePeriod.objects.filter(user=user).exists():
         return user
     first = transaction_days(user)[0]
@@ -195,6 +208,13 @@ def with_plan(user):
         frequency="monthly",
         start_date=first,
         kind="coop",
+    )
+    RecurringExpense.objects.create(
+        user=user,
+        label="Phone, bills to jordan.quinlan@example.com",
+        amount="45.00",
+        frequency="monthly",
+        start_date=first,
     )
     RecurringExpense.objects.create(
         user=user,
@@ -814,7 +834,14 @@ def test_the_planted_trip_is_left_out_of_averages_by_count_not_name(planted):
 def test_each_prompt_builder_is_prompt_safe(planted, name):
     payloads = BUILDER_CASES[name](planted)
     assert payloads, f"The {name} case built nothing to check."
-    assert_prompt_safe(payloads)
+    assert_prompt_safe(payloads, ALLOWED_TEXT.get(name, ()))
+
+
+def test_plan_items_send_labels_but_not_flagged_ones(planted):
+    data = prompt_data.plan_items(with_plan(planted), transaction_days(planted)[-1])
+    labels = [item["label"] for item in data["income"] + data["recurring_expenses"]]
+    assert set(PLAN_LABELS[:2]) <= set(labels) and None in labels
+    assert "example.com" not in json.dumps(data)
 
 
 # --- What the gateway builds and the SDKs send ---
@@ -869,14 +896,14 @@ def test_what_reaches_each_provider_is_prompt_safe(planted, wire, provider):
     assert result.text == wire.text
     assert len(wire.requests) == 1
     body = wire.requests[0].content.decode()
-    assert_prompt_safe(wire.bodies)
+    assert_prompt_safe(wire.bodies, PLAN_LABELS)
     # The key travels in a header only; the Cloudflare account ID only in the URL.
     assert api_key not in body and api_key not in str(wire.requests[0].url)
     if account_id:
         assert account_id not in body
     log = LLMCallLog.objects.get(pk=result.log_id)
     assert log.status == CallStatus.OK
-    assert_prompt_safe([log.payload, log.response])
+    assert_prompt_safe([log.payload, log.response], PLAN_LABELS)
 
 
 def test_an_echoed_identifier_is_redacted_in_the_call_log(planted, wire):
@@ -907,7 +934,7 @@ def test_every_gateway_caller_case_sends_only_prompt_safe_text(planted, wire):
         before = len(wire.requests)
         case(planted, wire)
         assert len(wire.requests) > before, f"{name} sent nothing to check."
-        assert_prompt_safe(wire.bodies[before:])
+        assert_prompt_safe(wire.bodies[before:], PLAN_LABELS)
     assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()
 
 
@@ -919,6 +946,8 @@ def test_a_processor_handle_never_reaches_the_wire(planted, wire):
     for case in GATEWAY_CALLER_CASES.values():
         case(planted, wire)
     sent = json.dumps(wire.bodies).casefold()
+    for label in PLAN_LABELS:  # typed labels the AI may see, not handles
+        sent = sent.replace(label.casefold(), "")
     for handle in ("jquinlan", "priyaraman", "okafor", "jordan quinlan"):
         assert handle not in sent
     prompts = [
@@ -941,7 +970,7 @@ def test_a_chat_turn_with_every_tool_is_prompt_safe_on_each_provider(planted, wi
     use_provider(planted, provider)
     chat_with_every_tool(planted, wire)
     assert len(wire.requests) == 2
-    assert_prompt_safe(wire.bodies)
+    assert_prompt_safe(wire.bodies, PLAN_LABELS)
     second = json.dumps(wire.bodies[1])
     assert "get_spending" in second and "net_worth_cad" in second
     assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()

@@ -1995,3 +1995,15 @@ labels in particular.
 Alternatives: sending labels through the scanner (names get through); refs as stored random
 columns (a migration on every model); one "ref" type per model regardless of kind (a fund's ref
 would pass as a goal's).
+
+## 2026-11-12: Plan items' labels reach the AI (supersedes "labels stay out" in "Proposal kinds package, opaque refs, verbs and the never-available guard")
+Decision: Your decision: `get_plan_items` sends each income period's and recurring expense's
+label, so "the gym membership" or "the part-time job" can be matched by name. A label the
+redaction scanner flags (a card or account number, a phone, an email) is sent as null, since the
+gateway would otherwise block the whole call. Other typed text (goal, fund, trip and term names,
+recurring expenses' typed merchants) still stays out. The leak tests allow exactly the planted
+plan labels for this builder and on the wire, and still check every other builder strictly.
+Why: Matching a row by amount and category alone was clumsy (the live check called a gym
+membership "Subscription"); you judged plan labels fine to share for this purpose. Names the
+scanner can't recognise ("Rent to Priya") can now reach the provider.
+Alternatives: labels kept out (the earlier call); labels for every typed name (wider than asked).
