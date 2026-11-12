@@ -79,23 +79,38 @@ TOOLSETS = {
         ),
         Toolset(
             "goals",
-            "savings goals and sinking funds, adding or changing a goal",
-            ("get_goals_and_funds", "add_goal", "update_goal"),
+            "savings goals and sinking funds, adding or changing one",
+            ("get_goals_and_funds", "add_goal", "update_goal", "add_fund"),
             r"goal|\bsav(?:e|ing) (?:up )?(?:\$|for|towards?)|sinking|\bfunds?\b|target|"
-            r"put (?:aside|away|by)|emergency",
+            r"put (?:aside|away|by)|emergency|set aside",
         ),
         Toolset(
             "transactions",
-            "finding saved transactions by date, category, merchant or kind",
-            ("find_transactions",),
+            "finding transactions, recategorizing them, labelling an e-transfer person",
+            ("find_transactions", "set_transaction_category", "set_merchant_label"),
             r"transaction|merchant|purchase|bought|\bcharge|spent at|\buber|amazon|"
-            r"\bwhen did|\bhow many times|one-?off",
+            r"\bwhen did|\bhow many times|one-?off|recategori|e-?transfer|interac|"
+            r"\b(?:put|move) (?:all|every|my|the|those|these|that)\b|\blabel",
         ),
         Toolset(
             "accounts",
             "investment holdings by security type",
             ("get_holdings",),
             r"holding|invest|stock|\betf|portfolio|\bfunds? i (?:own|hold)",
+        ),
+        Toolset(
+            "manual_accounts",
+            "adding, changing or archiving an account, recording a balance",
+            ("add_account", "update_account", "end_account", "set_account_balance"),
+            r"\baccounts?\b|\bbalance|chequing|checking|savings account|credit card|"
+            r"line of credit|\bloan\b|\bvisa\b|mastercard|\bclosed\b",
+        ),
+        Toolset(
+            "categories",
+            "adding, renaming or archiving a category",
+            ("add_category", "update_category", "end_category"),
+            r"\b(?:add|new|create|make|rename|archive|hide|remove)\b[^.?!]{0,30}\bcategor|"
+            r"\bcategor\w*[^.?!]{0,30}\b(?:called|named|rename|archive)|\brename",
         ),
         Toolset(
             "registered",
@@ -130,7 +145,9 @@ PAGES = {
     "scenarios": "forecasts",
     "transactions": "transactions",
     "holdings": "accounts",
-    "accounts": "accounts",
+    "accounts": "manual_accounts",
+    "categories": "categories",
+    "labels": "transactions",
     "room": "registered",
     "tuition": "registered",
     "terms": "terms",

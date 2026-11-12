@@ -162,31 +162,33 @@ class AddGoal(GoalKind):
 
 
 class UpdateGoal(GoalKind):
+    """A goal's or a sinking fund's new target or date (one tool for both, to fit the prompt
+    budget: the ref's prefix says which)."""
+
     name = "update_goal"
-    label = "Change a goal"
+    label = "Change a goal or fund"
     description = (
-        "Propose a new target amount and/or target date for one of the user's savings goals, "
-        "named by its ref from get_goals_and_funds (call it first). It's only a proposal: the "
-        "user confirms it in the app. Use only what the user said."
+        "Propose a new target amount and/or date for one of the user's savings goals or "
+        "sinking funds, named by its ref from get_goals_and_funds (call it first). It's only "
+        "a proposal: the user confirms it in the app. Use only what the user said."
     )
     properties = {
         "ref": ref_property("get_goals_and_funds"),
-        "target_amount": {
-            **MONEY,
-            "description": f"Optional. The new target. {MONEY['description']}",
-        },
-        "target_date": {**DATE, "description": "Optional. The new target date (YYYY-MM-DD)."},
+        "target_amount": {**MONEY, "description": f"Optional. {MONEY['description']}"},
+        "target_date": {**DATE, "description": "Optional. The new date (YYYY-MM-DD)."},
     }
     required = ("ref",)
     fields = {"goal": "goal", "target_amount": "money", "target_date": "date"}
     writes = (SinkingFund,)
 
     def parse(self, user, arguments):
-        goal = refs.find(user, "goal", arguments["ref"])
+        goal = refs.find(user, "goal", arguments["ref"]) or refs.find(
+            user, "fund", arguments["ref"]
+        )
         if goal is None:
             raise ProposalError(
-                "There's no goal with that ref. Call get_goals_and_funds for the goals' refs, "
-                "or ask the user which goal they mean."
+                "There's no goal or sinking fund with that ref. Call get_goals_and_funds for "
+                "their refs, or ask the user which one they mean."
             )
         values = {
             "goal": goal,
@@ -207,9 +209,10 @@ class UpdateGoal(GoalKind):
 
     def check_draft(self, obj, earlier, today):
         if any(isinstance(d.obj, SinkingFund) and d.obj.pk == obj.pk for d in earlier):
+            what = "goal" if obj.is_goal else "fund"
             raise ProposalError(
-                "You already proposed a change to this goal in this answer. Propose each "
-                "goal's change once, with both the amount and the date if both change."
+                f"You already proposed a change to this {what} in this answer. Propose each "
+                f"{what}'s change once, with both the amount and the date if both change."
             )
 
     def _change(self, obj):
@@ -222,10 +225,12 @@ class UpdateGoal(GoalKind):
         return " and ".join(parts) or "no change"
 
     def summary(self, obj):
-        return f"Change the goal “{obj.name}”: {self._change(obj)}"
+        what = "goal" if obj.is_goal else "sinking fund"
+        return f"Change the {what} “{obj.name}”: {self._change(obj)}"
 
     def model_summary(self, obj):
-        return f"Change goal {refs.ref(obj)}: {self._change(obj)}"
+        what = "goal" if obj.is_goal else "fund"
+        return f"Change {what} {refs.ref(obj)}: {self._change(obj)}"
 
     def preview(self, obj):
         amount, day = obj.current
@@ -238,7 +243,7 @@ class UpdateGoal(GoalKind):
         rows += _goal_rows(after)
         if not before.overdue:
             rows.append(["Now", f"{cad(before.per_month)} a month, {cad(before.per_week)} a week"])
-        return {"rows": rows, "months": [], "notes": [GOAL_NOTE]}
+        return {"rows": rows, "months": [], "notes": [GOAL_NOTE if obj.is_goal else FUND_NOTE]}
 
     def apply(self, actor, user, values):
         fields = {k: v for k, v in values.items() if k in ("target_amount", "target_date") and v}
@@ -248,3 +253,84 @@ class UpdateGoal(GoalKind):
         from ..forms import GoalChangeForm
 
         return GoalChangeForm(data, instance=obj, user=user)
+
+
+# --- Sinking funds: the same maths as goals, kind fund, may repeat ---
+
+FUND_NOTE = (
+    "Per month and per week are worked out by the app: what's left to save over the months "
+    "(weeks) to the date, this one included. Sinking funds are a line of their own in the "
+    "monthly plan, and what's still needed this month comes off safe to spend today."
+)
+REPEATS = list(FundFrequency.values)
+
+
+class AddFund(AddGoal):
+    name = "add_fund"
+    label = "Add a sinking fund"
+    description = (
+        "Propose a sinking fund (money put by for a known cost, once or repeating). It's only "
+        "a proposal: the user confirms it in the app. Use only what the user said; if the "
+        "amount or date is missing, ask."
+    )
+    properties = {
+        "name": LABEL,
+        "target_amount": MONEY,
+        "target_date": {**DATE, "description": "When it's needed (YYYY-MM-DD)."},
+        "frequency": {"type": "string", "enum": REPEATS, "description": "Optional, default once."},
+        "starting_amount": {**MONEY, "description": "Optional. Already put by."},
+    }
+    fields = {**AddGoal.fields, "frequency": "text"}
+
+    def parse(self, user, arguments):
+        return {
+            "name": typed_name(arguments["name"], "fund"),
+            "target_amount": parse_money(arguments["target_amount"]),
+            "target_date": parse_date(arguments["target_date"], "target_date"),
+            "starting_amount": optional(arguments, "starting_amount", parse_saved_money),
+            "frequency": arguments.get("frequency") or FundFrequency.ONCE,
+        }
+
+    def _fields(self, values):
+        return {k: v for k, v in values.items() if v is not None and k != "frequency"}
+
+    def build(self, user, values):
+        return SinkingFund(
+            user=user,
+            kind=FundKind.FUND,
+            frequency=values.get("frequency") or FundFrequency.ONCE,
+            **self._fields(values),
+        )
+
+    def summary(self, obj):
+        repeats = ""
+        if obj.frequency != FundFrequency.ONCE:
+            repeats = f", {obj.get_frequency_display().lower()}"
+        return (
+            f"Add the sinking fund “{obj.name}”: {cad(obj.target_amount)} by "
+            f"{day_text(obj.target_date)}{repeats}"
+        )
+
+    def model_summary(self, obj):
+        return f"Add a sinking fund: {cad(obj.target_amount)} by {day_text(obj.target_date)}"
+
+    def preview(self, obj):
+        found = super().preview(obj)
+        found["rows"][0] = ["Fund", obj.name]
+        found["rows"].insert(3, ["Repeats", obj.get_frequency_display()])
+        found["notes"][0] = FUND_NOTE
+        return found
+
+    def apply(self, actor, user, values):
+        fund = budget_services.create_fund(
+            actor,
+            kind=FundKind.FUND,
+            frequency=values.get("frequency") or FundFrequency.ONCE,
+            **self._fields(values),
+        )
+        return [("create", fund)]
+
+    def form(self, user, obj, data=None):
+        from apps.budgets.forms import FundForm
+
+        return FundForm(data, instance=obj, user=user)

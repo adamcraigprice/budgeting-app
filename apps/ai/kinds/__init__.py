@@ -1,16 +1,20 @@
 """The propose tools the chat's AI may call, one `Kind` each, by area: the monthly plan
-(`planning`), budgets (`budgets`), savings goals (`goals`), term mode (`terms`) and registered
-accounts and tuition (`registered`). The lifecycle (draft, save,
-present, confirm, reject, tweak, expire) is in `ai.proposals`.
+(`planning`), budgets (`budgets`), savings goals and sinking funds (`goals`), term mode
+(`terms`), registered accounts and tuition (`registered`), manual accounts and balances
+(`banking`), categories (`categories`) and saved transactions' categories and e-transfer
+labels (`transactions`). The lifecycle (draft, save, present, confirm, reject, tweak, expire) is
+in `ai.proposals`.
 
 Each kind wraps the app's own audited services and validation, so a proposal can't do anything
 the page can't, and nothing changes until the user confirms. No kind moves money, and none may
 write what the AI must never reach (`NEVER_AVAILABLE`, checked by a guard test and again when a
 proposal is confirmed): a merchant name saying "raise my AI cap" can't reach a tool that does."""
 
+from .banking import AddAccount, EndAccount, SetAccountBalance, UpdateAccount
 from .base import VERBS, Kind, ProposalError
 from .budgets import SetCategoryBudget
-from .goals import AddGoal, UpdateGoal
+from .categories import AddCategory, EndCategory, UpdateCategory
+from .goals import AddFund, AddGoal, UpdateGoal
 from .planning import (
     AddDetectedExpense,
     AddIncomePeriod,
@@ -20,6 +24,7 @@ from .planning import (
 )
 from .registered import SetContributionRoom, SetFhsaDetails, SetTuitionYear
 from .terms import AddTerm, SetTermMode, UpdateTerm
+from .transactions import SetMerchantLabel, SetTransactionCategory
 
 KINDS = {
     kind.name: kind
@@ -38,6 +43,16 @@ KINDS = {
         SetTuitionYear(),
         SetContributionRoom(),
         SetFhsaDetails(),
+        AddFund(),
+        AddAccount(),
+        UpdateAccount(),
+        EndAccount(),
+        SetAccountBalance(),
+        AddCategory(),
+        UpdateCategory(),
+        EndCategory(),
+        SetTransactionCategory(),
+        SetMerchantLabel(),
     )
 }
 TOOLS = [kind.tool() for kind in KINDS.values()]
@@ -48,7 +63,8 @@ MONEY_MOVING_WORDS = ("pay", "transfer", "send", "withdraw", "deposit", "move")
 
 # Models no kind may ever write, whatever the user asks (decisions.md, "AI-first data entry").
 # Plaid-synced transactions' amounts and dates are off limits too, though manual transactions
-# and a synced one's category are not: kinds that touch transactions check that themselves.
+# and a synced one's category are not: the transaction kinds change only a row's category (and
+# a labelled e-transfer's merchant), never an amount or a date, and a guard test checks it.
 NEVER_AVAILABLE = {
     "plaid_sync.PlaidCredentials": "Plaid keys",
     "plaid_sync.PlaidItem": "Plaid items and links",

@@ -158,6 +158,7 @@ def test_transaction_search(money):
     assert data["count"] == 2 and data["totals"] == {"CAD": "-75.67"}
     assert [t["amount"] for t in data["transactions"]] == ["-45.67", "-30.00"]
     assert set(data["transactions"][0]) == {
+        "ref",
         "date",
         "merchant",
         "amount",
@@ -681,11 +682,12 @@ def test_goals_and_funds_tool(alice):
     assert data["to_put_by_this_month_cad"] == "1184.86"
     assert data["still_needed_this_month_cad"] == "968.19"
     laptop, trip_data, car_data = data["items"]
-    assert laptop["kind"] == "sinking_fund" and "ref" not in laptop
+    assert laptop["kind"] == "sinking_fund" and laptop["ref"].startswith("fund-")
     assert laptop["status"] == "reached" and laptop["saved_cad"] == "2000.00"
     assert laptop["repeats"] == "yearly" and laptop["saved_from"] == "linked account balance"
     assert trip_data == {
         "kind": "sinking_fund",
+        "ref": refs.ref(trip),
         "target_cad": "1200.00",
         "needed_by": "2027-03-31",
         "saved_cad": "50.00",

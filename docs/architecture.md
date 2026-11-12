@@ -1509,9 +1509,14 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   the tools picked for the turn (**toolsets**, `ai/toolsets.py`: the core reads get_accounts,
   get_spending, get_income_expenses and get_categories on every call, plus groups budgets,
   plan (adding income or a planned cost), plan_items (get_plan_items, update_plan_item,
-  end_plan_item), subscriptions (get_subscriptions, add_detected_expense), forecasts, goals,
-  transactions, accounts, registered (room, FHSA details, tuition) and terms (get_terms,
-  add_term, update_term, set_term_mode); income and planned-cost words pick both plan groups; `toolsets.candidates` orders
+  end_plan_item), subscriptions (get_subscriptions, add_detected_expense), forecasts, goals
+  (get_goals_and_funds, add_goal, update_goal, add_fund), transactions (find_transactions,
+  set_transaction_category, set_merchant_label), accounts (holdings), manual_accounts
+  (add_account, update_account, end_account, set_account_balance), categories (add_category,
+  update_category, end_category), registered (room, FHSA details, tuition) and terms (get_terms,
+  add_term, update_term, set_term_mode); income and planned-cost words pick both plan groups;
+  pages accounts → manual_accounts, holdings → accounts, categories → categories, labels →
+  transactions; `toolsets.candidates` orders
   them by a `use_tools` request, the page the chat was opened from (`?from=<page>` on
   `/ai/chat/`, kept as the form's hidden `page`, `toolsets.PAGES`), the question's words
   (earliest mention first) and toolsets the chat's last 5 answers used (`ChatMessage.toolsets`,
@@ -1520,7 +1525,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   (`PROMPT_BUDGET`); `use_tools(toolset)` re-picks with that group first for the next call and
   is always honoured; the picks, their inputs and the toolsets used ride in a PendingTurn's
   state; `test_toolsets.py` checks every combination and each group alone against a profile of
-  `PROFILE_ALLOWANCE` (1,100) tokens and a full-length question, and the leak tests check the
+  `PROFILE_ALLOWANCE` (1,100) tokens and a full-length question (each set of groups is
+  estimated once, so the check stays fast as groups grow), and the leak tests check the
   richest planted profile is within it) out of `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
   get_goals_and_funds, get_plan_items, get_categories, get_subscriptions, get_contribution_room, get_scenario, get_holdings,
   find_transactions; strict schemas, none writes; the tools that return averages
@@ -1620,21 +1626,29 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **AI proposals:** read tools return Python-computed aggregates. The propose tools are kinds in
   `apps/ai/kinds/` (`KINDS`: `add_income_period`, `add_recurring_expense`, `update_plan_item`,
   `end_plan_item`, `add_detected_expense` in `planning.py`, `set_category_budget` in
-  `budgets.py`, `add_goal`, `update_goal` in `goals.py`, `add_term`, `update_term`,
-  `set_term_mode` in `terms.py`, `set_tuition_year`, `set_contribution_room`,
-  `set_fhsa_details` in `registered.py`; `base.py` has `Kind`, the schemas and parsers; strict schemas, money as text like "795.00", categories by the
+  `budgets.py`, `add_goal`, `update_goal` (a goal's or a sinking fund's ref), `add_fund` in
+  `goals.py`, `add_term`, `update_term`, `set_term_mode` in `terms.py`, `set_tuition_year`,
+  `set_contribution_room`, `set_fhsa_details` in `registered.py`, `add_account`,
+  `update_account`, `end_account`, `set_account_balance` in `banking.py`, `add_category`,
+  `update_category`, `end_category` in `categories.py`, `set_transaction_category`,
+  `set_merchant_label` in `transactions.py`; `base.py` has `Kind`, the schemas and parsers; strict schemas, money as text like "795.00", categories by the
   user's own expense category name, rows by `ref`); `apps/ai/proposals.py` has the lifecycle. A
   kind's name starts with its verb (`VERBS`: add, set, update, end, delete; stored as
   `AIProposal.verb`), it lists the models its `apply` `writes`, and `_check_written` rolls a
   confirm back when anything else, or anything on `kinds.NEVER_AVAILABLE`, was written. Its
   `check_values(values, today)` and `check_draft(obj, earlier, today)` hold the chat-turn checks
   (dates already over, the same budget or goal twice). Refs (`apps/ai/refs.py`): `ref(obj)` is a
-  prefix (inc, exp, goal, fund, cat, term) and 8 letters from `crypto.blind_index` of owner and id
-  (purpose `ai.ref.<prefix>`); `find(user, type, value, rows=None)` matches only the user's own
-  rows of that type (active goals, funds and categories); a detected recurring charge isn't a
+  prefix (inc, exp, goal, fund, cat, term, acct, txn) and 8 letters from `crypto.blind_index` of
+  owner and id (purpose `ai.ref.<prefix>`); `find(user, type, value, rows=None)` and
+  `find_many(user, type, values)` match only the user's own rows of that type (active goals,
+  funds and categories; active manual accounts only: a Plaid account has no ref), hashing only
+  the candidates' ids; a detected recurring charge isn't a
   row, so `detected_ref(user, merchant_key)` ("det-") hashes owner and merchant key and
   `find_detected` matches it among `planning.recurring.audit`'s candidates. Read tools hand them out:
-  `get_goals_and_funds` (goals), `get_plan_items` (`prompt_data.plan_items`: income and recurring
+  `get_goals_and_funds` (goals and funds), `get_accounts` (manual accounts, and a
+  `not_in_net_worth` list of active accounts left out of it; never a name), `find_transactions`
+  (every row, plus `person_transfer` on e-transfers and other person-to-person rows),
+  `get_plan_items` (`prompt_data.plan_items`: income and recurring
   expenses not yet ended, at most 40 each, with label (null when `scanner.scan_text` flags it),
   kind, amount, basis, frequency, monthly equivalent, dates, status, category and subscription
   flag, never a typed merchant, plus ended and not-shown counts; the leak tests allow exactly
@@ -1660,7 +1674,23 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   applies `create_term_from_template`; `update_term` (term mode on; name, dates) never tells the
   model the stored name; `set_term_mode`, `set_tuition_year` and `set_contribution_room` (a
   negative room allowed, the note never written or shown) create or update by year (and type),
-  `set_fhsa_details` keeps whichever detail isn't given. Plain tweak forms live in `ai/forms.py`
+  `set_fhsa_details` keeps whichever detail isn't given. The money-side kinds: `add_account`
+  (name scanner-checked, type, currency, optional opening balance and date; never last 4,
+  institution or notes; the model's summary has no name) applies `create_account`;
+  `update_account` (name, type, include_in_net_worth), `end_account` (archive) and
+  `set_account_balance` (signed, today or earlier on a chat turn; replaces that day's) take an
+  "acct-" ref, and their previews and model summaries never name the stored account;
+  `add_category` (name, kind, optional `parent_ref`), `update_category` (rename) and
+  `end_category` (archive; categories are never deleted by the AI) go through the category
+  services; `set_transaction_category` (1 to 50 "txn-" refs, a category of any kind by name,
+  optional `include_similar`) applies `recategorize` to each row (source user, teaches the
+  merchant rule) and, with include_similar, the page's "Apply to others" (source learned, never
+  over the user's own picks); it changes only categories, so synced rows' amounts and dates
+  stay; `set_merchant_label` (a person-to-person row's ref, a label checked by `clean_label`
+  and the scanner) applies `set_label` (creates or renames the person's label); previews list
+  rows with the merchant as find_transactions sends it. `add_fund` (name, target, date,
+  optional frequency and starting amount) is a sinking fund through `create_fund`. Archive
+  tweak forms pick another account or category. Plain tweak forms live in `ai/forms.py`
   (`ProposalForm.model_data`). `proposals.plan_objects` feeds `effect` each object's
   `plan_changes` (a split's two rows, a term's items) and drops what the plan doesn't count
   (terms, settings, room, tuition), so those have no savings effect. `draft` parses the call (Decimal, dates, the category), builds the unsaved object and
@@ -1702,18 +1732,25 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   spending; at most 8, biggest saving first, with the total and what it comes to a month.
   Tests: `apps/ai/tests/test_proposals.py` (with the guard tests),
   `test_proposal_views.py`, `test_refs.py` (refs, get_plan_items, get_categories),
-  `test_planning_proposals.py` (the planning, term and registered kinds); the leak test's chat
+  `test_planning_proposals.py` (the planning, term and registered kinds),
+  `test_money_side_proposals.py` (accounts, categories, transactions, labels, funds); the leak
+  test's chat
   round calls every propose tool, good calls and failing ones.
-  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 18 chat
+  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 25 chat
   messages (a savings goal, `add_goal`, is the 11th; a goal's or term's `name` is scored by
   `label_words` like a label) (co-op plus rent, written out and in shorthand; net biweekly part-time pay; a
   phone plan; one-off tuition; a one-off gross bonus; a weekly budget; two budgets at once;
   rent going up from January and quitting a job (each with its own `rows`); a year's
-  tuition; TFSA room; FHSA details; term mode on; a school term with rent and tuition;
+  tuition; TFSA room; FHSA details; term mode on; a school term with rent and tuition; a
+  savings account with a balance; a credit card's balance; a subcategory; renaming a category;
+  recategorizing a merchant's rows; labelling an e-transfer person; a yearly sinking fund;
   and two that must propose nothing: a job with no pay given, and a delete request).
-  A case's `rows` (income or expenses) are added for the user only while it runs
-  (`evals.seeded`, deleted after, also around the offline check) and "@<label>" in an
-  expected `ref` becomes that row's ref; a draft's `ref` is scored by the row it names,
+  A case's `rows` (income, expenses, accounts, categories, transactions or funds; a field
+  "@<name>" is an earlier row or one of the user's categories) are added for the user only
+  while it runs (`evals.seeded`, deleted after, also around the offline check) and "@<name>"
+  in an expected `ref` or `*_ref` becomes that row's ref (in `refs`, every row of that name);
+  a draft's `ref` is scored by the row it names, `refs` by its transactions in any order and
+  `<field>_ref` by the row in that field,
   each with `expect` (`propose` or `none`) and expected calls: `arguments` (one right answer),
   `label_words`, `accept` (a list of values or a `{from, to}` range), `ignore` and `absent`.
   `evals.score(case, drafts, answer)` pairs drafts with expected calls of the same tool (the

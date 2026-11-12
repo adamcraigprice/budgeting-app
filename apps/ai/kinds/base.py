@@ -8,11 +8,12 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 
 from apps.banking.models import Account
-from apps.budgets.models import FundKind, SinkingFund
+from apps.banking.models import Source as AccountSource
+from apps.budgets.models import SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.planning.models import IncomePeriod, RecurringExpense, Term
 from apps.planning.schedule import Frequency
-from apps.transactions.models import Category, CategoryKind
+from apps.transactions.models import Category, CategoryKind, Transaction
 
 from .. import scanner
 
@@ -128,6 +129,20 @@ def expense_category(user, name):
     return found[0]
 
 
+def any_category(user, name):
+    """The user's own active category called `name` (any case), of any kind."""
+    choices = Category.objects.for_user(user).filter(archived=False)
+    found = [c for c in choices if c.name.casefold() == name.strip().casefold()]
+    if not found:
+        names = sorted(c.name for c in choices)[:MAX_CATEGORY_NAMES]
+        raise ProposalError(
+            f"There's no category called \"{name.strip()}\". The user's categories are: "
+            f"{', '.join(names) or 'none'}. Use one of these exactly, or ask the user which "
+            "one they mean."
+        )
+    return found[0]
+
+
 def errors_text(error):
     """A model ValidationError as one line naming each field."""
     if hasattr(error, "message_dict"):
@@ -208,13 +223,12 @@ OBJECT_FIELDS = {
         lambda user: Account.objects.for_user(user),
         "Its linked account no longer exists.",
     ),
+    # A goal or a sinking fund (update_goal changes either).
     "goal": (
         lambda user: (
-            SinkingFund.objects.for_user(user)
-            .filter(kind=FundKind.GOAL, archived=False)
-            .select_related("account")
+            SinkingFund.objects.for_user(user).filter(archived=False).select_related("account")
         ),
-        "The goal no longer exists or is archived.",
+        "The goal or fund no longer exists or is archived.",
     ),
     "income": (
         lambda user: IncomePeriod.objects.for_user(user),
@@ -225,6 +239,28 @@ OBJECT_FIELDS = {
         "That expense no longer exists.",
     ),
     "term": (lambda user: Term.objects.for_user(user), "That term no longer exists."),
+    "manual_account": (
+        lambda user: Account.objects.for_user(user).filter(
+            source=AccountSource.MANUAL, archived=False
+        ),
+        "That account no longer exists or is archived.",
+    ),
+    "named_category": (
+        lambda user: Category.objects.for_user(user).filter(archived=False),
+        "That category no longer exists or is archived.",
+    ),
+    "transaction": (
+        lambda user: Transaction.objects.for_user(user),
+        "That transaction no longer exists.",
+    ),
+}
+
+# Field kinds holding a list of rows, stored by their ids: every one must still exist.
+OBJECT_LISTS = {
+    "transactions": (
+        lambda user: Transaction.objects.for_user(user).select_related("category"),
+        "One of its transactions no longer exists.",
+    ),
 }
 
 
@@ -243,8 +279,8 @@ class Kind:
     description = ""
     properties = {}
     required = ()
-    # Field name -> "money" | "date" | "text" | "int" | "bool", or a key of OBJECT_FIELDS
-    # (stored by its id).
+    # Field name -> "money" | "date" | "text" | "int" | "bool", a key of OBJECT_FIELDS
+    # (stored by its id) or of OBJECT_LISTS (stored by their ids).
     fields = {}
     writes = ()
 
@@ -320,6 +356,8 @@ class Kind:
                 out[name] = value.isoformat()
             elif kind in OBJECT_FIELDS:
                 out[name] = str(value.pk)
+            elif kind in OBJECT_LISTS:
+                out[name] = [str(row.pk) for row in value]
             else:
                 out[name] = value
         return out
@@ -340,6 +378,12 @@ class Kind:
                 if found is None:
                     raise ProposalError(missing)
                 values[name] = found
+            elif kind in OBJECT_LISTS:
+                rows, missing = OBJECT_LISTS[kind]
+                by_pk = {str(row.pk): row for row in rows(user).filter(pk__in=value)}
+                if len(by_pk) != len(set(value)):
+                    raise ProposalError(missing)
+                values[name] = [by_pk[pk] for pk in value]
             else:
                 values[name] = value
         return values

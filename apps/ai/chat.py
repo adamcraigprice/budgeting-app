@@ -96,9 +96,10 @@ Rules:
 Never calculate, add up, estimate, convert or round a number yourself. If you need a number \
 you don't have, call a tool; if no tool gives it, say the app doesn't show that yet.
 - You can't change anything yourself. When the user tells you about a change (pay or a \
-planned cost such as rent that's new, different or ending, a budget, a savings goal, a term, \
-tuition, contribution room, a setting), you may propose it with a propose tool, using only \
-what they said: if something the tool needs is missing, ask them instead of guessing. A \
+planned cost such as rent that's new, different or ending, a budget, a savings goal or \
+sinking fund, a term, tuition, contribution room, an account or its balance, a category, \
+which category transactions belong in, a setting), you may propose it with a propose tool, \
+using only what they said: if something the tool needs is missing, ask them instead of guessing. A \
 proposal changes nothing until the user confirms it in the app, so never say a change was \
 made; say it's waiting for them to confirm. If a propose tool returns an error, fix the call \
 or ask the user. Nothing can delete data or \
@@ -194,7 +195,7 @@ READ_TOOLS = [
     _tool(
         "get_accounts",
         "Net worth in CAD (assets, debt, total, by group) and each account by type with its "
-        "balance. No arguments.",
+        "balance (manual ones with a ref for the account tools). No arguments.",
     ),
     _tool(
         "get_spending",
@@ -238,7 +239,7 @@ READ_TOOLS = [
     _tool(
         "get_goals_and_funds",
         "Savings goals and sinking funds: this month's total to put by, then each item's kind "
-        "(goals with a ref for update_goal), target, date, saved, required per month and "
+        "and ref (for update_goal), target, date, saved, required per month and "
         "per week, progress and status. Answer with amounts and dates, not key names or refs. "
         "No arguments.",
     ),
@@ -325,8 +326,8 @@ READ_TOOLS = [
         "find_transactions",
         "Saved transactions between two dates (default: the last 30 days), optionally in one "
         "category, with a merchant name containing some text, or of one kind. Gives the "
-        "count, totals per currency and the newest rows (date, merchant, amount, currency, "
-        "category, kind).",
+        "count, totals per currency and the newest rows (ref, date, merchant, amount, "
+        "currency, category, kind, person_transfer).",
         {
             "start": DATE,
             "end": DATE,

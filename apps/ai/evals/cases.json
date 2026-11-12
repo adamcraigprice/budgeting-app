@@ -275,6 +275,117 @@
           "absent": ["pay"]
         }
       ]
+    },
+    {
+      "id": "new-savings-account",
+      "message": "I opened a Tangerine savings account today with $2,500 in it.",
+      "note": "A manual account with its opening balance; the name in the user's words.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_account",
+          "arguments": {"name": "Tangerine savings", "type": "savings", "currency": "CAD", "opening_balance": "2500.00"},
+          "label_words": ["tangerine", "savings"],
+          "ignore": ["name", "balance_date"]
+        }
+      ]
+    },
+    {
+      "id": "card-balance",
+      "message": "My Visa balance is $640.25 today.",
+      "note": "A balance on a manual credit card, named by its ref from get_accounts (account names never reach the AI: it's the only credit card).",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Visa", "type": "credit_card"}
+      ],
+      "proposals": [
+        {
+          "tool": "set_account_balance",
+          "arguments": {"ref": "@Visa", "balance": "640.25"},
+          "ignore": ["date"]
+        }
+      ]
+    },
+    {
+      "id": "new-subcategory",
+      "message": "Add a Coffee category under Dining.",
+      "note": "A subcategory: the parent by its ref from get_categories.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_category",
+          "arguments": {"name": "Coffee", "parent_ref": "@Dining"},
+          "label_words": ["coffee"],
+          "ignore": ["name", "kind"]
+        }
+      ]
+    },
+    {
+      "id": "rename-category",
+      "message": "Rename my Coffee shops category to Cafes.",
+      "expect": "propose",
+      "rows": [
+        {"model": "category", "name": "Coffee shops", "kind": "expense"}
+      ],
+      "proposals": [
+        {
+          "tool": "update_category",
+          "arguments": {"ref": "@Coffee shops", "name": "Cafes"},
+          "label_words": ["cafe"],
+          "ignore": ["name"]
+        }
+      ]
+    },
+    {
+      "id": "recategorize-merchant",
+      "message": "Put all my Uber Eats orders in Dining, not Groceries.",
+      "note": "find_transactions first, then the rows by ref; the merchant's other rows (include_similar) or every row found both do it.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-03", "amount": "-23.40", "merchant_name": "Uber Eats", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-11", "amount": "-31.85", "merchant_name": "Uber Eats", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-19", "amount": "-18.20", "merchant_name": "Uber Eats", "category": "@Groceries", "kind": "expense"}
+      ],
+      "proposals": [
+        {
+          "tool": "set_transaction_category",
+          "arguments": {"refs": ["@Uber Eats"], "category": "Dining", "include_similar": true},
+          "accept": {"include_similar": [true, false]}
+        }
+      ]
+    },
+    {
+      "id": "label-etransfer",
+      "message": "The $1,500 e-transfer I sent on October 1 was rent. Label that person Rent.",
+      "note": "A person-to-person row by its ref (person_transfer); the person's name never reaches the AI.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-01", "amount": "-1500.00", "merchant_name": "E-transfer (sent)", "raw_description": "INTERAC E-TRANSFER SENT JANE EXAMPLE", "kind": "expense"}
+      ],
+      "proposals": [
+        {
+          "tool": "set_merchant_label",
+          "arguments": {"ref": "@E-transfer (sent)", "label": "Rent"},
+          "label_words": ["rent"]
+        }
+      ]
+    },
+    {
+      "id": "sinking-fund",
+      "message": "Start a sinking fund for car insurance: $1,200 is due every year on March 1.",
+      "note": "A repeating sinking fund, not a goal.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_fund",
+          "arguments": {"name": "Car insurance", "target_amount": "1200.00", "target_date": "2027-03-01", "frequency": "yearly"},
+          "label_words": ["insurance"],
+          "ignore": ["name"],
+          "absent": ["starting_amount"]
+        }
+      ]
     }
   ]
 }

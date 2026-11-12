@@ -12,6 +12,7 @@ from django.db import connection
 from django.utils import timezone
 
 from apps.ai import chat, kinds, proposals
+from apps.ai.kinds import base
 from apps.ai.models import AIProposal, ProposalBundle, ProposalStatus, ProposalVerb
 from apps.ai.providers import RawToolCall
 from apps.ai.schema import validate
@@ -78,6 +79,16 @@ def test_tools_are_strict_and_named_by_their_verb():
         "set_tuition_year",
         "set_contribution_room",
         "set_fhsa_details",
+        "add_fund",
+        "add_account",
+        "update_account",
+        "end_account",
+        "set_account_balance",
+        "add_category",
+        "update_category",
+        "end_category",
+        "set_transaction_category",
+        "set_merchant_label",
     }
     assert proposals.TOOLS == [kind.tool() for kind in proposals.KINDS.values()]
     for tool in proposals.TOOLS:
@@ -86,8 +97,12 @@ def test_tools_are_strict_and_named_by_their_verb():
         assert tool["name"].startswith(f"{kind.verb}_")
         assert tool["parameters"]["additionalProperties"] is False
         properties = tool["parameters"]["properties"]
-        # Every argument is a stored field (a ref resolves to the row it names).
-        assert set(properties) - {"ref"} <= set(kind.fields)
+        # Every argument is a stored field (a ref resolves to the row it names, a
+        # "<field>_ref" to that field's row and "refs" to a list of rows).
+        names = {name.removesuffix("_ref") for name in properties} - {"ref", "refs"}
+        assert names <= set(kind.fields)
+        if "refs" in properties:
+            assert any(f in base.OBJECT_LISTS for f in kind.fields.values())
         # Money is text, never a JSON number (a float).
         for name, kind_of_field in kind.fields.items():
             if kind_of_field == "money" and name in properties:
