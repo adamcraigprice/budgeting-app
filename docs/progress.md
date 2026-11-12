@@ -1503,3 +1503,18 @@ prompt_data,chat,toolsets,forms}.py, apps/ai/evals/{__init__.py,cases.json},
 apps/ai/tests/{test_money_side_proposals,test_toolsets,test_proposals,test_goal_proposals,
 test_chat,test_eval}.py, tests/leak/test_leaks.py
 Next: Milestone 9 task 5: budget savings answer.
+
+## 2026-11-12: Budget savings answer (Milestone 9 task 5)
+Changed: `planning/budget_savings.py` works out what a budget saves (category plus subcategories,
+runway's 3 full months, one-offs left out, weekly/daily as an average month; Decimal);
+`set_category_budget`'s preview and tool result add "Recent spending" and "Saves" ($220.00 a
+month, $2,640.00 a year) with one-off and plan-effect notes, next to the bundle's plan effect;
+`Kind.preview_on` passes the chat turn's day. Budgets toolset words gain "only spend". Eval: the
+"$300 on eating out" case (26) with seeded Dining rows and a marked one-off; new
+`answer_quotes` scoring checks the answer states the Saves amount. No prompt or schema growth.
+Live (Groq gpt-oss-120b): the 3 budget cases 3/3, 12/12 fields; a paraphrase quoted $520.00,
+$640.00, $220.00 and $2,640.00, unverified empty; 1,945-3,675 tokens in per call.
+Files: apps/planning/budget_savings.py, apps/ai/kinds/{budgets,base}.py, apps/ai/{proposals,
+toolsets}.py, apps/ai/evals/{__init__.py,cases.json}, apps/planning/tests/test_budget_savings.py,
+apps/ai/tests/{test_proposals,test_eval,test_toolsets}.py
+Next: Milestone 9 task 6: delete proposals.

@@ -106,7 +106,8 @@ def draft(user, name, arguments, earlier=(), today=None):
         kind.check_values(values, today)
     obj = kind.check(user, values)
     kind.check_draft(obj, earlier, today)
-    return Draft(kind, values, kind.summary(obj), kind.preview(obj), obj, kind.model_summary(obj))
+    preview = kind.preview_on(obj, today)
+    return Draft(kind, values, kind.summary(obj), preview, obj, kind.model_summary(obj))
 
 
 # --- The bundle's effect on projected monthly savings ---

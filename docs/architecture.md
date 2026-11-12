@@ -193,6 +193,8 @@ apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule 
                    /planning/ (the net pay estimate at /planning/net-pay/, tuition at
                    /planning/tuition/), runway (liquid savings, trailing spending, the
                    projection with planned income; the Runway page at /planning/runway/),
+                   budget_savings (what a budget saves: the category's recent average
+                   vs the budget as an average month, one-offs left out),
                    Trip (the Trips pages at /planning/trips/; every expense in its dates is
                    one-off spending, transactions/oneoffs.py),
                    Term, terms (term mode: a term's plan, savings at its start from the
@@ -248,7 +250,7 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    tweak, expire_stale; bundles: effect, bundle_result, confirm_bundle,
                    reject_bundle, present_bundle), AIProposal, ProposalBundle, the
                    proposal pages at /ai/proposals/ and /ai/proposals/bundles/<pk>/,
-                   evals/ (the AI eval: cases.json, 18 natural-language updates with
+                   evals/ (the AI eval: cases.json, 26 natural-language updates with
                    expected proposals; load, score, check_case), ai_eval (DEBUG: the
                    scorecard command)
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
@@ -1697,8 +1699,19 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   runs its `full_clean`; any problem goes back to the model as `{"error"}` (an unknown
   category lists the user's expense categories), never filled in by guessing. A valid call is
   a draft whose summary and preview (each payment, frequency, dates, total and payments by month
-  for up to 12 months; a budget's old and new amount) are computed in Python and sent back as
-  the tool result, so its numbers count as the app's. Drafts are saved as pending `AIProposal`s
+  for up to 12 months; a budget's old and new amount and what it saves) are computed in Python
+  and sent back as the tool result, so its numbers count as the app's. What a budget saves
+  (`planning.budget_savings.budget_savings(user, category, amount, period, today)`): the
+  category's (and its subcategories') average net spending over runway's full months
+  (`runway.spending`: the last 3 the transactions cover, CAD), one-offs left out (the
+  category's share of `spending.one_offs`), against the budget as an average month (weekly and
+  daily at 365/12 days); `set_category_budget`'s preview adds "Recent spending" ("$520.00 a month
+  (average, Jul to Sep 2026, one-offs left out)" or "No full month of spending yet") and
+  "Saves" ("$220.00 a month, $2,640.00 a year", or "Nothing: ..." when the budget isn't lower),
+  with notes for the one-offs left out (by count, never a trip's name) and the average month,
+  and one saying the plan effect is against the plan. A chat turn's day reaches it through
+  `Kind.preview_on(obj, today)` (other kinds ignore the day); a saved proposal's review uses
+  today. Drafts are saved as pending `AIProposal`s
   with the answer (a failed turn saves none). Pending ones are re-checked against today's data
   wherever they're shown (`present`: fresh preview, or `problem` with Confirm hidden) and expire
   after 7 days (`expire_stale`, run when proposals are shown or confirmed). `confirm` locks the
@@ -1736,10 +1749,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `test_money_side_proposals.py` (accounts, categories, transactions, labels, funds); the leak
   test's chat
   round calls every propose tool, good calls and failing ones.
-  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 25 chat
+  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 26 chat
   messages (a savings goal, `add_goal`, is the 11th; a goal's or term's `name` is scored by
   `label_words` like a label) (co-op plus rent, written out and in shorthand; net biweekly part-time pay; a
   phone plan; one-off tuition; a one-off gross bonus; a weekly budget; two budgets at once;
+  "$300 a month on eating out" and what it saves (Dining rows with a marked one-off; its
+  `answer_quotes: ["Saves"]` makes the answer state the preview's Saves amount);
   rent going up from January and quitting a job (each with its own `rows`); a year's
   tuition; TFSA room; FHSA details; term mode on; a school term with rent and tuition; a
   savings account with a balance; a credit card's balance; a subcategory; renaming a category;
@@ -1756,7 +1771,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `evals.score(case, drafts, answer)` pairs drafts with expected calls of the same tool (the
   pairing with most fields right), compares parsed values (Decimal, dates, category names
   ignoring case) and lists each problem ("asked instead of proposing: …", "missing: …",
-  "extra: …", "<tool> <field>: expected …, got …"). `evals.check_case(user, case, today)` is
+  "extra: …", "<tool> <field>: expected …, got …", and with `answer_quotes` "answer doesn't
+  quote Saves ($220.00)" unless the answer writes the first amount of that preview row, with
+  or without cents and commas). `evals.check_case(user, case, today)` is
   the offline check: schema, `proposals.draft` on `today` for the expected arguments and each
   accepted alternative, rule fields that exist, and the expected answer scoring as a pass.
   `chat.dry_run(user, text, today)` runs a question as a new chat's first turn exactly as

@@ -2084,3 +2084,22 @@ labels).
 Alternatives: `update_fund` as its own tool (over the budget); account names sent through the
 scanner; recategorizing as source ai without a rule (later rows would stay uncategorized);
 recategorizing a merchant by name instead of found rows (the task names find_transactions).
+
+## 2026-11-12: What a budget saves: runway's 3 full months against the budget as an average month
+Decision: `set_category_budget`'s preview (the card and the tool result) says what the budget
+saves: the category's average net spending (with its subcategories, as budgets count it) over
+runway's window (the last 3 full months the transactions cover), one-offs left out, less the
+budget as an average month (weekly and daily at 365/12 days); a month and a year (x12). A budget
+at or above the average says "Nothing", with the gap. The one-offs it left out are named by
+count, never a trip's name. The plan effect (`plan.compare`) stays next to it, with a note that
+it compares against the plan (a first budget there usually lowers projected savings). The chat
+turn's day reaches the preview through `Kind.preview_on`. The eval's "$300 on eating out" case
+also checks the answer states the Saves amount (`answer_quotes`).
+Why: The spec's example ($520 over 3 months, $640 of trip spending left out, $220 a month,
+$2,640 a year); runway's window and coverage rule is what every other "recent spending" figure
+uses, so the numbers agree with the Runway and Scenarios pages. No prompt or schema change: the
+goals group is within about 25 tokens of the 6,500 budget, and the explanation rides in the
+tool result.
+Alternatives: scenarios' `category_stats` (counts a subcategory in its parent, so a Coffee
+budget would read Dining's spending); a 12-month average (slow to show a change in habits);
+a prompt rule telling the model to quote Saves (costs every call tokens).

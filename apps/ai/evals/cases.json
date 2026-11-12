@@ -135,6 +135,30 @@
       ]
     },
     {
+      "id": "eating-out-savings",
+      "message": "Only spend $300 a month on eating out from now on and tell me what that saves.",
+      "note": "The spec's example: eating out is Dining, and the answer states the preview's Saves amount (the last 3 months average $520 with a $640 one-off left out: $220.00 a month).",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-07-03", "amount": "-260.00", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-07-20", "amount": "-250.00", "merchant_name": "Pizza Nova", "category": "@Dining", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-08-05", "amount": "-270.00", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-08-15", "amount": "-640.00", "merchant_name": "Hotel restaurant", "category": "@Dining", "kind": "expense", "one_off": "yes"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-08-22", "amount": "-250.00", "merchant_name": "Pizza Nova", "category": "@Dining", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-09-04", "amount": "-280.00", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-09-27", "amount": "-250.00", "merchant_name": "Pizza Nova", "category": "@Dining", "kind": "expense"}
+      ],
+      "proposals": [
+        {
+          "tool": "set_category_budget",
+          "arguments": {"category": "Dining", "amount": "300.00", "period": "monthly"},
+          "ignore": ["start_date"]
+        }
+      ],
+      "answer_quotes": ["Saves"]
+    },
+    {
       "id": "savings-goal",
       "message": "I want to save $10k for a car by August.",
       "note": "A savings goal: a month with no day is its last day, its next time after today; nothing saved yet was said.",
