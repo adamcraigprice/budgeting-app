@@ -196,22 +196,31 @@ def projection_cards(user, today, projection=None):
     projection = projection or trends.projection(user, month, today)
     if not (projection.is_current and projection.over_plan):
         return []
+    text = (
+        f"On pace to spend {_dollars(projection.total)} this month, "
+        f"{_dollars(projection.plan_difference)} over your plan's "
+        f"{_dollars(projection.planned)}."
+    )
+    figures = {
+        "projected": str(projection.total),
+        "planned": str(projection.planned),
+        "over_by": str(projection.plan_difference),
+    }
+    left_out = projection.one_offs
+    if projection.days_left and left_out and not left_out.include:
+        # The pace leaves one-offs out (decisions.md, "One-off expenses left out of forecasts").
+        text += f" The pace leaves out {_dollars(left_out.amount)} of one-off spending."
+        figures["pace_leaves_out_one_offs"] = str(left_out.amount)
     return [
         Card(
             CardKind.PROJECTION,
             f"{month.start:%Y-%m}",
             WARNING,
             "This month is heading over plan",
-            f"On pace to spend {_dollars(projection.total)} this month, "
-            f"{_dollars(projection.plan_difference)} over your plan's "
-            f"{_dollars(projection.planned)}.",
+            text,
             reverse("trends"),
             "See the projection",
-            {
-                "projected": str(projection.total),
-                "planned": str(projection.planned),
-                "over_by": str(projection.plan_difference),
-            },
+            figures,
         )
     ]
 

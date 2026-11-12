@@ -23,6 +23,7 @@ from apps.planning import runway as planning_runway
 from apps.planning import scenarios as planning_scenarios
 from apps.planning import terms as planning_terms
 from apps.transactions.models import Category, Transaction
+from apps.transactions.oneoffs import OneOffs
 
 __all__ = [
     "account",
@@ -91,6 +92,21 @@ def _money(amount):
 
 def _span(span):
     return {"period": span.period, "start": span.start.isoformat(), "end": span.end.isoformat()}
+
+
+def _one_offs(left_out):
+    """What an average left out of one-off spending (`transactions.oneoffs`), or counted back
+    in with `include_one_offs`: the amount and what it was ("1 trip, 1 large purchase"), never
+    a trip's name. Empty when there were none, so it merges into a result with `**`."""
+    if not left_out:
+        return {}
+    key = "counted_in_averages" if left_out.include else "left_out_of_averages"
+    return {
+        f"one_off_spending_{key}": {
+            "amount_cad": _money(left_out.amount),
+            "made_up_of": left_out.unnamed,
+        }
+    }
 
 
 def accounts_overview(user, day):
@@ -171,35 +187,49 @@ def budgets(user, span):
     }
 
 
-def income_expenses(user, span, months):
+def _months(result):
+    return [
+        {
+            "month": month.start.strftime("%Y-%m"),
+            "income_cad": _money(income),
+            "expenses_cad": _money(spent),
+            "net_cad": _money(net),
+        }
+        for month, income, spent, net in zip(
+            result.spans, result.income, result.expenses, result.net, strict=True
+        )
+    ]
+
+
+def income_expenses(user, span, months, include_one_offs=False):
     """Income, net spending and their difference in CAD for each of the `months` calendar
-    months ending with `span`'s month, with the averages over those months."""
-    result = charts.income_vs_expenses(user, charts.month_containing(span.start), months)
+    months ending with `span`'s month (actual), with the averages over those months: one-off
+    spending left out of them unless `include_one_offs`, and the amount said."""
+    month = charts.month_containing(span.start)
+    result = charts.income_vs_expenses(user, month, months)
+    left_out = OneOffs.for_user(user, result.spans[0].start, result.spans[-1].end).left_out(
+        include=include_one_offs
+    )
+    averaged = result
+    if left_out.excluded:
+        averaged = charts.income_vs_expenses(user, month, months, exclude=left_out.excluded)
     count = len(result.spans)
     return {
-        "months": [
-            {
-                "month": month.start.strftime("%Y-%m"),
-                "income_cad": _money(income),
-                "expenses_cad": _money(spent),
-                "net_cad": _money(net),
-            }
-            for month, income, spent, net in zip(
-                result.spans, result.income, result.expenses, result.net, strict=True
-            )
-        ],
-        "average_income_cad": _money(sum(result.income, Decimal(0)) / count),
-        "average_expenses_cad": _money(sum(result.expenses, Decimal(0)) / count),
-        "average_net_cad": _money(sum(result.net, Decimal(0)) / count),
+        "months": _months(result),
+        "average_income_cad": _money(sum(averaged.income, Decimal(0)) / count),
+        "average_expenses_cad": _money(sum(averaged.expenses, Decimal(0)) / count),
+        "average_net_cad": _money(sum(averaged.net, Decimal(0)) / count),
+        **_one_offs(left_out),
         "rows_without_exchange_rate": result.unconverted,
     }
 
 
-def week_tightening(user, day):
+def week_tightening(user, day, include_one_offs=False):
     """Caps for the rest of the week holding `day` in the categories that can be cut back
-    (budgets.tighten): spent so far, the usual week, the cap, what's left of it and per day,
-    and what it saves against a usual week."""
-    result = tighten.week(user, day)
+    (budgets.tighten): spent so far, the usual week (one-offs left out unless
+    `include_one_offs`), the cap, what's left of it and per day, and what it saves against a
+    usual week."""
+    result = tighten.week(user, day, include_one_offs)
     return {
         **_span(result.span),
         "days_left_including_today": result.days_left,
@@ -219,6 +249,7 @@ def week_tightening(user, day):
         ],
         "total_saves_vs_usual_week_cad": _money(result.total_saves),
         "saves_per_month_if_kept_cad": _money(result.monthly_saves),
+        **_one_offs(result.one_offs),
         "left_out_as_fixed_costs": result.fixed,
         "rows_without_exchange_rate": result.unconverted,
     }
@@ -232,13 +263,13 @@ def _outcome(outcome):
     return {"months": str(outcome.months), "runs_out_around": outcome.runs_out.isoformat()}
 
 
-def runway(user, day, months=planning_runway.DEFAULT_TRAILING):
+def runway(user, day, months=planning_runway.DEFAULT_TRAILING, include_one_offs=False):
     """How long liquid savings last at the average spending of the last `months` full months
-    (planning.runway): totals only (no account names), the months averaged, how long it lasts
-    with planned income, with none, and counting TFSA and non-registered investments, and the
-    first months of the projection."""
-    # Counts one-offs until the AI gets averages without them and the amount (next task).
-    result = planning_runway.runway(user, day, months, include_one_offs=True)
+    (planning.runway, one-offs left out unless `include_one_offs`, with the amount): totals
+    only (no account names), the months averaged, how long it lasts with planned income, with
+    none, and counting TFSA and non-registered investments, and the first months of the
+    projection."""
+    result = planning_runway.runway(user, day, months, include_one_offs)
     funds = result.funds
     data = {
         "today": day.isoformat(),
@@ -253,6 +284,7 @@ def runway(user, day, months=planning_runway.DEFAULT_TRAILING):
         "average_monthly_spending_cad": (
             _money(result.spending.average) if result.spending.average is not None else None
         ),
+        **_one_offs(result.spending.one_offs),
     }
     if not result.ready:
         data["error"] = (
@@ -291,15 +323,15 @@ def _month_key(span):
     return span.start.strftime("%Y-%m")
 
 
-def scenario(user, day, levers, months=planning_scenarios.DEFAULT_HORIZON):
+def scenario(user, day, levers, months=planning_scenarios.DEFAULT_HORIZON, include_one_offs=False):
     """A what-if (planning.scenarios) over the next `months` full months: the extra saved in
     total against recent spending and against the monthly plan first, then each change in
     words (category names and amounts only: never a recurring expense's or income period's
-    label), both baselines' totals and each month's change. An `error` when it can't be
+    label), both baselines' totals and each month's change. Recent spending's averages leave
+    one-offs out unless `include_one_offs`, with the amount. An `error` when it can't be
     worked out."""
     try:
-        # Counts one-offs until the AI gets averages without them and the amount (next task).
-        result = planning_scenarios.simulate(user, levers, day, months, include_one_offs=True)
+        result = planning_scenarios.simulate(user, levers, day, months, include_one_offs)
     except planning_scenarios.ScenarioError as error:
         return {"error": error.message}
     recent = {"error": "Needs a full month of transactions; only the plan comparison works."}
@@ -309,6 +341,7 @@ def scenario(user, day, levers, months=planning_scenarios.DEFAULT_HORIZON):
             "saved_with_scenario_cad": _money(result.actual_after),
             "average_monthly_spending_now_cad": _money(result.average_spending),
             "months_averaged": [_month_key(span) for span in result.spending.spans],
+            **_one_offs(result.spending.one_offs),
         }
     return {
         "extra_saved_vs_recent_spending_cad": (
@@ -382,15 +415,17 @@ def _school_plan(plan):
         data["savings_unknown"] = "The runway needs a cash account and a full month of spending."
     if plan.previous_coop:
         data["coop_before_it_left_over_cad"] = _money(plan.previous_coop.left_over)
+    if known:
+        data.update(_one_offs(plan.one_offs))
     return data
 
 
-def terms(user, day):
+def terms(user, day, include_one_offs=False):
     """Term mode's co-op and school terms (planning.terms): kind, dates and totals only (never
     a term's or item's name), the school term under way or next first with its savings at the
-    start (from the runway), whether they last, and the weekly allowance."""
-    # Counts one-offs until the AI gets averages without them and the amount (next task).
-    plans = planning_terms.term_plans(user, day, include_one_offs=True)
+    start (from the runway, its spending average without one-offs unless `include_one_offs`,
+    with the amount), whether they last, and the weekly allowance."""
+    plans = planning_terms.term_plans(user, day, include_one_offs=include_one_offs)
     if not plans:
         return {"error": "No co-op or school terms are set up yet (the Terms page adds them)."}
     school = planning_terms.next_school_term(plans)
@@ -666,11 +701,12 @@ def transaction_search(user, start, end, category=None, merchant=None, kind=None
 def financial_profile(user, day):
     """The compact context every chat turn starts from: net worth and accounts by type, this
     month's income, spending and top categories, the last PROFILE_MONTHS full months'
-    averages, and this month's budgets in short. Goals, income periods and planned expenses
-    join it when those features exist (Milestones 4 and 5)."""
+    averages (one-off spending left out, with the amount), and this month's budgets in short.
+    Goals, income periods and planned expenses join it when those features exist (Milestones 4
+    and 5)."""
     month = Span.containing(Period.MONTHLY, day)
     last_full = Span.containing(Period.MONTHLY, month.start - timedelta(days=1))
-    this_month = income_expenses(user, month, 1)["months"][0]
+    this_month = _months(charts.income_vs_expenses(user, month, 1))[0]
     history = income_expenses(user, last_full, PROFILE_MONTHS)
     month_spending = spending(user, month)
     month_budgets = budgets(user, month)
@@ -698,6 +734,7 @@ def financial_profile(user, day):
             "average_income_cad": history["average_income_cad"],
             "average_expenses_cad": history["average_expenses_cad"],
             "average_net_cad": history["average_net_cad"],
+            **{k: v for k, v in history.items() if k.startswith("one_off_spending_")},
         },
         "budgets_this_month": {
             "count": len(month_budgets["budgets"]),

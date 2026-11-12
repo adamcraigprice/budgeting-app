@@ -2,11 +2,13 @@
 user can cut back on, worked out in Python so the AI only explains it.
 
 For each top-level expense category, the usual week is the average net spending of the
-USUAL_WEEKS full weeks before this one. The cap starts from the usual week (or the category's
-budget for the week when that's lower), is cut by TRIM and rounded down to ROUND_TO dollars, and
-is never below what's already spent this week. What's left of the cap is spread over the days
-left (today included). Categories holding a recurring expense that's active today (rent, a
-phone plan) are fixed costs and left out, and so is spending with no category.
+USUAL_WEEKS full weeks before this one, one-off spending (`transactions.oneoffs`: trips, large
+single purchases) left out unless asked for; this week's spending is always the actual. The
+cap starts from the usual week (or the category's budget for the week when that's lower), is cut
+by TRIM and rounded down to ROUND_TO dollars, and is never below what's already spent this week.
+What's left of the cap is spread over the days left (today included). Categories holding a
+recurring expense that's active today (rent, a phone plan) are fixed costs and left out, and so
+is spending with no category.
 
 CAD, Decimal; USD rows count at the Bank of Canada rate on their date, as on the budgets page."""
 
@@ -18,6 +20,7 @@ from apps.core import fx
 from apps.core.money import Currency
 from apps.planning.models import RecurringExpense
 from apps.transactions.models import Category, CategoryKind, Transaction, TransactionKind
+from apps.transactions.oneoffs import LeftOut, OneOffs
 
 from . import summary
 from .periods import CENT, Period, Span, convert
@@ -59,6 +62,8 @@ class Tightening:
     caps: list = field(default_factory=list)
     fixed: list = field(default_factory=list)  # category names left out as fixed costs
     unconverted: int = 0  # USD rows left out for want of a rate
+    # The one-offs in the usual weeks: left out of them, or counted with include_one_offs.
+    one_offs: LeftOut = field(default_factory=LeftOut)
 
     @property
     def days_left(self):
@@ -84,8 +89,9 @@ def _cap(reference, spent):
     return max(cap.quantize(CENT), spent)
 
 
-def week(user, today):
-    """The caps for the week holding `today`."""
+def week(user, today, include_one_offs=False):
+    """The caps for the week holding `today`, the usual week without one-offs unless
+    `include_one_offs`."""
     span = Span.containing(Period.WEEKLY, today)
     result = Tightening(span, today)
     first = span.start - timedelta(weeks=USUAL_WEEKS)
@@ -106,16 +112,26 @@ def week(user, today):
             fixed.add(found.pk)
     result.fixed = sorted((categories[pk].name for pk in fixed), key=str.casefold)
 
+    def counted(category_id):
+        category = top(category_id)
+        return category is not None and category.pk not in fixed
+
+    # Only the one-offs in categories with a cap: the others aren't in any usual week.
+    found = OneOffs.for_user(user, first, span.start - timedelta(days=1))
+    items = tuple(i for i in found.items() if counted(i.transaction.category_id))
+    result.one_offs = LeftOut(items, include_one_offs)
+    excluded = result.one_offs.excluded
+
     rows = list(
         Transaction.objects.for_user(user)
         .filter(kind=TransactionKind.EXPENSE, date__gte=first, date__lte=span.end)
-        .values_list("date", "amount", "currency", "category_id")
+        .values_list("pk", "date", "amount", "currency", "category_id")
     )
-    rates = fx.rates_for(day for day, _amount, currency, _id in rows if currency != Currency.CAD)
+    rates = fx.rates_for(row[1] for row in rows if row[3] != Currency.CAD)
     before, this_week = {}, {}
-    for day, amount, currency, category_id in rows:
+    for pk, day, amount, currency, category_id in rows:
         category = top(category_id)
-        if category is None or category.pk in fixed:
+        if category is None or category.pk in fixed or pk in excluded:
             continue
         cad = rates.to_cad(amount, currency, day)
         if cad is None:

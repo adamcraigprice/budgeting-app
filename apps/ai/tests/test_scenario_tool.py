@@ -23,7 +23,7 @@ from apps.core.timebudget import TimeBudget
 from apps.planning.forms import ScenarioInput
 from apps.planning.models import IncomePeriod, RecurringExpense
 from apps.transactions import services as transactions
-from apps.transactions.models import Category, Transaction
+from apps.transactions.models import Category, OneOff, Transaction
 
 from .conftest import make_key, make_settings, reply
 
@@ -66,6 +66,8 @@ def saver(alice):
             date=date(2026, month, 1 if month < 9 else 28),
             category=Category.objects.get(user=alice, name="Groceries"),
         )
+    # $300 is over 3x the usual $25 purchase: kept in, as the planning tests do.
+    Transaction.objects.filter(user=alice, amount=D("-300.00")).update(one_off=OneOff.NO)
     IncomePeriod.objects.create(
         user=alice,
         label="Jordan Quinlan's firm",
