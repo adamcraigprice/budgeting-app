@@ -314,7 +314,7 @@ def tokens_this_month(user):
     return usage.tokens if usage else 0
 
 
-def _estimate_tokens(payload):
+def estimate_tokens(payload):
     return len(json.dumps(payload, ensure_ascii=False)) // CHARS_PER_TOKEN + 1
 
 
@@ -491,7 +491,7 @@ def call(
         raise NoKey
     limit = routing.max_tokens(task, max_tokens, provider)
     payload = {"messages": messages, "tools": tools}
-    estimate = _estimate_tokens(payload)
+    estimate = estimate_tokens(payload)
 
     if tokens_this_month(user) + estimate + limit > current.monthly_token_cap:
         _log(user, provider, model, task, CallStatus.OVER_CAP)

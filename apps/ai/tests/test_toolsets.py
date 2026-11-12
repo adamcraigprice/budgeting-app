@@ -1,0 +1,249 @@
+"""Toolsets and the prompt budget: every chat call sends the core reads plus toolsets picked
+in Python (the question's words, the page the chat was opened from, toolsets used earlier),
+within 6,500 estimated tokens with Groq's max_tokens; `use_tools` loads another. The model is
+`fake_llm`; nothing reaches a provider."""
+
+import itertools
+import json
+from datetime import date
+
+import pytest
+from django.urls import reverse
+
+from apps.ai import chat, gateway, routing, toolsets
+from apps.ai.evals import load as load_cases
+from apps.ai.models import ChatMessage
+from apps.ai.providers import RawToolCall
+from apps.core.audit import Actor
+from apps.core.timebudget import TimeBudget
+from apps.users.services import set_term_mode
+
+from .conftest import reply
+
+pytestmark = pytest.mark.django_db
+
+TODAY = date(2026, 10, 24)
+
+
+def offered(fake_llm, call=0):
+    return [tool["name"] for tool in fake_llm.calls[call][3].tools]
+
+
+def ask(user, text, conversation=None, page=None):
+    return chat.ask(user, conversation, text, TimeBudget(200), TODAY, page=page)
+
+
+# --- The groups ---
+
+
+def test_every_tool_is_in_the_core_or_exactly_one_toolset():
+    grouped = list(toolsets.CORE) + [n for t in toolsets.TOOLSETS.values() for n in t.tools]
+    assert len(grouped) == len(set(grouped))
+    assert set(grouped) == set(chat.ALL_TOOLS)
+    assert {toolsets.of(name) for name in toolsets.CORE} == {None}
+    assert toolsets.of("set_category_budget") == "budgets" and toolsets.of("use_tools") is None
+
+
+def test_every_page_names_a_toolset():
+    assert set(toolsets.PAGES.values()) <= set(toolsets.TOOLSETS)
+
+
+def test_use_tools_is_a_strict_tool_naming_every_toolset(alice):
+    gateway._check_tools(chat.tools_for(alice))
+    schema = chat.USE_TOOLS["parameters"]
+    assert schema["properties"]["toolset"]["enum"] == list(toolsets.TOOLSETS)
+    for key in toolsets.TOOLSETS:
+        assert f"{key} (" in chat.USE_TOOLS["description"]
+
+
+def test_words_pick_toolsets_earliest_mention_first():
+    assert toolsets.from_words("How much did I spend on dining?") == []
+    assert toolsets.from_words("Cap groceries at $400; my rent goes up") == ["budgets", "plan"]
+    assert toolsets.from_words("my rent goes up, cap groceries") == ["plan", "budgets"]
+    assert toolsets.from_words("How long will my savings last?") == ["forecasts"]
+    assert toolsets.from_words("How much TFSA room do I have?") == ["registered"]
+    assert toolsets.from_words("Save $10k for a car") == ["goals"]
+    assert toolsets.from_words("When did I last buy from Amazon?")[:1] == ["transactions"]
+
+
+def test_candidates_put_requested_then_page_then_words_then_earlier():
+    found = toolsets.candidates(
+        "set a budget", page="goals", earlier=["plan", "budgets"], requested=["accounts"]
+    )
+    assert found == ["accounts", "goals", "budgets", "plan"]
+    assert toolsets.candidates("hi", page="nowhere", earlier=["bogus"]) == []
+
+
+@pytest.mark.parametrize("case", load_cases()[1], ids=lambda case: case.id)
+def test_each_eval_question_picks_the_toolsets_its_tools_need(case, alice):
+    """The eval's questions alone (no page, no earlier chat) get the tools they should call."""
+    needed = {toolsets.of(p.tool) for p in case.proposals} - {None}
+    messages, context = chat._first_messages(alice, None, case.message, TODAY, "{}")
+    assert needed <= set(context.toolsets)
+
+
+# --- The prompt budget ---
+
+
+@pytest.fixture
+def heavy(alice):
+    """Term mode on (the term tool joins its toolset), a profile as big as the budget plans
+    for and a question at the length limit."""
+    set_term_mode(Actor.for_user(alice), True)
+    padding = "x" * (toolsets.PROFILE_ALLOWANCE * gateway.CHARS_PER_TOKEN)
+    profile = json.dumps({"padding": padding})
+    question = ("Tell me about my money " * 60)[: chat.MAX_QUESTION]
+    return alice, profile, question
+
+
+def estimate(user, messages, keys):
+    payload = {"messages": messages, "tools": chat.tools_for(user, keys)}
+    return gateway.estimate_tokens(payload) + routing.GROQ_CHAT_MAX_TOKENS
+
+
+def test_the_budget_leaves_a_follow_up_room_in_a_free_minute():
+    assert routing.GROQ_CHAT_MAX_TOKENS == 2000
+    assert toolsets.PROMPT_BUDGET + 1500 <= 8000
+
+
+def test_every_combination_the_picker_can_produce_fits_the_budget(heavy):
+    """Any toolsets used earlier, in any order of the first two, and any one asked for with
+    use_tools: the call stays under 6,500 estimated tokens with Groq's 2,000 max_tokens."""
+    user, profile, question = heavy
+    messages, _ = chat._first_messages(user, None, question, TODAY, profile)
+    prompt = gateway.estimate_tokens({"messages": messages})
+    keys = list(toolsets.TOOLSETS)
+    checked = 0
+    for size in range(len(keys) + 1):
+        for earlier in itertools.combinations(keys, size):
+            for first in {earlier[:2], earlier[1::-1]}:
+                order = [*first, *[k for k in earlier if k not in first]]
+                for requested in [(), *[(key,) for key in keys]]:
+                    picked = chat.pick_toolsets(user, prompt, question, None, order, requested)
+                    assert estimate(user, messages, picked) <= toolsets.PROMPT_BUDGET, picked
+                    assert set(requested) <= set(picked)
+                    checked += 1
+    assert checked > 1000
+
+
+def test_each_toolset_fits_on_its_own(heavy):
+    """So use_tools never has to send a call over the budget."""
+    user, profile, question = heavy
+    messages, _ = chat._first_messages(user, None, question, TODAY, profile)
+    for key in toolsets.TOOLSETS:
+        assert estimate(user, messages, [key]) <= toolsets.PROMPT_BUDGET, key
+
+
+def test_a_toolset_that_doesnt_fit_is_left_for_use_tools(heavy):
+    user, profile, question = heavy
+    messages, _ = chat._first_messages(user, None, question, TODAY, profile)
+    prompt = gateway.estimate_tokens({"messages": messages})
+    every = chat.pick_toolsets(user, prompt, question, None, list(toolsets.TOOLSETS))
+    assert 0 < len(every) < len(toolsets.TOOLSETS)
+    assert every[0] == "budgets"  # the most wanted first, then whatever still fits
+
+
+def test_every_tool_together_would_not_fit(heavy):
+    """Why toolsets exist: the old way (every tool on every call) is over the budget."""
+    user, profile, question = heavy
+    messages, _ = chat._first_messages(user, None, question, TODAY, profile)
+    assert estimate(user, messages, list(toolsets.TOOLSETS)) > toolsets.PROMPT_BUDGET
+
+
+# --- In a chat ---
+
+
+def test_the_question_picks_the_toolsets_sent(ai_user, fake_llm):
+    fake_llm.replies = [reply("Waiting for you to confirm.")]
+    turn = ask(ai_user, "Set my dining budget to $60 a week")
+    names = offered(fake_llm)
+    assert names[: len(toolsets.CORE)] == list(toolsets.CORE) and names[-1] == "use_tools"
+    assert "set_category_budget" in names and "add_goal" not in names
+    assert turn.answer.toolsets == []  # offered, not used
+
+
+def test_the_opening_page_picks_a_toolset(ai_user, fake_llm):
+    fake_llm.replies = [reply("Which goal?")]
+    ask(ai_user, "Change the date", page="goals")
+    assert "update_goal" in offered(fake_llm)
+    fake_llm.replies = [reply("Which one?")]
+    ask(ai_user, "Change the date", page="settings")  # not a page that picks one
+    assert "update_goal" not in offered(fake_llm, 1)
+
+
+def test_toolsets_used_earlier_come_with_later_questions(ai_user, fake_llm):
+    fake_llm.replies = [
+        reply(tool_calls=[RawToolCall("c1", "get_runway", "{}")]),
+        reply("About 4 months."),
+    ]
+    first = ask(ai_user, "How long will my savings last?")
+    assert first.answer.toolsets == ["forecasts"]
+    assert ChatMessage.objects.get(pk=first.answer.pk).toolsets == ["forecasts"]
+    fake_llm.replies = [reply("Still about 4 months.")]
+    ask(ai_user, "And with 6 months of spending?", first.conversation)
+    assert "get_runway" in offered(fake_llm, 2)
+
+
+def test_use_tools_loads_a_toolset_for_the_next_call(ai_user, fake_llm):
+    fake_llm.replies = [
+        reply(tool_calls=[RawToolCall("c1", "use_tools", '{"toolset": "goals"}')]),
+        reply(tool_calls=[RawToolCall("c2", "get_goals_and_funds", "{}")]),
+        reply("You have no goals yet."),
+    ]
+    turn = ask(ai_user, "How am I doing?")
+    assert "get_goals_and_funds" not in offered(fake_llm, 0)
+    assert "get_goals_and_funds" in offered(fake_llm, 1)
+    sent = fake_llm.calls[1][3].messages
+    loaded = json.loads(next(m for m in sent if m.get("tool_call_id") == "c1")["content"])
+    assert loaded["toolset"] == "goals" and "add_goal" in loaded["tools"]
+    # use_tools has no label of its own; the answer lists the tool that read.
+    assert turn.answer.tools_used == ["Goals and sinking funds"]
+    assert turn.answer.toolsets == ["goals"]
+
+
+def test_use_tools_with_an_unknown_group_is_an_error(ai_user, fake_llm):
+    fake_llm.replies = [
+        reply(tool_calls=[RawToolCall("c1", "use_tools", '{"toolset": "budgets"}')]),
+        reply("Ok."),
+    ]
+    ask(ai_user, "hello")
+    context = chat._Context(pick={})
+    assert chat._use_tools(ai_user, {"toolset": "nope"}, context) == {
+        "error": "Unknown group. Groups: " + ", ".join(toolsets.TOOLSETS) + "."
+    }
+    # A turn kept from before toolsets (no pick) still loads what's asked for.
+    found = chat._use_tools(ai_user, {"toolset": "budgets"}, context)
+    assert context.toolsets == ["budgets"] and "get_budgets" in found["tools"]
+
+
+def test_a_waiting_turn_keeps_its_toolsets(ai_user, fake_llm):
+    from .test_chat_waits import with_limits
+
+    fake_llm.replies = [
+        with_limits(
+            reply(tool_calls=[RawToolCall("c1", "use_tools", '{"toolset": "registered"}')]),
+            "600s",
+        ),
+        reply("No room data yet."),
+    ]
+    waiting = ask(ai_user, "Set my dining budget to $60 a week")
+    assert isinstance(waiting, chat.Waiting)
+    state = json.loads(waiting.pending.state)
+    assert state["toolsets"][:1] == ["registered"] and "budgets" in state["toolsets"]
+    from django.core.cache import cache
+
+    cache.clear()
+    turn = chat.resume(ai_user, waiting.pending, TimeBudget(200))
+    names = offered(fake_llm, 1)
+    assert "get_contribution_room" in names and "set_category_budget" in names
+    assert turn.answer.toolsets == ["registered"]
+
+
+def test_the_chat_page_carries_the_opening_page(client, ai_user, fake_llm):
+    client.force_login(ai_user)
+    page = client.get(reverse("ai_chat") + "?from=budgets").content.decode()
+    assert '<input type="hidden" name="page" value="budgets">' in page
+    assert 'name="page"' not in client.get(reverse("ai_chat") + "?from=x").content.decode()
+    fake_llm.replies = [reply("Which category?")]
+    client.post(reverse("ai_chat"), {"message": "Change it", "page": "budgets"})
+    assert "set_category_budget" in offered(fake_llm)

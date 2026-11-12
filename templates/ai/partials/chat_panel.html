@@ -43,6 +43,7 @@
               {% csrf_token %}
               <input type="hidden" name="message" value="{{ example }}">
               <input type="hidden" name="turn" value="{{ wait_key }}">
+              {% if page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
               <button type="submit" class="small">{{ example }}</button>
             </form>
           </li>
@@ -79,6 +80,7 @@
     <form id="chat-form" class="chat-form" method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#chat-panel" hx-swap="outerHTML show:#chat-form:bottom" hx-disabled-elt="find button, find textarea" hx-indicator="#chat-thinking">
       {% csrf_token %}
       <input type="hidden" name="turn" value="{{ wait_key }}">
+      {% if page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
       <label for="chat-message">Your question</label>
       <textarea id="chat-message" name="message" rows="3" maxlength="{{ max_question }}" required aria-describedby="chat-help">{{ text }}</textarea>
       <p id="chat-help" class="helptext">Don't type names, addresses, emails, phone or account numbers: a question that contains one is blocked and nothing is sent.</p>

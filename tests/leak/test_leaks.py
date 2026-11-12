@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from apps.ai import chat, gateway, prompt_data, refs, scanner, suggestions
+from apps.ai import chat, gateway, prompt_data, refs, scanner, suggestions, toolsets
 from apps.ai.models import CallStatus, LLMCallLog
 from apps.ai.tests.conftest import (
     ANTHROPIC_KEY,
@@ -703,13 +703,14 @@ def every_tool_call(user):
 
 
 def chat_with_every_tool(user, wire):
-    """A chat turn in which the model calls every read-only tool over the planted data, and
-    a propose tool, then answers; the question, profile and every tool result are what reach
-    the wire."""
+    """A chat turn in which the model loads every toolset with `use_tools`, then calls every
+    read-only tool over the planted data and a propose tool, then answers; the question,
+    profile and every tool result are what reach the wire."""
     with_contributions(
         with_subscriptions(with_funds(with_terms(with_plan(with_holdings(with_budgets(user))))))
     )
-    wire.script = [every_tool_call(user), "You spent $80.00 on dining."]
+    load_all = [("use_tools", {"toolset": key}) for key in toolsets.TOOLSETS]
+    wire.script = [load_all, every_tool_call(user), "You spent $80.00 on dining."]
     chat.ask(
         user, None, "How am I doing this month?", TimeBudget(200), today=transaction_days(user)[-1]
     )
@@ -963,16 +964,30 @@ def test_a_processor_handle_never_reaches_the_wire(planted, wire):
     assert "Pizza Nova" in merchants and "Pizza Nova" in named
 
 
+def test_the_richest_planted_profile_fits_the_prompt_budgets_allowance(planted):
+    """The prompt budget test plans for a profile of toolsets.PROFILE_ALLOWANCE tokens; every
+    planted row (budgets, plan, terms, funds, holdings, room) stays inside it."""
+    user = with_contributions(
+        with_subscriptions(with_funds(with_terms(with_plan(with_holdings(with_budgets(planted))))))
+    )
+    sizes = {}
+    for day in transaction_days(user):
+        profile = json.dumps(prompt_data.financial_profile(user, day), ensure_ascii=False)
+        sizes[day] = gateway.estimate_tokens(profile)
+    assert max(sizes.values()) <= toolsets.PROFILE_ALLOWANCE
+
+
 @pytest.mark.parametrize("provider", sorted(PROVIDER_KEYS))
 def test_a_chat_turn_with_every_tool_is_prompt_safe_on_each_provider(planted, wire, provider):
     """The question, the profile, the assistant's tool calls and every tool result, as each
-    provider's SDK puts them on the wire in the second request of the turn."""
+    provider's SDK puts them on the wire in the last request of the turn (after a round of
+    `use_tools` that loads every toolset)."""
     use_provider(planted, provider)
     chat_with_every_tool(planted, wire)
-    assert len(wire.requests) == 2
+    assert len(wire.requests) == 3
     assert_prompt_safe(wire.bodies, PLAN_LABELS)
-    second = json.dumps(wire.bodies[1])
-    assert "get_spending" in second and "net_worth_cad" in second
+    last = json.dumps(wire.bodies[2])
+    assert "get_spending" in last and "net_worth_cad" in last
     assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()
 
 

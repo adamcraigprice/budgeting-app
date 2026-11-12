@@ -2,11 +2,13 @@
 a few earlier turns; the model may call read-only tools (accounts and net worth, spending,
 budgets, income and expenses, this week's tightening caps, runway, holdings by type,
 transactions with cleaned fields only), whose answers are computed here in Python (Decimal)
-through `prompt_data` and sent back, until it answers in text. It may also call the propose
-tools (`proposals.TOOLS`): a valid call becomes a pending AIProposal saved with the answer,
-and an answer's proposals form one bundle whose preview is the effect on projected monthly
-savings. Nothing changes until the user confirms.
-No tool deletes anything or moves money.
+through `prompt_data` and sent back, until it answers in text. Each call sends the core reads
+and the toolsets picked for the turn (`toolsets`): those that fit the free tier's minute, by the
+question's words, the page the chat was opened from and toolsets used earlier; the model loads
+another with `use_tools`. It may also call the propose tools (`proposals.TOOLS`): a valid
+call becomes a pending AIProposal saved with the answer, and an answer's proposals form one
+bundle whose preview is the effect on projected monthly savings.
+Nothing changes until the user confirms. No tool deletes anything or moves money.
 
 The question is checked by the gateway's scanner like everything else: a question that looks
 like it holds a card number, email, phone and so on is blocked, not redacted, and nothing is
@@ -55,7 +57,7 @@ from apps.transactions.models import Category, CategoryKind, Transaction, Transa
 from apps.users.models import UserSettings
 from apps.users.services import term_mode_on
 
-from . import gateway, prompt_data, proposals
+from . import gateway, prompt_data, proposals, routing, toolsets
 from .models import ChatMessage, ChatRole, Conversation, FinancialProfile, PendingTurn
 
 TASK = "chat"
@@ -100,6 +102,8 @@ missing, ask them instead of guessing. A proposal changes nothing until the user
 it in the app, so never say a change was made; say it's waiting for them to confirm. If a \
 propose tool returns an error, fix the call or ask the user. Nothing can delete data or \
 move money: for that, say they can do it themselves in the app.
+- You have only some of the app's tools at a time. If you need one you don't have, call \
+use_tools with its group; its tools come with your next step.
 - Several changes in one message: call all their propose tools at once (one bundle; quote \
 its savings effect from the results). Propose rather than ask when the date rules fill a gap.
 - "Tighten my budget": recommend get_week_tightening's caps, biggest saving first.
@@ -365,11 +369,58 @@ TOOL_LABELS = {
 }
 
 
-def tools_for(user):
-    """The tools offered to this user's chat: the term tool only with term mode on."""
-    if term_mode_on(user):
-        return READ_TOOLS + TERM_TOOLS + proposals.TOOLS
-    return TOOLS
+USE_TOOLS = _tool(
+    "use_tools",
+    "Loads another group of tools for your next step, when the ones you have can't answer or "
+    "make the change. Groups: "
+    + "; ".join(f"{t.key} ({t.about})" for t in toolsets.TOOLSETS.values())
+    + ".",
+    {"toolset": {"type": "string", "enum": list(toolsets.TOOLSETS)}},
+    ["toolset"],
+)
+ALL_TOOLS = {tool["name"]: tool for tool in READ_TOOLS + TERM_TOOLS + proposals.TOOLS}
+TERM_TOOL_NAMES = {tool["name"] for tool in TERM_TOOLS}
+
+
+def tools_for(user, keys=None):
+    """The tools offered to this user's chat: the core reads, the toolsets `keys` (every one
+    when None) and `use_tools`; the term tool only with term mode on."""
+    keys = list(toolsets.TOOLSETS) if keys is None else keys
+    term_mode = term_mode_on(user)
+    names = toolsets.tool_names(keys)
+    tools = [ALL_TOOLS[n] for n in names if term_mode or n not in TERM_TOOL_NAMES]
+    return [*tools, USE_TOOLS]
+
+
+def _tokens_with(user, prompt_tokens, keys):
+    """A call's estimated tokens (as the gateway counts them, plus Groq's chat max_tokens)
+    with these toolsets, for a prompt of `prompt_tokens`."""
+    tools = gateway.estimate_tokens({"tools": tools_for(user, keys)})
+    return prompt_tokens + tools + routing.GROQ_CHAT_MAX_TOKENS
+
+
+def pick_toolsets(user, prompt_tokens, question, page=None, earlier=(), requested=()):
+    """The toolsets for a call: `toolsets.candidates` in order, each added while the call
+    stays within toolsets.PROMPT_BUDGET; one the model asked for (`requested`) is kept even
+    when it doesn't fit, so `use_tools` always works."""
+    picked = []
+    for key in toolsets.candidates(question, page, earlier, requested):
+        if key in requested or _tokens_with(user, prompt_tokens, [*picked, key]) <= (
+            toolsets.PROMPT_BUDGET
+        ):
+            picked.append(key)
+    return picked
+
+
+def earlier_toolsets(conversation):
+    """Toolsets the chat's recent answers used, the newest first."""
+    if conversation is None or conversation.pk is None:
+        return []
+    found = []
+    answers = conversation.messages.filter(role=ChatRole.ASSISTANT).order_by("-created_at")
+    for used in answers.values_list("toolsets", flat=True)[: HISTORY_MESSAGES // 2]:
+        found += [key for key in used or [] if key not in found]
+    return found
 
 
 INVESTING = re.compile(
@@ -418,6 +469,10 @@ class _Context:
     texts: list = field(default_factory=list)
     tools_used: list = field(default_factory=list)
     drafts: list = field(default_factory=list)
+    # The toolsets offered to the next call, what picked them, and those the turn used.
+    toolsets: list = field(default_factory=list)
+    pick: dict = field(default_factory=dict)
+    toolsets_used: list = field(default_factory=list)
     tokens_in: int = 0
     tokens_out: int = 0
     # Model calls made so far (across requests, for a turn that waited).
@@ -747,7 +802,7 @@ def _converse(user, messages, context, budget, today, on_wait=None):
                 user,
                 TASK,
                 messages,
-                tools=tools_for(user),
+                tools=tools_for(user, context.toolsets),
                 deadline=budget,
                 max_wait=MAX_TURN_WAIT,
                 reserve=SECONDS_PER_CALL,
@@ -765,12 +820,17 @@ def _converse(user, messages, context, budget, today, on_wait=None):
             return result.text.strip()
         messages.append(gateway.assistant_message(result))
         for call in result.tool_calls:
+            used = toolsets.of(call.name)
+            if used and used not in context.toolsets_used:
+                context.toolsets_used.append(used)
             try:
-                if call.name in proposals.KINDS:
+                if call.name == USE_TOOLS["name"]:
+                    data, label = _use_tools(user, call.arguments, context), None
+                elif call.name in proposals.KINDS:
                     data, label = _propose(user, call, context, today)
                 else:
                     data, label = run_tool(user, call.name, call.arguments, today)
-                if label not in context.tools_used:
+                if label and label not in context.tools_used:
                     context.tools_used.append(label)
             except ToolInputError as error:
                 data = {"error": str(error)}
@@ -784,9 +844,36 @@ def _converse(user, messages, context, budget, today, on_wait=None):
     raise ChatError("The AI couldn't finish looking that up in time. Try a narrower question.")
 
 
-def _first_messages(user, conversation, question, today, profile):
+def _use_tools(user, arguments, context):
+    """`use_tools`: adds a toolset to the next call, dropping lower-priority ones that no
+    longer fit (no tool label: the answer shows only the tools that read or proposed)."""
+    key = arguments.get("toolset")
+    if key not in toolsets.TOOLSETS:
+        return {"error": "Unknown group. Groups: " + ", ".join(toolsets.TOOLSETS) + "."}
+    if key not in context.toolsets_used:
+        context.toolsets_used.append(key)
+    pick = context.pick
+    if key not in context.toolsets and not pick:
+        context.toolsets.append(key)
+    elif key not in context.toolsets:
+        requested = [key, *pick.get("requested", [])]
+        pick["requested"] = requested
+        context.toolsets = pick_toolsets(
+            user,
+            pick["prompt_tokens"],
+            pick["question"],
+            pick.get("page"),
+            [*context.toolsets, *pick.get("earlier", [])],
+            requested,
+        )
+    offered = {tool["name"] for tool in tools_for(user, [key])}
+    names = [n for n in toolsets.TOOLSETS[key].tools if n in offered]
+    return {"toolset": key, "tools": names, "note": "These tools come with your next step."}
+
+
+def _first_messages(user, conversation, question, today, profile, page=None):
     """The system prompt (with the profile), earlier turns and the question, and the
-    turn's context holding every text the app sent."""
+    turn's context holding every text the app sent and the toolsets picked for it."""
     context = _Context(texts=[profile])
     messages = [
         {
@@ -797,6 +884,16 @@ def _first_messages(user, conversation, question, today, profile):
         {"role": "user", "content": question},
     ]
     context.texts += [m["content"] for m in messages[1:]]
+    earlier = earlier_toolsets(conversation)
+    context.pick = {
+        "prompt_tokens": gateway.estimate_tokens({"messages": messages}),
+        "question": question,
+        "page": page if page in toolsets.PAGES else None,
+        "earlier": earlier,
+    }
+    context.toolsets = pick_toolsets(
+        user, context.pick["prompt_tokens"], question, context.pick["page"], earlier
+    )
     return messages, context
 
 
@@ -808,9 +905,10 @@ def pending_for(user, conversation):
     return pending.filter(conversation=conversation).first()
 
 
-def ask(user, conversation, text, budget, today=None, on_wait=None):
+def ask(user, conversation, text, budget, today=None, on_wait=None, page=None):
     """Answers `text` in `conversation` (None starts a new one) and saves both messages,
-    returning a Turn; or, when the provider's limits hold the turn past this request, keeps it
+    returning a Turn (`page`: the page the chat was opened from, which picks a toolset); or,
+    when the provider's limits hold the turn past this request, keeps it
     as a PendingTurn and returns Waiting. Raises ValidationError for a question that can't be
     asked, ChatError (with a message fit to show) when no answer came; then nothing is saved."""
     today = today or timezone.localdate()
@@ -822,7 +920,7 @@ def ask(user, conversation, text, budget, today=None, on_wait=None):
             "The AI is still working on your last question. Wait for it, or cancel it."
         )
     profile = json.dumps(profile_for(user, today), ensure_ascii=False)
-    messages, context = _first_messages(user, conversation, question, today, profile)
+    messages, context = _first_messages(user, conversation, question, today, profile, page)
     return _run(user, conversation, question, messages, context, budget, today, None, on_wait)
 
 
@@ -841,9 +939,12 @@ class DryRun:
     rounds: int
     waited: float = 0.0
     unverified: list = field(default_factory=list)
+    # The toolsets offered to the last call, and those the turn used.
+    toolsets: list = field(default_factory=list)
+    toolsets_used: list = field(default_factory=list)
 
 
-def dry_run(user, text, today, seconds=TURN_SECONDS, sleep=time.sleep, on_wait=None):
+def dry_run(user, text, today, seconds=TURN_SECONDS, sleep=time.sleep, on_wait=None, page=None):
     """Runs a question as the first turn of a new chat, exactly as `ask` would (same prompt,
     profile, tools, checks and request time), but saves nothing: no chat, messages,
     proposals, pending turn or cached profile. A wait that `ask` would keep as a PendingTurn
@@ -851,7 +952,7 @@ def dry_run(user, text, today, seconds=TURN_SECONDS, sleep=time.sleep, on_wait=N
     page's resume would. For the AI eval. Raises ValidationError or ChatError like `ask`."""
     question = clean_question(text)
     profile = json.dumps(prompt_data.financial_profile(user, today), ensure_ascii=False)
-    messages, context = _first_messages(user, None, question, today, profile)
+    messages, context = _first_messages(user, None, question, today, profile, page)
     asked_at, waited = timezone.now(), 0.0
     while True:
         try:
@@ -877,6 +978,8 @@ def dry_run(user, text, today, seconds=TURN_SECONDS, sleep=time.sleep, on_wait=N
         rounds=context.rounds,
         waited=waited,
         unverified=unverified_numbers(answer, context.texts),
+        toolsets=context.toolsets,
+        toolsets_used=context.toolsets_used,
     )
 
 
@@ -901,6 +1004,10 @@ def resume(user, pending, budget, on_wait=None):
         texts=state["texts"],
         tools_used=state["tools_used"],
         drafts=[found for found in drafts if found is not None],
+        # A turn kept before toolsets existed carries on with every tool, as it began.
+        toolsets=state.get("toolsets", list(toolsets.TOOLSETS)),
+        pick=state.get("pick", {}),
+        toolsets_used=state.get("toolsets_used", []),
         tokens_in=state["tokens_in"],
         tokens_out=state["tokens_out"],
         rounds=state["rounds"],
@@ -933,6 +1040,9 @@ def _state(messages, context, today):
             "texts": context.texts,
             "tools_used": context.tools_used,
             "drafts": [proposals.dump_draft(found) for found in context.drafts],
+            "toolsets": context.toolsets,
+            "pick": context.pick,
+            "toolsets_used": context.toolsets_used,
             "tokens_in": context.tokens_in,
             "tokens_out": context.tokens_out,
             "rounds": context.rounds,
@@ -986,6 +1096,7 @@ def _run(user, conversation, question, messages, context, budget, today, pending
             tokens_in=context.tokens_in,
             tokens_out=context.tokens_out,
             tools_used=context.tools_used,
+            toolsets=context.toolsets_used,
             unverified_numbers=unverified_numbers(answer, context.texts),
             investment_note=touches_investing(question, answer),
         )
