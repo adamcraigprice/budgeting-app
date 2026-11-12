@@ -15,10 +15,11 @@ import json
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
-from apps.ai import chat, gateway, prompt_data, refs, scanner, suggestions, toolsets
+from apps.ai import chat, gateway, prompt_data, proposals, refs, scanner, suggestions, toolsets
 from apps.ai.models import CallStatus, LLMCallLog
 from apps.ai.tests.conftest import (
     ANTHROPIC_KEY,
@@ -739,6 +740,50 @@ def every_tool_call(user):
     calls.append(("set_contribution_room", {"kind": "fhsa", "year": 2022, "room": "1"}))
     calls.append(("set_fhsa_details", {"opened_year": 2024, "contributed_before": "100"}))
     calls.append(("set_fhsa_details", {}))
+    # The money-side kinds: manual accounts by ref (summaries and previews never name a stored
+    # account), categories, recategorizing and labelling found rows (merchants as
+    # find_transactions sends them, never a person's name), sinking funds; and calls that error.
+    calls.append(("add_account", {"name": "Spending", "type": "chequing", "opening_balance": "5"}))
+    calls.append(
+        ("add_account", {"name": "Visa", "type": "credit_card", "opening_balance": "lots"})
+    )
+    manual = Account.objects.for_user(user).filter(source="manual", archived=False)
+    for account in manual:
+        ref = refs.ref(account)
+        calls.append(("update_account", {"ref": ref, "name": "Renamed", "type": "savings"}))
+        calls.append(("end_account", {"ref": ref}))
+        calls.append(("set_account_balance", {"ref": ref, "balance": "10.00"}))
+    calls.append(("update_account", {"ref": "acct-nope", "include_in_net_worth": False}))
+    calls.append(("set_account_balance", {"ref": "acct-nope", "balance": "x"}))
+    calls.append(("add_category", {"name": "Coffee"}))
+    calls.append(("add_category", {"name": "Dining"}))
+    for found in Category.objects.for_user(user).filter(archived=False)[:3]:
+        calls.append(("update_category", {"ref": refs.ref(found), "name": f"{found.name} 2"}))
+        calls.append(("end_category", {"ref": refs.ref(found)}))
+    calls.append(("end_category", {"ref": "cat-nope"}))
+    rows = list(Transaction.objects.for_user(user).order_by("date"))
+    calls.append(
+        (
+            "set_transaction_category",
+            {"refs": [refs.ref(row) for row in rows[:40]], "category": "Dining"},
+        )
+    )
+    calls.append(
+        (
+            "set_transaction_category",
+            {"refs": [refs.ref(rows[-1])], "category": "Groceries", "include_similar": True},
+        )
+    )
+    calls.append(("set_transaction_category", {"refs": ["txn-nope"], "category": "Nope"}))
+    for row in rows:
+        if row.counterparty_hash:
+            calls.append(("set_merchant_label", {"ref": refs.ref(row), "label": "Rent"}))
+    calls.append(("set_merchant_label", {"ref": refs.ref(rows[0]), "label": "Rent"}))
+    calls.append(
+        ("add_fund", {"name": "Gifts", "target_amount": "500", "target_date": "2099-12-15"})
+    )
+    for fund in SinkingFund.objects.for_user(user).filter(kind=FundKind.FUND, archived=False):
+        calls.append(("update_goal", {"ref": refs.ref(fund), "target_amount": "123.00"}))
     return calls
 
 
@@ -751,9 +796,15 @@ def chat_with_every_tool(user, wire):
     )
     load_all = [("use_tools", {"toolset": key}) for key in toolsets.TOOLSETS]
     wire.script = [load_all, every_tool_call(user), "You spent $80.00 on dining."]
-    chat.ask(
-        user, None, "How am I doing this month?", TimeBudget(200), today=transaction_days(user)[-1]
-    )
+    # Every good propose call becomes a draft (not "at most 10"), so its preview is checked.
+    with mock.patch.object(proposals, "MAX_PER_TURN", 1000):
+        chat.ask(
+            user,
+            None,
+            "How am I doing this month?",
+            TimeBudget(200),
+            today=transaction_days(user)[-1],
+        )
 
 
 # "module:function" of each function that calls ai.gateway.call -> a function that runs it for

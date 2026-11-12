@@ -1,6 +1,9 @@
 from django import forms
 from django.core.validators import RegexValidator
 
+from apps.banking.forms import AccountForm, BalanceForm, NewAccountForm
+from apps.banking.models import Account
+from apps.banking.models import Source as AccountSource
 from apps.budgets.models import Budget, SinkingFund
 from apps.core.forms import OwnedModelForm
 from apps.plaid_sync.forms import KEY_ATTRS
@@ -13,8 +16,8 @@ from apps.planning.forms import (
 )
 from apps.planning.models import Basis
 from apps.planning.schedule import Frequency
-from apps.transactions.forms import category_choices
-from apps.transactions.models import CategoryKind
+from apps.transactions.forms import CategoryForm, LabelForm, category_choices
+from apps.transactions.models import Category, CategoryKind
 
 from . import routing
 from .models import Provider
@@ -202,3 +205,101 @@ class RoomProposalForm(ContributionRoomForm):
 
     class Meta(ContributionRoomForm.Meta):
         fields = ["kind", "year", "room"]
+
+
+# --- Accounts, categories and transactions ---
+
+
+class AccountProposalForm(NewAccountForm):
+    """Tweaking a proposed manual account: its name, type, currency and opening balance."""
+
+    class Meta(NewAccountForm.Meta):
+        fields = ["name", "type", "currency"]
+
+    def model_data(self):
+        return {
+            **super().model_data(),
+            "opening_balance": self.cleaned_data.get("opening_balance"),
+            "balance_date": self.cleaned_data.get("balance_date"),
+        }
+
+
+class AccountChangeForm(AccountForm):
+    """Tweaking a proposed change to an account: its name, type and net worth choice."""
+
+    class Meta(AccountForm.Meta):
+        fields = ["name", "type", "include_in_net_worth"]
+
+
+def _manual_accounts(user):
+    return Account.objects.for_user(user).filter(source=AccountSource.MANUAL, archived=False)
+
+
+class AccountPickForm(ProposalForm):
+    """Tweaking which account a proposal archives."""
+
+    account = forms.ModelChoiceField(queryset=Account.objects.none(), empty_label=None)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["account"].queryset = _manual_accounts(self.user).order_by("created_at")
+
+
+class BalanceProposalForm(BalanceForm):
+    """Tweaking a proposed balance: the amount and its date (the account stays)."""
+
+    def __init__(self, data=None, *, user=None, **kwargs):
+        super().__init__(data, **kwargs)
+        self.user = user
+
+    def model_data(self):
+        return dict(self.cleaned_data)
+
+
+class CategoryProposalForm(CategoryForm):
+    """Tweaking a proposed category: its name, kind and parent."""
+
+    class Meta(CategoryForm.Meta):
+        fields = ["name", "kind", "parent"]
+
+
+class CategoryRenameForm(CategoryForm):
+    class Meta(CategoryForm.Meta):
+        fields = ["name"]
+
+
+class CategoryPickForm(ProposalForm):
+    """Tweaking which category a proposal archives."""
+
+    category = forms.ModelChoiceField(queryset=Category.objects.none(), empty_label=None)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["category"].queryset = (
+            Category.objects.for_user(self.user).filter(archived=False).order_by("name")
+        )
+
+
+class RecategorizeProposalForm(ProposalForm):
+    """Tweaking proposed recategorizing: the category and whether the same merchants' other
+    transactions move too (the transactions stay)."""
+
+    category = forms.ModelChoiceField(queryset=Category.objects.none(), empty_label=None)
+    include_similar = forms.BooleanField(
+        label="Also the same merchants' other transactions", required=False
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["category"].queryset = category_choices(self.user)
+
+
+class LabelProposalForm(LabelForm):
+    """Tweaking a proposed e-transfer label (the person stays)."""
+
+    def __init__(self, data=None, *, user=None, **kwargs):
+        super().__init__(data, **kwargs)
+        self.user = user
+
+    def model_data(self):
+        return dict(self.cleaned_data)

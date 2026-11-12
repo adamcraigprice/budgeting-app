@@ -10,12 +10,12 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from apps.banking import networth
-from apps.banking.models import AccountType, BalanceSnapshot
+from apps.banking.models import Account, AccountType, BalanceSnapshot
 from apps.budgets import funds as budget_funds
 from apps.budgets import summary as budget_summary
 from apps.budgets import tighten
 from apps.budgets.periods import CENT, Period, Span
-from apps.imports.cleaning import p2p_processor
+from apps.imports.cleaning import PERSON_TRANSFER_MERCHANTS, p2p_processor
 from apps.insights import charts
 from apps.planning import contributions as planning_contributions
 from apps.planning import recurring as planning_recurring
@@ -84,6 +84,11 @@ def transaction(row):
     }
 
 
+def _account_ref(account):
+    """{"ref": …} for a manual account (the account tools take it); empty for a Plaid one."""
+    return {} if account.is_plaid else {"ref": refs.ref(account)}
+
+
 def account(account):
     """An account's type, currency and latest balance (None when it has none), never its name,
     institution or numbers."""
@@ -130,6 +135,7 @@ def accounts_overview(user, day):
         for line in group.accounts:
             accounts.append(
                 {
+                    **_account_ref(line.account),
                     "type": types.get(line.account.type, line.account.type),
                     "group": group.group,
                     "currency": line.account.currency,
@@ -139,6 +145,22 @@ def accounts_overview(user, day):
                     "is_debt": line.account.is_debt,
                 }
             )
+    left_out = (
+        Account.objects.for_user(user)
+        .filter(archived=False, include_in_net_worth=False)
+        .with_latest_balance()
+        .order_by("created_at")
+    )
+    others = [
+        {
+            **_account_ref(other),
+            "type": types.get(other.type, other.type),
+            "currency": other.currency,
+            "balance": None if other.latest_balance is None else _money(other.latest_balance),
+        }
+        for other in left_out
+    ]
+    extra = {"not_in_net_worth": others} if others else {}
     return {
         "as_of": day.isoformat(),
         "net_worth_cad": _money(result.total),
@@ -147,6 +169,10 @@ def accounts_overview(user, day):
         "groups": groups,
         "accounts": accounts,
         "balances_without_exchange_rate": result.unconverted,
+        **extra,
+        "note": "A manual account's ref is for the account tools; Plaid accounts have none. "
+        "Accounts are told apart by type, currency and balance: ask when more than one "
+        "could match.",
     }
 
 
@@ -457,12 +483,10 @@ def terms(user, day, include_one_offs=False):
 
 
 def _fund(status):
-    """One goal or fund: its kind first (goals with the `ref` update_goal takes), then the
-    numbers. Never its name or its linked account's name."""
+    """One goal or fund: its kind and `ref` first (update_goal takes it), then
+    the numbers. Never its name or its linked account's name."""
     fund = status.fund
-    data = {"kind": "goal" if fund.is_goal else "sinking_fund"}
-    if fund.is_goal:
-        data["ref"] = refs.ref(fund)
+    data = {"kind": "goal" if fund.is_goal else "sinking_fund", "ref": refs.ref(fund)}
     data.update(
         {
             "target_cad": _money(status.target),
@@ -490,7 +514,7 @@ def _fund(status):
 
 def goals_and_funds(user, day):
     """Active savings goals and sinking funds (budgets.funds): the month's totals first, then
-    each item's kind (goals with their ref), target, date, saved so far, required per
+    each item's kind and ref, target, date, saved so far, required per
     month and per week, progress and status, soonest first. Never a goal's or fund's name or
     its linked account's name: items are told apart by kind, target and date."""
     book = budget_funds.Book(user, day)
@@ -515,8 +539,8 @@ def goals_and_funds(user, day):
             "included, rounded up. The plan counts each per-month amount, and safe to spend "
             "today takes off what's still needed this month. Status: reached, due, "
             "not_started, on_track or behind (saved_cad against an even path from "
-            "saving_from: should_have_saved_by_today_cad). Name a goal to update_goal by its "
-            "ref only."
+            "saving_from: should_have_saved_by_today_cad). Name a goal or fund to update_goal by "
+            "its ref only."
         ),
     }
 
@@ -788,6 +812,16 @@ def categories(user):
     }
 
 
+def _found(row):
+    """A found row: its `ref` (for set_transaction_category and set_merchant_label), what
+    `transaction` sends, its kind, and `person_transfer` when it's a transfer to or from a
+    person (one set_merchant_label can name)."""
+    data = {"ref": refs.ref(row), **transaction(row), "kind": row.kind}
+    if row.counterparty_hash or row.merchant_name in PERSON_TRANSFER_MERCHANTS:
+        data["person_transfer"] = True
+    return data
+
+
 def transaction_search(user, start, end, category=None, merchant=None, kind=None, limit=25):
     """Saved transactions from `start` to `end` (dates, both included), optionally only one
     category (and its subcategories), a merchant name containing some text, or one kind:
@@ -819,7 +853,7 @@ def transaction_search(user, start, end, category=None, merchant=None, kind=None
         "end": end.isoformat(),
         "count": count,
         "totals": {currency: _money(total) for currency, total in sorted(totals.items())},
-        "transactions": [{**transaction(row), "kind": row.kind} for row in shown],
+        "transactions": [_found(row) for row in shown],
         "more_not_shown": max(0, count - len(shown)),
     }
 

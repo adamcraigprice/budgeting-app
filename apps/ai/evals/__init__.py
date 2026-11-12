@@ -17,10 +17,14 @@ values or a {"from", "to"} range; `absent` fields must be empty. A case passes w
 expected proposal is made with every field right and nothing else is proposed. `expect: "none"`
 cases pass when nothing is proposed (the right answer asks or explains).
 
-A case about something already in the plan ("my rent goes up") lists the `rows` it needs (an
-income or recurring expense, each with a `model` and its fields); they're added for the user
-just for that case (`seeded`) and deleted after, and an expected `ref` of "@<label>" means the
-ref of the row with that label. A proposal's `ref` is scored by the row its draft names."""
+A case about something already saved ("my rent goes up", "my Visa balance is...") lists the
+`rows` it needs (an income, recurring expense, account, category, transaction or sinking fund,
+each with a `model` and its fields; a field value of "@<name>" is a row made before it, or one
+of the user's categories); they're added for the user just for that case (`seeded`) and deleted
+after. An expected `ref` (or `parent_ref`) of "@<name>" means the ref of the row with that
+label, name or merchant, and "@<name>" in `refs` means every such row. A proposal's `ref` is
+scored by the row its draft names, `refs` by the transactions it names (in any order) and
+`<field>_ref` by the row in that field."""
 
 import itertools
 import json
@@ -30,12 +34,60 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from apps.banking.models import Account
+from apps.budgets.models import SinkingFund
 from apps.planning.models import IncomePeriod, RecurringExpense
+from apps.transactions.models import Category, Transaction
 
 from .. import proposals, refs
 
 # The models a case's `rows` may add, by name.
-ROW_MODELS = {"income": IncomePeriod, "expense": RecurringExpense}
+ROW_MODELS = {
+    "income": IncomePeriod,
+    "expense": RecurringExpense,
+    "account": Account,
+    "category": Category,
+    "transaction": Transaction,
+    "fund": SinkingFund,
+}
+
+
+def _name_of(obj):
+    """What "@<name>" calls a seeded row: its label, name or merchant."""
+    for field_name in ("label", "name", "merchant_name"):
+        value = getattr(obj, field_name, None)
+        if value:
+            return value
+    return ""
+
+
+def _resolve_field(user, made, value):
+    """A row field's "@<name>": a row made earlier in the case, else the user's category."""
+    name = value[1:]
+    for obj in made:
+        if _name_of(obj) == name:
+            return obj
+    return Category.objects.for_user(user).get(name__iexact=name)
+
+
+def _expected_refs(user, by_name, arguments):
+    """The arguments with "@<name>" refs made real (`ref`, `*_ref` and `refs`)."""
+    out = {**arguments}
+    for key, value in arguments.items():
+        if key == "refs" and isinstance(value, list):
+            found = []
+            for item in value:
+                found += by_name.get(item[1:], [item]) if item.startswith("@") else [item]
+            out[key] = found
+        elif (key == "ref" or key.endswith("_ref")) and str(value).startswith("@"):
+            name = value[1:]
+            if name in by_name:
+                out[key] = by_name[name][0]
+            else:
+                category = Category.objects.for_user(user).filter(name__iexact=name).first()
+                out[key] = refs.ref(category) if category else value
+    return out
+
 
 CASES_FILE = Path(__file__).with_name("cases.json")
 EXPECTS = ("propose", "none")
@@ -90,26 +142,30 @@ def load(path=CASES_FILE):
 
 @contextmanager
 def seeded(user, case):
-    """The case with its `rows` added for `user` and "@<label>" refs in its expected
+    """The case with its `rows` added for `user` and "@<name>" refs in its expected
     arguments resolved; the rows are deleted afterwards (they're never audited: the eval's own
     scaffolding, like a test's)."""
     made = []
     try:
         for row in case.rows:
-            fields = {k: v for k, v in row.items() if k != "model"}
+            fields = {}
+            for key, value in row.items():
+                if key == "model":
+                    continue
+                if isinstance(value, str) and value.startswith("@"):
+                    value = _resolve_field(user, made, value)
+                fields[key] = value
             made.append(ROW_MODELS[row["model"]].objects.create(user=user, **fields))
-        by_label = {obj.label: refs.ref(obj) for obj in made}
-        expected = []
-        for item in case.proposals:
-            ref = item.arguments.get("ref", "")
-            if ref.startswith("@"):
-                item = replace(
-                    item, arguments={**item.arguments, "ref": by_label.get(ref[1:], ref)}
-                )
-            expected.append(item)
+        by_name = {}
+        for obj in made:
+            by_name.setdefault(_name_of(obj), []).append(refs.ref(obj))
+        expected = [
+            replace(item, arguments=_expected_refs(user, by_name, item.arguments))
+            for item in case.proposals
+        ]
         yield replace(case, proposals=expected)
     finally:
-        for obj in made:
+        for obj in reversed(made):
             type(obj).objects.filter(pk=obj.pk).delete()
 
 
@@ -120,6 +176,8 @@ def _normal(kind, name, value):
     """A field's value made comparable: Decimal, date, casefolded category name ("" when
     empty), or the value as is."""
     what = kind.fields.get(name)
+    if isinstance(value, list):
+        return sorted(str(item).lower() for item in value)
     if value in (None, ""):
         return None if what != "category" else ""
     if what == "money":
@@ -193,7 +251,15 @@ class Score:
 
 
 # Field kinds holding the row a proposal changes (not one it merely mentions, a category).
-NAMED_ROWS = ("income", "expense", "goal", "term")
+NAMED_ROWS = (
+    "income",
+    "expense",
+    "goal",
+    "term",
+    "manual_account",
+    "named_category",
+    "transaction",
+)
 
 
 def _named_ref(found):
@@ -204,9 +270,23 @@ def _named_ref(found):
     return None
 
 
+def _row_refs(found):
+    """`refs` (the transactions a draft names) and `<field>_ref` for each other row it holds."""
+    out = {}
+    for name, value in found.values.items():
+        if isinstance(value, list):
+            out["refs"] = [refs.ref(row) for row in value]
+        elif hasattr(value, "_meta"):
+            try:
+                out[f"{name}_ref"] = refs.ref(value)
+            except ValueError:
+                pass
+    return out
+
+
 def _compare(expected, found):
     """(fields checked, fields right, problems) for one expected proposal and one draft."""
-    values = {**found.values, "ref": _named_ref(found)}
+    values = {**found.values, **_row_refs(found), "ref": _named_ref(found)}
     problems, right = [], 0
     names = expected.checked_fields()
     for name in names:

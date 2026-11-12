@@ -2055,3 +2055,32 @@ groups); change any you'd like.
 Alternatives: update_income_period/update_recurring_expense and end_ variants (four schemas,
 over the budget with get_plan_items); always editing in place (rewrites earlier months);
 get_plan_items in the core reads (every call pays for it); ref cases left out of the eval.
+
+## 2026-11-12: Money-side tools: accounts and transactions by ref, one change tool for goals and funds, recategorizing teaches the merchant (refines "Planning tools" and "Toolset details")
+Decision: Manual accounts get `add_account`, `update_account` (name, type, in net worth),
+`end_account` (archive) and `set_account_balance` (today or earlier; replaces that day's), by
+an "acct-" ref that `get_accounts` gives manual accounts only (Plaid accounts have none, so no
+tool reaches them); account names still never reach the AI (accounts are told apart by type,
+currency and balance, and the result says to ask when more than one could match); a
+`not_in_net_worth` list shows active accounts left out of it. Categories get `add_category`
+(optional parent by ref), `update_category` (rename) and `end_category` (archive), never
+delete. `find_transactions` gives every row a "txn-" ref and marks person-to-person rows
+`person_transfer`; `set_transaction_category` puts up to 50 rows in a category and teaches the
+merchant rule, as picking a category on the page does (source user), and `include_similar`
+does the page's "Apply to others" (source learned, never over the user's own picks); only
+categories change, so synced rows' amounts and dates stay. `set_merchant_label` labels an
+e-transfer person by one of their rows, through the page's `set_label`. Sinking funds get
+`add_fund`, and `update_goal` now takes a goal's or a fund's ref (no `update_fund`). Toolsets:
+goals gains add_fund, transactions gains the two transaction tools, new manual_accounts and
+categories groups; the accounts page opens manual_accounts, the categories page categories.
+The eval gains 7 cases (25); seeded rows can be accounts, categories, transactions and funds.
+Why: The task's tools, within the 6,500 budget: the goals group with a separate `update_fund`
+came to about 6,860 in the heavy case (one shared change tool, as for plan items, brings it to
+about 6,480). Recategorizing teaches the rule because "put all Uber Eats in Dining" means
+future ones too, and the user confirms it like a pick on the page. Account names stay out as
+every earlier decision keeps typed account names from the AI. Product calls made during /build
+with auto-continue on: change any you'd like, account names in particular (as you did for plan
+labels).
+Alternatives: `update_fund` as its own tool (over the budget); account names sent through the
+scanner; recategorizing as source ai without a rule (later rows would stay uncategorized);
+recategorizing a merchant by name instead of found rows (the task names find_transactions).

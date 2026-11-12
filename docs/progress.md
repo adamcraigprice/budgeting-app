@@ -1483,3 +1483,23 @@ prompt_data,chat,toolsets,forms}.py, apps/ai/evals/{__init__.py,cases.json},
 apps/ai/management/commands/ai_eval.py, apps/ai/tests/{test_planning_proposals,test_chat,
 test_eval,test_proposals,test_toolsets}.py, tests/leak/test_leaks.py
 Next: Milestone 9 task 4: money-side tools.
+
+## 2026-11-12: Money-side tools (Milestone 9 task 4)
+Changed: Ten propose kinds: `add_account`, `update_account`, `end_account` (archive) and
+`set_account_balance` for manual accounts by "acct-" refs (get_accounts gives them; Plaid
+accounts have none; names never reach the AI); `add_category` (optional parent ref),
+`update_category` (rename), `end_category` (archive); `set_transaction_category` (up to 50 "txn-"
+refs from find_transactions, teaches the merchant rule, `include_similar` = Apply to others;
+only categories change) and `set_merchant_label` (e-transfer person by a row's ref, through
+`set_label`); `add_fund`, with `update_goal` now taking a fund's ref too (a separate
+update_fund put goals at ~6,860 of 6,500). `refs.find_many` hashes ids only. New toolsets
+manual_accounts and categories, goals and transactions grow; the combination test caches
+estimates (90 s to 4 s). Eval: 7 new cases (25); seeds can be accounts, categories,
+transactions and funds. A chat balance without a date takes the turn's today. Live (Groq
+gpt-oss-120b, 7 new cases): 6/7 first run (card balance proposed twice: fixed by the date
+default), then 7/7, 20/20 fields, every call ok, 1,949-3,577 tokens in per call.
+Files: apps/ai/kinds/{banking,categories,transactions,goals,base,__init__}.py, apps/ai/{refs,
+prompt_data,chat,toolsets,forms}.py, apps/ai/evals/{__init__.py,cases.json},
+apps/ai/tests/{test_money_side_proposals,test_toolsets,test_proposals,test_goal_proposals,
+test_chat,test_eval}.py, tests/leak/test_leaks.py
+Next: Milestone 9 task 5: budget savings answer.

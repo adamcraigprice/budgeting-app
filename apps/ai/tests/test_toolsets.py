@@ -112,12 +112,23 @@ def test_the_budget_leaves_a_follow_up_room_in_a_free_minute():
     assert toolsets.PROMPT_BUDGET + 1500 <= 8000
 
 
-def test_every_combination_the_picker_can_produce_fits_the_budget(heavy):
+def test_every_combination_the_picker_can_produce_fits_the_budget(heavy, monkeypatch):
     """Any toolsets used earlier, in any order of the first two, and any one asked for with
-    use_tools: the call stays under 6,500 estimated tokens with Groq's 2,000 max_tokens."""
+    use_tools: the call stays under 6,500 estimated tokens with Groq's 2,000 max_tokens.
+    (A set of toolsets sends the same tools in any order, so each set is estimated once.)"""
     user, profile, question = heavy
     messages, _ = chat._first_messages(user, None, question, TODAY, profile)
     prompt = gateway.estimate_tokens({"messages": messages})
+    estimated, tokens_with = {}, chat._tokens_with
+
+    def cached(user, prompt_tokens, keys):
+        key = (prompt_tokens, frozenset(keys))
+        if key not in estimated:
+            estimated[key] = tokens_with(user, prompt_tokens, keys)
+        return estimated[key]
+
+    monkeypatch.setattr(chat, "_tokens_with", cached)
+    sets_checked = {}
     keys = list(toolsets.TOOLSETS)
     checked = 0
     for size in range(len(keys) + 1):
@@ -126,7 +137,10 @@ def test_every_combination_the_picker_can_produce_fits_the_budget(heavy):
                 order = [*first, *[k for k in earlier if k not in first]]
                 for requested in [(), *[(key,) for key in keys]]:
                     picked = chat.pick_toolsets(user, prompt, question, None, order, requested)
-                    assert estimate(user, messages, picked) <= toolsets.PROMPT_BUDGET, picked
+                    group = frozenset(picked)
+                    if group not in sets_checked:
+                        sets_checked[group] = estimate(user, messages, picked)
+                    assert sets_checked[group] <= toolsets.PROMPT_BUDGET, picked
                     assert set(requested) <= set(picked)
                     checked += 1
     assert checked > 1000

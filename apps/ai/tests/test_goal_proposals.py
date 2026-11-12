@@ -16,6 +16,7 @@ from apps.banking.models import Account
 from apps.budgets.models import FundKind, SinkingFund
 from apps.core.models import AuditEvent
 from apps.core.timebudget import TimeBudget
+from apps.transactions.models import Category
 
 from .conftest import reply
 
@@ -209,19 +210,39 @@ def test_update_goal_names_the_goal_by_its_ref_only(alice):
     )
 
 
-def test_update_goal_refuses_refs_that_are_not_my_active_goals(alice, bob):
+def test_update_goal_refuses_refs_that_are_not_my_active_goals_or_funds(alice, bob):
     bobs = make_goal(bob)
     archived = make_goal(alice, archived=True)
-    fund = SinkingFund.objects.create(
-        user=alice, name="Trip", target_amount="500", target_date=date(2027, 1, 31)
+    archived_fund = SinkingFund.objects.create(
+        user=alice, name="Old", target_amount="5", target_date=date(2027, 1, 31), archived=True
     )
-    for ref in ("goal-nope", "", str(make_goal(alice).pk)):
-        with pytest.raises(proposals.ProposalError, match="no goal with that ref"):
+    category = Category.objects.get(user=alice, name="Dining")
+    for ref in ("goal-nope", "fund-nope", "", str(make_goal(alice).pk)):
+        with pytest.raises(proposals.ProposalError, match="no goal or sinking fund with that"):
             proposals.draft(alice, "update_goal", {"ref": ref, "target_amount": "5"})
-    for other in (bobs, archived, fund):
+    for other in (bobs, archived, archived_fund, category):
         ref = refs.ref(other)
-        with pytest.raises(proposals.ProposalError, match="no goal with that ref"):
+        with pytest.raises(proposals.ProposalError, match="no goal or sinking fund with that"):
             proposals.draft(alice, "update_goal", {"ref": ref, "target_amount": "5"})
+
+
+def test_update_goal_changes_a_sinking_fund_by_its_ref(alice):
+    fund = SinkingFund.objects.create(
+        user=alice,
+        name="Jordan's gifts",
+        target_amount="500",
+        start_date=date(2026, 10, 1),
+        target_date=date(2026, 12, 15),
+        frequency="yearly",
+    )
+    proposal = propose(alice, "update_goal", {"ref": refs.ref(fund), "target_amount": "600"})
+    assert proposal.summary.startswith("Change the sinking fund “Jordan's gifts”: target $600.00")
+    found = proposals.draft(alice, "update_goal", {"ref": refs.ref(fund), "target_amount": "600"})
+    assert found.model_summary == f"Change fund {refs.ref(fund)}: target $600.00 (was $500.00)"
+    assert "Sinking funds are a line" in found.preview["notes"][0]
+    proposals.confirm(alice, proposal)
+    fund.refresh_from_db()
+    assert (fund.target_amount, fund.kind, fund.frequency) == (Decimal("600.00"), "fund", "yearly")
 
 
 def test_update_goal_needs_a_change_and_once_per_bundle(alice):
@@ -263,7 +284,9 @@ def test_an_archived_goal_can_no_longer_be_confirmed(alice):
     goal = make_goal(alice)
     proposal = propose(alice, "update_goal", {"ref": refs.ref(goal), "target_amount": "12000"})
     SinkingFund.objects.filter(pk=goal.pk).update(archived=True)
-    assert proposals.present(proposal).problem == "The goal no longer exists or is archived."
+    assert proposals.present(proposal).problem == (
+        "The goal or fund no longer exists or is archived."
+    )
 
 
 # --- In a chat turn ---

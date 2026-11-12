@@ -2,21 +2,25 @@
 
 A read tool hands out each row it lists with a short reference ("inc-kqmzrtwp" for an income period,
 "exp-…" a recurring expense, "goal-…" a savings goal, "fund-…" a sinking fund, "cat-…" a category,
-"term-…" a co-op or school term; "det-…" a detected recurring charge, by its merchant key,
-`detected_ref`), and a propose tool that changes a row names it back by that reference. A reference
-is a keyed hash of the owner and the row's id: it stays the same between chat turns, says nothing
-about the row and can't be worked out from another one. `find` resolves it only among the user's own
-rows of that type, so a reference from another user (or another type) matches nothing.
+"term-…" a co-op or school term, "acct-…" a manual account, "txn-…" a transaction; "det-…" a
+detected recurring charge, by its merchant key, `detected_ref`), and a propose tool that changes a
+row names it back by that reference. A reference is a keyed hash of the owner and the row's id:
+it stays the same between chat turns, says nothing about the row and can't be worked out from
+another one. `find` (and `find_many`, for several)
+resolves it only among the user's own rows of that type, so a reference from another user (or
+another type) matches nothing.
 
 Letters only, so a reference never looks like a number to the redaction scanner."""
 
 import hmac
 from dataclasses import dataclass
 
+from apps.banking.models import Account
+from apps.banking.models import Source as AccountSource
 from apps.budgets.models import FundKind, SinkingFund
 from apps.core import crypto
 from apps.planning.models import IncomePeriod, RecurringExpense, Term
-from apps.transactions.models import Category
+from apps.transactions.models import Category, Transaction
 
 ALPHABET = "abcdefghjkmnpqrstuvwxyz"
 LENGTH = 8
@@ -53,6 +57,15 @@ TYPES = {
         RefType("expense", "exp", RecurringExpense),
         RefType("category", "cat", Category, active=(("archived", False),)),
         RefType("term", "term", Term),
+        # Only manual accounts: a Plaid account's details come from the bank.
+        RefType(
+            "account",
+            "acct",
+            Account,
+            (("source", AccountSource.MANUAL),),
+            (("archived", False),),
+        ),
+        RefType("transaction", "txn", Transaction),
     )
 }
 
@@ -75,9 +88,13 @@ def _made(prefix, text):
     return f"{prefix}-{letters}"
 
 
+def _row_ref(prefix, user_id, pk):
+    return _made(prefix, f"{user_id}:{pk}")
+
+
 def ref(obj):
     """The row's reference for the AI, e.g. "goal-kqmzrtwp"."""
-    return _made(_type_of(obj).prefix, f"{obj.user_id}:{obj.pk}")
+    return _row_ref(_type_of(obj).prefix, obj.user_id, obj.pk)
 
 
 def detected_ref(user, merchant_key):
@@ -95,14 +112,39 @@ def find_detected(user, value, candidates):
     )
 
 
-def find(user, type_name, value, rows=None):
-    """The user's own row of `type_name` whose reference is `value` (any case), or None.
-    `rows` narrows the candidates further (a queryset of that type's rows)."""
-    found = TYPES[type_name]
+def _wanted(found, value):
     value = (value or "").strip().lower()
     if not value.startswith(f"{found.prefix}-") or len(value) != len(found.prefix) + 1 + LENGTH:
         return None
+    return value
+
+
+def find_many(user, type_name, values, rows=None):
+    """{value: row} for each of `values` (any case) that is the reference of one of the
+    user's own rows of `type_name`; values that match nothing are left out. `rows` narrows
+    the candidates further (a queryset of that type's rows). Hashes only the candidates' ids,
+    so a user's thousands of transactions are cheap to search."""
+    found = TYPES[type_name]
+    wanted = {}
+    for value in values:
+        normal = _wanted(found, value)
+        if normal is not None:
+            wanted[normal] = value
+    if not wanted:
+        return {}
     candidates = found.rows(user)
     if rows is not None:
         candidates = candidates.filter(pk__in=rows.values("pk"))
-    return next((row for row in candidates if hmac.compare_digest(ref(row), value)), None)
+    pks = {}
+    for pk in candidates.values_list("pk", flat=True):
+        made = _row_ref(found.prefix, user.pk, pk)
+        if made in wanted:
+            pks[pk] = wanted[made]
+    by_pk = found.model.objects.in_bulk(list(pks))
+    return {pks[pk]: row for pk, row in by_pk.items()}
+
+
+def find(user, type_name, value, rows=None):
+    """The user's own row of `type_name` whose reference is `value` (any case), or None.
+    `rows` narrows the candidates further (a queryset of that type's rows)."""
+    return next(iter(find_many(user, type_name, [value], rows).values()), None)
