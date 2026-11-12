@@ -1,8 +1,11 @@
 """Proposal kinds for budgets."""
 
+from django.utils import timezone
+
 from apps.budgets import services as budget_services
 from apps.budgets.models import Budget
 from apps.budgets.periods import Period
+from apps.planning.budget_savings import budget_savings
 
 from .base import (
     DATE,
@@ -82,6 +85,9 @@ class SetCategoryBudget(Kind):
         return f"Set the {obj.category.name} budget to {cad(obj.amount)} {per}"
 
     def preview(self, obj):
+        return self.preview_on(obj)
+
+    def preview_on(self, obj, today=None):
         rows = [
             ["Category", obj.category.name],
             ["Budget", f"{cad(obj.amount)} {obj.get_period_display().lower()}"],
@@ -95,7 +101,11 @@ class SetCategoryBudget(Kind):
         else:
             rows.append(["Now", "No budget"])
         rows.append(["Starts", day_text(obj.start_date)])
-        return {"rows": rows, "months": [], "notes": notes}
+        found = budget_savings(
+            obj.user, obj.category, obj.amount, obj.period, today or timezone.localdate()
+        )
+        saves_rows, saves_notes = savings_preview(obj, found)
+        return {"rows": rows + saves_rows, "months": [], "notes": notes + saves_notes}
 
     def apply(self, actor, user, values):
         budget = self.existing(user, values["category"])
@@ -109,3 +119,51 @@ class SetCategoryBudget(Kind):
         from ..forms import BudgetProposalForm
 
         return BudgetProposalForm(data, instance=obj, user=user)
+
+
+def _window(spans):
+    first, last = spans[0].start, spans[-1].start
+    if first == last:
+        return f"{first:%b %Y}"
+    return (
+        f"{first:%b} to {last:%b %Y}"
+        if first.year == last.year
+        else f"{first:%b %Y} to {last:%b %Y}"
+    )
+
+
+def savings_preview(obj, found):
+    """(rows, notes) saying what the budget saves against recent spending (`found`, a
+    BudgetSavings): the card and the model's tool result both get them."""
+    if found.average is None:
+        return [["Recent spending", "No full month of spending yet"]], []
+    left_out = ", one-offs left out" if found.one_offs else ""
+    rows = [
+        [
+            "Recent spending",
+            f"{cad(found.average)} a month (average, {_window(found.spans)}{left_out})",
+        ]
+    ]
+    saved = found.per_month
+    if saved > 0:
+        rows.append(["Saves", f"{cad(saved)} a month, {cad(found.per_year)} a year"])
+    elif saved == 0:
+        rows.append(["Saves", "Nothing: the budget matches recent spending"])
+    else:
+        rows.append(
+            ["Saves", f"Nothing: the budget is {cad(-saved)} a month above recent spending"]
+        )
+    notes = []
+    if obj.period != Period.MONTHLY:
+        per = obj.get_period_display().lower()
+        notes.append(f"{cad(obj.amount)} {per} is {cad(found.budget)} in an average month.")
+    if found.one_offs:
+        notes.append(
+            f"The average leaves out {cad(found.one_offs.amount)} of one-off "
+            f"{obj.category.name} spending ({found.one_offs.unnamed})."
+        )
+    notes.append(
+        "Saves compares the budget with recent spending; the effect on projected savings "
+        "compares it with the monthly plan."
+    )
+    return rows, notes

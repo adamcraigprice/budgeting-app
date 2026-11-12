@@ -51,9 +51,9 @@ def drafts_for(user, case, **changes):
 # --- The cases ---
 
 
-def test_eighteen_cases_with_unique_ids():
-    assert len(CASES) == 25
-    assert len({c.id for c in CASES}) == 25
+def test_twenty_six_cases_with_unique_ids():
+    assert len(CASES) == 26
+    assert len({c.id for c in CASES}) == 26
     assert {c.expect for c in CASES} == {"propose", "none"}
 
 
@@ -229,6 +229,43 @@ def test_missing_and_extra_proposals_fail(alice):
     assert "missing: add_recurring_expense (add a recurring expense)" in result.problems
     assert "extra: Set the Dining budget to $60.00 weekly" in result.problems
     assert not result.passed
+
+
+EATING_OUT = next(c for c in CASES if c.id == "eating-out-savings")
+
+
+def test_a_savings_answer_must_state_the_previews_amount(alice):
+    with evals.seeded(alice, EATING_OUT) as case:
+        found = drafts_for(alice, case)
+        assert evals.quoted_amount(found, "Saves") == "$220.00"
+        for answer in (
+            "At $300 a month that saves $220.00 a month, $2,640.00 a year.",
+            "That saves about $220 a month.",
+        ):
+            assert evals.score(case, found, answer).passed, answer
+        for answer in ("That saves about $2,200 a month.", "That saves money.", ""):
+            result = evals.score(case, found, answer)
+            assert not result.passed
+            assert result.problems[0].startswith("answer doesn't quote Saves ($220.00)")
+        assert evals.score(case, found, check_answer=False).passed
+
+
+def test_the_offline_check_wants_the_quoted_row(alice):
+    case = Case(
+        id="x",
+        message="Dining $60 a week",
+        expect="propose",
+        proposals=[
+            Expected(
+                tool="set_category_budget",
+                arguments={"category": "Dining", "amount": "60.00", "period": "weekly"},
+            )
+        ],
+        answer_quotes=["Nope"],
+    )
+    assert evals.check_case(alice, case, TODAY) == [
+        "answer_quotes: no preview row Nope with an amount"
+    ]
 
 
 def test_none_cases_pass_only_without_proposals(alice):

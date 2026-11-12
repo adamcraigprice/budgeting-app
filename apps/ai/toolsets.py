@@ -49,7 +49,8 @@ TOOLSETS = {
             "budgets",
             "budgets, this week's tightening caps, setting a category budget",
             ("get_budgets", "get_week_tightening", "set_category_budget"),
-            r"budget|tighten|over ?spen|\bcaps?\b|\blimit|cut back|spend less|safe to spend",
+            r"budget|tighten|over ?spen|\bcaps?\b|\blimit|cut back|spend less|safe to spend|"
+            r"only spend|spend (?:only|at most|no more)",
         ),
         Toolset(
             "plan",

@@ -312,6 +312,11 @@ class Kind:
     def preview(self, obj):
         raise NotImplementedError
 
+    def preview_on(self, obj, today=None):
+        """The preview as of `today` (a chat turn's day; None is today). Kinds whose preview
+        reads recent history (a budget's savings) override it; the rest ignore the day."""
+        return self.preview(obj)
+
     def model_summary(self, obj):
         """The summary as the model is told it (without anything it mustn't see)."""
         return self.summary(obj)

@@ -711,3 +711,111 @@ def test_a_chat_draft_that_is_already_over_is_refused(alice):
     proposals.draft(alice, "add_income_period", COOP, today=TODAY)
     open_ended = {**RENT, "start_date": "2026-01-01", "end_date": ""}
     proposals.draft(alice, "add_recurring_expense", open_ended, today=TODAY)
+
+
+# --- What a budget saves ---
+
+
+def eats_out(user):
+    """Dining at $510, $520 (plus a $640 one-off it marked) and $530 from July to September:
+    $520.00 a month on TODAY."""
+    from apps.banking import services as banking
+    from apps.transactions import services as transactions
+
+    actor = Actor.for_user(user)
+    where = banking.create_account(
+        actor,
+        user=user,
+        name="Everyday",
+        type="chequing",
+        opening_balance=Decimal("100.00"),
+        balance_date=date(2026, 10, 1),
+    )
+    for amount, day in [
+        ("-260.00", date(2026, 7, 3)),
+        ("-250.00", date(2026, 7, 20)),
+        ("-270.00", date(2026, 8, 5)),
+        ("-640.00", date(2026, 8, 15)),
+        ("-250.00", date(2026, 8, 22)),
+        ("-280.00", date(2026, 9, 4)),
+        ("-250.00", date(2026, 9, 27)),
+    ]:
+        row = transactions.create_transaction(
+            actor,
+            account=where,
+            merchant_name=f"Diner {day:%m%d}",
+            amount=Decimal(amount),
+            date=day,
+            category=dining(user),
+        )
+        if amount == "-640.00":
+            transactions.set_one_off(actor, row, "yes")
+    return user
+
+
+EATING_OUT = {"category": "Dining", "amount": "300", "period": "monthly"}
+
+
+def test_a_budget_preview_says_what_it_saves_against_recent_spending(alice):
+    eats_out(alice)
+    found = proposals.draft(alice, "set_category_budget", EATING_OUT, today=TODAY)
+    rows = dict(found.preview["rows"])
+    assert (
+        rows["Recent spending"] == "$520.00 a month (average, Jul to Sep 2026, one-offs left out)"
+    )
+    assert rows["Saves"] == "$220.00 a month, $2,640.00 a year"
+    assert found.preview["notes"] == [
+        "The average leaves out $640.00 of one-off Dining spending (1 marked by you).",
+        "Saves compares the budget with recent spending; the effect on projected savings "
+        "compares it with the monthly plan.",
+    ]
+    told = found.tool_result()["preview"]
+    assert ["Saves", "$220.00 a month, $2,640.00 a year"] in told["rows"]
+    effect = proposals.bundle_result(alice, [found], TODAY)["effect_on_projected_monthly_savings"]
+    # The plan's effect is against the plan, which had no Dining budget: it costs, not saves.
+    assert dict(effect["rows"])["Change a month"].startswith("-$")
+
+
+def test_a_weekly_budget_above_recent_spending_saves_nothing(alice):
+    eats_out(alice)
+    found = proposals.draft(
+        alice,
+        "set_category_budget",
+        {"category": "Dining", "amount": "150", "period": "weekly"},
+        today=TODAY,
+    )
+    rows = dict(found.preview["rows"])
+    assert rows["Saves"] == "Nothing: the budget is $131.79 a month above recent spending"
+    assert "$150.00 weekly is $651.79 in an average month." in found.preview["notes"]
+
+
+def test_a_budget_without_spending_history_says_so(alice):
+    found = proposals.draft(alice, "set_category_budget", EATING_OUT, today=TODAY)
+    rows = dict(found.preview["rows"])
+    assert rows["Recent spending"] == "No full month of spending yet"
+    assert "Saves" not in rows and found.preview["notes"] == []
+
+
+def test_a_saved_budget_proposal_keeps_its_savings_rows(alice):
+    eats_out(alice)
+    saved = propose(alice, "set_category_budget", EATING_OUT)
+    assert "Saves" in dict(saved.preview_data["rows"])
+    _, _, preview = proposals.review(saved)
+    assert "Saves" in dict(preview["rows"])
+
+
+def test_the_chat_answer_quoting_the_savings_is_verified(ready, fake_llm):
+    eats_out(ready)
+    fake_llm.replies = [
+        reply(tool_calls=[RawToolCall("c1", "set_category_budget", json.dumps(EATING_OUT))]),
+        reply(
+            "You've spent $520.00 a month on Dining, not counting $640.00 of one-offs. At "
+            "$300.00 that saves $220.00 a month, $2,640.00 a year. Confirm it below."
+        ),
+    ]
+    turn = ask(ready, "Only spend $300 a month on eating out. What does that save?")
+    assert [p.tool for p in turn.proposals] == ["set_category_budget"]
+    assert turn.answer.unverified_numbers == []
+    told = json.loads(fake_llm.calls[1][3].messages[-1]["content"])
+    assert ["Saves", "$220.00 a month, $2,640.00 a year"] in told["preview"]["rows"]
+    assert told["effect_on_projected_monthly_savings"]["rows"]

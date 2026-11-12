@@ -24,10 +24,15 @@ of the user's categories); they're added for the user just for that case (`seede
 after. An expected `ref` (or `parent_ref`) of "@<name>" means the ref of the row with that
 label, name or merchant, and "@<name>" in `refs` means every such row. A proposal's `ref` is
 scored by the row its draft names, `refs` by the transactions it names (in any order) and
-`<field>_ref` by the row in that field."""
+`<field>_ref` by the row in that field.
+
+A case's `answer_quotes` names preview rows ("Saves") whose first amount the answer must state,
+as the app worked it out ("what does that save": the number comes from Python, never the
+model). The offline check only checks that the expected drafts' previews have those rows."""
 
 import itertools
 import json
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -121,6 +126,7 @@ class Case:
     proposals: list
     note: str = ""
     rows: list = field(default_factory=list)
+    answer_quotes: list = field(default_factory=list)
 
 
 def load(path=CASES_FILE):
@@ -134,6 +140,7 @@ def load(path=CASES_FILE):
             note=c.get("note", ""),
             proposals=[Expected(**p) for p in c["proposals"]],
             rows=c.get("rows", []),
+            answer_quotes=c.get("answer_quotes", []),
         )
         for c in data["cases"]
     ]
@@ -333,8 +340,50 @@ def _answer_preview(answer):
     return text if len(text) <= ANSWER_PREVIEW else text[: ANSWER_PREVIEW - 1] + "…"
 
 
-def score(case, drafts, answer=""):
-    """How a turn's drafts (and answer) compare with the case's expected proposals."""
+AMOUNT = re.compile(r"-?\$[\d,]+(?:\.\d\d)?")
+
+
+def quoted_amount(drafts, row_name):
+    """The first amount in the preview row `row_name` of any of `drafts` ("$220.00"), or None."""
+    for found in drafts:
+        for name, value in found.preview["rows"]:
+            match = name == row_name and AMOUNT.search(str(value))
+            if match:
+                return match.group()
+    return None
+
+
+def _amount_forms(amount):
+    """The ways an answer may write `amount`: "$2,640.00", "$2640.00", "$2,640", "$2640"."""
+    plain = amount.replace(",", "")
+    forms = {amount, plain}
+    if plain.endswith(".00"):
+        forms |= {amount[:-3], plain[:-3]}
+    return forms
+
+
+def _answer_problems(case, drafts, answer):
+    problems = []
+    text = answer or ""
+    for row_name in case.answer_quotes:
+        amount = quoted_amount(drafts, row_name)
+        if amount is None:
+            problems.append(f"no preview row {row_name} to quote")
+            continue
+        normal = text.replace(",", "")
+        if not any(
+            re.search(re.escape(form.replace(",", "")) + r"(?![\d.,]*\d)", normal)
+            for form in _amount_forms(amount)
+        ):
+            problems.append(
+                f'answer doesn\'t quote {row_name} ({amount}): "{_answer_preview(answer)}"'
+            )
+    return problems
+
+
+def score(case, drafts, answer="", check_answer=True):
+    """How a turn's drafts (and answer) compare with the case's expected proposals; with
+    `check_answer`, the answer must also state the case's `answer_quotes`."""
     drafts = list(drafts)
     result = Score(case=case, passed=False, proposed=len(drafts))
     if case.expect == "none":
@@ -360,6 +409,8 @@ def score(case, drafts, answer=""):
         result.problems += problems
     for found in extra:
         result.problems.append(f"extra: {found.summary}")
+    if check_answer:
+        result.problems += _answer_problems(case, drafts, answer)
     result.passed = not result.problems
     return result
 
@@ -433,7 +484,10 @@ def check_case(user, case, today):
                     problems.append(f"{expected.tool} accept {name}={value}: {error}")
                 except proposals.ProposalError as error:
                     problems.append(f"{expected.tool} accept {name}={value}: {error.message}")
+    for row_name in case.answer_quotes:
+        if quoted_amount(drafts, row_name) is None:
+            problems.append(f"answer_quotes: no preview row {row_name} with an amount")
     if not problems and case.expect == "propose":
-        result = score(case, drafts)
+        result = score(case, drafts, check_answer=False)
         problems += [f"the expected answer doesn't score as a pass: {p}" for p in result.problems]
     return problems

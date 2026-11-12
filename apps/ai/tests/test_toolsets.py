@@ -62,6 +62,7 @@ def test_words_pick_toolsets_earliest_mention_first():
     assert toolsets.from_words("Cap groceries at $400; my rent goes up") == ["budgets", *plan]
     assert toolsets.from_words("my rent goes up, cap groceries") == [*plan, "budgets"]
     assert toolsets.from_words("I quit at the end of the month") == ["plan_items"]
+    assert toolsets.from_words("Only spend $300 a month on eating out") == ["budgets"]
     assert toolsets.from_words("Add my detected Netflix charge")[:1] == ["subscriptions"]
     assert toolsets.from_words("My T2202 says $6,800") == ["registered"]
     assert toolsets.from_words("Turn on term mode") == ["terms"]
