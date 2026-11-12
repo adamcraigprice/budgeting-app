@@ -1324,3 +1324,12 @@ Next: after the deploy, link one Plaid Sandbox bank (Link carries no Permissions
 it wasn't tried end to end) and download one export to confirm Vercel streams it. Your
 to-dos: the privacy note, the Plaid guide steps and its 4 screenshots.
 
+## 2026-11-12: Plan feature: one-off expenses in forecasts
+Changed: Planned from your brainstorm and answers (auto-detect with your overrides, trips by
+date, forecasts only with a per-page switch). Mapped every forecast that averages spending: two
+shared row helpers (`charts.income_vs_expenses`, `trends.expense_rows`) plus the inline queries in
+`scenarios.category_stats` and `tighten.week`. Spec in docs/features/one-off-expenses.md; four
+tasks in a new Milestone 8; decision logged. No application code.
+Files: docs/features/one-off-expenses.md, docs/roadmap.md, docs/decisions.md, docs/progress.md
+Next: Milestone 8 task 1: one-off detection and marking.
+
