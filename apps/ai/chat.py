@@ -40,18 +40,19 @@ from django.db.models import Count, Max, Q
 from django.utils import timezone
 
 from apps.banking.models import Account, BalanceSnapshot, HoldingSnapshot
-from apps.budgets.models import Budget
+from apps.budgets.models import Budget, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core import services as core_services
 from apps.core.timebudget import TimeBudget
 from apps.planning import recurring as planning_recurring
 from apps.planning import scenarios
 from apps.planning.forms import ScenarioInput
-from apps.planning.models import Trip
+from apps.planning.models import IncomePeriod, RecurringExpense, Term, Trip
 from apps.planning.runway import DEFAULT_TRAILING, TRAILING_MONTHS
 from apps.planning.schedule import Frequency
 from apps.transactions import oneoffs
 from apps.transactions.models import Category, CategoryKind, Transaction, TransactionKind
+from apps.users.models import UserSettings
 from apps.users.services import term_mode_on
 
 from . import gateway, prompt_data, proposals
@@ -232,9 +233,20 @@ READ_TOOLS = [
     _tool(
         "get_goals_and_funds",
         "Savings goals and sinking funds: this month's total to put by, then each item's kind "
-        "(goals with a goal_ref for update_goal), target, date, saved, required per month and "
+        "(goals with a ref for update_goal), target, date, saved, required per month and "
         "per week, progress and status. Answer with amounts and dates, not key names or refs. "
         "No arguments.",
+    ),
+    _tool(
+        "get_plan_items",
+        "The plan's income and recurring expenses that haven't ended, each with a ref: an "
+        "income's kind, amount, gross or net, frequency and dates; an expense's amount, "
+        "frequency, dates, category and whether it's a subscription. No labels. No arguments.",
+    ),
+    _tool(
+        "get_categories",
+        "The user's categories: each one's ref, name, kind (expense, income, transfer) and "
+        "parent. No arguments.",
     ),
     _tool(
         "get_subscriptions",
@@ -342,6 +354,8 @@ TOOL_LABELS = {
     "get_runway": "Runway",
     "get_terms": "Terms",
     "get_goals_and_funds": "Goals and sinking funds",
+    "get_plan_items": "Income and planned expenses",
+    "get_categories": "Categories",
     "get_subscriptions": "Subscriptions",
     "get_contribution_room": "Contribution room",
     "get_scenario": "Scenario",
@@ -424,7 +438,9 @@ class _Wait(Exception):
 
 # --- The financial profile cache ---
 
-# Trip: its dates decide which expenses are one-offs, left out of the profile's averages.
+# Trip: its dates decide which expenses are one-offs, left out of the profile's averages. The
+# plan's rows, funds, terms and settings are there so the profile can carry them without a
+# stale cache.
 PROFILE_SOURCES = (
     Account,
     BalanceSnapshot,
@@ -433,6 +449,11 @@ PROFILE_SOURCES = (
     Category,
     Budget,
     Trip,
+    IncomePeriod,
+    RecurringExpense,
+    SinkingFund,
+    Term,
+    UserSettings,
 )
 
 
@@ -609,6 +630,10 @@ def run_tool(user, name, arguments, today):
         return prompt_data.terms(user, today, include), TOOL_LABELS[name]
     if name == "get_goals_and_funds":
         return prompt_data.goals_and_funds(user, today), TOOL_LABELS[name]
+    if name == "get_plan_items":
+        return prompt_data.plan_items(user, today), TOOL_LABELS[name]
+    if name == "get_categories":
+        return prompt_data.categories(user), TOOL_LABELS[name]
     if name == "get_subscriptions":
         return prompt_data.subscriptions(user, today), TOOL_LABELS[name]
     if name == "get_contribution_room":

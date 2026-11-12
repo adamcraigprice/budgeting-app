@@ -22,13 +22,17 @@ from apps.planning import recurring as planning_recurring
 from apps.planning import runway as planning_runway
 from apps.planning import scenarios as planning_scenarios
 from apps.planning import terms as planning_terms
+from apps.planning.models import IncomePeriod, RecurringExpense
 from apps.transactions.models import Category, Transaction
 from apps.transactions.oneoffs import OneOffs
+
+from . import refs
 
 __all__ = [
     "account",
     "accounts_overview",
     "budgets",
+    "categories",
     "checkin",
     "contribution_room",
     "financial_profile",
@@ -36,6 +40,7 @@ __all__ = [
     "holdings",
     "income_expenses",
     "monthly_summary",
+    "plan_items",
     "runway",
     "scenario",
     "spending",
@@ -48,6 +53,10 @@ __all__ = [
 
 # Rows `transaction_search` lists at most; its totals still count every matching row.
 MAX_TRANSACTIONS = 50
+# Income periods and recurring expenses `plan_items` lists at most, each.
+MAX_PLAN_ITEMS = 40
+# Categories `categories` lists at most.
+MAX_CATEGORIES = 100
 # Top-level categories the profile names (the spending tool lists them all).
 PROFILE_TOP_CATEGORIES = 5
 # Full months the profile averages income and expenses over.
@@ -445,12 +454,12 @@ def terms(user, day, include_one_offs=False):
 
 
 def _fund(status):
-    """One goal or fund: its kind first (goals with the `goal_ref` update_goal takes), then
-    the numbers. Never its name or its linked account's name."""
+    """One goal or fund: its kind first (goals with the `ref` update_goal takes), then the
+    numbers. Never its name or its linked account's name."""
     fund = status.fund
     data = {"kind": "goal" if fund.is_goal else "sinking_fund"}
     if fund.is_goal:
-        data["goal_ref"] = budget_funds.goal_ref(fund)
+        data["ref"] = refs.ref(fund)
     data.update(
         {
             "target_cad": _money(status.target),
@@ -478,7 +487,7 @@ def _fund(status):
 
 def goals_and_funds(user, day):
     """Active savings goals and sinking funds (budgets.funds): the month's totals first, then
-    each item's kind (goals with their goal_ref), target, date, saved so far, required per
+    each item's kind (goals with their ref), target, date, saved so far, required per
     month and per week, progress and status, soonest first. Never a goal's or fund's name or
     its linked account's name: items are told apart by kind, target and date."""
     book = budget_funds.Book(user, day)
@@ -504,7 +513,86 @@ def goals_and_funds(user, day):
             "today takes off what's still needed this month. Status: reached, due, "
             "not_started, on_track or behind (saved_cad against an even path from "
             "saving_from: should_have_saved_by_today_cad). Name a goal to update_goal by its "
-            "goal_ref only."
+            "ref only."
+        ),
+    }
+
+
+def _plan_status(item, day):
+    if item.has_ended(day):
+        return "ended"
+    return "active" if item.is_active_on(day) else "upcoming"
+
+
+def _plan_dates(item, day):
+    return {
+        "frequency": item.frequency,
+        "monthly_cad": _money(planning_recurring.monthly_equivalent(item.amount, item.frequency)),
+        "start_date": item.start_date.isoformat(),
+        "end_date": item.end_date.isoformat() if item.end_date else None,
+        "status": _plan_status(item, day),
+    }
+
+
+def _not_ended(items, day):
+    """`items` (income periods or recurring expenses) that haven't ended by `day`, soonest
+    start first, and how many have ended."""
+    items = list(items)
+    current = [item for item in items if not item.has_ended(day)]
+    current.sort(key=lambda item: (item.start_date, item.amount))
+    return (
+        current[:MAX_PLAN_ITEMS],
+        len(items) - len(current),
+        max(0, len(current) - MAX_PLAN_ITEMS),
+    )
+
+
+def plan_items(user, day):
+    """The plan's income periods and recurring expenses that haven't ended by `day`, each with
+    the `ref` a propose tool names it by, then the numbers: an income's kind, amount, gross or
+    net, how often, monthly equivalent, dates and status; an expense's amount, how often,
+    monthly equivalent, dates, status, category name and whether it's a subscription. Never a
+    label or typed merchant (text the user typed): items are told apart by kind, category,
+    amount and dates."""
+    income, income_ended, income_more = _not_ended(IncomePeriod.objects.for_user(user), day)
+    expenses, expenses_ended, expenses_more = _not_ended(
+        RecurringExpense.objects.for_user(user).select_related("category"), day
+    )
+    if not (income or expenses or income_ended or expenses_ended):
+        return {
+            "error": (
+                "No income or recurring expenses in the plan yet (the Plan page adds them; "
+                "add_income_period and add_recurring_expense can propose them)."
+            )
+        }
+    return {
+        "income": [
+            {
+                "ref": refs.ref(item),
+                "kind": item.kind,
+                "amount_cad": _money(item.amount),
+                "basis": item.basis,
+                **_plan_dates(item, day),
+            }
+            for item in income
+        ],
+        "recurring_expenses": [
+            {
+                "ref": refs.ref(item),
+                "amount_cad": _money(item.amount),
+                **_plan_dates(item, day),
+                "category": item.category.name if item.category_id else None,
+                "subscription": item.is_subscription,
+            }
+            for item in expenses
+        ],
+        "ended_not_shown": {"income": income_ended, "recurring_expenses": expenses_ended},
+        "more_not_shown": {"income": income_more, "recurring_expenses": expenses_more},
+        "note": (
+            "Amounts are each payment, CAD; gross income counts after estimated tax in the "
+            "plan. monthly_cad is an average for comparing ($0 for a one-off). Labels aren't "
+            "shown: if more than one item could be the one the user means, ask which (by "
+            "amount and dates) instead of guessing."
         ),
     }
 
@@ -660,6 +748,29 @@ def _categories_named(user, name):
     ids = set(matches.values_list("pk", flat=True))
     ids |= set(Category.objects.for_user(user).filter(parent__in=ids).values_list("pk", flat=True))
     return ids
+
+
+def categories(user):
+    """The user's active categories in tree order: each one's `ref`, name, kind (expense,
+    income or transfer) and parent's name, and how many are archived. Names are the user's
+    own category names, which the chat already uses to name categories."""
+    rows = Category.objects.for_user(user).active().in_tree_order()
+    shown = list(rows[:MAX_CATEGORIES])
+    if not shown:
+        return {"error": "No categories yet (the Categories page adds them)."}
+    return {
+        "categories": [
+            {
+                "ref": refs.ref(category),
+                "name": category.name,
+                "kind": category.kind,
+                "parent": category.parent.name if category.parent_id else None,
+            }
+            for category in shown
+        ],
+        "more_not_shown": max(0, rows.count() - len(shown)),
+        "archived_not_shown": Category.objects.for_user(user).filter(archived=True).count(),
+    }
 
 
 def transaction_search(user, start, end, category=None, merchant=None, kind=None, limit=25):

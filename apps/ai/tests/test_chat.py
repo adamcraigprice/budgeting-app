@@ -624,7 +624,7 @@ def test_goals_and_funds_tool(alice):
     """A $1,200 trip by 31 March with $50 added on 10 October (October needs $200, $150 still),
     a $500 laptop fund linked to a $2,000 chequing account (reached), and a $10,000 car goal by
     31 August with $1,000 already saved, linked to nothing."""
-    from apps.budgets import funds
+    from apps.ai import refs
     from apps.budgets.models import FundAdjustment, FundKind, SinkingFund
 
     chequing = banking.create_account(
@@ -675,7 +675,7 @@ def test_goals_and_funds_tool(alice):
     assert data["to_put_by_this_month_cad"] == "1184.86"
     assert data["still_needed_this_month_cad"] == "968.19"
     laptop, trip_data, car_data = data["items"]
-    assert laptop["kind"] == "sinking_fund" and "goal_ref" not in laptop
+    assert laptop["kind"] == "sinking_fund" and "ref" not in laptop
     assert laptop["status"] == "reached" and laptop["saved_cad"] == "2000.00"
     assert laptop["repeats"] == "yearly" and laptop["saved_from"] == "linked account balance"
     assert trip_data == {
@@ -694,9 +694,9 @@ def test_goals_and_funds_tool(alice):
         "saved_from": "own tally",
         "repeats": "once",
     }
-    assert list(car_data)[:2] == ["kind", "goal_ref"]
-    assert car_data["kind"] == "goal" and car_data["goal_ref"] == funds.goal_ref(car)
-    assert car_data["goal_ref"].startswith("goal-") and "repeats" not in car_data
+    assert list(car_data)[:2] == ["kind", "ref"]
+    assert car_data["kind"] == "goal" and car_data["ref"] == refs.ref(car)
+    assert car_data["ref"].startswith("goal-") and "repeats" not in car_data
     assert car_data["per_month_cad"] == "818.19" and car_data["saved_cad"] == "1000.00"
     text = json.dumps(data)
     assert "Jordan" not in text and "4567" not in text and "Laptop" not in text

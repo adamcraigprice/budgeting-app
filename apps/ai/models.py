@@ -308,6 +308,17 @@ class ProposalStatus(models.TextChoices):
     EXPIRED = "expired"
 
 
+class ProposalVerb(models.TextChoices):
+    """What a proposal does, from its tool's name (`kinds.base.VERBS`): pages and Confirm all
+    treat deletes apart."""
+
+    ADD = "add"
+    SET = "set"
+    UPDATE = "update"
+    END = "end"
+    DELETE = "delete"
+
+
 class ProposalBundle(OwnedModel):
     """The proposals the AI made in one chat answer, decided together: Confirm all applies
     every pending one in one transaction. `effect` is the Python-computed effect on projected
@@ -341,7 +352,7 @@ class ProposalBundle(OwnedModel):
 
 
 class AIProposal(OwnedModel):
-    """A change the AI proposed with one of the propose tools (`proposals.KINDS`): the
+    """A change the AI proposed with one of the propose tools (`kinds.KINDS`): the
     validated values, a summary and a Python-computed preview. Nothing changes until the user
     confirms it; then it's applied through the app's services in one transaction, and each
     write's AuditEvent is by the AI and links back here. The values, summary and preview hold
@@ -357,6 +368,7 @@ class AIProposal(OwnedModel):
     # The answer's proposals, decided together.
     bundle = models.ForeignKey(ProposalBundle, on_delete=models.CASCADE, related_name="proposals")
     tool = models.CharField(max_length=40)
+    verb = models.CharField(max_length=6, choices=ProposalVerb.choices, default=ProposalVerb.ADD)
     summary = EncryptedTextField()
     # JSON: the model fields it sets ({"amount": "795.00", "category": "<uuid>", ...}).
     args = EncryptedTextField()

@@ -1966,3 +1966,32 @@ and every AI result say "1 trip, 1 large purchase".
 Why: The spec left these open; each keeps the page honest (one reason per row, totals that add
 up) without refusing input a user could reasonably enter (a side trip inside a longer one).
 Alternatives: refusing overlaps; the large reason first; a user-marked row outside trip totals.
+
+## 2026-11-12: Proposal kinds package, opaque refs, verbs and the never-available guard (refines "AI-first data entry")
+Decision: The propose tools live in `apps/ai/kinds/` (base, planning, budgets, goals; more areas
+join as their tools land) and `ai/proposals.py` keeps only the lifecycle. Each kind declares the
+models it `writes`; confirming refuses (and rolls back) a write outside them or on
+`kinds.NEVER_AVAILABLE` (Plaid keys, items and webhooks, AI keys, settings, usage and logs, the
+account, invites, 2FA, the sign-in email, the audit log, imports and column mappings,
+proposals themselves). `ai/refs.py` replaces `goal_ref`: "inc-", "exp-", "goal-", "fund-",
+"cat-" plus 8 letters from an HMAC of the owner and row id (`crypto.blind_index`, purpose
+`ai.ref.<prefix>`), resolved only among the user's own rows of that type (archived goals and
+categories match nothing). Every tool that names a row takes it as `ref` (update_goal's
+`goal_ref` is now `ref`). `AIProposal.verb` (add, set, update, end, delete) is set from the tool
+name, existing rows filled by the migration. `get_plan_items` sends income and recurring expenses
+that haven't ended (ref, kind, amount, basis, frequency, monthly equivalent, dates, status,
+category, subscription) and counts of ended ones, never labels or typed merchants; the note says
+to ask when more than one item could match. `get_categories` sends active categories (ref,
+name, kind, parent). The guard tests: names start with a verb, no name word moves money (pay,
+transfer, send, withdraw, deposit, move; "fund" allowed), no kind writes a never-available
+model.
+Why: The spec's framework, built before the new tools so each lands as one module. Labels stay
+out because every earlier decision keeps user-typed names (goals, trips, recurring expenses)
+from the AI and the scanner can't recognise a person's name in "Rent to Priya"; the card's
+summary shows the label to the user, who confirms the right row. Refs hash the owner too, so
+two users' refs never coincide. Old goal refs change once (they lived only in chat text).
+Product calls made during /build with auto-continue on; change any you'd like differently,
+labels in particular.
+Alternatives: sending labels through the scanner (names get through); refs as stored random
+columns (a migration on every model); one "ref" type per model regardless of kind (a fund's ref
+would pass as a goal's).

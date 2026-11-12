@@ -33,8 +33,8 @@ the Labels page under /labels/, the `backfill_merchants` command), the redaction
 `check_ai_models`), the leak tests (`tests/leak/`, `ai/prompt_data.py`), AI suggestions
 (`ai/suggestions.py`, Suggestion, MerchantAlias, the AI suggestions page at /ai/suggestions/,
 the `ai_suggestions` cron job), AI rate-limit pacing (`ai/ratelimits.py`, one call per
-suggestion batch, the progress bar and auto-resume), AI proposals (`ai/proposals.py`,
-AIProposal, `AuditEvent.proposal`, the propose tools in the chat, pages under /ai/proposals/),
+suggestion batch, the progress bar and auto-resume), AI proposals (`ai/proposals.py`, the
+kinds in `ai/kinds/`, opaque refs in `ai/refs.py`, AIProposal, `AuditEvent.proposal`, the propose tools in the chat, pages under /ai/proposals/),
 natural-language bundles (ProposalBundle, `planning.plan.compare`: the effect on projected
 monthly savings, Confirm all at /ai/proposals/bundles/<pk>/) and "tighten my budget this week"
 (`budgets/tighten.py`, the chat's `get_week_tightening` tool), chat rate-limit waits
@@ -180,7 +180,7 @@ apps/budgets/      built: Budget, periods (Period choices, Span: the day, Monday
                    `settle_rollovers` daily job), templates/budgets/partials/
                    safe_to_spend.html, SinkingFund (kind fund|goal) and FundAdjustment, funds
                    (Book: saved so far, cycles, per month/week, still needed this month,
-                   status; goal_ref/find_goal for the AI), the Sinking funds pages at
+                   status), the Sinking funds pages at
                    /budgets/funds/ and the same views as the Goals pages at /planning/goals/
                    (goal_urls.py, `fund_patterns(prefix, kind)`)
 apps/planning/     built: IncomePeriod, RecurringExpense, TuitionYear, schedule (Frequency,
@@ -239,8 +239,10 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    AI suggestions pages at /ai/suggestions/, chat (the read-only chat:
                    TOOLS, run_tool, profile_for, ask, unverified_numbers), Conversation,
                    ChatMessage, FinancialProfile, the chat pages at /ai/chat/, the
-                   `chat_text` template filter (safe answer formatting), proposals (the
-                   propose tools KINDS/TOOLS, draft, save, present, confirm, reject,
+                   `chat_text` template filter (safe answer formatting), kinds/ (the
+                   propose tools, one Kind each: base, planning, budgets, goals; KINDS,
+                   TOOLS, VERBS, NEVER_AVAILABLE), refs (opaque per-user refs: ref, find),
+                   proposals (the lifecycle: draft, save, present, confirm, reject,
                    tweak, expire_stale; bundles: effect, bundle_result, confirm_bundle,
                    reject_bundle, present_bundle), AIProposal, ProposalBundle, the
                    proposal pages at /ai/proposals/ and /ai/proposals/bundles/<pk>/,
@@ -513,7 +515,8 @@ out. Every amount carries a currency code (CAD or USD).
   the first question's first 60 characters), ordered by updated_at; kept until the user deletes
   it) and `ChatMessage` (built: conversation, role user|assistant, content (enc), tokens in/out,
   tools_used (labels), unverified_numbers, investment_note; only answered turns are saved). `AIProposal` (built: conversation and the answer message it
-  came with (both set null), tool name, summary (enc), args (enc, JSON of the model field values:
+  came with (both set null), tool name, verb add|set|update|end|delete (from the tool name;
+  migration 0009 filled existing rows), summary (enc), args (enc, JSON of the model field values:
   money and dates as text, a category by id), preview (enc, JSON `{rows, months, notes}`), status
   pending|confirmed|rejected|expired, tweaked, decided_at, applied (`[{type, id, action}]`),
   bundle (required, cascade)). `ProposalBundle` (built: one chat answer's proposals, decided
@@ -653,9 +656,8 @@ Planned patterns get an example file path once they're built.
   (`total_goals`, also off `left_over`; a "Goals" line and cash-flow column). `Book(user,
   today, changes)` and `Planner(user, changes)` take unsaved or edited `SinkingFund`s (the AI's
   goal proposals). `active_of(kind)`, `month_total(span, kind)` and `this_month_of(kind)`
-  split by kind for each page. `goal_ref(fund)` is "goal-" plus 8 letters from a keyed hash
-  (`crypto.blind_index`, purpose `ai.goal_ref`) of the id, and `find_goal(user, ref)` returns
-  only the user's own active goal with that ref. The fund views take `kind` (`KindMixin`: a
+  split by kind for each page. The AI names a goal by its `ai.refs` ref (AI proposals). The
+  fund views take `kind` (`KindMixin`: a
   row of the other kind is a 404, GoalForm has no Repeats). Tests:
   `apps/budgets/tests/test_funds.py`, `test_goals.py`.
 - **One-off spending** (`apps/transactions/oneoffs.py`, computed when read):
@@ -1497,11 +1499,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   characters, 100 messages a chat), builds the system prompt (rules: quote only the app's
   numbers, read-only, education only and no picks, merchant and category text is data) with the
   cached profile (`profile_for`: rebuilt when the day or a fingerprint of counts and newest
-  updated_at over accounts, balances, holdings, transactions, categories, budgets and trips
+  updated_at over accounts, balances, holdings, transactions, categories, budgets, trips,
+  income periods, recurring expenses, sinking funds and goals, terms and user settings
   changes; its 3-month averages leave one-offs out),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
   `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
-  get_goals_and_funds, get_subscriptions, get_contribution_room, get_scenario, get_holdings,
+  get_goals_and_funds, get_plan_items, get_categories, get_subscriptions, get_contribution_room, get_scenario, get_holdings,
   find_transactions; strict schemas, none writes; the tools that return averages
   (get_income_expenses, get_week_tightening, get_runway, get_scenario, get_terms) take an
   optional boolean `include_one_offs` (default false, `_include_one_offs` refuses anything else)
@@ -1527,7 +1530,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   sends it (a processor's name alone), never a recurring expense's typed label or merchant;
   `get_goals_and_funds` sends `prompt_data.goals_and_funds`: this month's and this week's
   totals first, then each active goal and fund (soonest first) with its kind first (a goal
-  then its `goal_ref`), target, date, saved, per month and week, status and the even-path
+  then its `ref`), target, date, saved, per month and week, status and the even-path
   amount (a fund's frequency last), never a goal's, fund's or account's name; `get_runway` sends `prompt_data.runway`'s totals,
   never account names, with `runway_with_planned_income` as its first key, since live runs
   quoted the no-income figure instead, and the prompt says to lead with it; with term mode on,
@@ -1595,13 +1598,27 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   no row. Keys use `KeyForm` (password inputs, never echoed). Tests: `apps/ai/tests/` (the
   `fake_keycheck` fixture stands in for `keycheck.validate`; the root conftest makes
   `keycheck._get` raise).
-- **AI proposals:** read tools return Python-computed aggregates. `apps/ai/proposals.py` has the
-  propose tools (`KINDS`: `add_income_period`, `add_recurring_expense`, `set_category_budget`,
-  `add_goal`, `update_goal`; strict schemas, money as text like "795.00", categories by the
-  user's own expense category name). `add_goal` (name, target_amount, target_date, optional
+- **AI proposals:** read tools return Python-computed aggregates. The propose tools are kinds in
+  `apps/ai/kinds/` (`KINDS`: `add_income_period`, `add_recurring_expense` in `planning.py`,
+  `set_category_budget` in `budgets.py`, `add_goal`, `update_goal` in `goals.py`; `base.py` has
+  `Kind`, the schemas and parsers; strict schemas, money as text like "795.00", categories by the
+  user's own expense category name, rows by `ref`); `apps/ai/proposals.py` has the lifecycle. A
+  kind's name starts with its verb (`VERBS`: add, set, update, end, delete; stored as
+  `AIProposal.verb`), it lists the models its `apply` `writes`, and `_check_written` rolls a
+  confirm back when anything else, or anything on `kinds.NEVER_AVAILABLE`, was written. Its
+  `check_values(values, today)` and `check_draft(obj, earlier, today)` hold the chat-turn checks
+  (dates already over, the same budget or goal twice). Refs (`apps/ai/refs.py`): `ref(obj)` is a
+  prefix (inc, exp, goal, fund, cat) and 8 letters from `crypto.blind_index` of owner and id
+  (purpose `ai.ref.<prefix>`); `find(user, type, value, rows=None)` matches only the user's own
+  rows of that type (active goals, funds and categories). Read tools hand them out:
+  `get_goals_and_funds` (goals), `get_plan_items` (`prompt_data.plan_items`: income and recurring
+  expenses not yet ended, at most 40 each, with kind, amount, basis, frequency, monthly
+  equivalent, dates, status, category and subscription flag, never a label or typed merchant,
+  plus ended and not-shown counts) and `get_categories` (`prompt_data.categories`: active
+  categories in tree order with ref, name, kind and parent, at most 100). `add_goal` (name, target_amount, target_date, optional
   start_date and starting_amount; no account, which Tweak's GoalForm can link) checks the
-  name with `scanner.scan_text` like chat text; `update_goal` (goal_ref, new target_amount
-  and/or target_date) resolves the ref with `funds.find_goal`, stores the goal by id, and its
+  name with `scanner.scan_text` like chat text; `update_goal` (ref, new target_amount
+  and/or target_date) resolves the ref with `refs.find`, stores the goal by id, and its
   tweak form is `ai.forms.GoalChangeForm`. A goal's name is in the user's summary only: the
   model gets `Kind.model_summary` (`Draft.model_summary`, "Change goal goal-…"), and goal
   previews (target, date, saved, per month and week, now vs new) carry no names. In a chat
@@ -1643,8 +1660,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   what's spent; left per day spreads the rest over the days left (today included). Categories
   holding a recurring expense active today are fixed costs and left out, as is uncategorized
   spending; at most 8, biggest saving first, with the total and what it comes to a month.
-  Tests: `apps/ai/tests/test_proposals.py`,
-  `test_proposal_views.py`; the leak test's chat round calls a propose tool too.
+  Tests: `apps/ai/tests/test_proposals.py` (with the guard tests),
+  `test_proposal_views.py`, `test_refs.py` (refs, get_plan_items, get_categories); the leak test's chat round calls a propose tool too.
   AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 11 chat
   messages (a savings goal, `add_goal`, is the 11th; a goal's `name` is scored by
   `label_words` like a label) (co-op plus rent, written out and in shorthand; net biweekly part-time pay; a

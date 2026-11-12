@@ -1,807 +1,45 @@
 """AI proposals: the only way the AI can change anything, and only once the user confirms.
 
-The chat model may call a propose tool (`KINDS`: add an income period, add a recurring expense,
-set a category's budget, add a savings goal, change a goal's target or date) with arguments
-under a strict schema. Here they're parsed (money as text into Decimal, dates, category names
-into the user's own categories) and validated by the model's own `full_clean`; anything missing
-or invalid goes back to the model as an error to ask the user about, never filled in by
-guessing. A valid call becomes a pending `AIProposal` with a summary and a preview computed in
-Python. The user confirms, tweaks (the app's own form) or rejects it. Confirming applies it
-through the app's services in one transaction, audited with actor AI and a link to the proposal.
+The chat model may call a propose tool (`kinds.KINDS`: add an income period, add a recurring
+expense, set a category's budget, add a savings goal, change a goal's target or date) with
+arguments under a strict schema. Its kind parses them (money as text into Decimal, dates,
+category names into the user's own categories, opaque refs into the user's own rows) and
+validates them with the model's own `full_clean`; anything missing or invalid goes back to the
+model as an error to ask the user about, never filled in by guessing. A valid call becomes a
+pending `AIProposal` with a summary and a preview computed in Python. The user confirms, tweaks
+(the app's own form) or rejects it. Confirming applies it through the app's services in one
+transaction, audited with actor AI and a link to the proposal.
 
 The proposals from one chat answer form a `ProposalBundle` ("new co-op Jan-April plus rent until
 April" is two proposals, one bundle) whose preview is the effect on projected monthly savings,
 worked out by the monthly plan (`planning.plan.compare`: gross pay after estimated deductions)
 as if they were all confirmed. Confirm all applies every pending one in one transaction.
 
-No tool deletes anything or moves money: the kinds only add income periods, recurring
-expenses and savings goals, create or change a budget's amount, period and start, and change a
-goal's target amount and date. The AI never sees a goal's name: `update_goal` names the goal by
-the opaque `goal_ref` the read tool `get_goals_and_funds` gives (`budgets.funds.goal_ref`),
-checked here to be one of the user's own active goals. A new goal's name comes from what the
-user typed in chat, and is checked by the redaction scanner like chat text."""
+No kind moves money or writes anything on `kinds.NEVER_AVAILABLE`; confirming checks what was
+written against the kind's own `writes`."""
 
 import json
-import re
 from dataclasses import dataclass
-from datetime import date, timedelta
-from decimal import Decimal
+from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from apps.banking.models import Account
-from apps.budgets import funds as budget_funds
-from apps.budgets import services as budget_services
-from apps.budgets.models import Budget, FundFrequency, FundKind, SinkingFund
-from apps.budgets.periods import Period, Span
 from apps.core import services as core_services
 from apps.core.audit import Actor
-from apps.planning import services as planning_services
-from apps.planning.models import (
-    Basis,
-    ExpenseSource,
-    IncomeKind,
-    IncomePeriod,
-    IncomeSource,
-    RecurringExpense,
-)
 from apps.planning.plan import compare
-from apps.planning.schedule import Frequency
-from apps.transactions.models import Category, CategoryKind
 
-from . import scanner
+from .kinds import KINDS, NEVER_AVAILABLE, TOOLS, Kind, ProposalError
+from .kinds.base import cad, errors_text, signed
 from .models import AIProposal, ProposalBundle, ProposalStatus
+
+__all__ = ["KINDS", "TOOLS", "ProposalError", "cad", "signed"]
 
 # Proposals one chat turn may make.
 MAX_PER_TURN = 10
 # Days a proposal waits for a decision before it expires.
 EXPIRY_DAYS = 7
-# Months of payments a preview lists.
-PREVIEW_MONTHS = 12
-# Category names listed back to the model when it names one the user doesn't have.
-MAX_CATEGORY_NAMES = 40
-
-AMOUNT = re.compile(r"^\d{1,12}(\.\d{1,2})?$")
-
-MONEY = {
-    "type": "string",
-    "maxLength": 20,
-    "description": 'CAD, digits with up to 2 decimals: "795.00".',
-}
-DATE = {"type": "string", "maxLength": 10, "description": "A date as YYYY-MM-DD."}
-LABEL = {"type": "string", "minLength": 1, "maxLength": 80}
-FREQUENCY = {
-    "type": "string",
-    "enum": list(Frequency.values),
-    "description": "How often it's paid. semimonthly is twice a month, biweekly every 2 "
-    "weeks, once a single payment on start_date.",
-}
-
-
-class ProposalError(Exception):
-    """A propose call that can't become a proposal, or a proposal that can't be applied.
-    `message` is fit to send back to the model and to show the user."""
-
-    def __init__(self, message):
-        super().__init__(message)
-        self.message = message
-
-
-def _money(value):
-    text = value.strip().removeprefix("$").replace(",", "").strip()
-    if not AMOUNT.match(text):
-        raise ProposalError(
-            "Amounts are CAD as digits with up to 2 decimals, like 795.00. Ask the user for "
-            "the amount if they didn't give one."
-        )
-    amount = Decimal(text).quantize(Decimal("0.01"))
-    if amount <= 0:
-        raise ProposalError("Amounts must be more than 0.")
-    return amount
-
-
-def _date(value, name):
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        raise ProposalError(f"{name} must be a date as YYYY-MM-DD.") from None
-
-
-def _expense_category(user, name):
-    """The user's own active expense category called `name` (any case)."""
-    choices = Category.objects.for_user(user).filter(kind=CategoryKind.EXPENSE, archived=False)
-    found = [c for c in choices if c.name.casefold() == name.strip().casefold()]
-    if not found:
-        names = sorted(c.name for c in choices)[:MAX_CATEGORY_NAMES]
-        raise ProposalError(
-            f"There's no expense category called \"{name.strip()}\". The user's expense "
-            f"categories are: {', '.join(names) or 'none'}. Use one of these exactly, or ask "
-            "the user which one they mean."
-        )
-    return found[0]
-
-
-def _errors(error):
-    """A model ValidationError as one line naming each field."""
-    if hasattr(error, "message_dict"):
-        parts = []
-        for name, messages in error.message_dict.items():
-            prefix = "" if name == "__all__" else f"{name}: "
-            parts.append(prefix + " ".join(messages))
-        return " ".join(parts)
-    return " ".join(error.messages)
-
-
-def cad(amount):
-    """$1,234.50, or -$1,234.50 (Decimal, never through float)."""
-    amount = amount.quantize(Decimal("0.01"))
-    return f"-${-amount:,}" if amount < 0 else f"${amount:,}"
-
-
-def signed(amount):
-    """+$1,234.50 or -$1,234.50; $0.00 for no change."""
-    return f"+{cad(amount)}" if amount > 0 else cad(amount)
-
-
-def _day(value):
-    return f"{value:%b} {value.day}, {value.year}"
-
-
-def _months_from(start, count):
-    span = Span.containing(Period.MONTHLY, start)
-    for _ in range(count):
-        yield span
-        span = span.next()
-
-
-def _schedule(item):
-    """Preview rows for a dated amount: when it's paid and what that comes to, month by
-    month for up to PREVIEW_MONTHS from its start."""
-    end = item.start_date if item.frequency == Frequency.ONCE else item.end_date
-    months, payments, total = [], 0, Decimal("0.00")
-    for span in _months_from(item.start_date, PREVIEW_MONTHS):
-        if end is not None and span.start > end:
-            break
-        dates = item.payment_dates(span.start, span.end)
-        if dates:
-            months.append([f"{span.start:%b %Y}", len(dates), cad(item.amount * len(dates))])
-            payments += len(dates)
-            total += item.amount * len(dates)
-    rows = [
-        ["Each payment", cad(item.amount)],
-        ["Paid", item.get_frequency_display()],
-        ["First payment", _day(item.start_date)],
-    ]
-    if item.frequency != Frequency.ONCE:
-        rows.append(["Until", _day(item.end_date) if item.end_date else "No end date"])
-    shown = list(_months_from(item.start_date, PREVIEW_MONTHS))
-    plural = "s" * (payments != 1)
-    if end is not None and end <= shown[-1].end:
-        rows.append(["In total", f"{cad(total)} over {payments} payment{plural}"])
-    else:
-        rows.append(
-            [f"First {PREVIEW_MONTHS} months", f"{cad(total)} over {payments} payment{plural}"]
-        )
-    return {"rows": rows, "months": months, "notes": []}
-
-
-# --- The kinds of proposal ---
-
-
-class Kind:
-    """One propose tool. `parse` turns the model's arguments into model field values, `build`
-    makes the (unsaved) object they describe and validates it, `summary` and `preview` say
-    what confirming will do, `apply` does it through the app's services."""
-
-    name = ""
-    label = ""
-    description = ""
-    properties = {}
-    required = ()
-    # Field name -> "money" | "date" | "category" | "account" | "goal" | "text" | "bool", for
-    # storing values (a category, account or goal by its id).
-    fields = {}
-
-    def tool(self):
-        return {
-            "name": self.name,
-            "description": self.description,
-            "parameters": {
-                "type": "object",
-                "properties": self.properties,
-                "required": list(self.required),
-                "additionalProperties": False,
-            },
-        }
-
-    def parse(self, user, arguments):
-        raise NotImplementedError
-
-    def build(self, user, values):
-        raise NotImplementedError
-
-    def summary(self, obj):
-        raise NotImplementedError
-
-    def preview(self, obj):
-        raise NotImplementedError
-
-    def model_summary(self, obj):
-        """The summary as the model is told it (without anything it mustn't see)."""
-        return self.summary(obj)
-
-    def apply(self, actor, user, values):
-        raise NotImplementedError
-
-    def form(self, user, obj, data=None):
-        raise NotImplementedError
-
-    def check(self, user, values):
-        """The object these values describe, validated, or ProposalError."""
-        obj = self.build(user, values)
-        try:
-            obj.full_clean()
-        except ValidationError as error:
-            raise ProposalError(_errors(error)) from None
-        return obj
-
-    # Values as stored JSON and back.
-
-    def dump(self, values):
-        out = {}
-        for name, value in values.items():
-            kind = self.fields[name]
-            if value is None:
-                out[name] = None
-            elif kind == "money":
-                out[name] = str(value)
-            elif kind == "date":
-                out[name] = value.isoformat()
-            elif kind in ("category", "account", "goal"):
-                out[name] = str(value.pk)
-            else:
-                out[name] = value
-        return out
-
-    def load(self, user, data):
-        values = {}
-        for name, value in data.items():
-            kind = self.fields[name]
-            if value is None:
-                values[name] = None
-            elif kind == "money":
-                values[name] = Decimal(value)
-            elif kind == "date":
-                values[name] = date.fromisoformat(value)
-            elif kind == "category":
-                category = Category.objects.for_user(user).filter(pk=value).first()
-                if category is None:
-                    raise ProposalError("Its category no longer exists.")
-                values[name] = category
-            elif kind == "account":
-                account = Account.objects.for_user(user).filter(pk=value).first()
-                if account is None:
-                    raise ProposalError("Its linked account no longer exists.")
-                values[name] = account
-            elif kind == "goal":
-                goal = (
-                    SinkingFund.objects.for_user(user)
-                    .filter(pk=value, kind=FundKind.GOAL, archived=False)
-                    .select_related("account")
-                    .first()
-                )
-                if goal is None:
-                    raise ProposalError("The goal no longer exists or is archived.")
-                values[name] = goal
-            else:
-                values[name] = value
-        return values
-
-
-class AddIncomePeriod(Kind):
-    name = "add_income_period"
-    label = "Add income"
-    description = (
-        "Propose adding pay the user told you about (a job, co-op term, side work or a "
-        "one-off) to their plan. It's only a proposal: the user confirms it in the app. Use "
-        "only what the user said; if the amount, gross or net (pre-tax is gross) or how often "
-        "is missing, ask. Only months given (Jan-April): the 1st of the first to the last day "
-        "of the last, their next time after today."
-    )
-    properties = {
-        "label": {**LABEL, "description": 'What the pay is, e.g. "Co-op at Shopify".'},
-        "kind": {"type": "string", "enum": list(IncomeKind.values)},
-        "amount": {**MONEY, "description": f"Each payment. {MONEY['description']}"},
-        "basis": {
-            "type": "string",
-            "enum": list(Basis.values),
-            "description": "gross is before tax, net is take-home.",
-        },
-        "frequency": FREQUENCY,
-        "start_date": {**DATE, "description": "The first payday (YYYY-MM-DD)."},
-        "end_date": {
-            **DATE,
-            "description": "Optional. The last day of the job or term (YYYY-MM-DD).",
-        },
-    }
-    required = ("label", "kind", "amount", "basis", "frequency", "start_date")
-    fields = {
-        "label": "text",
-        "kind": "text",
-        "amount": "money",
-        "basis": "text",
-        "frequency": "text",
-        "start_date": "date",
-        "end_date": "date",
-    }
-
-    def parse(self, user, arguments):
-        return {
-            "label": arguments["label"].strip(),
-            "kind": arguments["kind"],
-            "amount": _money(arguments["amount"]),
-            "basis": arguments["basis"],
-            "frequency": arguments["frequency"],
-            "start_date": _date(arguments["start_date"], "start_date"),
-            "end_date": (
-                _date(arguments["end_date"], "end_date") if arguments.get("end_date") else None
-            ),
-        }
-
-    def build(self, user, values):
-        return IncomePeriod(user=user, source=IncomeSource.AI, **values)
-
-    def summary(self, obj):
-        return (
-            f"Add income “{obj.label}”: {cad(obj.amount)} "
-            f"{obj.get_basis_display().split(' (')[0].lower()}, "
-            f"{obj.get_frequency_display().lower()}"
-        )
-
-    def preview(self, obj):
-        data = _schedule(obj)
-        data["rows"][:0] = [["Income", obj.label], ["Kind", obj.get_kind_display()]]
-        data["rows"].insert(3, ["Amount is", obj.get_basis_display()])
-        if obj.basis == Basis.GROSS:
-            data["notes"].append(
-                "Gross pay: the monthly plan counts it after estimated tax, CPP and EI."
-            )
-        return data
-
-    def apply(self, actor, user, values):
-        return [
-            ("create", planning_services.create_income(actor, source=IncomeSource.AI, **values))
-        ]
-
-    def form(self, user, obj, data=None):
-        from apps.planning.forms import IncomePeriodForm
-
-        return IncomePeriodForm(data, instance=obj, user=user)
-
-
-class AddRecurringExpense(Kind):
-    name = "add_recurring_expense"
-    label = "Add a recurring expense"
-    description = (
-        "Propose adding a planned cost that repeats (rent, a phone plan, tuition) or a one-off "
-        "planned cost to the user's plan. It's only a proposal: the user confirms it in the "
-        "app. Use only what the user said; if the amount or how often is missing, ask. A cost "
-        "with no dates that goes with another change (rent while on a co-op) uses its dates."
-    )
-    properties = {
-        "label": {**LABEL, "description": 'What it is, e.g. "Rent".'},
-        "amount": {**MONEY, "description": f"Each payment. {MONEY['description']}"},
-        "frequency": FREQUENCY,
-        "start_date": {**DATE, "description": "The first payment date (YYYY-MM-DD)."},
-        "end_date": {**DATE, "description": "Optional. The last payment date (YYYY-MM-DD)."},
-        "category": {
-            "type": "string",
-            "maxLength": 60,
-            "description": "Optional. One of the user's expense category names, exactly.",
-        },
-        "is_subscription": {"type": "boolean"},
-    }
-    required = ("label", "amount", "frequency", "start_date")
-    fields = {
-        "label": "text",
-        "amount": "money",
-        "frequency": "text",
-        "start_date": "date",
-        "end_date": "date",
-        "category": "category",
-        "merchant": "text",
-        "is_subscription": "bool",
-    }
-
-    def parse(self, user, arguments):
-        category = arguments.get("category", "").strip()
-        return {
-            "label": arguments["label"].strip(),
-            "amount": _money(arguments["amount"]),
-            "frequency": arguments["frequency"],
-            "start_date": _date(arguments["start_date"], "start_date"),
-            "end_date": (
-                _date(arguments["end_date"], "end_date") if arguments.get("end_date") else None
-            ),
-            "category": _expense_category(user, category) if category else None,
-            "is_subscription": arguments.get("is_subscription", False),
-        }
-
-    def build(self, user, values):
-        return RecurringExpense(user=user, source=ExpenseSource.AI, **values)
-
-    def summary(self, obj):
-        return (
-            f"Add the expense “{obj.label}”: {cad(obj.amount)} "
-            f"{obj.get_frequency_display().lower()}"
-        )
-
-    def preview(self, obj):
-        data = _schedule(obj)
-        data["rows"].insert(0, ["Expense", obj.label])
-        if obj.category_id:
-            data["rows"].append(["Category", obj.category.name])
-            top = obj.category.parent or obj.category
-            budget = Budget.objects.filter(user_id=obj.user_id, category=top).first()
-            if budget:
-                data["notes"].append(
-                    f"Counts inside your {top.name} budget in the monthly plan rather than "
-                    "adding to it."
-                )
-        if obj.is_subscription:
-            data["rows"].append(["Subscription", "Yes"])
-        return data
-
-    def apply(self, actor, user, values):
-        expense = planning_services.create_expense(actor, source=ExpenseSource.AI, **values)
-        return [("create", expense)]
-
-    def form(self, user, obj, data=None):
-        from apps.planning.forms import RecurringExpenseForm
-
-        return RecurringExpenseForm(data, instance=obj, user=user)
-
-
-class SetCategoryBudget(Kind):
-    name = "set_category_budget"
-    label = "Set a budget"
-    description = (
-        "Propose a budget for one expense category: a new one, or a new amount or period for "
-        "the one it has. It's only a proposal: the user confirms it in the app. Use only an "
-        "amount the user gave or agreed to (or a get_week_tightening cap they want kept)."
-    )
-    properties = {
-        "category": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 60,
-            "description": "One of the user's expense category names, exactly.",
-        },
-        "amount": {**MONEY, "description": f"The budget per period. {MONEY['description']}"},
-        "period": {"type": "string", "enum": list(Period.values)},
-        "start_date": {
-            **DATE,
-            "description": "Optional. When a new budget starts (default today); an existing "
-            "budget keeps its start unless given.",
-        },
-    }
-    required = ("category", "amount", "period")
-    fields = {"category": "category", "amount": "money", "period": "text", "start_date": "date"}
-
-    def parse(self, user, arguments):
-        values = {
-            "category": _expense_category(user, arguments["category"]),
-            "amount": _money(arguments["amount"]),
-            "period": arguments["period"],
-        }
-        if arguments.get("start_date"):
-            values["start_date"] = _date(arguments["start_date"], "start_date")
-        return values
-
-    def existing(self, user, category):
-        return Budget.objects.for_user(user).filter(category=category).first()
-
-    def build(self, user, values):
-        budget = self.existing(user, values["category"])
-        if budget is None:
-            values = {**values}
-            if not values.get("start_date"):
-                values.pop("start_date", None)
-            return Budget(user=user, **values)
-        budget.current = (budget.amount, budget.period)
-        for name, value in values.items():
-            if value is not None:
-                setattr(budget, name, value)
-        return budget
-
-    def summary(self, obj):
-        per = obj.get_period_display().lower()
-        return f"Set the {obj.category.name} budget to {cad(obj.amount)} {per}"
-
-    def preview(self, obj):
-        rows = [
-            ["Category", obj.category.name],
-            ["Budget", f"{cad(obj.amount)} {obj.get_period_display().lower()}"],
-        ]
-        notes = []
-        current = getattr(obj, "current", None)
-        if current:
-            amount, period = current
-            rows.append(["Now", f"{cad(amount)} {Period(period).label.lower()}"])
-            notes.append("Changes the budget this category already has.")
-        else:
-            rows.append(["Now", "No budget"])
-        rows.append(["Starts", _day(obj.start_date)])
-        return {"rows": rows, "months": [], "notes": notes}
-
-    def apply(self, actor, user, values):
-        budget = self.existing(user, values["category"])
-        if budget is None:
-            fields = {k: v for k, v in values.items() if v is not None}
-            return [("create", budget_services.create_budget(actor, **fields))]
-        fields = {k: v for k, v in values.items() if k != "category" and v is not None}
-        return [("update", budget_services.update_budget(actor, budget, **fields))]
-
-    def form(self, user, obj, data=None):
-        from .forms import BudgetProposalForm
-
-        return BudgetProposalForm(data, instance=obj, user=user)
-
-
-def _saved_money(value):
-    """An amount already saved: like `_money`, but $0 is fine."""
-    text = value.strip().removeprefix("$").replace(",", "").strip()
-    if not AMOUNT.match(text):
-        raise ProposalError(
-            "Amounts are CAD as digits with up to 2 decimals, like 795.00. Ask the user for "
-            "the amount if they didn't give one."
-        )
-    return Decimal(text).quantize(Decimal("0.01"))
-
-
-def _goal_name(value):
-    """A goal's name from the chat: what the user typed, so the scanner checks it like chat
-    text (and the model's validator refuses account numbers)."""
-    name = value.strip()
-    found = sorted({finding.kind for finding in scanner.scan_text(name)})
-    if found:
-        what = ", ".join(scanner.LABELS[kind] for kind in found)
-        raise ProposalError(
-            f"The goal's name looks like it holds a {what}. Use a short name without it, or "
-            "ask the user what to call the goal."
-        )
-    return name
-
-
-def _goal_rows(status, saved=True):
-    """What a goal needs, as preview rows: saved so far (unless shown already), left, per
-    month and per week."""
-    rows = [["Saved so far", cad(status.saved)]] if saved else []
-    rows.append(["Left to save", cad(status.remaining)])
-    if status.overdue:
-        return rows
-    months, weeks = status.months_left, status.weeks_left
-    rows.append(
-        ["Per month", f"{cad(status.per_month)} ({months} month{'s' * (months != 1)} left)"]
-    )
-    rows.append(["Per week", f"{cad(status.per_week)} ({weeks} week{'s' * (weeks != 1)} left)"])
-    return rows
-
-
-GOAL_NOTE = (
-    "Per month and per week are worked out by the app: what's left to save over the months "
-    "(weeks) to the target date, this one included. Goals are a line of their own in the "
-    "monthly plan, and what's still needed this month comes off safe to spend today."
-)
-
-
-def _goal_status(user, goal, changed=True):
-    """The goal's status today, as if `goal` (unsaved or edited) were saved when `changed`."""
-    book = budget_funds.Book(user, timezone.localdate(), (goal,) if changed else ())
-    return book.status_of(goal)
-
-
-class AddGoal(Kind):
-    name = "add_goal"
-    label = "Add a goal"
-    description = (
-        'Propose a savings goal the user told you about ("$10k by August", an emergency '
-        "fund). It's only a proposal: the user confirms it in the app, where they can link an "
-        "account. Use only what the user said; if the amount or date is missing, ask. A month "
-        "without a day is its last day."
-    )
-    properties = {
-        "name": {**LABEL, "description": 'What the goal is for, in the user\'s words, e.g. "Car".'},
-        "target_amount": {**MONEY, "description": f"The goal. {MONEY['description']}"},
-        "target_date": {**DATE, "description": "When it's wanted by (YYYY-MM-DD)."},
-        "start_date": {
-            **DATE,
-            "description": "Optional. When saving starts (YYYY-MM-DD, default today).",
-        },
-        "starting_amount": {
-            **MONEY,
-            "description": "Optional. What the user has already saved toward it (CAD).",
-        },
-    }
-    required = ("name", "target_amount", "target_date")
-    fields = {
-        "name": "text",
-        "target_amount": "money",
-        "target_date": "date",
-        "start_date": "date",
-        "starting_amount": "money",
-        "account": "account",
-    }
-
-    def parse(self, user, arguments):
-        values = {
-            "name": _goal_name(arguments["name"]),
-            "target_amount": _money(arguments["target_amount"]),
-            "target_date": _date(arguments["target_date"], "target_date"),
-            "start_date": (
-                _date(arguments["start_date"], "start_date")
-                if arguments.get("start_date")
-                else None
-            ),
-            "starting_amount": (
-                _saved_money(arguments["starting_amount"])
-                if arguments.get("starting_amount")
-                else None
-            ),
-        }
-        return values
-
-    def _fields(self, values):
-        return {k: v for k, v in values.items() if v is not None}
-
-    def build(self, user, values):
-        return SinkingFund(
-            user=user, kind=FundKind.GOAL, frequency=FundFrequency.ONCE, **self._fields(values)
-        )
-
-    def summary(self, obj):
-        return f"Add the goal “{obj.name}”: {cad(obj.target_amount)} by {_day(obj.target_date)}"
-
-    def preview(self, obj):
-        status = _goal_status(obj.user, obj)
-        rows = [
-            ["Goal", obj.name],
-            ["Target", cad(obj.target_amount)],
-            ["Target date", _day(obj.target_date)],
-            ["Saving from", _day(obj.start_date)],
-        ]
-        if obj.account_id:
-            rows.append(["Saved so far follows", "your linked account's balance"])
-        else:
-            rows.append(["Already saved", cad(obj.starting_amount)])
-        rows += _goal_rows(status, saved=bool(obj.account_id))
-        notes = [GOAL_NOTE]
-        if status.unknown:
-            notes.append("The linked account has no balance yet, so it counts $0 saved.")
-        if status.shared_with:
-            notes.append(
-                "Its linked account is shared with other funds or goals: its balance goes to "
-                "whichever is needed soonest first, so nothing counts twice."
-            )
-        return {"rows": rows, "months": [], "notes": notes}
-
-    def apply(self, actor, user, values):
-        fund = budget_services.create_fund(
-            actor, kind=FundKind.GOAL, frequency=FundFrequency.ONCE, **self._fields(values)
-        )
-        return [("create", fund)]
-
-    def form(self, user, obj, data=None):
-        from apps.budgets.forms import GoalForm
-
-        return GoalForm(data, instance=obj, user=user)
-
-
-class UpdateGoal(Kind):
-    name = "update_goal"
-    label = "Change a goal"
-    description = (
-        "Propose a new target amount and/or target date for one of the user's savings goals, "
-        "named by its goal_ref from get_goals_and_funds (call it first). It's only a "
-        "proposal: the user confirms it in the app. Use only what the user said."
-    )
-    properties = {
-        "goal_ref": {
-            "type": "string",
-            "maxLength": 20,
-            "description": 'The goal\'s goal_ref from get_goals_and_funds, e.g. "goal-abcdefgh".',
-        },
-        "target_amount": {
-            **MONEY,
-            "description": f"Optional. The new target. {MONEY['description']}",
-        },
-        "target_date": {**DATE, "description": "Optional. The new target date (YYYY-MM-DD)."},
-    }
-    required = ("goal_ref",)
-    fields = {"goal": "goal", "target_amount": "money", "target_date": "date"}
-
-    def parse(self, user, arguments):
-        goal = budget_funds.find_goal(user, arguments["goal_ref"])
-        if goal is None:
-            raise ProposalError(
-                "There's no goal with that goal_ref. Call get_goals_and_funds for the goals' "
-                "refs, or ask the user which goal they mean."
-            )
-        values = {
-            "goal": goal,
-            "target_amount": (
-                _money(arguments["target_amount"]) if arguments.get("target_amount") else None
-            ),
-            "target_date": (
-                _date(arguments["target_date"], "target_date")
-                if arguments.get("target_date")
-                else None
-            ),
-        }
-        if values["target_amount"] is None and values["target_date"] is None:
-            raise ProposalError("Give a new target_amount, a new target_date or both.")
-        return values
-
-    def build(self, user, values):
-        goal = values["goal"]
-        goal.current = (goal.target_amount, goal.target_date)
-        for name in ("target_amount", "target_date"):
-            if values.get(name) is not None:
-                setattr(goal, name, values[name])
-        return goal
-
-    def _change(self, obj):
-        amount, day = obj.current
-        parts = []
-        if obj.target_amount != amount:
-            parts.append(f"target {cad(obj.target_amount)} (was {cad(amount)})")
-        if obj.target_date != day:
-            parts.append(f"target date {_day(obj.target_date)} (was {_day(day)})")
-        return " and ".join(parts) or "no change"
-
-    def summary(self, obj):
-        return f"Change the goal “{obj.name}”: {self._change(obj)}"
-
-    def model_summary(self, obj):
-        return f"Change goal {budget_funds.goal_ref(obj)}: {self._change(obj)}"
-
-    def preview(self, obj):
-        amount, day = obj.current
-        before = budget_funds.Book(obj.user, timezone.localdate()).status_of(obj)
-        after = _goal_status(obj.user, obj)
-        rows = [
-            ["Target", f"{cad(obj.target_amount)} (now {cad(amount)})"],
-            ["Target date", f"{_day(obj.target_date)} (now {_day(day)})"],
-        ]
-        rows += _goal_rows(after)
-        if not before.overdue:
-            rows.append(["Now", f"{cad(before.per_month)} a month, {cad(before.per_week)} a week"])
-        return {"rows": rows, "months": [], "notes": [GOAL_NOTE]}
-
-    def apply(self, actor, user, values):
-        fields = {k: v for k, v in values.items() if k in ("target_amount", "target_date") and v}
-        return [("update", budget_services.update_fund(actor, values["goal"], **fields))]
-
-    def form(self, user, obj, data=None):
-        from .forms import GoalChangeForm
-
-        return GoalChangeForm(data, instance=obj, user=user)
-
-
-KINDS = {
-    kind.name: kind
-    for kind in (
-        AddIncomePeriod(),
-        AddRecurringExpense(),
-        SetCategoryBudget(),
-        AddGoal(),
-        UpdateGoal(),
-    )
-}
-TOOLS = [kind.tool() for kind in KINDS.values()]
-
 
 # --- Drafts (during a chat turn) and saved proposals ---
 
@@ -851,67 +89,19 @@ def load_draft(user, data):
     return Draft(kind, values, data["summary"], data["preview"], obj, kind.model_summary(obj))
 
 
-def _on_year(day, year):
-    """`day` in `year` (Feb 29 becomes Feb 28)."""
-    try:
-        return day.replace(year=year)
-    except ValueError:
-        return day.replace(year=year, day=28)
-
-
-def _last_payment(obj):
-    if obj.frequency == Frequency.ONCE:
-        return obj.start_date
-    return obj.end_date
-
-
 def draft(user, name, arguments, earlier=(), today=None):
     """A Draft for one propose call, or ProposalError saying what's wrong. `earlier` holds the
     turn's drafts so far (one bundle): a second budget for the same category is refused. With
-    `today` (a chat turn), income or an expense that's over before today is refused too: it's
-    almost always the wrong year."""
+    `today` (a chat turn), a date that's already over (income, an expense, a goal's target) is
+    refused too: it's almost always the wrong year."""
     kind = KINDS.get(name)
     if kind is None:
         raise ProposalError("Unknown tool.")
     values = kind.parse(user, arguments)
-    target = values.get("target_date") if isinstance(kind, AddGoal | UpdateGoal) else None
-    if today is not None and target is not None and target < today:
-        moved = _on_year(target, today.year)
-        if moved < today:
-            moved = _on_year(target, today.year + 1)
-        raise ProposalError(
-            f"That target date is over: today is {today.isoformat()}. The next time it comes "
-            f"is {moved.isoformat()}: propose again with it, unless the user meant otherwise."
-        )
+    if today is not None:
+        kind.check_values(values, today)
     obj = kind.check(user, values)
-    if today is not None and isinstance(obj, IncomePeriod | RecurringExpense):
-        last = _last_payment(obj)
-        if last is not None and last < today:
-            years = today.year - last.year + (_on_year(last, today.year) < today)
-            start, end = _on_year(obj.start_date, obj.start_date.year + years), None
-            if obj.end_date:
-                end = _on_year(obj.end_date, obj.end_date.year + years)
-            moved = start.isoformat() + (f" to {end.isoformat()}" if end else "")
-            raise ProposalError(
-                f"Those dates are over: today is {today.isoformat()}. The next time they come "
-                f"is {moved}: propose again with those dates, unless the user meant otherwise."
-            )
-    if isinstance(obj, Budget) and any(
-        isinstance(d.obj, Budget) and d.obj.category_id == obj.category_id for d in earlier
-    ):
-        raise ProposalError(
-            f"You already proposed a {obj.category.name} budget in this answer. Propose each "
-            "budget once."
-        )
-    if (
-        isinstance(obj, SinkingFund)
-        and obj.pk
-        and any(isinstance(d.obj, SinkingFund) and d.obj.pk == obj.pk for d in earlier)
-    ):
-        raise ProposalError(
-            "You already proposed a change to this goal in this answer. Propose each goal's "
-            "change once, with both the amount and the date if both change."
-        )
+    kind.check_draft(obj, earlier, today)
     return Draft(kind, values, kind.summary(obj), kind.preview(obj), obj, kind.model_summary(obj))
 
 
@@ -987,6 +177,7 @@ def save(user, conversation, message, drafts, today=None):
             conversation=conversation,
             message=message,
             tool=d.kind.name,
+            verb=d.kind.verb,
             summary=d.summary,
             args=json.dumps(d.kind.dump(d.values)),
             preview=json.dumps(d.preview),
@@ -1031,6 +222,15 @@ def _decide(proposal, user):
     return locked
 
 
+def _check_written(kind, written):
+    """Raises ProposalError (rolling the confirm back) when `apply` wrote a model its kind
+    doesn't list in `writes`, or one the AI may never reach."""
+    for _, obj in written:
+        label = obj._meta.label
+        if label in NEVER_AVAILABLE or not isinstance(obj, kind.writes):
+            raise ProposalError("This proposal tried to change something it can't.")
+
+
 def _apply(user, locked):
     """Applies one locked pending proposal as the AI and records the user's confirmation;
     returns the object it describes (as checked just before)."""
@@ -1038,6 +238,7 @@ def _apply(user, locked):
     values = kind.load(user, locked.args_data)
     obj = kind.check(user, values)
     written = kind.apply(Actor.ai(user, locked), user, values)
+    _check_written(kind, written)
     core_services.update(
         Actor.for_user(user),
         locked,
@@ -1065,7 +266,7 @@ def confirm(user, proposal):
     except ProposalError as error:
         raise ValidationError(error.message) from None
     except ValidationError as error:
-        raise ValidationError(_errors(error)) from None
+        raise ValidationError(errors_text(error)) from None
     return locked
 
 
@@ -1160,7 +361,7 @@ def confirm_bundle(user, bundle):
             except ProposalError as error:
                 raise ValidationError(f"“{locked.summary}”: {error.message}") from None
             except ValidationError as error:
-                raise ValidationError(f"“{locked.summary}”: {_errors(error)}") from None
+                raise ValidationError(f"“{locked.summary}”: {errors_text(error)}") from None
         ProposalBundle.objects.filter(pk=bundle.pk).update(
             effect=json.dumps(found) if found else ""
         )
