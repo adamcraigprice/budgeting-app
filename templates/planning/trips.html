@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Trips · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Trips</h1>
+      <p class="muted">Every expense in a trip's dates is one-off spending: forecasts leave it out, except recurring bills like rent or your phone. Your actual totals and budgets still count it.</p>
+    </div>
+    <div class="actions"><a class="button primary" href="{% url 'trip_create' %}">Add a trip</a></div>
+  </header>
+
+  {% if rows %}
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Trip</th><th>Dates</th><th class="num">Days</th><th class="num">Left out of forecasts</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {% for trip, totals in rows %}
+            <tr>
+              <td><a href="{% url 'trip_update' trip.pk %}">{{ trip.name }}</a>{% if trip.start_date > today %} <small class="muted">upcoming</small>{% endif %}</td>
+              <td>{{ trip.start_date|date:"j M Y" }} – {{ trip.end_date|date:"j M Y" }}</td>
+              <td class="num">{{ trip.days }}</td>
+              <td class="num">{% if totals.count %}${{ totals.amount|money }} <small>({{ totals.count }} expense{{ totals.count|pluralize }})</small>{% else %}<span class="muted">Nothing yet</span>{% endif %}</td>
+              <td class="row-actions"><a href="{% url 'trip_update' trip.pk %}">Edit</a> <a href="{% url 'trip_delete' trip.pk %}">Delete</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Amounts are in CAD. See every one-off on the <a href="{% url 'one_off_list' %}">One-off spending</a> page.</p>
+  {% else %}
+    <div class="empty">
+      <p>No trips yet. Add one with its dates, before or after you go, and its spending stops lifting your forecasts.</p>
+      <a class="button primary" href="{% url 'trip_create' %}">Add a trip</a>
+    </div>
+  {% endif %}
+{% endblock %}

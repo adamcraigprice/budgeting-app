@@ -1,5 +1,5 @@
-"""Writes to income periods, recurring expenses, tuition years, terms and contribution room.
-Every function takes an Actor and audits through core."""
+"""Writes to income periods, recurring expenses, tuition years, terms, trips and contribution
+room. Every function takes an Actor and audits through core."""
 
 from django.db import transaction
 
@@ -16,6 +16,7 @@ from .models import (
     RecurringExpense,
     Term,
     TermKind,
+    Trip,
     TuitionYear,
 )
 from .schedule import Frequency
@@ -103,6 +104,19 @@ def update_room(actor, row, **fields):
 
 def delete_room(actor, row):
     services.delete(actor, row)
+
+
+def create_trip(actor, **fields):
+    return services.create(actor, Trip, **fields)
+
+
+def update_trip(actor, trip, **fields):
+    return services.update(actor, trip, **fields)
+
+
+def delete_trip(actor, trip):
+    """Deletes the trip only: its expenses stay, and go back to the automatic one-off rule."""
+    services.delete(actor, trip)
 
 
 def create_term(actor, **fields):

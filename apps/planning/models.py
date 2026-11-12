@@ -77,6 +77,48 @@ class Term(OwnedModel):
         return reverse("term_detail", kwargs={"pk": self.pk})
 
 
+MAX_TRIP_DAYS = 90
+
+
+class Trip(OwnedModel):
+    """A trip away (planning → Trips): every expense in its dates is one-off spending that
+    forecasts leave out, except recurring bills that fall inside (transactions/oneoffs.py). At
+    most MAX_TRIP_DAYS days, counting both ends. The name is encrypted, never sent to the AI, so
+    lists sort by date, then name in Python."""
+
+    name = EncryptedTextField(validators=[no_account_numbers])
+    start_date = models.DateField()
+    end_date = models.DateField()
+
+    class Meta:
+        ordering = ["-start_date", "-end_date"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def label(self):
+        return self.name
+
+    @property
+    def days(self):
+        return (self.end_date - self.start_date).days + 1
+
+    def holds(self, day):
+        return self.start_date <= day <= self.end_date
+
+    def clean(self):
+        if not (self.start_date and self.end_date):
+            return
+        if self.end_date < self.start_date:
+            raise ValidationError({"end_date": "The end date can't be before the start date."})
+        if self.days > MAX_TRIP_DAYS:
+            raise ValidationError({"end_date": f"A trip can be at most {MAX_TRIP_DAYS} days long."})
+
+    def get_absolute_url(self):
+        return reverse("trip_update", kwargs={"pk": self.pk})
+
+
 class DatedAmount(OwnedModel):
     """A CAD amount paid at a frequency from `start_date` until `end_date` (open-ended when
     empty). The label is encrypted, so lists sort in Python."""

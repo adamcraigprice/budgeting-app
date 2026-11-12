@@ -161,6 +161,14 @@ def make_term(owner):
     )
 
 
+def make_trip(owner):
+    from apps.planning.models import Trip
+
+    return Trip.objects.create(
+        user=owner, name="Owner's trip", start_date="2026-07-01", end_date="2026-07-10"
+    )
+
+
 def make_recurring_expense(owner):
     from apps.planning.models import RecurringExpense
 
@@ -451,6 +459,11 @@ CASES: dict[str, Case] = {
         },
     ),
     "term_delete": Case(make_term),
+    "trip_update": Case(
+        make_trip,
+        post_data={"name": "Taken", "start_date": "2026-08-01", "end_date": "2026-08-02"},
+    ),
+    "trip_delete": Case(make_trip),
     "plaid_credentials_replace": Case(make_plaid_credentials, post_data=PLAID_KEYS_POST),
     "plaid_credentials_check": Case(make_plaid_credentials),
     "plaid_credentials_delete": Case(make_plaid_credentials),
@@ -542,6 +555,8 @@ EXEMPT_ROUTES = {
     "scenarios": "GET only; choices list request.user's own rows only (test_scenarios.py)",
     "tuition_create": "creates tuition for request.user (planning/tests/test_views.py)",
     "terms": "plans request.user's terms only (planning/tests/test_term_views.py)",
+    "trip_list": "lists request.user's trips only (planning/tests/test_trips.py)",
+    "trip_create": "creates a trip for request.user (planning/tests/test_trips.py)",
     "term_create": "creates a term and its items for request.user; the URL names a kind only",
     "settings": "shows request.user's own settings only (users/tests/test_settings.py)",
     "privacy": "public and static: the privacy note shows nothing about any user",

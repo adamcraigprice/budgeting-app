@@ -11,7 +11,31 @@
       {% if totals.count %}<p class="muted">{{ totals.count }} one-off{{ totals.count|pluralize }} in the last 12 months, {{ totals.amount|money }} CAD.</p>{% endif %}
     </div>
   </header>
-  <p>Forecasts (your runway, terms, scenarios and the month-end projection) average your recent spending, and leave these out so one big purchase doesn't make every month look more expensive. Your actual totals, charts and budgets still count them. A purchase is one-off on its own when it's at least ${{ min_amount|money }} and at least {{ multiple }}x your usual purchase in its category, and isn't a recurring bill. Your choice on a transaction always wins.</p>
+  <p>Forecasts (your runway, terms, scenarios and the month-end projection) average your recent spending, and leave these out so one big purchase doesn't make every month look more expensive. Your actual totals, charts and budgets still count them. Every expense during a <a href="{% url 'trip_list' %}">trip</a> is one-off, except recurring bills. A purchase is one-off on its own when it's at least ${{ min_amount|money }} and at least {{ multiple }}x your usual purchase in its category, and isn't a recurring bill. Your choice on a transaction always wins.</p>
+
+  <section class="card" aria-labelledby="trips-heading">
+    <h2 id="trips-heading">Trips</h2>
+    {% if trips %}
+      <p class="muted">Every expense in a trip's dates is one-off, except recurring bills like rent.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Trip</th><th>Dates</th><th class="num">Left out</th></tr></thead>
+          <tbody>
+            {% for trip, trip_totals in trips %}
+              <tr>
+                <td><a href="{% url 'trip_update' trip.pk %}">{{ trip.name }}</a></td>
+                <td>{{ trip.start_date|date:"j M Y" }} – {{ trip.end_date|date:"j M Y" }}</td>
+                <td class="num">{% if trip_totals.count %}{{ trip_totals.amount|money }} CAD <small>({{ trip_totals.count }} expense{{ trip_totals.count|pluralize }})</small>{% else %}<span class="muted">Nothing yet</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p><a href="{% url 'trip_list' %}">Manage trips</a></p>
+    {% else %}
+      <p>Going away? <a href="{% url 'trip_create' %}">Add a trip</a> with its dates, and everything you spend while away (meals and taxis too) is left out of forecasts.</p>
+    {% endif %}
+  </section>
 
   {% for month in months %}
     <section class="card" aria-labelledby="month-{{ forloop.counter }}">

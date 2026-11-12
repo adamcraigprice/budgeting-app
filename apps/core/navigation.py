@@ -50,6 +50,7 @@ NAV = (
             Item("Runway", "runway"),
             Item("Terms", "terms", flag="term_mode"),
             Item("Scenarios", "scenarios"),
+            Item("Trips", "trip_list", section="/planning/trips/"),
             Item("Recurring & subscriptions", "recurring", section="/planning/recurring/"),
             Item("Budgets", "budget_list"),
             Item("Sinking funds", "fund_list", section="/budgets/funds/"),

@@ -18,6 +18,7 @@ from .models import (
     RoomKind,
     Term,
     TermKind,
+    Trip,
     TuitionYear,
 )
 from .schedule import Frequency
@@ -173,6 +174,21 @@ class TermForm(OwnedModelForm):
         help_texts = {
             "name": "For example “Winter 2027 co-op” or “Fall 2027 term”.",
             "end_date": "Changing the dates doesn't move the income and expenses linked to it.",
+        }
+
+
+class TripForm(OwnedModelForm):
+    class Meta:
+        model = Trip
+        fields = ["name", "start_date", "end_date"]
+        widgets = {"name": forms.TextInput, "start_date": DATE, "end_date": DATE}
+        labels = {"start_date": "First day", "end_date": "Last day"}
+        help_texts = {
+            "name": "For example “Montreal” or “Summer in Lisbon”. Only you see it.",
+            "end_date": (
+                "Up to 90 days. Every expense in these dates is left out of forecasts as one-off"
+                " spending, except recurring bills like rent."
+            ),
         }
 
 
