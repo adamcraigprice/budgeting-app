@@ -237,7 +237,9 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    reads rows through it), suggestions (the AI suggestions queue, run,
                    accept/dismiss), Suggestion, cron (the `ai_suggestions` daily job), the
                    AI suggestions pages at /ai/suggestions/, chat (the read-only chat:
-                   TOOLS, run_tool, profile_for, ask, unverified_numbers), Conversation,
+                   TOOLS, run_tool, profile_for, ask, unverified_numbers, tools_for,
+                   pick_toolsets, use_tools), toolsets (the tool groups, words, pages,
+                   candidates, PROMPT_BUDGET), Conversation,
                    ChatMessage, FinancialProfile, the chat pages at /ai/chat/, the
                    `chat_text` template filter (safe answer formatting), kinds/ (the
                    propose tools, one Kind each: base, planning, budgets, goals; KINDS,
@@ -514,7 +516,8 @@ out. Every amount carries a currency code (CAD or USD).
   monthly_token_cap (default 1,000,000); `model_for(task)`). `Conversation` (built: title (enc,
   the first question's first 60 characters), ordered by updated_at; kept until the user deletes
   it) and `ChatMessage` (built: conversation, role user|assistant, content (enc), tokens in/out,
-  tools_used (labels), unverified_numbers, investment_note; only answered turns are saved). `AIProposal` (built: conversation and the answer message it
+  tools_used (labels), toolsets (keys the turn used, migration 0010), unverified_numbers,
+  investment_note; only answered turns are saved). `AIProposal` (built: conversation and the answer message it
   came with (both set null), tool name, verb add|set|update|end|delete (from the tool name;
   migration 0009 filled existing rows), summary (enc), args (enc, JSON of the model field values:
   money and dates as text, a category by id), preview (enc, JSON `{rows, months, notes}`), status
@@ -1503,7 +1506,19 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   income periods, recurring expenses, sinking funds and goals, terms and user settings
   changes; its 3-month averages leave one-offs out),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
-  `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
+  the tools picked for the turn (**toolsets**, `ai/toolsets.py`: the core reads get_accounts,
+  get_spending, get_income_expenses and get_categories on every call, plus groups budgets,
+  plan, forecasts, goals, transactions, accounts and registered; `toolsets.candidates` orders
+  them by a `use_tools` request, the page the chat was opened from (`?from=<page>` on
+  `/ai/chat/`, kept as the form's hidden `page`, `toolsets.PAGES`), the question's words
+  (earliest mention first) and toolsets the chat's last 5 answers used (`ChatMessage.toolsets`,
+  newest first); `chat.pick_toolsets` adds them in that order while the gateway's estimate of
+  the first call's messages and tools plus Groq's 2,000 max_tokens stays within 6,500
+  (`PROMPT_BUDGET`); `use_tools(toolset)` re-picks with that group first for the next call and
+  is always honoured; the picks, their inputs and the toolsets used ride in a PendingTurn's
+  state; `test_toolsets.py` checks every combination and each group alone against a profile of
+  `PROFILE_ALLOWANCE` (1,100) tokens and a full-length question, and the leak tests check the
+  richest planted profile is within it) out of `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
   get_goals_and_funds, get_plan_items, get_categories, get_subscriptions, get_contribution_room, get_scenario, get_holdings,
   find_transactions; strict schemas, none writes; the tools that return averages
   (get_income_expenses, get_week_tightening, get_runway, get_scenario, get_terms) take an

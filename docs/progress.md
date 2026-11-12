@@ -1447,3 +1447,20 @@ propose tool in `apps/ai/kinds/` (service first, Kind with refs, preview, `write
 form, registration, tests, leak and eval cases, live check), copying `apps/ai/kinds/goals.py`.
 Files: .claude/skills/add-proposal-kind/SKILL.md, docs/architecture.md
 Next: Milestone 9 task 2: toolsets and the prompt budget.
+
+## 2026-11-12: Toolsets and the prompt budget (Milestone 9 task 2)
+Changed: `ai/toolsets.py` groups the chat's tools (core reads always; budgets, plan, forecasts,
+goals, transactions, accounts, registered) and orders picks by `use_tools` request, opening
+page (`?from=` on the chat, a hidden `page` field), question words, then toolsets earlier
+answers used (`ChatMessage.toolsets`, migration 0010). `chat.pick_toolsets` adds groups while
+the gateway's estimate plus 2,000 stays within 6,500; `use_tools(toolset)` loads one for the
+next call. Tests: every combination and each group alone under the budget, each eval question
+picks its tools' group, use_tools, earlier toolsets, waiting turns, the page field; leak tests
+load every group via use_tools and check the richest profile (1,073) is within the 1,100
+allowance. Live (Groq gpt-oss-120b, 3 questions): every call ok, first calls 1,818-2,018
+tokens in (was 3,946-4,465), waits 12-19 s (was about 32 s), each picked the right group,
+unverified empty. Plan is the biggest group (about 6,465 of 6,500 in the heavy case): the planning
+tools task will need to split it.
+Files: apps/ai/{toolsets,chat,gateway,views,models}.py, apps/ai/migrations/0010_chatmessage_toolsets.py,
+templates/ai/partials/chat_panel.html, apps/ai/tests/{test_toolsets,test_chat}.py, tests/leak/test_leaks.py
+Next: Milestone 9 task 3: planning tools.

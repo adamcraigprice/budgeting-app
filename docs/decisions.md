@@ -2007,3 +2007,23 @@ Why: Matching a row by amount and category alone was clumsy (the live check call
 membership "Subscription"); you judged plan labels fine to share for this purpose. Names the
 scanner can't recognise ("Rent to Priya") can now reach the provider.
 Alternatives: labels kept out (the earlier call); labels for every typed name (wider than asked).
+
+## 2026-11-12: Toolset details: groups, a fit by tokens, `use_tools` always honoured (refines "Toolsets picked in Python to fit the free tier")
+Decision: Core reads on every call: get_accounts, get_spending, get_income_expenses,
+get_categories and `use_tools`. Groups: budgets, plan (plan items, subscriptions, add income or
+a planned cost), forecasts (runway, scenarios), goals, transactions, accounts (holdings) and
+registered (room, terms); trips joins when its tools land. Candidates come in the order
+`use_tools` request, opening page (`?from=`), question words (earliest mention first), then
+toolsets the last 5 answers used; each is added while the gateway's own estimate (characters / 3)
+of the first call's messages and tools plus 2,000 stays within 6,500, so a long history leaves
+fewer groups rather than a call over the budget. A group asked for with `use_tools` is kept even
+if it doesn't fit. "Used" means a tool in it was called or it was loaded, not just offered. The
+budget test plans for a 1,100-token profile (the richest planted one is 1,073) and a 1,000
+character question; every group must fit alone. Live (Groq gpt-oss-120b): first calls 1,818 to
+2,018 tokens in, was 3,946 to 4,465 with every tool.
+Why: A fixed count of groups can't hold as groups grow; fitting by the same estimate the gateway
+paces with keeps the promise exact. Earliest mention approximates what the question is about
+without an AI call.
+Alternatives: at most N groups (breaks as Milestone 9 adds tools); a tool called outside the
+offered set run anyway (the gateway already rejects a call to a tool it didn't send); trimming
+history to make room (changes what the chat remembers).

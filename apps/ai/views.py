@@ -21,7 +21,17 @@ from apps.imports.models import ImportGroup
 from apps.transactions import services as transaction_services
 from apps.transactions.models import MerchantAlias
 
-from . import chat, data_rules, gateway, proposals, routing, scanner, services, suggestions
+from . import (
+    chat,
+    data_rules,
+    gateway,
+    proposals,
+    routing,
+    scanner,
+    services,
+    suggestions,
+    toolsets,
+)
 from .forms import KeyForm, ModelsForm, TokenCapForm
 from .models import (
     AIProposal,
@@ -475,6 +485,13 @@ def _present_pending(pending, busy=False):
     }
 
 
+def _opened_from(request):
+    """The page the chat was opened from (`?from=` on a GET, the form's `page` on a POST),
+    when it's one that picks a toolset."""
+    page = request.POST.get("page") if request.method == "POST" else request.GET.get("from")
+    return page if page in toolsets.PAGES else None
+
+
 def _chat_context(request, conversation, text="", error="", busy=False):
     user = request.user
     current = services.settings_for(user)
@@ -506,6 +523,7 @@ def _chat_context(request, conversation, text="", error="", busy=False):
         "error": error,
         "ai_enabled": current.enabled,
         "max_question": chat.MAX_QUESTION,
+        "page": _opened_from(request),
         "examples": EXAMPLE_QUESTIONS,
         "investment_note": chat.INVESTMENT_NOTE,
     }
@@ -554,7 +572,15 @@ class _ChatView(View):
         user = request.user
         on_wait = chat.wait_notifier(user, _wait_key(request))
         try:
-            found = chat.ask(user, conversation, text, TimeBudget(chat.TURN_SECONDS), None, on_wait)
+            found = chat.ask(
+                user,
+                conversation,
+                text,
+                TimeBudget(chat.TURN_SECONDS),
+                None,
+                on_wait,
+                page=_opened_from(request),
+            )
         except ValidationError as error:
             context = _chat_context(request, conversation, text, " ".join(error.messages))
         except chat.ChatError as error:

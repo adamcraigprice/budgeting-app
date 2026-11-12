@@ -256,6 +256,9 @@ class ChatMessage(OwnedModel):
     # Labels of the read-only tools the answer used ("Spending, Oct 2026"); a scenario's is
     # {"label", "url"}: the Scenarios page with its inputs, built by the app (no free text).
     tools_used = models.JSONField(default=list, blank=True)
+    # Keys of the toolsets the answer's turn used (`ai.toolsets`), so later questions in the
+    # chat get them too.
+    toolsets = models.JSONField(default=list, blank=True)
     # Numbers in the answer the app didn't compute (not in the profile or a tool result).
     unverified_numbers = models.JSONField(default=list, blank=True)
     # The answer touches investing: shown with the education-only note.

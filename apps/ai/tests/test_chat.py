@@ -8,7 +8,7 @@ from unittest.mock import ANY
 
 import pytest
 
-from apps.ai import chat, gateway, prompt_data, proposals, providers, scanner
+from apps.ai import chat, gateway, prompt_data, proposals, providers, scanner, toolsets
 from apps.ai.models import ChatMessage, Conversation, FinancialProfile
 from apps.ai.providers import RawToolCall
 from apps.ai.schema import validate
@@ -280,8 +280,9 @@ def test_a_plain_answer_is_saved_with_the_question(ready, fake_llm):
         "Never recommend buying, selling or holding a specific stock"
         in request.messages[0]["content"]
     )
-    # Every tool but the term tool, which comes with term mode only.
-    assert {tool["name"] for tool in request.tools} == set(chat.TOOL_LABELS) - {"get_terms"}
+    # A spending question picks no toolset: the core reads and use_tools only.
+    assert [tool["name"] for tool in request.tools] == [*toolsets.CORE, "use_tools"]
+    assert turn.answer.toolsets == []
     assert turn.conversation.title == "How much did I spend on dining?"
     assert [(m.role, m.content) for m in turn.conversation.messages.all()] == [
         ("user", "How much did I spend on dining?"),
@@ -323,7 +324,7 @@ def test_tool_rounds_send_python_numbers_back(ready, fake_llm):
         ),
         reply("Dining: $45.67 of $300.00, $254.33 left."),
     ]
-    turn = ask(ready)
+    turn = ask(ready, "How much of my dining budget is left?")
     second = fake_llm.calls[1][3].messages
     assistant, spending, budgets = second[-3:]
     assert [c["name"] for c in assistant["tool_calls"]] == ["get_spending", "get_budgets"]
@@ -339,7 +340,7 @@ def test_a_bad_tool_argument_goes_back_as_an_error(ready, fake_llm):
         reply(tool_calls=[RawToolCall("c1", "find_transactions", '{"start": "last week"}')]),
         reply("Which dates?"),
     ]
-    turn = ask(ready)
+    turn = ask(ready, "Show my transactions from last week")
     tool = fake_llm.calls[1][3].messages[-1]
     assert json.loads(tool["content"]) == {"error": "Dates must be YYYY-MM-DD."}
     assert turn.answer.tools_used == []
@@ -593,7 +594,8 @@ def test_terms_tool(alice):
     assert "Jordan" not in json.dumps(data) and "4567" not in json.dumps(data)
     tools = chat.tools_for(alice)
     names = [t["name"] for t in tools]
-    assert "get_terms" in names and names.index("get_terms") < names.index("add_income_period")
+    assert "get_terms" in names
+    assert "get_terms" not in [t["name"] for t in chat.tools_for(alice, ["budgets"])]
     validate(tools[names.index("get_terms")]["parameters"], {})
 
 
@@ -602,7 +604,8 @@ def test_terms_tool_only_with_term_mode(alice):
     from apps.users.services import set_term_mode
 
     assert "get_terms" not in [t["name"] for t in chat.tools_for(alice)]
-    assert chat.tools_for(alice) == chat.TOOLS
+    every = {t["name"] for t in chat.tools_for(alice)}
+    assert every == {t["name"] for t in chat.TOOLS} | {"use_tools"}
     with pytest.raises(chat.ToolInputError):
         chat.run_tool(alice, "get_terms", {}, TODAY)
     set_term_mode(Actor.for_user(alice), True)
