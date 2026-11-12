@@ -114,6 +114,21 @@ one-off spending it left out and can include it. Spec: docs/features/one-off-exp
 - [ ] Forecasts leave one-offs out: optional exclusion in `charts.income_vs_expenses` / `trends.expense_rows`, used by the runway, terms, scenarios (incl. `category_stats`) and the month-end projection; the shared "Leaving out $X" notice with the `?one_offs=include` switch on those pages and the dashboard; browser check
 - [ ] Averages in check-ins, summaries, tighten and the AI: the check-in's 12-week and the summary's 3-month averages and tighten's usual week without one-offs (with the amount noted); the AI profile and average tools without one-offs plus `include_one_offs`, Trip in the profile fingerprint, leak test with a planted trip name; live AI check
 
+## Milestone 9: AI-first data entry and guided setup
+Goal: anything editable can be changed by asking the chat (confirm still required), the chat
+explains what a change saves, and a beginner can set everything up in a guided chat. Spec:
+docs/features/ai-first-setup.md. Trip tasks come after Milestone 8.
+- [ ] Proposal framework for changes: split proposals.py into `ai/kinds/`, generic object refs (`ai/refs.py`, replacing goal_ref), `update_`/`end_` verbs, `AIProposal.verb` + migration, guard tests (new prefixes, the never-available list, "fund" allowed), read tools `get_plan_items` and `get_categories` with leak cases, profile fingerprint sources
+- [ ] Toolsets and the prompt budget: tool groups, Python picker (question words, opening page, toolsets used earlier), `use_tools` tool, the 6,500-token budget test for every combination, live Groq free-tier check
+- [ ] Planning tools: update and end income periods and recurring expenses, tuition years, terms (incl. templates), contribution room, FHSA details, term mode, confirm a detected recurring charge; eval cases
+- [ ] Money-side tools: manual accounts (add, update, archive, record a balance), categories (add, rename, archive), recategorize transactions found by `find_transactions`, merchant labels, sinking funds (add, update); eval cases
+- [ ] Budget savings answer: "what does this save" in the budget kinds' preview and tool result (recent category average vs the new budget, one-offs left out), plus the existing plan effect; the "$300 on eating out" eval case
+- [ ] Delete proposals: `delete_` kinds for the planning rows, goals, funds, labels and manual transactions; red cards with a cascade preview, confirmed one by one, never in Confirm all; decision follow-up and tests
+- [ ] Setup chat: `Conversation.kind` and `setup_state` + migration, `ai/setup.py` topics (filled checks, toolsets, prompt additions, templated openers), Next/Skip, topic-scoped history, the checklist's "Set up with AI" step; browser check
+- [ ] AI-first entry points: dashboard Ask box, "Ask AI to change this" with a prefilled question on each editable page, Ask AI first in the menu, AI-off fallbacks; browser check
+- [ ] Trip and one-off tools (after Milestone 8): add, update and delete trips, mark or unmark a transaction one-off; `get_trips`; eval cases
+- [ ] Setup and tool evals: scripted multi-turn setup cases, the per-tool cases in the scorecard, a live run on Groq's free tier recording tokens, waits and pass rate
+
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes

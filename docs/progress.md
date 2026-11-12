@@ -1333,3 +1333,16 @@ tasks in a new Milestone 8; decision logged. No application code.
 Files: docs/features/one-off-expenses.md, docs/roadmap.md, docs/decisions.md, docs/progress.md
 Next: Milestone 8 task 1: one-off detection and marking.
 
+## 2026-11-12: Plan feature: AI-first data entry and guided setup
+Changed: Planned from your brainstorm and answers (add, change, end and delete after confirm;
+setup topic by topic; AI first with the tabs kept). Mapped today's 5 propose tools, the chat's
+limits (5 calls per message, 200 s, PendingTurn) and what's missing (no refs beyond goals, no read
+tools for plan items or categories, no conversation kind). Architecture: kinds package, opaque
+refs, toolsets picked in Python with a 6,500-token budget test for Groq's free tier, a setup chat
+with stored topics. Spec in docs/features/ai-first-setup.md, ten tasks in a new Milestone 9 (trip
+tools after Milestone 8). Two decisions logged; the first supersedes the "no deletes" parts of
+earlier AI decisions, as you chose. No application code.
+Files: docs/features/ai-first-setup.md, docs/roadmap.md, docs/decisions.md, docs/progress.md
+Next: Milestone 8 (one-off expenses) is first in the roadmap; Milestone 9 starts after it, or
+sooner if you say so (only its trip task depends on Milestone 8).
+
