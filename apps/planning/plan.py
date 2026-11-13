@@ -111,6 +111,12 @@ class CashFlowMonth:
     running_total: Decimal
 
 
+def kept(change):
+    """`[change]`, or nothing for a row marked `removed` (a proposed delete: the plan as if
+    it were gone)."""
+    return [] if getattr(change, "removed", False) else [change]
+
+
 class Planner:
     """Loads a user's income periods, recurring expenses and budgets once, then plans any month."""
 
@@ -125,7 +131,7 @@ class Planner:
                 (Budget, budgets),
             ):
                 if isinstance(change, model):
-                    rows[:] = [row for row in rows if row.pk != change.pk] + [change]
+                    rows[:] = [row for row in rows if row.pk != change.pk] + kept(change)
         self.incomes = sorted(incomes, key=lambda i: (i.start_date, i.label.casefold()))
         self.expenses = sorted(expenses, key=lambda e: (e.label.casefold(), e.start_date))
         budgeted = {budget.category_id for budget in budgets}
@@ -238,7 +244,8 @@ def _first_day(change):
 
 def compare(user, changes, today, months=12, start=None):
     """The plan now and with `changes` (unsaved IncomePeriod, RecurringExpense, Budget and
-    SinkingFund objects; an edited one keeps its pk) over `months` months: from this month, or
+    SinkingFund objects; an edited one keeps its pk, a stored one marked `removed` is left
+    out) over `months` months: from this month, or
     from the month the earliest change starts when that's past the window. `start` (a day)
     fixes the first month instead (a scenario's window)."""
     first = Span.containing(Period.MONTHLY, start or today)

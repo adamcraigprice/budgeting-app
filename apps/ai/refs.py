@@ -2,7 +2,8 @@
 
 A read tool hands out each row it lists with a short reference ("inc-kqmzrtwp" for an income period,
 "exp-…" a recurring expense, "goal-…" a savings goal, "fund-…" a sinking fund, "cat-…" a category,
-"term-…" a co-op or school term, "acct-…" a manual account, "txn-…" a transaction; "det-…" a
+"term-…" a co-op or school term, "acct-…" a manual account, "txn-…" a transaction, "bud-…" a
+category's budget; "det-…" a
 detected recurring charge, by its merchant key, `detected_ref`), and a propose tool that changes a
 row names it back by that reference. A reference is a keyed hash of the owner and the row's id:
 it stays the same between chat turns, says nothing about the row and can't be worked out from
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 
 from apps.banking.models import Account
 from apps.banking.models import Source as AccountSource
-from apps.budgets.models import FundKind, SinkingFund
+from apps.budgets.models import Budget, FundKind, SinkingFund
 from apps.core import crypto
 from apps.planning.models import IncomePeriod, RecurringExpense, Term
 from apps.transactions.models import Category, Transaction
@@ -66,6 +67,7 @@ TYPES = {
             (("archived", False),),
         ),
         RefType("transaction", "txn", Transaction),
+        RefType("budget", "bud", Budget),
     )
 }
 
@@ -90,6 +92,11 @@ def _made(prefix, text):
 
 def _row_ref(prefix, user_id, pk):
     return _made(prefix, f"{user_id}:{pk}")
+
+
+def type_name(obj):
+    """The reference type's name for a row ("income", "goal", ...); ValueError when it has none."""
+    return _type_of(obj).name
 
 
 def ref(obj):

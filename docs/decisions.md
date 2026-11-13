@@ -2103,3 +2103,25 @@ tool result.
 Alternatives: scenarios' `category_stats` (counts a subcategory in its parent, so a Coffee
 budget would read Dining's spending); a 12-month average (slow to show a change in habits);
 a prompt rule telling the model to quote Saves (costs every call tokens).
+
+## 2026-11-13: Delete proposals: one ref-typed delete tool, own-card confirms, previews of what goes (refines "AI-first data entry")
+Decision: `delete_item(ref)` deletes income, a recurring expense, a budget (new "bud-" refs in
+get_budgets), a goal or sinking fund, a term or a manual transaction, the ref's prefix picking
+the type; it sits alone in a new `deletes` toolset picked by "delete/remove/get rid of/erase".
+E-transfer labels (`delete_merchant_label`, by a person's transaction ref, in transactions) and
+entered room or tuition (`delete_room_or_tuition(entry, year)`, in registered) get their own
+small tools. Account and category refs are refused, pointing to archive. Each preview says what
+goes with the row and what stays, and for plan rows the plan's change without it (the planner
+and the funds book skip a change marked `removed`). A delete is a red card with its own Confirm
+and no Tweak; Confirm all leaves deletes out, and so do the bundle's effect and the model's
+`bundle_result` effect (each delete's preview carries its own). A question with a delete word
+leaves the plan "add" group out of the word picks. Trips stay with the later trip-tools task.
+Why: one tool per row type would cost about 150 tokens each and the goals and terms groups had
+no room left (goals sat at 6,477 of 6,500); one tool is about 210 and fits next to any read
+group on a normal question. Applying deletes only one by one keeps "never part of Confirm all"
+literal, and leaving them out of the bundle effect keeps that number true for what Confirm all
+does. Made during /build with auto-continue on; change it if you'd rather a delete count in the
+bundle's effect.
+Alternatives: a delete tool per row type in each area's group (over budget); deletes counted in
+the bundle effect while Confirm all skips them (misleading); refs for room and tuition (no read
+tool lists tuition years).

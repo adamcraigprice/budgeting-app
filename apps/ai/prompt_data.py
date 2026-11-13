@@ -203,6 +203,7 @@ def budgets(user, span):
         **_span(span),
         "budgets": [
             {
+                "ref": refs.ref(row.budget),
                 "category": row.budget.category.name,
                 "budget_period": row.budget.period,
                 "amount_cad": _money(row.amount),

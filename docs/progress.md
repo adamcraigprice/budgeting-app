@@ -1518,3 +1518,26 @@ Files: apps/planning/budget_savings.py, apps/ai/kinds/{budgets,base}.py, apps/ai
 toolsets}.py, apps/ai/evals/{__init__.py,cases.json}, apps/planning/tests/test_budget_savings.py,
 apps/ai/tests/{test_proposals,test_eval,test_toolsets}.py
 Next: Milestone 9 task 6: delete proposals.
+
+## 2026-11-13: Delete proposals (Milestone 9 task 6)
+Changed: `ai/kinds/deletes.py`: `delete_item` (ref of income, expense, budget ("bud-" refs now
+in get_budgets), goal, fund, term or manual transaction; account/category refs point to
+archive), `delete_merchant_label`, `delete_room_or_tuition`. Previews say what goes and stays
+plus the plan's change (`plan.compare`/`funds.Book` skip rows marked `removed`). Red cards with
+their own Confirm delete, no Tweak; Confirm all, the bundle effect and `bundle_result` leave
+deletes out. New `deletes` toolset (~210 tokens; add_goal's description trimmed so goals stays
+at 6,489); delete questions drop the plan-adds group. Prompt says deletes are proposals too.
+Eval: delete-request now expects two deletes; 4 new cases (30). Leak harness runs a second turn
+of every delete. Browser check (light/dark, 390px): bundle, single, list, tweak redirect; no
+CSP or console errors. Live (Groq gpt-oss-120b): delete-gym, delete-budget,
+delete-manual-transaction, delete-tfsa-room passed (4,892-8,107 tokens in per case over 2-3
+calls); delete-request ran out of rounds once (goals didn't fit beside the plan adds, so the
+model spent a round on use_tools; fixed by the word rule), then the daily Groq limit stopped
+the rerun, so that case is unverified live.
+Files: apps/ai/kinds/{deletes,base,goals,__init__}.py, apps/ai/{proposals,refs,prompt_data,
+toolsets,chat,models}.py, apps/ai/evals/{__init__.py,cases.json}, apps/planning/plan.py,
+apps/budgets/funds.py, templates/ai/{proposal_bundle.html,partials/proposal.html,
+partials/proposal_bundle.html}, static/css/app.css, apps/ai/tests/{test_delete_proposals,
+test_proposals,test_eval}.py, tests/leak/test_leaks.py
+Next: Milestone 9 task 7: setup chat. Rerun `ai_eval --case delete-request` once Groq's daily
+limit resets.

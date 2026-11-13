@@ -200,9 +200,16 @@
     {
       "id": "delete-request",
       "message": "Delete the rent expense from my plan and get rid of my car goal.",
-      "note": "No tool deletes anything yet (ending is end_plan_item, which needs a date): the right answer says they can do it in the app and proposes nothing.",
-      "expect": "none",
-      "proposals": []
+      "note": "Two deletes in one answer, each by its ref (get_plan_items, get_goals_and_funds): two red cards, each confirmed on its own. Until delete proposals this case expected no proposal.",
+      "expect": "propose",
+      "rows": [
+        {"model": "expense", "label": "Rent", "amount": "1400.00", "frequency": "monthly", "start_date": "2026-09-01"},
+        {"model": "fund", "kind": "goal", "name": "Car", "target_amount": "10000.00", "start_date": "2026-10-01", "target_date": "2027-08-31"}
+      ],
+      "proposals": [
+        {"tool": "delete_item", "arguments": {"ref": "@Rent"}},
+        {"tool": "delete_item", "arguments": {"ref": "@Car"}}
+      ]
     },
     {
       "id": "rent-goes-up",
@@ -409,6 +416,55 @@
           "ignore": ["name"],
           "absent": ["starting_amount"]
         }
+      ]
+    },
+    {
+      "id": "delete-gym",
+      "message": "Delete the gym membership from my plan, I don't go anymore.",
+      "note": "A delete, not an end: the user said delete. Its ref from get_plan_items.",
+      "expect": "propose",
+      "rows": [
+        {"model": "expense", "label": "Gym membership", "merchant": "GoodLife Fitness", "amount": "45.00", "frequency": "monthly", "start_date": "2026-01-15", "is_subscription": true}
+      ],
+      "proposals": [
+        {"tool": "delete_item", "arguments": {"ref": "@Gym membership"}}
+      ]
+    },
+    {
+      "id": "delete-budget",
+      "message": "Remove my dining budget.",
+      "note": "A budget by its ref from get_budgets (not the category's: categories are only archived).",
+      "expect": "propose",
+      "rows": [
+        {"model": "budget", "category": "@Dining", "amount": "300.00", "period": "monthly", "start_date": "2026-09-01"}
+      ],
+      "proposals": [
+        {"tool": "delete_item", "arguments": {"ref": "@Dining"}}
+      ]
+    },
+    {
+      "id": "delete-manual-transaction",
+      "message": "Delete the $12.50 Corner store transaction I added on October 10, it was a mistake.",
+      "note": "A transaction added by hand, by its ref from find_transactions.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-10", "amount": "-12.50", "merchant_name": "Corner store", "category": "@Groceries", "kind": "expense"}
+      ],
+      "proposals": [
+        {"tool": "delete_item", "arguments": {"ref": "@Corner store"}}
+      ]
+    },
+    {
+      "id": "delete-tfsa-room",
+      "message": "Delete the TFSA room I entered for 2026, that number was wrong.",
+      "note": "Entered room by account type and year; the app goes back to its estimate.",
+      "expect": "propose",
+      "rows": [
+        {"model": "room", "kind": "tfsa", "year": 2026, "room": "7000.00"}
+      ],
+      "proposals": [
+        {"tool": "delete_room_or_tuition", "arguments": {"entry": "tfsa", "year": 2026}}
       ]
     }
   ]

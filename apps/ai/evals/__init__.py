@@ -18,11 +18,12 @@ expected proposal is made with every field right and nothing else is proposed. `
 cases pass when nothing is proposed (the right answer asks or explains).
 
 A case about something already saved ("my rent goes up", "my Visa balance is...") lists the
-`rows` it needs (an income, recurring expense, account, category, transaction or sinking fund,
-each with a `model` and its fields; a field value of "@<name>" is a row made before it, or one
-of the user's categories); they're added for the user just for that case (`seeded`) and deleted
-after. An expected `ref` (or `parent_ref`) of "@<name>" means the ref of the row with that
-label, name or merchant, and "@<name>" in `refs` means every such row. A proposal's `ref` is
+`rows` it needs (an income, recurring expense, account, category, transaction, sinking fund,
+budget or contribution room entry, each with a `model` and its fields; a field value of
+"@<name>" is a row made before it, or one of the user's categories); they're added for the user
+just for that case (`seeded`) and deleted after. An expected `ref` (or `parent_ref`) of
+"@<name>" means the ref of the row with that label, name or merchant (a budget's: its
+category's name), and "@<name>" in `refs` means every such row. A proposal's `ref` is
 scored by the row its draft names, `refs` by the transactions it names (in any order) and
 `<field>_ref` by the row in that field.
 
@@ -40,8 +41,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from apps.banking.models import Account
-from apps.budgets.models import SinkingFund
-from apps.planning.models import IncomePeriod, RecurringExpense
+from apps.budgets.models import Budget, SinkingFund
+from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense
 from apps.transactions.models import Category, Transaction
 
 from .. import proposals, refs
@@ -54,11 +55,16 @@ ROW_MODELS = {
     "category": Category,
     "transaction": Transaction,
     "fund": SinkingFund,
+    "budget": Budget,
+    "room": ContributionRoom,
 }
 
 
 def _name_of(obj):
-    """What "@<name>" calls a seeded row: its label, name or merchant."""
+    """What "@<name>" calls a seeded row: its label, name or merchant (a budget: its
+    category's name)."""
+    if isinstance(obj, Budget):
+        return obj.category.name
     for field_name in ("label", "name", "merchant_name"):
         value = getattr(obj, field_name, None)
         if value:
@@ -165,7 +171,10 @@ def seeded(user, case):
             made.append(ROW_MODELS[row["model"]].objects.create(user=user, **fields))
         by_name = {}
         for obj in made:
-            by_name.setdefault(_name_of(obj), []).append(refs.ref(obj))
+            try:
+                by_name.setdefault(_name_of(obj), []).append(refs.ref(obj))
+            except ValueError:  # a row with no ref (contribution room)
+                pass
         expected = [
             replace(item, arguments=_expected_refs(user, by_name, item.arguments))
             for item in case.proposals
@@ -266,6 +275,7 @@ NAMED_ROWS = (
     "manual_account",
     "named_category",
     "transaction",
+    "row",  # delete_item's
 )
 
 
