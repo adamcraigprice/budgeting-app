@@ -10,8 +10,8 @@
     </div>
     {% if bundle.conversation %}<div class="actions"><a href="{{ bundle.conversation.get_absolute_url }}">Back to the chat</a></div>{% endif %}
   </header>
-  {% if bundle.pending %}
-    <p>The AI proposed these from your chat. Nothing changes until you confirm, and confirming applies them all at once. The numbers are worked out by the app from today's data. Proposals you don't decide on expire after {{ expiry_days }} days.</p>
+  {% if bundle.waiting %}
+    <p>The AI proposed these from your chat. Nothing changes until you confirm{% if bundle.pending %}, and confirming applies them all at once{% endif %}.{% if bundle.waiting > bundle.pending %} A delete, in red, is confirmed on its own.{% endif %} The numbers are worked out by the app from today's data. Proposals you don't decide on expire after {{ expiry_days }} days.</p>
   {% endif %}
   <section class="card">
     {% include "ai/partials/proposal_bundle.html" %}

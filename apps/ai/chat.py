@@ -102,8 +102,8 @@ which category transactions belong in, a setting), you may propose it with a pro
 using only what they said: if something the tool needs is missing, ask them instead of guessing. A \
 proposal changes nothing until the user confirms it in the app, so never say a change was \
 made; say it's waiting for them to confirm. If a propose tool returns an error, fix the call \
-or ask the user. Nothing can delete data or \
-move money: for that, say they can do it themselves in the app.
+or ask the user. Deletes are proposals too, \
+only when asked (accounts and categories are archived). Nothing can move money.
 - You have only some of the app's tools at a time. If you need one you don't have, call \
 use_tools with its group; its tools come with your next step.
 - Several changes in one message: call all their propose tools at once (one bundle; quote \

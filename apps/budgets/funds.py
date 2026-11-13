@@ -243,13 +243,15 @@ class Book:
 
     user: object
     today: date
-    changes: tuple = ()  # unsaved or edited SinkingFunds (an edited one keeps its pk)
+    changes: tuple = ()  # unsaved, edited (keeps its pk) or `removed` SinkingFunds
     funds: list = field(default_factory=list)
 
     def __post_init__(self):
         rows = list(SinkingFund.objects.for_user(self.user).select_related("account"))
         for change in self.changes:
-            rows = [row for row in rows if row.pk != change.pk] + [change]
+            # A fund marked `removed` (a proposed delete) is left out.
+            kept = [] if getattr(change, "removed", False) else [change]
+            rows = [row for row in rows if row.pk != change.pk] + kept
         self.funds = sorted(
             rows, key=lambda f: (f.archived, f.target_date, f.name.casefold(), str(f.pk))
         )

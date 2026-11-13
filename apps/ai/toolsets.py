@@ -88,7 +88,12 @@ TOOLSETS = {
         Toolset(
             "transactions",
             "finding transactions, recategorizing them, labelling an e-transfer person",
-            ("find_transactions", "set_transaction_category", "set_merchant_label"),
+            (
+                "find_transactions",
+                "set_transaction_category",
+                "set_merchant_label",
+                "delete_merchant_label",
+            ),
             r"transaction|merchant|purchase|bought|\bcharge|spent at|\buber|amazon|"
             r"\bwhen did|\bhow many times|one-?off|recategori|e-?transfer|interac|"
             r"\b(?:put|move) (?:all|every|my|the|those|these|that)\b|\blabel",
@@ -121,6 +126,7 @@ TOOLSETS = {
                 "set_contribution_room",
                 "set_fhsa_details",
                 "set_tuition_year",
+                "delete_room_or_tuition",
             ),
             r"tfsa|fhsa|rrsp|contribut|\broom\b|tuition|t2202|\bnoa\b|notice of assessment",
         ),
@@ -129,6 +135,12 @@ TOOLSETS = {
             "co-op and school terms, adding or changing one, term mode",
             ("get_terms", "add_term", "update_term", "set_term_mode"),
             r"\bterms?\b|school|semester|student|\bstudy|studying",
+        ),
+        Toolset(
+            "deletes",
+            "deleting a row by its ref",
+            ("delete_item",),
+            r"\bdelet|\bremov|get rid of|\berase|\bscrap|\bwipe",
         ),
     )
 }
@@ -171,13 +183,18 @@ def tool_names(keys):
 
 
 def from_words(text):
-    """Toolsets the text's words pick, the earliest mention first."""
+    """Toolsets the text's words pick, the earliest mention first. A delete ("delete the rent
+    expense") needs the plan's items, not its adds: the words leave `plan` out then, so the
+    room goes to the read tools that hand out refs."""
     found = []
     for key, pattern in WORDS.items():
         match = pattern.search(text or "")
         if match:
             found.append((match.start(), list(TOOLSETS).index(key), key))
-    return [key for _, _, key in sorted(found)]
+    keys = [key for _, _, key in sorted(found)]
+    if "deletes" in keys:
+        keys = [key for key in keys if key != "plan"]
+    return keys
 
 
 def candidates(question, page=None, earlier=(), requested=()):

@@ -17,6 +17,9 @@ April" is two proposals, one bundle) whose preview is the effect on projected mo
 worked out by the monthly plan (`planning.plan.compare`: gross pay after estimated deductions)
 as if they were all confirmed. Confirm all applies every pending one in one transaction.
 
+Deletes (`delete_` kinds) are apart: each is confirmed on its own, never by Confirm all, and
+left out of the bundle's effect (each delete's own preview has the plan's change without it).
+
 No kind moves money or writes anything on `kinds.NEVER_AVAILABLE`; confirming checks what was
 written against the kind's own `writes`."""
 
@@ -110,6 +113,12 @@ def draft(user, name, arguments, earlier=(), today=None):
     return Draft(kind, values, kind.summary(obj), preview, obj, kind.model_summary(obj))
 
 
+def is_delete(found):
+    """Whether a Draft, a Kind or an AIProposal deletes."""
+    kind = getattr(found, "kind", None)
+    return (kind.verb if isinstance(kind, Kind) else found.verb) == "delete"
+
+
 # --- The bundle's effect on projected monthly savings ---
 
 EFFECT_NOTE = (
@@ -170,13 +179,19 @@ def effect(user, objects, today=None):
 def bundle_result(user, drafts, today=None):
     """The turn's bundle so far, for the model after each propose call: the summaries and the
     effect of confirming them all (without the page's explanatory notes)."""
-    found = effect(user, [d.obj for d in drafts], today)
+    found = effect(user, [d.obj for d in drafts if not is_delete(d)], today)
     if found:
         found = {"rows": found["rows"], "months_changed": found["months"]}
-    return {
+    result = {
         "bundle": [d.model_summary or d.summary for d in drafts],
         "effect_on_projected_monthly_savings": found,
     }
+    if any(is_delete(d) for d in drafts):
+        result["note"] = (
+            "Deletes aren't in the effect: the user confirms each one on its own, and its "
+            "preview has the plan's change."
+        )
+    return result
 
 
 def save(user, conversation, message, drafts, today=None):
@@ -184,7 +199,8 @@ def save(user, conversation, message, drafts, today=None):
     (written by the system, not audited: they change nothing until confirmed)."""
     if not drafts:
         return []
-    found = effect(user, [d.obj or d.kind.check(user, d.values) for d in drafts], today)
+    kept = [d for d in drafts if not is_delete(d)]
+    found = effect(user, [d.obj or d.kind.check(user, d.values) for d in kept], today)
     bundle = ProposalBundle.objects.create(
         user=user,
         conversation=conversation,
@@ -258,15 +274,18 @@ def _apply(user, locked):
     kind = kind_of(locked)
     values = kind.load(user, locked.args_data)
     obj = kind.check(user, values)
+    # A delete's summary and preview are what it was confirmed as: the row is gone after.
+    shown = (kind.summary(obj), kind.preview(obj)) if is_delete(kind) else None
     written = kind.apply(Actor.ai(user, locked), user, values)
     _check_written(kind, written)
+    summary, preview = shown or (kind.summary(obj), kind.preview(obj))
     core_services.update(
         Actor.for_user(user),
         locked,
         status=ProposalStatus.CONFIRMED,
         decided_at=timezone.now(),
-        summary=kind.summary(obj),
-        preview=json.dumps(kind.preview(obj)),
+        summary=summary,
+        preview=json.dumps(preview),
         applied=[
             {"type": o._meta.label_lower, "id": str(o.pk), "action": action}
             for action, o in written
@@ -347,8 +366,9 @@ def present(proposal):
 # --- Bundles ---
 
 
-def _pending_in(bundle, user):
-    """The bundle's pending proposals, locked, oldest first; ValidationError when none."""
+def _pending_in(bundle, user, deletes=True):
+    """The bundle's pending proposals (without deletes unless `deletes`), locked, oldest
+    first; ValidationError when none."""
     if bundle.user_id != user.pk:
         raise ValidationError("This proposal isn't yours.")
     pending = list(
@@ -356,18 +376,23 @@ def _pending_in(bundle, user):
         .filter(bundle=bundle, user=user, status=ProposalStatus.PENDING)
         .order_by("created_at")
     )
+    if not deletes:
+        if pending and all(is_delete(p) for p in pending):
+            raise ValidationError("Confirm each delete on its own.")
+        pending = [p for p in pending if not is_delete(p)]
     if not pending:
         raise ValidationError("Nothing in this bundle is waiting for you.")
     return pending
 
 
 def confirm_bundle(user, bundle):
-    """Applies every pending proposal in the bundle in one transaction (all or none), as
-    `confirm` does each, and stores the bundle's effect as confirmed. Returns the confirmed
-    proposals; raises ValidationError naming the one that can't be applied."""
+    """Applies every pending proposal in the bundle but the deletes (each is confirmed on its
+    own) in one transaction (all or none), as `confirm` does each, and stores the bundle's
+    effect as confirmed. Returns the confirmed proposals; raises ValidationError naming the
+    one that can't be applied."""
     expire_stale(user)
     with transaction.atomic():
-        pending = _pending_in(bundle, user)
+        pending = _pending_in(bundle, user, deletes=False)
         objects = []
         for locked in pending:
             try:
@@ -404,12 +429,15 @@ def reject_bundle(user, bundle):
 
 
 def present_bundle(bundle, today=None):
-    """Sets what a page shows for the bundle: each proposal `present`ed (`shown`), `pending`
-    (how many wait), `problems` (pending ones that can't be applied as they are) and
-    `shown_effect`: while any wait, the effect of confirming the ones that can be applied,
-    from today's data; once none wait, the effect stored when it was saved or confirmed."""
+    """Sets what a page shows for the bundle: each proposal `present`ed (`shown`), `waiting`
+    (how many wait), `pending` (how many Confirm all would apply: deletes are confirmed one by
+    one), `problems` (those of them that can't be applied as they are) and `shown_effect`: while
+    any of them wait, the effect of confirming the ones that can be applied, from today's data;
+    once none wait, the effect stored when it was saved or confirmed."""
     bundle.shown = [present(p) for p in bundle.proposals.all()]
-    waiting = [p for p in bundle.shown if p.status == ProposalStatus.PENDING]
+    everything = [p for p in bundle.shown if p.status == ProposalStatus.PENDING]
+    waiting = [p for p in everything if not p.is_delete]
+    bundle.waiting = len(everything)
     bundle.pending = len(waiting)
     bundle.problems = sum(1 for p in waiting if p.problem)
     bundle.effect_is_live = bool(waiting)

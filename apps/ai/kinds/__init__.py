@@ -1,9 +1,10 @@
 """The propose tools the chat's AI may call, one `Kind` each, by area: the monthly plan
 (`planning`), budgets (`budgets`), savings goals and sinking funds (`goals`), term mode
 (`terms`), registered accounts and tuition (`registered`), manual accounts and balances
-(`banking`), categories (`categories`) and saved transactions' categories and e-transfer
-labels (`transactions`). The lifecycle (draft, save, present, confirm, reject, tweak, expire) is
-in `ai.proposals`.
+(`banking`), categories (`categories`), saved transactions' categories and e-transfer
+labels (`transactions`), and deletes (`deletes`: confirmed one by one, never in Confirm
+all). The lifecycle (draft, save, present, confirm, reject, tweak, expire) is in
+`ai.proposals`.
 
 Each kind wraps the app's own audited services and validation, so a proposal can't do anything
 the page can't, and nothing changes until the user confirms. No kind moves money, and none may
@@ -14,6 +15,7 @@ from .banking import AddAccount, EndAccount, SetAccountBalance, UpdateAccount
 from .base import VERBS, Kind, ProposalError
 from .budgets import SetCategoryBudget
 from .categories import AddCategory, EndCategory, UpdateCategory
+from .deletes import DeleteItem, DeleteMerchantLabel, DeleteRoomOrTuition
 from .goals import AddFund, AddGoal, UpdateGoal
 from .planning import (
     AddDetectedExpense,
@@ -53,6 +55,9 @@ KINDS = {
         EndCategory(),
         SetTransactionCategory(),
         SetMerchantLabel(),
+        DeleteItem(),
+        DeleteMerchantLabel(),
+        DeleteRoomOrTuition(),
     )
 }
 TOOLS = [kind.tool() for kind in KINDS.values()]

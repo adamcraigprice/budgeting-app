@@ -11,9 +11,9 @@ from apps.banking.models import Account
 from apps.banking.models import Source as AccountSource
 from apps.budgets.models import SinkingFund
 from apps.budgets.periods import Period, Span
-from apps.planning.models import IncomePeriod, RecurringExpense, Term
+from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term, TuitionYear
 from apps.planning.schedule import Frequency
-from apps.transactions.models import Category, CategoryKind, Transaction
+from apps.transactions.models import Category, CategoryKind, MerchantLabel, Transaction
 
 from .. import scanner
 
@@ -252,6 +252,18 @@ OBJECT_FIELDS = {
     "transaction": (
         lambda user: Transaction.objects.for_user(user),
         "That transaction no longer exists.",
+    ),
+    "label": (
+        lambda user: MerchantLabel.objects.for_user(user),
+        "That e-transfer label no longer exists.",
+    ),
+    "room": (
+        lambda user: ContributionRoom.objects.for_user(user),
+        "That contribution room entry no longer exists.",
+    ),
+    "tuition": (
+        lambda user: TuitionYear.objects.for_user(user),
+        "That year's tuition no longer exists.",
     ),
 }
 

@@ -787,6 +787,28 @@ def every_tool_call(user):
     return calls
 
 
+def every_delete_call(user):
+    """The delete kinds over every planted row they may name (their own turn, so no other
+    proposal in it names the same row); previews name no goal, fund, term or account, and a
+    transaction's merchant as find_transactions sends it. And calls that error."""
+    calls = []
+    for ref_type in ("income", "expense", "budget", "goal", "fund", "term"):
+        for row in refs.TYPES[ref_type].rows(user):
+            calls.append(("delete_item", {"ref": refs.ref(row)}))
+    rows = list(Transaction.objects.for_user(user).order_by("date"))
+    calls += [("delete_item", {"ref": refs.ref(row)}) for row in rows if row.is_editable_in_full]
+    calls.append(("delete_item", {"ref": refs.ref(rows[0])}))
+    calls.append(("delete_item", {"ref": "acct-nope"}))
+    calls.append(("delete_item", {"ref": "exp-nope"}))
+    for row in rows:
+        if row.counterparty_hash:
+            calls.append(("delete_merchant_label", {"ref": refs.ref(row)}))
+    for room in ContributionRoom.objects.for_user(user):
+        calls.append(("delete_room_or_tuition", {"entry": room.kind, "year": room.year}))
+    calls.append(("delete_room_or_tuition", {"entry": "tuition", "year": 2001}))
+    return calls
+
+
 def chat_with_every_tool(user, wire):
     """A chat turn in which the model loads every toolset with `use_tools`, then calls every
     read-only tool over the planted data and a propose tool, then answers; the question,
@@ -802,6 +824,14 @@ def chat_with_every_tool(user, wire):
             user,
             None,
             "How am I doing this month?",
+            TimeBudget(200),
+            today=transaction_days(user)[-1],
+        )
+        wire.script = [load_all, every_delete_call(user), "Confirm each delete on its card."]
+        chat.ask(
+            user,
+            None,
+            "Delete what I no longer need.",
             TimeBudget(200),
             today=transaction_days(user)[-1],
         )
@@ -1072,13 +1102,15 @@ def test_the_richest_planted_profile_fits_the_prompt_budgets_allowance(planted):
 def test_a_chat_turn_with_every_tool_is_prompt_safe_on_each_provider(planted, wire, provider):
     """The question, the profile, the assistant's tool calls and every tool result, as each
     provider's SDK puts them on the wire in the last request of the turn (after a round of
-    `use_tools` that loads every toolset)."""
+    `use_tools` that loads every toolset), then a second turn of every delete."""
     use_provider(planted, provider)
     chat_with_every_tool(planted, wire)
-    assert len(wire.requests) == 3
+    assert len(wire.requests) == 6
     assert_prompt_safe(wire.bodies, PLAN_LABELS)
     last = json.dumps(wire.bodies[2])
     assert "get_spending" in last and "net_worth_cad" in last
+    deletes = json.dumps(wire.bodies[5], ensure_ascii=False)
+    assert "Delete the goal goal-" in deletes and "Projected savings a month" in deletes
     assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()
 
 

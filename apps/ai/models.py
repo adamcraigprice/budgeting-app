@@ -406,3 +406,8 @@ class AIProposal(OwnedModel):
     @property
     def preview_data(self):
         return json.loads(self.preview)
+
+    @property
+    def is_delete(self):
+        """A delete: shown in red, confirmed on its own, never part of Confirm all."""
+        return self.verb == ProposalVerb.DELETE

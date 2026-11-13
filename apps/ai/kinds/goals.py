@@ -78,9 +78,8 @@ class AddGoal(GoalKind):
     label = "Add a goal"
     description = (
         'Propose a savings goal the user told you about ("$10k by August", an emergency '
-        "fund). It's only a proposal: the user confirms it in the app, where they can link an "
-        "account. Use only what the user said; if the amount or date is missing, ask. A month "
-        "without a day is its last day."
+        "fund). It's only a proposal: the user confirms it in the app. Use only what the user "
+        "said; if the amount or date is missing, ask. A month without a day is its last day."
     )
     properties = {
         "name": {**LABEL, "description": 'What the goal is for, in the user\'s words, e.g. "Car".'},

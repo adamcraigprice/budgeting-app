@@ -89,6 +89,9 @@ def test_tools_are_strict_and_named_by_their_verb():
         "end_category",
         "set_transaction_category",
         "set_merchant_label",
+        "delete_item",
+        "delete_merchant_label",
+        "delete_room_or_tuition",
     }
     assert proposals.TOOLS == [kind.tool() for kind in proposals.KINDS.values()]
     for tool in proposals.TOOLS:

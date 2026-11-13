@@ -1,12 +1,30 @@
-<article class="proposal" aria-labelledby="proposal-{{ proposal.pk }}">
+<article class="proposal{% if proposal.is_delete %} delete{% endif %}" aria-labelledby="proposal-{{ proposal.pk }}">
   <p class="proposal-head">
+    {% if proposal.is_delete %}<span class="badge danger">Delete</span>{% endif %}
     {% if not in_bundle or proposal.status != "pending" %}<span class="badge{% if proposal.status == 'pending' %} warning{% elif proposal.status == 'confirmed' %} success{% endif %}">{% if proposal.status == "pending" %}Waiting for you{% else %}{{ proposal.get_status_display }}{% endif %}</span>{% endif %}
     <strong id="proposal-{{ proposal.pk }}">{{ proposal.shown_summary }}</strong>
     {% if proposal.tweaked %}<small class="muted">(changed by you)</small>{% endif %}
   </p>
   {% include "ai/partials/proposal_preview.html" with preview=proposal.shown_preview %}
   {% if proposal.problem %}<p class="message error" role="alert">This can't be applied as it is: {{ proposal.problem }}</p>{% endif %}
-  {% if proposal.status == "pending" and in_bundle %}
+  {% if proposal.status == "pending" and proposal.is_delete %}
+    <div class="proposal-actions">
+      {% if not proposal.problem %}
+        <form method="post" action="{% url 'ai_proposal' proposal.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="decision" value="confirm">
+          {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+          <button type="submit" class="danger small">Confirm delete</button>
+        </form>
+      {% endif %}
+      <form method="post" action="{% url 'ai_proposal' proposal.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="decision" value="reject">
+        {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+        <button type="submit" class="small">Don't delete</button>
+      </form>
+    </div>
+  {% elif proposal.status == "pending" and in_bundle %}
     <div class="proposal-actions">
       <a class="button small" href="{% url 'ai_proposal_tweak' proposal.pk %}">Tweak</a>
       {% if bundle.pending > 1 %}

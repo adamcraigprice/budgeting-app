@@ -1513,10 +1513,13 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   plan (adding income or a planned cost), plan_items (get_plan_items, update_plan_item,
   end_plan_item), subscriptions (get_subscriptions, add_detected_expense), forecasts, goals
   (get_goals_and_funds, add_goal, update_goal, add_fund), transactions (find_transactions,
-  set_transaction_category, set_merchant_label), accounts (holdings), manual_accounts
+  set_transaction_category, set_merchant_label, delete_merchant_label), accounts (holdings),
+  manual_accounts
   (add_account, update_account, end_account, set_account_balance), categories (add_category,
-  update_category, end_category), registered (room, FHSA details, tuition) and terms (get_terms,
-  add_term, update_term, set_term_mode); income and planned-cost words pick both plan groups;
+  update_category, end_category), registered (room, FHSA details, tuition,
+  delete_room_or_tuition), terms (get_terms, add_term, update_term, set_term_mode) and deletes
+  (delete_item; "delete", "remove", "get rid of", "erase"); income and planned-cost words pick
+  both plan groups, except in a delete question, where the words leave `plan` (the adds) out;
   pages accounts → manual_accounts, holdings → accounts, categories → categories, labels →
   transactions; `toolsets.candidates` orders
   them by a `use_tools` request, the page the chat was opened from (`?from=<page>` on
@@ -1722,8 +1725,29 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   (IncomePeriodForm, RecurringExpenseForm, `ai.forms.BudgetProposalForm` without the category)
   and keeps it pending. Pages: under each chat answer (Confirm/Tweak/Reject, back to the chat),
   `/ai/proposals/` (pending, then the last 50 decided), `/ai/proposals/<pk>/` (review, POST
-  `decision=confirm|reject`) and `/ai/proposals/<pk>/tweak/`. No tool deletes data or moves
-  money. All math is in Python.
+  `decision=confirm|reject`) and `/ai/proposals/<pk>/tweak/`. No tool moves money. All math
+  is in Python.
+  Deletes (`ai/kinds/deletes.py`): `delete_item(ref)` deletes one row named by its ref, the
+  prefix picking the type (`inc-`/`exp-` from get_plan_items, `bud-` from get_budgets, new
+  `refs` type "budget", `goal-`/`fund-` from get_goals_and_funds, `term-` from get_terms, `txn-`
+  from find_transactions, manual rows only); `acct-`/`cat-` refs are refused with a pointer
+  to end_account/end_category (archive only). `delete_merchant_label(ref)` takes a person's
+  transaction ref; `delete_room_or_tuition(entry, year)` entered TFSA/FHSA/RRSP room or a
+  year's tuition. Each writes through the app's delete service (`delete_income`,
+  `delete_expense`, `delete_budget` (its rollover entries cascade), `delete_fund` (its
+  adjustments, each audited), `delete_term` (items unlinked), `delete_transaction` (a transfer's
+  other half unlinked), `delete_label` (rows renamed back), `delete_room`, `delete_tuition`).
+  Previews say what goes with the row and what stays (past payments, rollover history,
+  adjustments, linked items, the transfer half, rows renamed back) and, for plan rows, the
+  plan's change without it: `plan.compare` and `funds.Book` leave out a change marked
+  `removed`. No name the AI mustn't see is in a delete's preview or model summary. The stored
+  row is not re-validated (nothing about it changes); Tweak is refused ("nothing to tweak").
+  `AIProposal.is_delete` (verb delete): cards in red (`.proposal.delete`, a Delete badge,
+  "Confirm delete" / "Don't delete", no Tweak); `confirm_bundle` leaves deletes out (only
+  deletes waiting: "Confirm each delete on its own"), the bundle's stored and live effect and
+  `bundle_result`'s effect leave them out (with a note), `present_bundle` sets `waiting` (all)
+  and `pending` (what Confirm all applies); a confirmed delete keeps the summary and preview it
+  was confirmed with (worked out before the row goes).
   Bundles: the proposals from one chat answer are one `ProposalBundle` (`save` makes it).
   `draft(..., earlier, today)` refuses a second budget for the same category in a bundle and,
   in a chat turn, income or an expense already over before today, naming the dates a year on.
@@ -1746,10 +1770,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   Tests: `apps/ai/tests/test_proposals.py` (with the guard tests),
   `test_proposal_views.py`, `test_refs.py` (refs, get_plan_items, get_categories),
   `test_planning_proposals.py` (the planning, term and registered kinds),
-  `test_money_side_proposals.py` (accounts, categories, transactions, labels, funds); the leak
-  test's chat
-  round calls every propose tool, good calls and failing ones.
-  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 26 chat
+  `test_money_side_proposals.py` (accounts, categories, transactions, labels, funds),
+  `test_delete_proposals.py` (the delete kinds, bundles and red cards); the leak test's chat
+  round calls every propose tool, good calls and failing ones, and a second turn every delete.
+  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 30 chat
   messages (a savings goal, `add_goal`, is the 11th; a goal's or term's `name` is scored by
   `label_words` like a label) (co-op plus rent, written out and in shorthand; net biweekly part-time pay; a
   phone plan; one-off tuition; a one-off gross bonus; a weekly budget; two budgets at once;
@@ -1759,8 +1783,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   tuition; TFSA room; FHSA details; term mode on; a school term with rent and tuition; a
   savings account with a balance; a credit card's balance; a subcategory; renaming a category;
   recategorizing a merchant's rows; labelling an e-transfer person; a yearly sinking fund;
-  and two that must propose nothing: a job with no pay given, and a delete request).
-  A case's `rows` (income, expenses, accounts, categories, transactions or funds; a field
+  deletes: the rent expense and the car goal in one ask, a gym membership, the Dining budget, a
+  manual transaction and TFSA room; and one that must propose nothing: a job with no pay
+  given).
+  A case's `rows` (income, expenses, accounts, categories, transactions, funds, budgets (named by
+  their category) or contribution room; a field
   "@<name>" is an earlier row or one of the user's categories) are added for the user only
   while it runs (`evals.seeded`, deleted after, also around the offline check) and "@<name>"
   in an expected `ref` or `*_ref` becomes that row's ref (in `refs`, every row of that name);
