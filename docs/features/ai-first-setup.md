@@ -133,6 +133,7 @@ user confirms.
 ## Out of scope
 - The AI writing without a confirm, or confirming on the user's behalf.
 - Anything touching Plaid, keys, AI settings, 2FA, the account, exports or imports.
-- Voice input, or a chat inside every page (pages link to the one chat).
+- Voice input. (A chat inside every page was out of scope here; docs/features/ui-overhaul.md
+  adds it as a docked panel and replaces flow step 1's entry points, 2026-11-16.)
 - Proactive AI messages that start conversations (check-ins stay as they are).
 - Removing the manual pages or forms.
