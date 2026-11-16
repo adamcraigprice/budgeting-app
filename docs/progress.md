@@ -1541,3 +1541,14 @@ partials/proposal_bundle.html}, static/css/app.css, apps/ai/tests/{test_delete_p
 test_proposals,test_eval}.py, tests/leak/test_leaks.py
 Next: Milestone 9 task 7: setup chat. Rerun `ai_eval --case delete-request` once Groq's daily
 limit resets.
+
+## 2026-11-16: Planned the UI overhaul (Milestone 10)
+Changed: Spec for five sections with tab rows (Home, Assistant, Spending, Plan, Accounts),
+Settings as the hub for set-up-once pages, a one-screen Home, a calm minimal restyle and the
+assistant as a docked panel on every page. Your answers: 5 sections, docked panel, calm and
+minimal. Three decisions logged (two replace parts of earlier ones). Milestone 9's "AI-first
+entry points" task is replaced by Milestone 10's panel tasks. No application code.
+Files: docs/features/ui-overhaul.md, docs/features/ai-first-setup.md, docs/roadmap.md,
+docs/decisions.md
+Next: Milestone 9 task 7 (setup chat) is still first in the roadmap; say so to start Milestone
+10 (app shell) first. Rerun `ai_eval --case delete-request` once Groq's daily limit resets.

@@ -2125,3 +2125,41 @@ bundle's effect.
 Alternatives: a delete tool per row type in each area's group (over budget); deletes counted in
 the bundle effect while Confirm all skips them (misleading); refs for room and tuition (no read
 tool lists tuition years).
+
+## 2026-11-16: Five sections with tabs, Settings as the hub (replaces the sidebar groups in "Own stylesheet, sidebar navigation and a theme cookie")
+Decision: Navigation is five sections ordered by use: Home, Assistant (Chat, Proposals,
+Suggestions, Activity), Spending (Transactions, Budgets, Insights, Trends), Plan (Monthly plan,
+Goals & funds, Bills, Runway; More: Scenarios, Trips, Terms, Contribution room) and Accounts
+(Accounts, Net worth, Import, Bank connections). The sidebar shows the five; a section's pages
+are a tab row of at most four plus a "More" menu. Categories, Labels, column mappings, AI
+settings, two-factor, password and theme move under Settings. Under 900px a bottom bar replaces
+the sidebar and its Menu button. No URL changes and no page is merged or removed. The
+stylesheet, tokens, theme cookie and contrast test from the 2026-10-24 decision stay.
+Why: Your choice among three layouts. 21 sidebar items plus 4 in the account menu read as
+clutter; grouping by what's used together (what happened, what's ahead, what I have) and by how
+often keeps daily pages one click away and set-up-once pages out of sight.
+Alternatives: four sections with merged pages (fewest places, a much bigger rebuild); the same
+three groups collapsed behind "Show more" (smallest change, least gain).
+
+## 2026-11-16: The assistant is a docked panel on every page (replaces "pages link to the one chat" in "Toolsets picked in Python…" and the AI-first spec)
+Decision: With AI on, every signed-in page except the chat pages and Plaid Link has an Ask button
+that opens the chat in a right-hand panel (a full-screen sheet on phones). It runs the same
+`chat.ask` with the same tools, limits and proposal cards, continues the conversation kept in
+the session, and sends only the page's key to pick a toolset, never page content. Confirm and
+Reject work in the panel and the page behind reloads; Tweak and deletes open the full page. With
+AI off there's no button; without JS it's a link to the Assistant page with `?from=`. Milestone
+9's "AI-first entry points" task is replaced by this.
+Why: Your choice. Asking for a change where you're looking at it, and seeing it land there, is
+what makes the assistant a primary part of the app; a link to another page loses the page.
+Alternatives: an ask bar on every page that sends you to the chat page (keeps the earlier
+decision, cheaper, leaves the page); the chat as the home page (weak with AI off).
+
+## 2026-11-16: Calm, minimal look; a vendored line-icon sprite
+Decision: The restyle keeps one hand-written stylesheet and system fonts: neutral surfaces, one
+accent colour, a spacing and type scale, large key numbers, cards set apart by space and
+surface instead of borders. Navigation icons are a small same-origin SVG sprite of Lucide icons
+(ISC licence), pinned and copied by `scripts/vendor_assets.sh` and used with `<use>`.
+Why: Your choice of style. A sprite needs no inline SVG per template, no icon font and no CSP
+change; Lucide is permissively licensed and only the icons used are copied.
+Alternatives: warm and colourful, or compact and data-dense; hand-drawn icons; an icon font; no
+icons.

@@ -125,9 +125,22 @@ docs/features/ai-first-setup.md. Trip tasks come after Milestone 8.
 - [x] Budget savings answer: "what does this save" in the budget kinds' preview and tool result (recent category average vs the new budget, one-offs left out), plus the existing plan effect; the "$300 on eating out" eval case
 - [x] Delete proposals: `delete_` kinds for the planning rows, goals, funds, labels and manual transactions; red cards with a cascade preview, confirmed one by one, never in Confirm all; decision follow-up and tests
 - [ ] Setup chat: `Conversation.kind` and `setup_state` + migration, `ai/setup.py` topics (filled checks, toolsets, prompt additions, templated openers), Next/Skip, topic-scoped history, the checklist's "Set up with AI" step; browser check
-- [ ] AI-first entry points: dashboard Ask box, "Ask AI to change this" with a prefilled question on each editable page, Ask AI first in the menu, AI-off fallbacks; browser check
+- [x] Replaced, not built (2026-11-16): Milestone 10's assistant panel tasks do this instead. Was: AI-first entry points: dashboard Ask box, "Ask AI to change this" with a prefilled question on each editable page, Ask AI first in the menu, AI-off fallbacks; browser check
 - [ ] Trip and one-off tools (after Milestone 8): add, update and delete trips, mark or unmark a transaction one-off; `get_trips`; eval cases
 - [ ] Setup and tool evals: scripted multi-turn setup cases, the per-tool cases in the scorecard, a live run on Groq's free tier recording tokens, waits and pass rate
+
+## Milestone 10: UI overhaul
+Goal: five sections (Home, Assistant, Spending, Plan, Accounts) with short tab rows instead of a
+21-item sidebar, a calm minimal look, a Home page that fits one screen, and the assistant docked
+on every page. Spec: docs/features/ui-overhaul.md. No URL or model changes.
+- [ ] App shell: `core.navigation` as five sections with tabs, a "More" menu and flags; base.html sidebar (5 items), section tab row and a two-item account menu; bottom bar under 900px; renames (Home, Assistant, Bills, Goals & funds with a switch); navigation tests; browser check
+- [ ] Settings hub: Settings as grouped links (Preferences with theme, term mode and FHSA; Organize with Categories, Labels and column mappings; Assistant; Security; Your data; Getting started); those pages show Settings as their section; old labels fixed in help text, checklist and guide
+- [ ] Visual refresh: new tokens (neutral surfaces, one accent, spacing and type scale), page header, cards, buttons, forms, tables and empty states in app.css; line-icon sprite through vendor_assets.sh; contrast test updated; browser check of each section in both themes at 390px and desktop
+- [ ] Home: key numbers row (safe to spend, spent vs budgets, projection, net worth), one "Needs you" list (reconnects, imports, proposals, suggestions, check-in, room warnings, detected subscriptions), top 3 insights, category chart; the other two charts move to Trends; tests
+- [ ] Assistant panel: Ask button on every page (AI on; a plain `?from=` link without JS), `/ai/panel/` loading the chat by htmx, `dock.js` (open state, focus, Escape), session-kept conversation, New chat and Full page links, the page key into `toolsets.PAGES` for every section, starter questions per section, full-screen sheet on phones; cross-user and budget tests; browser and live check
+- [ ] Proposals in the panel: Confirm and Reject by htmx inside the panel, the page behind reloading with the panel open, Tweak and deletes opening the full page, a waiting count on the Assistant item; tests; browser check
+- [ ] Assistant page: tabs Chat, Proposals, Suggestions, Activity; tidier chat list; header wording fixed (deletes are proposals now); AI-off state; browser check
+- [ ] Page pass: every list and detail page on the one header pattern, cross-links the tabs replace removed, consistent empty states and actions; architecture.md and the project skills that name the sidebar groups updated; full browser check
 
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
