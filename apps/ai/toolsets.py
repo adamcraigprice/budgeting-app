@@ -164,7 +164,68 @@ PAGES = {
     "room": "registered",
     "tuition": "registered",
     "terms": "terms",
+    # The rest of the keys `core.navigation` gives the assistant panel, so every section's
+    # pages bring the tools closest to what they show.
+    "home": "budgets",
+    "insights": "budgets",
+    "trends": "forecasts",
+    "trips": "transactions",
+    "net_worth": "accounts",
+    "imports": "transactions",
+    "connections": "manual_accounts",
 }
+
+# Starter questions the assistant panel offers while it's empty, by the section the page is
+# in. A starter only fills the question box (one ending in a space is for the user to
+# finish); nothing is sent until they press Ask.
+STARTERS = {
+    "home": (
+        "How am I doing this month?",
+        "What can I safely spend this week?",
+        "What changed in my spending this month?",
+    ),
+    "spending": (
+        "What changed in my spending this month?",
+        "Where did I spend the most last month?",
+        "Set a monthly budget for ",
+    ),
+    "plan": (
+        "How long would my savings last?",
+        "What if I spent $100 less a month on dining?",
+        "Add a savings goal for ",
+    ),
+    "accounts": (
+        "What's my net worth, and how is it split?",
+        "How have my income and expenses compared over the last 3 months?",
+        "Add an account for ",
+    ),
+}
+# The section each page key sits in; a page with no key gets Home's starters.
+SECTIONS = {
+    "home": ("home",),
+    "spending": ("transactions", "budgets", "insights", "trends", "categories", "labels"),
+    "plan": (
+        "plan",
+        "goals",
+        "funds",
+        "recurring",
+        "subscriptions",
+        "runway",
+        "scenarios",
+        "trips",
+        "terms",
+        "room",
+        "tuition",
+    ),
+    "accounts": ("accounts", "holdings", "net_worth", "imports", "connections"),
+}
+SECTION_OF = {page: section for section, pages in SECTIONS.items() for page in pages}
+
+
+def starters_for(page=None):
+    """The starter questions for the page the panel is open on."""
+    return STARTERS[SECTION_OF.get(page or "", "home")]
+
 
 OF_TOOL = {name: toolset.key for toolset in TOOLSETS.values() for name in toolset.tools}
 

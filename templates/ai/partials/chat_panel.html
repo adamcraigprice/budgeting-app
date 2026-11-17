@@ -1,6 +1,23 @@
 {% load chat_text %}
 <div id="chat-panel" class="chat-panel">
-  {% if chat_messages or pending %}
+  {% if dock %}
+    {# The assistant panel on another page: this chat is kept for the session, not in the URL. #}
+    <div class="dock-links">
+      {% if conversation or pending %}
+        <form method="post" action="{% url 'ai_panel_new' %}" hx-post="{% url 'ai_panel_new' %}" hx-target="#chat-panel" hx-swap="outerHTML">
+          {% csrf_token %}
+          {% if page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
+          <button type="submit" class="link">New chat</button>
+        </form>
+      {% endif %}
+      <a href="{{ full_page }}">Open full page</a>
+    </div>
+  {% endif %}
+  {% if dock and not ai_enabled %}
+    <div class="empty">
+      <p>AI is off. Turn it on with your own key in <a href="{% url 'ai_settings' %}">AI settings</a> to ask questions.</p>
+    </div>
+  {% elif chat_messages or pending %}
     <ol class="chat-log">
       {% for message in chat_messages %}
         <li class="chat-message {{ message.role }}">
@@ -33,6 +50,16 @@
         </li>
       {% endif %}
     </ol>
+  {% elif dock %}
+    {# A starter fills the question box (static/js/dock.js); it is sent only by pressing Ask. #}
+    <div class="chat-examples">
+      <p class="muted">Ask about your own money, or start from one of these:</p>
+      <ul>
+        {% for starter in starters %}
+          <li><button type="button" class="small" data-starter="{{ starter }}" x-on:click="useStarter">{{ starter }}{% if starter|last == " " %}…{% endif %}</button></li>
+        {% endfor %}
+      </ul>
+    </div>
   {% else %}
     <div class="chat-examples">
       <p class="muted">Try one of these, or ask your own:</p>
@@ -63,8 +90,9 @@
       <p class="chat-wait-time"><span class="chat-wait-count" aria-hidden="true" x-text="words">{% if pending %}{{ pending.words }}{% endif %}</span>
         {% if pending %}<span class="muted">{{ pending.kept }}</span>{% else %}<span class="muted">Then it carries on with your question.</span>{% endif %}</p>
       {% if pending %}
-        <form class="chat-wait-actions" method="post" action="{% url 'ai_chat_turn' pending.obj.pk %}" hx-post="{% url 'ai_chat_turn' pending.obj.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button" hx-indicator="#chat-thinking">
+        <form class="chat-wait-actions" method="post" action="{{ pending.url }}" hx-post="{{ pending.url }}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button" hx-indicator="#chat-thinking">
           {% csrf_token %}
+          {% if page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
           <button type="submit" name="action" value="resume" class="small">Try now</button>
           <button type="submit" name="action" value="cancel" class="small">Cancel question</button>
         </form>
@@ -74,7 +102,7 @@
   </div>
 
   {% if pending %}
-    <div hidden hx-post="{% url 'ai_chat_turn' pending.obj.pk %}" hx-trigger="load{% if pending.poll_seconds %} delay:{{ pending.poll_seconds }}s{% endif %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-indicator="#chat-thinking"></div>
+    <div hidden hx-post="{{ pending.url }}"{% if page %} hx-vals='{"page": "{{ page }}"}'{% endif %} hx-trigger="load{% if pending.poll_seconds %} delay:{{ pending.poll_seconds }}s{% endif %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-indicator="#chat-thinking"></div>
     <p id="chat-thinking" class="htmx-indicator muted" role="status">Thinking… this can take up to a minute.</p>
   {% else %}
     <form id="chat-form" class="chat-form" method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#chat-panel" hx-swap="outerHTML show:#chat-form:bottom" hx-disabled-elt="find button, find textarea" hx-indicator="#chat-thinking">
@@ -82,7 +110,7 @@
       <input type="hidden" name="turn" value="{{ wait_key }}">
       {% if page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
       <label for="chat-message">Your question</label>
-      <textarea id="chat-message" name="message" rows="3" maxlength="{{ max_question }}" required aria-describedby="chat-help">{{ text }}</textarea>
+      <textarea id="chat-message" name="message" rows="{% if dock %}2{% else %}3{% endif %}" maxlength="{{ max_question }}" required aria-describedby="chat-help">{{ text }}</textarea>
       <p id="chat-help" class="helptext">Don't type names, addresses, emails, phone or account numbers: a question that contains one is blocked and nothing is sent.</p>
       <div class="form-actions">
         <button type="submit" class="primary">Ask</button>
@@ -90,4 +118,5 @@
       </div>
     </form>
   {% endif %}
+  {% if dock %}<p class="note">{{ investment_note }}</p>{% endif %}
 </div>

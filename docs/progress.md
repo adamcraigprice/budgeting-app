@@ -1628,3 +1628,24 @@ test_recurring}.py, apps/transactions/tests/test_oneoff_forecasts.py
 Next: Milestone 10 task 5: Assistant panel. Built in a worktree beside the visual refresh and merged
 onto it (the unused `.checkin-notice` rules dropped; Home re-checked in the browser with the new
 look). Milestone 9 tasks 7, 9 and 10 are still open.
+
+## 2026-11-17: Assistant panel (Milestone 10 task 5)
+Changed: With AI on, every signed-in page except the chat and Plaid Link pages has an Ask link
+(top right of the page; without JS it opens `/ai/chat/?from=<key>`) that opens the chat in a
+right-hand panel: beside the page at 1200px+, over it at 900-1199px, a full-screen sheet on
+phones opened from the bottom bar's Assistant item. The panel is `/ai/panel/` (the same
+`chat.ask`, waits and proposal cards; turns resume through `/ai/panel/turns/<pk>/`), continues
+the chat kept in the session (checked as the user's own on every request), has New chat
+(`/ai/panel/new/`) and Open full page, and sends only the page's key: a new `Tab.page` in
+`core.navigation`, every key in `toolsets.PAGES` (seven new keys). Empty panels show three
+starters per section that fill the box without sending. `dock.js`: open state in
+localStorage, focus in and back, Escape, Space; the sheet is a modal dialog with the page
+inert. Proposal cards keep their current forms. Key choices logged in decisions.md.
+Browser check (74 checks, 1280/1000/390px, light and dark, AI off, no JS): no CSP or page
+errors; the only console error is Plaid's CDN on the Link page, unreachable here. Live check
+through `/ai/panel/` on Groq: 2 calls ok, about 2,500 tokens in each. Full suite: 3,205 passed.
+Files: apps/ai/{views,urls,toolsets,context_processors}.py, apps/core/navigation.py,
+config/settings/base.py, templates/base.html, templates/ai/partials/chat_panel.html,
+static/js/dock.js, static/css/app.css, apps/ai/tests/{test_panel,test_toolsets}.py,
+tests/test_cross_user_access.py, docs/{architecture,decisions,roadmap}.md
+Next: Milestone 10 task 6: proposals in the panel (Confirm and Reject by htmx, the waiting count).

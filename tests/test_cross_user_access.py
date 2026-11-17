@@ -483,6 +483,8 @@ CASES: dict[str, Case] = {
     "ai_chat_delete": Case(make_conversation),
     # apps/ai/tests/test_chat_views.py also checks B can't resume or cancel A's waiting turn.
     "ai_chat_turn": Case(make_pending_turn, post_data={"action": "cancel"}),
+    # The assistant panel's route for the same turns.
+    "ai_panel_turn": Case(make_pending_turn, post_data={"action": "cancel"}),
     # apps/ai/tests/test_proposal_views.py also checks B's confirm writes nothing.
     "ai_proposal": Case(make_proposal, post_data={"decision": "confirm"}),
     "ai_proposal_bundle": Case(make_proposal_bundle, post_data={"decision": "confirm"}),
@@ -582,6 +584,9 @@ EXEMPT_ROUTES = {
     "ai_token_cap": "saves request.user's own monthly AI limit; no owned object in the URL",
     "ai_chat": "starts a chat for request.user; no owned object in the URL (test_chat_views.py)",
     "ai_chat_wait": "reads request.user's own wait for a page's key (cache key holds the user)",
+    "ai_panel": "the panel's chat id is in the session, checked as request.user's own on every "
+    "request (test_the_panel_never_loads_another_users_chat below, ai/tests/test_panel.py)",
+    "ai_panel_new": "forgets the session's panel chat; no owned object in the URL",
     "ai_suggestions": "lists request.user's suggestions only (ai/tests/test_suggestion_views.py)",
     "ai_suggestion_run": "runs request.user's own queue; a group must be theirs (same tests)",
     "ai_suggestion_accept_all": "accepts request.user's own suggestions only (same tests)",
@@ -657,6 +662,46 @@ def test_no_stale_entries():
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_another_user_cannot_read_or_write(client, name):
     check_case(client, name, CASES[name])
+
+
+@pytest.mark.django_db
+def test_the_panel_never_loads_another_users_chat(client):
+    """The assistant panel keeps its chat's id in the session, not the URL: another user's id
+    there shows nothing of theirs, is forgotten, and a question starts a chat of one's own
+    (which, with AI off here, is refused before any AI call)."""
+    from apps.ai.models import ChatMessage, Conversation, PendingTurn
+    from apps.ai.views import PANEL_CHAT
+
+    owner = User.objects.create_user("owner-panel@example.com", "x-password-123")
+    other = User.objects.create_user("other-panel@example.com", "x-password-123")
+    conversation = make_conversation(owner)
+    turn = PendingTurn.objects.get(pk=make_pending_turn(owner).pk)
+    htmx = {"HTTP_HX_REQUEST": "true"}
+
+    client.force_login(other)
+    for planted in (conversation.pk, turn.conversation_id):
+        session = client.session
+        session[PANEL_CHAT] = str(planted)
+        session.save()
+        response = client.get(reverse("ai_panel"), **htmx)
+        assert response.status_code == 200
+        assert "Owner" not in response.content.decode()
+        assert PANEL_CHAT not in client.session
+
+        session = client.session
+        session[PANEL_CHAT] = str(planted)
+        session.save()
+        response = client.post(reverse("ai_panel"), {"message": "Taken?"}, **htmx)
+        assert "Owner" not in response.content.decode()
+        assert PANEL_CHAT not in client.session
+        # Without htmx the panel sends you to a new chat, never to theirs.
+        session = client.session
+        session[PANEL_CHAT] = str(planted)
+        session.save()
+        assert client.get(reverse("ai_panel")).url == reverse("ai_chat")
+    assert ChatMessage.objects.filter(conversation=conversation).count() == 1
+    assert not Conversation.objects.filter(user=other).exists()
+    assert PendingTurn.objects.filter(pk=turn.pk).exists()
 
 
 # --- The checker itself, run on the owned views in tests/testapp ---

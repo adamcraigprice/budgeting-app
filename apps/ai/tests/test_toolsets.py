@@ -10,10 +10,11 @@ from datetime import date
 import pytest
 from django.urls import reverse
 
-from apps.ai import chat, gateway, routing, toolsets
+from apps.ai import chat, gateway, routing, scanner, toolsets
 from apps.ai.evals import load as load_cases
 from apps.ai.models import ChatMessage
 from apps.ai.providers import RawToolCall
+from apps.core import navigation
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
 from apps.users.services import set_term_mode
@@ -46,6 +47,35 @@ def test_every_tool_is_in_the_core_or_exactly_one_toolset():
 
 def test_every_page_names_a_toolset():
     assert set(toolsets.PAGES.values()) <= set(toolsets.TOOLSETS)
+
+
+def test_every_page_key_the_navigation_gives_is_a_known_page():
+    # The assistant panel sends these keys; one missing here would be dropped silently.
+    keys = {tab.page for section in navigation.NAV for tab in section.tabs if tab.page}
+    keys |= {key for _, key in navigation.SETTINGS_PAGES}
+    assert keys <= set(toolsets.PAGES)
+    # Every tab outside the Assistant's own section has a key.
+    for section in navigation.NAV:
+        for tab in section.tabs:
+            assert tab.page or section.label == "Assistant", tab.label
+
+
+def test_every_page_has_a_section_with_two_or_three_starters():
+    assert set(toolsets.SECTION_OF) == set(toolsets.PAGES)
+    assert set(toolsets.SECTIONS) == set(toolsets.STARTERS)
+    for section, starters in toolsets.STARTERS.items():
+        assert 2 <= len(starters) <= 3, section
+        for starter in starters:
+            assert len(starter) <= chat.MAX_QUESTION
+            assert not scanner.scan(starter), starter
+    assert toolsets.starters_for("budgets") == toolsets.STARTERS["spending"]
+    assert toolsets.starters_for("runway") == toolsets.STARTERS["plan"]
+    assert toolsets.starters_for(None) == toolsets.starters_for("nope") == toolsets.STARTERS["home"]
+
+
+def test_a_new_page_key_brings_its_toolset_first(alice):
+    assert toolsets.candidates("How am I doing?", page="home") == ["budgets"]
+    assert toolsets.candidates("Add a goal", page="net_worth")[0] == "accounts"
 
 
 def test_use_tools_is_a_strict_tool_naming_every_toolset(alice):
