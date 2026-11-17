@@ -2002,14 +2002,6 @@ form.card.wide {
   margin: 0;
 }
 
-.checkin-notice {
-  border-left: 4px solid var(--accent);
-}
-
-.checkin-notice p {
-  margin: 0 0 0.75rem;
-}
-
 .checkin-text > :last-child {
   margin-bottom: 0;
 }
@@ -2076,4 +2068,63 @@ form.card.wide {
   border-radius: var(--radius-lg);
   color: var(--text-muted);
   text-align: center;
+}
+
+/* ---------- Home ---------- */
+
+/* Two to a row on a phone, four on a desktop. */
+.key-numbers {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+.key-numbers .stat dt a {
+  color: inherit;
+}
+
+.key-numbers .stat dd {
+  overflow-wrap: anywhere;
+}
+
+.needs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.need {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.need .button {
+  flex: none;
+}
+
+.need:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.need:last-child {
+  padding-bottom: 0;
+}
+
+.need p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.need.warning p,
+.need.error p {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--warning);
+}
+
+.need.error p {
+  border-left-color: var(--danger);
 }

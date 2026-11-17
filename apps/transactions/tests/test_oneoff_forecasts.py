@@ -239,20 +239,26 @@ def test_no_notice_without_one_offs(client, alice, everyday, monkeypatch):
         assert "one-off spending" not in client.get(url).content.decode()
 
 
-def test_trends_and_dashboard_projection_say_what_the_pace_leaves_out(
-    client, alice, history, monkeypatch
-):
+def test_trends_projection_says_what_the_pace_leaves_out(client, alice, history, monkeypatch):
     at_today(monkeypatch)
     client.force_login(alice)
-    for url in (reverse("trends"), reverse("home")):
-        page = client.get(url).content.decode()
-        assert f"{NOTICE} from the everyday pace." in page
-        assert "$6.52 a day" in page
-        page = client.get(url + "?one_offs=include").content.decode()
-        assert f"{INCLUDED} in the everyday pace." in page
-        assert "$29.78 a day" in page
-    page = client.get(reverse("trends") + "?one_offs=include").content.decode()
+    url = reverse("trends")
+    page = client.get(url).content.decode()
+    assert f"{NOTICE} from the everyday pace." in page
+    assert "$6.52 a day" in page
+    page = client.get(url + "?one_offs=include").content.decode()
+    assert f"{INCLUDED} in the everyday pace." in page
+    assert "$29.78 a day" in page
     assert "/insights/api/projection/?month=2026-10&amp;one_offs=include" in page
+
+
+def test_home_projection_names_what_it_leaves_out(client, alice, history, monkeypatch):
+    """Home's key number is the default forecast; the switch is on Trends, which it links to."""
+    at_today(monkeypatch)
+    client.force_login(alice)
+    for url in (reverse("home"), reverse("home") + "?one_offs=include"):
+        page = client.get(url).content.decode()
+        assert "leaving out $2,140.00 of one-off spending" in page
 
 
 def test_projection_api_follows_the_switch(client, alice, history, monkeypatch):
