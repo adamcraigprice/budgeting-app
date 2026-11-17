@@ -865,6 +865,82 @@ class ProposalDetail(OwnedObjectMixin, DetailView):
         return _after_decision(request, proposal)
 
 
+# --- Proposals decided in the assistant panel ---
+
+DELETE_IN_PANEL = "Open the delete's own page to confirm it: deletes are confirmed one by one."
+
+
+def _panel_decided(request, notice="", error=""):
+    """The panel after a decision made in it: its chat (kept in the session, checked as
+    request.user's own) with what happened, and the Assistant item's count swapped in place."""
+    context = _chat_context(request, _panel_chat(request), error=error, dock=True)
+    context["notice"] = notice
+    context["decided"] = True
+    return render(request, "ai/partials/chat_panel.html", context)
+
+
+def _panel_applied(request):
+    """After a confirm that changed data: htmx reloads the page behind (`HX-Refresh`) so the
+    new row shows; dock.js reopens the panel from its remembered open state. The "Done"
+    message is left for that reload to show."""
+    response = _panel_decided(request)
+    response["HX-Refresh"] = "true"
+    return response
+
+
+class ChatDockProposal(ProposalDetail):
+    """POST from a card in the assistant panel (htmx): confirms or rejects one of
+    request.user's proposals (404 for anyone else's) through the same `proposals` services as
+    the proposal page, and answers with the panel. A delete is never confirmed here: its card
+    in the panel links to its own page. Without htmx, and on GET, it is the proposal page."""
+
+    def post(self, request, *args, **kwargs):
+        if not request.htmx:
+            return super().post(request, *args, **kwargs)
+        proposal = self.get_object()
+        decision = request.POST.get("decision")
+        try:
+            if decision == "confirm":
+                if proposal.is_delete:
+                    return _panel_decided(request, error=DELETE_IN_PANEL)
+                proposals.confirm(request.user, proposal)
+                messages.success(request, f"Done: {proposal.shown_summary}.")
+                return _panel_applied(request)
+            if decision == "reject":
+                proposals.reject(request.user, proposal)
+                return _panel_decided(request, notice="Left out. Nothing changed.")
+            return _panel_decided(request, error="Choose Confirm or Reject.")
+        except ValidationError as error:
+            return _panel_decided(request, error=" ".join(error.messages))
+
+
+class ChatDockBundle(ProposalBundleDetail):
+    """POST from a bundle in the assistant panel (htmx): Confirm all (never the deletes:
+    `confirm_bundle` leaves them out) or Reject all, for one of request.user's bundles (404
+    for anyone else's), answering with the panel. Without htmx, and on GET, it is the bundle's
+    page."""
+
+    def post(self, request, *args, **kwargs):
+        if not request.htmx:
+            return super().post(request, *args, **kwargs)
+        bundle = self.get_object()
+        decision = request.POST.get("decision")
+        try:
+            if decision == "confirm":
+                done = proposals.confirm_bundle(request.user, bundle)
+                messages.success(
+                    request,
+                    "Done: " + "; ".join(p.shown_summary for p in bundle.shown if p in done) + ".",
+                )
+                return _panel_applied(request)
+            if decision == "reject":
+                proposals.reject_bundle(request.user, bundle)
+                return _panel_decided(request, notice="Rejected. Nothing changed.")
+            return _panel_decided(request, error="Choose Confirm or Reject.")
+        except ValidationError as error:
+            return _panel_decided(request, error=" ".join(error.messages))
+
+
 class ProposalTweak(OwnedObjectMixin, SingleObjectMixin, FormView):
     """The app's own form for a pending proposal's object, filled with the AI's values;
     saving keeps it pending until the user confirms."""

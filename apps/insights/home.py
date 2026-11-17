@@ -3,13 +3,10 @@ line comes from the service that owns it (no figure is recomputed here) and only
 `user`'s own rows."""
 
 from dataclasses import dataclass
-from datetime import timedelta
 
 from django.urls import reverse
-from django.utils import timezone
 
 from apps.ai import proposals, suggestions
-from apps.ai.models import AIProposal, ProposalStatus
 from apps.imports.models import BatchStatus, ImportGroup
 from apps.planning import contributions
 
@@ -66,12 +63,7 @@ def _ai(user):
     if not suggestions.is_ready(user):
         return []
     found = []
-    cutoff = timezone.now() - timedelta(days=proposals.EXPIRY_DAYS)
-    proposed = (
-        AIProposal.objects.for_user(user)
-        .filter(status=ProposalStatus.PENDING, created_at__gte=cutoff)
-        .count()
-    )
+    proposed = proposals.waiting(user).count()
     if proposed:
         text = _count(proposed, "proposed change is", "proposed changes are")
         found.append(

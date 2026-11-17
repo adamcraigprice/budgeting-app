@@ -7,20 +7,27 @@
   </p>
   {% include "ai/partials/proposal_preview.html" with preview=proposal.shown_preview %}
   {% if proposal.problem %}<p class="message error" role="alert">This can't be applied as it is: {{ proposal.problem }}</p>{% endif %}
-  {% if proposal.status == "pending" and proposal.is_delete %}
+  {% if proposal.status == "pending" and proposal.is_delete and in_panel %}
+    {# In the assistant panel a delete is never decided in place: its own page confirms it. #}
+    <div class="proposal-actions">
+      <a class="button danger small" href="{% url 'ai_proposal' proposal.pk %}">Review the delete</a>
+    </div>
+  {% elif proposal.status == "pending" and proposal.is_delete %}
     <div class="proposal-actions">
       {% if not proposal.problem %}
-        <form method="post" action="{% url 'ai_proposal' proposal.pk %}">
+        <form method="post" action="{% url 'ai_proposal' proposal.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_proposal' proposal.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
           {% csrf_token %}
           <input type="hidden" name="decision" value="confirm">
           {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+          {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
           <button type="submit" class="danger small">Confirm delete</button>
         </form>
       {% endif %}
-      <form method="post" action="{% url 'ai_proposal' proposal.pk %}">
+      <form method="post" action="{% url 'ai_proposal' proposal.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_proposal' proposal.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
         {% csrf_token %}
         <input type="hidden" name="decision" value="reject">
         {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+        {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
         <button type="submit" class="small">Don't delete</button>
       </form>
     </div>
@@ -28,10 +35,11 @@
     <div class="proposal-actions">
       <a class="button small" href="{% url 'ai_proposal_tweak' proposal.pk %}">Tweak</a>
       {% if bundle.pending > 1 %}
-        <form method="post" action="{% url 'ai_proposal' proposal.pk %}">
+        <form method="post" action="{% url 'ai_proposal' proposal.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_proposal' proposal.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
           {% csrf_token %}
           <input type="hidden" name="decision" value="reject">
           {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+          {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
           <button type="submit" class="small">Leave out</button>
         </form>
       {% endif %}
@@ -39,18 +47,20 @@
   {% elif proposal.status == "pending" %}
     <div class="proposal-actions">
       {% if not proposal.problem %}
-        <form method="post" action="{% url 'ai_proposal' proposal.pk %}">
+        <form method="post" action="{% url 'ai_proposal' proposal.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_proposal' proposal.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
           {% csrf_token %}
           <input type="hidden" name="decision" value="confirm">
           {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+          {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
           <button type="submit" class="primary small">Confirm</button>
         </form>
       {% endif %}
       <a class="button small" href="{% url 'ai_proposal_tweak' proposal.pk %}">Tweak</a>
-      <form method="post" action="{% url 'ai_proposal' proposal.pk %}">
+      <form method="post" action="{% url 'ai_proposal' proposal.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_proposal' proposal.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
         {% csrf_token %}
         <input type="hidden" name="decision" value="reject">
         {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+        {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
         <button type="submit" class="small">Reject</button>
       </form>
     </div>

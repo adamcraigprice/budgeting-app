@@ -15,6 +15,16 @@ urlpatterns = [
     path("panel/", views.ChatDock.as_view(), name="ai_panel"),
     path("panel/new/", views.ChatDockNew.as_view(), name="ai_panel_new"),
     path("panel/turns/<uuid:pk>/", views.ChatDockTurn.as_view(), name="ai_panel_turn"),
+    path(
+        "panel/proposals/<uuid:pk>/",
+        views.ChatDockProposal.as_view(),
+        name="ai_panel_proposal",
+    ),
+    path(
+        "panel/bundles/<uuid:pk>/",
+        views.ChatDockBundle.as_view(),
+        name="ai_panel_bundle",
+    ),
     path("activity/limit/", views.AITokenCap.as_view(), name="ai_token_cap"),
     path("keys/new/<str:provider>/", views.KeyCreate.as_view(), name="ai_key_create"),
     path("keys/<uuid:pk>/replace/", views.KeyReplace.as_view(), name="ai_key_replace"),

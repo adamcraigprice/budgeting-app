@@ -233,6 +233,16 @@ def expire_stale(user, now=None):
     )
 
 
+def waiting(user, now=None):
+    """The user's proposals still waiting for a decision: pending and not yet past
+    EXPIRY_DAYS (those are about to be marked expired by `expire_stale`). Reads nothing else,
+    so it's cheap enough for every page (the Assistant item's count)."""
+    now = now or timezone.now()
+    return AIProposal.objects.for_user(user).filter(
+        status=ProposalStatus.PENDING, created_at__gte=now - timedelta(days=EXPIRY_DAYS)
+    )
+
+
 def kind_of(proposal):
     kind = KINDS.get(proposal.tool)
     if kind is None:

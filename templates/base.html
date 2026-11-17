@@ -29,7 +29,7 @@
           <ul>
             {% for item in nav.sections %}
               {# A line icon from the vendored sprite (same origin, so the CSP allows it), then the label. #}
-              <li><a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}{% if dock and item.icon == "sparkles" %} data-dock-nav x-on:click="openFromNav"{% endif %}><svg class="icon" aria-hidden="true" focusable="false"><use href="{% static 'vendor/icons.svg' %}#{{ item.icon }}"></use></svg><span>{{ item.label }}</span></a></li>
+              <li><a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}{% if dock and item.icon == "sparkles" %} data-dock-nav x-on:click="openFromNav"{% endif %}><svg class="icon" aria-hidden="true" focusable="false"><use href="{% static 'vendor/icons.svg' %}#{{ item.icon }}"></use></svg><span>{{ item.label }}</span>{% if item.icon == "sparkles" and assistant_waiting is not None %}{% include "ai/partials/waiting_count.html" %}{% endif %}</a></li>
             {% endfor %}
           </ul>
         </nav>

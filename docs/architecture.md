@@ -1670,8 +1670,27 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   the Ask link hides, the bottom bar's Assistant item opens it (`openFromNav`) as a
   full-screen sheet with `role="dialog" aria-modal="true"` and the rest of `.app` `inert`.
   Beside or over the page it's a plain labelled region, so keyboard users move freely
-  between the two. Tests: `apps/ai/tests/test_panel.py`, `tests/test_cross_user_access.py`
-  (`ai_panel_turn` case, a planted session id).
+  between the two. Proposals in the panel: `chat_panel.html` includes the bundles with
+  `in_panel=dock`, so Confirm all / Confirm, Reject all and Leave out keep their plain
+  `action` (the proposal or bundle page) and add `hx-post` to `/ai/panel/bundles/<pk>/`
+  (`ChatDockBundle`) or `/ai/panel/proposals/<pk>/` (`ChatDockProposal`), subclasses of the
+  owned `ProposalBundleDetail`/`ProposalDetail` (GET and non-htmx POSTs are those pages).
+  They decide through the same `proposals.confirm`/`confirm_bundle`/`reject`/`reject_bundle`
+  and answer with the panel's chat plus a notice or error (`decided`): a confirm sets
+  `HX-Refresh: true` and leaves its "Done" message for the reload, so the page behind
+  shows the new row and dock.js reopens the panel (on wide screens; a phone's sheet stays
+  closed so the page shows); a reject swaps the panel only. A pending delete's card in the
+  panel is only a "Review the delete" link to its own page, and `ChatDockProposal` refuses to
+  confirm a delete; Tweak is a link to the full tweak page. Assistant item count:
+  `assistant` also sets `assistant_waiting` (None with AI off, else
+  `proposals.waiting(user)` (pending, not past `EXPIRY_DAYS`) plus `suggestions.pending`
+  counts: two count queries) on every page, chat pages included; base.html renders
+  `ai/partials/waiting_count.html` in the Assistant nav item (`#assistant-waiting`, a pill
+  with a visually hidden "(N waiting)", empty at zero; one nav serves the sidebar and the
+  bottom bar), and a panel decision swaps it out of band (`hx-swap-oob`). Tests:
+  `apps/ai/tests/test_panel.py`, `apps/ai/tests/test_panel_proposals.py`,
+  `tests/test_cross_user_access.py` (`ai_panel_turn`, `ai_panel_proposal`, `ai_panel_bundle`
+  cases, htmx posts from another user, a planted session id).
 - **Leak tests:** `tests/leak/test_leaks.py` imports salted fake statements (the CSVs in
   `tests/leak/fixtures/`, the import tests' fixtures and a PDF drawn by
   `apps/imports/tests/pdfs.py`, header with name, address, account number, email, phone and
@@ -1802,7 +1821,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   amount, period and start changed), then records the user's confirm (an audited update with
   `applied`). `reject` and `tweak` are audited user updates; tweak uses the app's own form
   (IncomePeriodForm, RecurringExpenseForm, `ai.forms.BudgetProposalForm` without the category)
-  and keeps it pending. Pages: under each chat answer (Confirm/Tweak/Reject, back to the chat),
+  and keeps it pending. Pages: under each chat answer (Confirm/Tweak/Reject, back to the chat;
+  in the assistant panel by htmx, see "Assistant panel"),
   `/ai/proposals/` (pending, then the last 50 decided), `/ai/proposals/<pk>/` (review, POST
   `decision=confirm|reject`) and `/ai/proposals/<pk>/tweak/`. No tool moves money. All math
   is in Python.

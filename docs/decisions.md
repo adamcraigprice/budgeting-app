@@ -2250,3 +2250,26 @@ Alternatives: a `dock` query flag on the existing chat routes (the conversation 
 in the panel's URLs); an Ask button in each page header (every template touched, easy to miss);
 per-page starters (too many to keep good).
 
+
+## 2026-11-17: Proposals in the panel details (refines "Assistant panel details")
+Decision: Panel decisions post by htmx to two new routes, `/ai/panel/proposals/<pk>/` and
+`/ai/panel/bundles/<pk>/`, owned subclasses of the proposal and bundle pages that call the
+same `proposals` services and answer with the whole panel (not one card), so a bundle's
+counts and effect stay right. A confirm answers with htmx's own `HX-Refresh: true`, no new
+script: the page behind reloads, shows the "Done" message, and dock.js reopens the panel
+from its saved open state; on phones the sheet stays closed after the reload, so the new row
+is what you see. A reject swaps the panel only and its notice stays in the panel (no message
+left for the next page). A delete card in the panel is only a "Review the delete" link, and
+the panel route refuses to confirm a delete even if posted. The Assistant item's count is
+proposals still waiting (not past expiry) plus pending category suggestions, from the
+context processor with two count queries, shown on every page with AI on (the chat pages
+too), hidden at zero, read as "(N waiting)", and swapped out of band after a panel decision.
+In the narrow panel a card's details stack, label above value.
+Why: Reusing the services keeps owner scoping, expiry, the never-available guard and audit in
+one place; the panel's own routes keep existing URLs and the no-JS forms exactly as they
+were. `HX-Refresh` is built into htmx and needs no CSP change. A count that only updated on
+reload would be wrong right after a Reject.
+Alternatives: an `HX-Trigger` event with a reload in dock.js (more script for the same
+result); an htmx branch in the existing proposal views keyed on a `back=panel` field;
+swapping just the card (the bundle's "still waiting", Confirm all count and effect would go
+stale); reopening the phone sheet after a confirm (it would hide the row just added).

@@ -33,7 +33,7 @@
               <p class="note">{{ investment_note }}</p>
             {% endif %}
             {% for bundle in message.shown_bundles %}
-              {% include "ai/partials/proposal_bundle.html" with back="chat" %}
+              {% include "ai/partials/proposal_bundle.html" with back="chat" in_panel=dock %}
             {% endfor %}
             {% if message.tools_used %}
               {# A label is text, or {label, url} for a tool whose numbers have a page (a scenario): the app built the url, never the AI. #}
@@ -80,6 +80,7 @@
   {% endif %}
 
   {% if error %}<ul class="messages" role="alert"><li class="message error">{{ error }}</li></ul>{% endif %}
+  {% if notice %}<ul class="messages" role="status"><li class="message success">{{ notice }}</li></ul>{% endif %}
 
   {# Why the AI is waiting and for about how long: a turn kept between requests (pending), or, #}
   {# while a question is being answered, a wait inside that request (static/js/chat.js polls). #}
@@ -120,3 +121,4 @@
   {% endif %}
   {% if dock %}<p class="note">{{ investment_note }}</p>{% endif %}
 </div>
+{% if decided and assistant_waiting is not None %}{% include "ai/partials/waiting_count.html" with oob=True %}{% endif %}

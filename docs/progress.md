@@ -1649,3 +1649,25 @@ config/settings/base.py, templates/base.html, templates/ai/partials/chat_panel.h
 static/js/dock.js, static/css/app.css, apps/ai/tests/{test_panel,test_toolsets}.py,
 tests/test_cross_user_access.py, docs/{architecture,decisions,roadmap}.md
 Next: Milestone 10 task 6: proposals in the panel (Confirm and Reject by htmx, the waiting count).
+
+## 2026-11-17: Proposals in the panel (Milestone 10 task 6)
+Changed: In the assistant panel, Confirm all / Confirm, Reject all and Leave out post by htmx
+to new `/ai/panel/bundles/<pk>/` and `/ai/panel/proposals/<pk>/` (owned subclasses of the
+proposal pages, the same `proposals` services) and the panel comes back in place. A confirm
+answers `HX-Refresh: true`: the page behind reloads with its "Done" message and the panel
+reopens (phones: the sheet stays closed so the row shows). A reject swaps only the panel.
+Delete cards in the panel are a "Review the delete" link (the route also refuses a delete
+confirm); Tweak opens the full page; without JS the forms post as before. The Assistant item
+shows proposals waiting plus pending suggestions (`proposals.waiting`, now also used by Home;
+two count queries; hidden at zero; "(N waiting)"), swapped out of band after a decision. In
+the panel a card's details stack. Key choices logged in decisions.md. No model or URL
+changes; no live AI call needed (seeded AIProposal rows).
+Browser check (27 checks; 1280px light, 390px dark, no JS): reject with no reload and the
+count 5→4, Confirm all 2 reloading the Budgets page with the panel open, the Dining row and
+Done message, the delete left waiting, Tweak and the delete opening their pages, a phone
+confirm from the sheet, the no-JS delete confirm; no CSP, console or page errors. Full suite: 3,226 passed.
+Files: apps/ai/{views,urls,proposals,context_processors}.py, apps/insights/home.py,
+templates/base.html, templates/ai/partials/{chat_panel,proposal,proposal_bundle,
+waiting_count}.html, static/css/app.css, apps/ai/tests/{test_panel_proposals,test_chat_views}.py,
+tests/test_cross_user_access.py, docs/{architecture,decisions,roadmap}.md
+Next: Milestone 10 task 7: Assistant page (tabs, AI-off state).
