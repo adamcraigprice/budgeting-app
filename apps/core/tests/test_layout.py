@@ -337,7 +337,7 @@ class TestSidebar:
             "Assistant": ["ai_settings", "ai_activity"],
             "Security": ["mfa_index", "account_change_password"],
             "Your data": ["privacy", "your_data", "audit_log"],
-            "Getting started": ["home", "plaid_guide"],
+            "Getting started": ["home", "ai_setup", "plaid_guide"],
         }
         for label, names in expected.items():
             links = [
@@ -484,6 +484,7 @@ SUB_PAGES = [
     "room_create",
     "import_upload",
     "category_create",
+    "ai_setup",
 ]
 
 

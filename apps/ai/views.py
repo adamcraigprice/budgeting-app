@@ -29,6 +29,7 @@ from . import (
     routing,
     scanner,
     services,
+    setup,
     suggestions,
     toolsets,
 )
@@ -36,6 +37,7 @@ from .forms import KeyForm, ModelsForm, TokenCapForm
 from .models import (
     AIProposal,
     Conversation,
+    ConversationKind,
     CredentialStatus,
     LLMCallLog,
     LLMCredential,
@@ -494,6 +496,11 @@ def _opened_from(request):
     return page if page in toolsets.PAGES else None
 
 
+def _chats(user):
+    """request.user's chats, without the setup chat (it has its own page)."""
+    return Conversation.objects.for_user(user).filter(kind=ConversationKind.CHAT)
+
+
 def _chat_context(request, conversation, text="", error="", busy=False, dock=False):
     """What the chat panel shows. `dock`: the assistant panel on another page, whose forms
     post to `/ai/panel/` (the chat it's in is kept in the session, not in the URL)."""
@@ -524,7 +531,7 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
         "pending_proposals": AIProposal.objects.for_user(user)
         .filter(status=ProposalStatus.PENDING)
         .count(),
-        "conversations": Conversation.objects.for_user(user)[:CHAT_LIST],
+        "conversations": _chats(user)[:CHAT_LIST],
         "action": action,
         "text": text,
         "error": error,
@@ -547,11 +554,32 @@ def _wait_key(request):
         return str(uuid.uuid4())
 
 
+def _setup_context(request, conversation):
+    """What the setup page shows besides the chat: its topics with their status, and the
+    open topic."""
+    user = request.user
+    state = setup.State.load(conversation) if conversation else setup.State()
+    return {
+        "setup_started": conversation is not None,
+        "setup_topics": setup.status(user, state),
+        "setup_topic": setup.current_topic(conversation),
+    }
+
+
+def _full_page(request, context):
+    """The whole chat page, or the setup page for the setup chat."""
+    conversation = context["conversation"]
+    if conversation is not None and conversation.kind == ConversationKind.SETUP:
+        context |= _setup_context(request, conversation)
+        return render(request, "ai/setup.html", context)
+    return render(request, "ai/chat.html", context)
+
+
 def _chat_response(request, before, context):
     """The chat panel for htmx (pushing the chat's URL when this request started it on the
     chat page; the docked panel leaves the page's URL alone), else the whole page."""
     if not request.htmx:
-        return render(request, "ai/chat.html", context)
+        return _full_page(request, context)
     response = render(request, "ai/partials/chat_panel.html", context)
     if before is None and context["conversation"] is not None and not context["dock"]:
         response["HX-Push-Url"] = context["conversation"].get_absolute_url()
@@ -580,7 +608,7 @@ class _ChatView(View):
 
     def get(self, request, *args, **kwargs):
         context = _chat_context(request, self.get_conversation())
-        return render(request, "ai/chat.html", context)
+        return _full_page(request, context)
 
     def post(self, request, *args, **kwargs):
         conversation = self.get_conversation()
@@ -613,12 +641,67 @@ class ChatPage(_ChatView):
 
 
 class ChatConversation(OwnedObjectMixin, SingleObjectMixin, _ChatView):
-    """One of request.user's chats (404 for anyone else's)."""
+    """One of request.user's chats (404 for anyone else's, and for the setup chat, which is
+    at /ai/chat/setup/)."""
 
     model = Conversation
 
+    def get_queryset(self):
+        return super().get_queryset().filter(kind=ConversationKind.CHAT)
+
     def get_conversation(self):
         return self.get_object()
+
+
+class SetupPage(_ChatView):
+    """The guided "Set up with AI" chat (`ai.setup`): request.user's one setup chat, topic by
+    topic. GET shows it (or what it covers and a Start button before it's begun); POST asks
+    in it, as the chat page does."""
+
+    def get_conversation(self):
+        return setup.conversation_for(self.request.user)
+
+    def get(self, request, *args, **kwargs):
+        conversation = self.get_conversation()
+        context = _chat_context(request, conversation) | _setup_context(request, conversation)
+        return render(request, "ai/setup.html", context)
+
+    def post(self, request, *args, **kwargs):
+        if self.get_conversation() is None:
+            return redirect("ai_setup")
+        return super().post(request, *args, **kwargs)
+
+
+class SetupStart(View):
+    """POST: starts request.user's setup chat with its first topic's opening message (no AI
+    call), or goes back to the one they have. Needs AI on."""
+
+    def post(self, request):
+        if not services.settings_for(request.user).enabled:
+            messages.error(request, "Turn AI on in AI settings to set up with AI.")
+        else:
+            setup.start(request.user)
+        return redirect("ai_setup")
+
+
+class SetupMove(View):
+    """POST: Next, Skip, or reopen a topic (`action` next, skip or open; `topic` for open) in
+    request.user's setup chat. Decided in Python, no AI call."""
+
+    def post(self, request):
+        conversation = setup.conversation_for(request.user)
+        if conversation is None:
+            return redirect("ai_setup")
+        try:
+            setup.move(
+                request.user,
+                conversation,
+                request.POST.get("action", ""),
+                request.POST.get("topic", ""),
+            )
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        return redirect("ai_setup")
 
 
 class ChatTurn(OwnedObjectMixin, SingleObjectMixin, View):
@@ -634,7 +717,7 @@ class ChatTurn(OwnedObjectMixin, SingleObjectMixin, View):
 
     def get(self, request, *args, **kwargs):
         pending = self.get_object()
-        return render(request, "ai/chat.html", _chat_context(request, pending.conversation))
+        return _full_page(request, _chat_context(request, pending.conversation))
 
     def post(self, request, *args, **kwargs):
         pending = self.get_object()
@@ -666,7 +749,7 @@ def _panel_chat(request):
         pk = uuid.UUID(str(request.session.get(PANEL_CHAT, "")))
     except ValueError:
         pk = None
-    found = Conversation.objects.for_user(request.user).filter(pk=pk).first() if pk else None
+    found = _chats(request.user).filter(pk=pk).first() if pk else None
     if found is None:
         request.session.pop(PANEL_CHAT, None)
     return found

@@ -218,11 +218,23 @@ class FinancialProfile(OwnedModel):
         return "Financial profile"
 
 
+class ConversationKind(models.TextChoices):
+    CHAT = "chat"
+    # The guided "Set up with AI" chat (`ai.setup`): one per user, topic by topic.
+    SETUP = "setup"
+
+
 class Conversation(OwnedModel):
     """One chat: the user's questions and the AI's answers, kept until the user deletes it."""
 
     # The start of the first question, shown in the list of chats.
     title = EncryptedTextField()
+    kind = models.CharField(
+        max_length=10, choices=ConversationKind.choices, default=ConversationKind.CHAT
+    )
+    # A setup chat's place (`ai.setup.State` as JSON): the current topic, when it opened, and
+    # the topics done or skipped. Empty for a chat.
+    setup_state = EncryptedTextField(blank=True)
 
     class Meta:
         ordering = ["-updated_at"]
@@ -234,6 +246,8 @@ class Conversation(OwnedModel):
     def get_absolute_url(self):
         from django.urls import reverse
 
+        if self.kind == ConversationKind.SETUP:
+            return reverse("ai_setup")
         return reverse("ai_chat_conversation", kwargs={"pk": self.pk})
 
 

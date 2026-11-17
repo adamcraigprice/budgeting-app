@@ -2378,6 +2378,47 @@ form.card.wide {
   text-decoration: underline;
 }
 
+/* Set up with AI: the open topic's name with Skip and Next, and the topic list beside the
+   chat (an ordered list, so it takes the chat list's look). */
+.setup-topic {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.setup-topic h2 {
+  margin: 0;
+}
+
+.setup-topics ol {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-topics li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.setup-topics li:last-child {
+  border-bottom: 0;
+}
+
+.setup-topics li.current .chat-title {
+  font-weight: 600;
+}
+
+.setup-topics .chat-meta form {
+  margin: 0;
+}
+
 .chat-list li.current > .chat-title {
   color: var(--text);
 }

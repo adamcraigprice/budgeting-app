@@ -57,7 +57,7 @@ from apps.transactions.models import Category, CategoryKind, Transaction, Transa
 from apps.users.models import UserSettings
 from apps.users.services import term_mode_on
 
-from . import gateway, prompt_data, proposals, routing, toolsets
+from . import gateway, prompt_data, proposals, routing, setup, toolsets
 from .models import ChatMessage, ChatRole, Conversation, FinancialProfile, PendingTurn
 
 TASK = "chat"
@@ -380,6 +380,18 @@ USE_TOOLS = _tool(
     {"toolset": {"type": "string", "enum": list(toolsets.TOOLSETS)}},
     ["toolset"],
 )
+# The setup chat's system prompt leaves out the rules for questions it doesn't take (its
+# topics add, change and record things), so its own topic prompt and opener fit the budget.
+SETUP_LEFT_OUT = (
+    '- "Tighten my budget"',
+    '- "How long will my savings last"',
+    '- "What if"',
+    "- Averages leave out",
+)
+SETUP_PROMPT = "\n".join(
+    line for line in SYSTEM_PROMPT.split("\n") if not line.startswith(SETUP_LEFT_OUT)
+)
+
 ALL_TOOLS = {tool["name"]: tool for tool in READ_TOOLS + TERM_TOOLS + proposals.TOOLS}
 # Offered only with term mode on, like get_terms: changing a term needs its ref.
 TERM_TOOL_NAMES = {tool["name"] for tool in TERM_TOOLS} | {"update_term"}
@@ -402,12 +414,12 @@ def _tokens_with(user, prompt_tokens, keys):
     return prompt_tokens + tools + routing.GROQ_CHAT_MAX_TOKENS
 
 
-def pick_toolsets(user, prompt_tokens, question, page=None, earlier=(), requested=()):
+def pick_toolsets(user, prompt_tokens, question, page=None, earlier=(), requested=(), topic=()):
     """The toolsets for a call: `toolsets.candidates` in order, each added while the call
     stays within toolsets.PROMPT_BUDGET; one the model asked for (`requested`) is kept even
-    when it doesn't fit, so `use_tools` always works."""
+    when it doesn't fit, so `use_tools` always works. `topic`: the setup topic's toolsets."""
     picked = []
-    for key in toolsets.candidates(question, page, earlier, requested):
+    for key in toolsets.candidates(question, page, earlier, requested, topic):
         if key in requested or _tokens_with(user, prompt_tokens, [*picked, key]) <= (
             toolsets.PROMPT_BUDGET
         ):
@@ -415,12 +427,20 @@ def pick_toolsets(user, prompt_tokens, question, page=None, earlier=(), requeste
     return picked
 
 
+def _messages(conversation):
+    """The chat's messages a turn may look back on: all of them, or in the setup chat only
+    those since its open topic began (`ai.setup`)."""
+    found = conversation.messages.all()
+    began = setup.since(conversation)
+    return found.filter(created_at__gte=began) if began else found
+
+
 def earlier_toolsets(conversation):
     """Toolsets the chat's recent answers used, the newest first."""
     if conversation is None or conversation.pk is None:
         return []
     found = []
-    answers = conversation.messages.filter(role=ChatRole.ASSISTANT).order_by("-created_at")
+    answers = _messages(conversation).filter(role=ChatRole.ASSISTANT).order_by("-created_at")
     for used in answers.values_list("toolsets", flat=True)[: HISTORY_MESSAGES // 2]:
         found += [key for key in used or [] if key not in found]
     return found
@@ -761,7 +781,7 @@ def touches_investing(*texts):
 def _history(conversation):
     if conversation is None or conversation.pk is None:
         return []
-    recent = list(conversation.messages.order_by("-created_at")[:HISTORY_MESSAGES])
+    recent = list(_messages(conversation).order_by("-created_at")[:HISTORY_MESSAGES])
     return [{"role": m.role, "content": m.content} for m in reversed(recent)]
 
 
@@ -868,6 +888,7 @@ def _use_tools(user, arguments, context):
             pick.get("page"),
             [*context.toolsets, *pick.get("earlier", [])],
             requested,
+            pick.get("topic", ()),
         )
     offered = {tool["name"] for tool in tools_for(user, [key])}
     names = [n for n in toolsets.TOOLSETS[key].tools if n in offered]
@@ -876,13 +897,17 @@ def _use_tools(user, arguments, context):
 
 def _first_messages(user, conversation, question, today, profile, page=None):
     """The system prompt (with the profile), earlier turns and the question, and the
-    turn's context holding every text the app sent and the toolsets picked for it."""
+    turn's context holding every text the app sent and the toolsets picked for it. In the
+    setup chat the open topic adds its prompt and its toolsets come first."""
     context = _Context(texts=[profile])
+    topic = setup.current_topic(conversation)
+    if topic is None:
+        system = SYSTEM_PROMPT.format(today=today.isoformat(), profile=profile)
+    else:
+        system = SETUP_PROMPT.format(today=today.isoformat(), profile=profile)
+        system += setup.prompt_addition(topic)
     messages = [
-        {
-            "role": "system",
-            "content": SYSTEM_PROMPT.format(today=today.isoformat(), profile=profile),
-        },
+        {"role": "system", "content": system},
         *_history(conversation),
         {"role": "user", "content": question},
     ]
@@ -893,9 +918,15 @@ def _first_messages(user, conversation, question, today, profile, page=None):
         "question": question,
         "page": page if page in toolsets.PAGES else None,
         "earlier": earlier,
+        "topic": list(topic.toolsets) if topic else [],
     }
     context.toolsets = pick_toolsets(
-        user, context.pick["prompt_tokens"], question, context.pick["page"], earlier
+        user,
+        context.pick["prompt_tokens"],
+        question,
+        context.pick["page"],
+        earlier,
+        topic=context.pick["topic"],
     )
     return messages, context
 
@@ -916,7 +947,9 @@ def ask(user, conversation, text, budget, today=None, on_wait=None, page=None):
     asked, ChatError (with a message fit to show) when no answer came; then nothing is saved."""
     today = today or timezone.localdate()
     question = clean_question(text)
-    if conversation is not None and conversation.messages.count() >= MAX_MESSAGES:
+    if conversation is not None and _messages(conversation).count() >= MAX_MESSAGES:
+        if setup.current_topic(conversation) is not None:
+            raise ValidationError("This topic's chat is full. Press Next, or reopen the topic.")
         raise ValidationError("This chat is full. Start a new one.")
     if pending_for(user, conversation) is not None:
         raise ValidationError(

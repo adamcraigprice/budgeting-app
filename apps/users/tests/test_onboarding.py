@@ -108,7 +108,7 @@ def test_checklist_starts_empty_and_follows_the_users_own_data(alice, bob):
     category = Category.objects.create(user=alice, name="Food")
     Budget.objects.create(user=alice, category=category, amount="200.00")
 
-    # The four core steps are done; the two optional ones don't hold the checklist open.
+    # The four core steps are done; the optional ones don't hold the checklist open.
     checklist = onboarding.checklist(alice)
     assert steps(alice) == {
         "accounts": True,
@@ -117,9 +117,11 @@ def test_checklist_starts_empty_and_follows_the_users_own_data(alice, bob):
         "budget": True,
         "two_factor": False,
         "ai": False,
+        "setup_chat": False,
     }
     assert checklist.complete and not checklist.visible and checklist.done_count == 4
-    assert [step.key for step in checklist.steps if step.optional] == ["two_factor", "ai"]
+    optional = [step.key for step in checklist.steps if step.optional]
+    assert optional == ["two_factor", "ai", "setup_chat"]
 
     AISettings.objects.create(user=alice, enabled=True)
     assert steps(alice)["ai"]
@@ -151,7 +153,7 @@ def test_dismissing_is_audited_and_only_for_yourself(alice, bob):
 def test_dashboard_shows_the_checklist_until_hidden(client, alice, bob):
     client.force_login(alice)
     page = html(client.get(reverse("home")))
-    assert "Getting started" in page and "0 of 6 done" in page
+    assert "Getting started" in page and "0 of 7 done" in page
     for name in ("plaid_guide", "account_create", "import_upload", "privacy", "ai_settings"):
         assert f'href="{reverse(name)}"' in page, name
 
@@ -163,7 +165,7 @@ def test_dashboard_shows_the_checklist_until_hidden(client, alice, bob):
     # Settings can bring it back.
     assert "Show it on Home again" in html(client.get(reverse("settings")))
     response = client.post(reverse("checklist_toggle"), {"checklist": "show"}, follow=True)
-    assert "0 of 6 done" in html(response)
+    assert "0 of 7 done" in html(response)
 
 
 def test_dashboard_drops_the_checklist_once_the_core_steps_are_done(client, alice):
