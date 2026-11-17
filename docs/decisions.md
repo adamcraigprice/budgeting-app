@@ -2247,3 +2247,21 @@ noise; a bare "AI is off" sentence mid-page (or a page that just looks empty) re
 Deciding a proposal made while AI was on needs no AI, so it stays possible.
 Alternatives: hiding everything with AI off (strands pending proposals); keeping the "AI
 proposals"/"AI suggestions" titles (they repeat the section name); a link-only off state.
+
+## 2026-11-17: One page header everywhere; the tab row replaces sibling links (refines "Five sections with tabs, Settings as the hub")
+Decision: Every list and detail page uses the same header: the title as h1, at most one muted
+line, and at most one primary action (Add income on the plan and its items page, the co-op term
+on Terms, Add a recurring expense on Bills, Edit on a transaction, Add a transaction on an
+account; the rest are plain buttons). A crumb only on pages below a tab's own page; Bills lost
+its "← Monthly plan" crumb now that it's a tab. Header links whose only job was reaching a
+sibling tab are gone (Runway's and Scenarios' "Monthly plan"/"Runway", Net worth's "Accounts",
+Goals'/Sinking funds' "… are on" sentences, which the switch replaces); links that carry
+context stay (Runway's Net worth, the transactions list's One-off spending and suggestion
+count, Import's column mappings, in-sentence links like "your monthly plan"). An empty state
+has one call to action (Contribution room's second button went, the header has it). Confirm
+pages already followed the pattern and were left as they are. The FHSA details page keeps its
+"← Contribution room" crumb under the Settings trail, since that's where it's used from.
+Why: The tab row says where you are and gets you to the next page, so duplicates only cost
+attention; one primary action tells you what the page is for.
+Alternatives: a primary action on every detail page (Edit isn't always the main thing);
+dropping every cross-section link (loses context such as runway's balances on Net worth).

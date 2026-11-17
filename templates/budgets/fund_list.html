@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% load money %}
 
-{% block title %}Sinking funds · Planning{% endblock %}
+{% block title %}Sinking funds · Budget{% endblock %}
 
 {% block content %}
   <header class="page-header">
     <div>
       <h1>Sinking funds</h1>
-      <p class="muted">Money put by for planned big costs, in CAD. Savings goals are on <a href="{% url 'goal_list' %}">Goals</a>.</p>
+      <p class="muted">Money put by for planned big costs, in CAD.</p>
     </div>
     <div class="actions"><a class="button primary" href="{% url 'fund_create' %}">Add a fund</a></div>
   </header>
