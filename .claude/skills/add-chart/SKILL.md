@@ -22,7 +22,8 @@ Examples to copy from: `apps/insights/` (charts, serializers, views, urls, tests
 4. **Page:** a `<section x-data="<component>" data-url="{% url ... %}{{ api_query }}">` with a
    `<canvas x-ref="canvas" role="img" aria-label=...>`, a `<details>` "Show as table" with the same
    numbers from the view's context (`|money`), and an empty-state sentence instead of the canvas
-   when there's nothing to draw.
+   when there's nothing to draw. The page keeps the one page header (no links to sibling tabs:
+   the section's tab row already has them).
 5. **Component:** register it in `static/js/charts.js` with `chartComponent({ config(data) {...} })`.
    It only converts strings with `Number()` to draw; colours come from `colours()`/`PALETTE`.
    Simple-expression methods/getters only (Alpine CSP build), e.g. `x-on:click="showLine"`.
