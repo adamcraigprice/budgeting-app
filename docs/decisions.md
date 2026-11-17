@@ -2227,3 +2227,23 @@ am I doing today". The one-offs decision asks each forecast to say what it left 
 on a single number would need a second line of links in a row meant to be glanced at.
 Alternatives: keeping the banner on Home as well; a Dismiss on every line; honouring
 `?one_offs=include` on Home; filtering nothing from the top cards.
+
+## 2026-11-17: Assistant tabs read as one area; AI off is a state, not a gap (refines "Five sections with tabs, Settings as the hub")
+Decision: The four Assistant pages are titled by their tab (Chat, Proposals, Suggestions,
+Activity, with matching `<title>`s) and lose the crumbs and links the tab row repeats ("← Chat",
+"← Transactions", "← AI settings", the chat header's Proposals and AI activity links, "Open the
+chat"). The chat header keeps one primary action, New chat, when a chat is open, plus a plain
+"N proposals waiting" link only while some wait (it carries a count, so it's context, not a
+duplicate tab). The wording says the AI proposes and you confirm, deletes one at a time, and it
+never moves money. With AI off each page shows one box (what it is, that AI is off, "Open AI
+settings") and keeps what's already saved: old chats stay listed and deletable, waiting
+proposals stay decidable (Confirm still applies through the same service), Activity keeps its
+record and limit form; the empty states that would invite new AI work (no proposals, no
+suggestions) are hidden while AI is off, since the box says why. The Proposals list's long
+explanation moved to a note shown only when something waits; the Suggestions explanation sits
+in the table's card.
+Why: The tab row now says where you are and how to move, so the page's own links only added
+noise; a bare "AI is off" sentence mid-page (or a page that just looks empty) read as broken.
+Deciding a proposal made while AI was on needs no AI, so it stays possible.
+Alternatives: hiding everything with AI off (strands pending proposals); keeping the "AI
+proposals"/"AI suggestions" titles (they repeat the section name); a link-only off state.
