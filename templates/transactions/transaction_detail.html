@@ -10,7 +10,7 @@
       <h1>{{ transaction.merchant_name }}</h1>
     </div>
     <div class="actions">
-      <a class="button" href="{% url 'transaction_update' transaction.pk %}">Edit</a>
+      <a class="button primary" href="{% url 'transaction_update' transaction.pk %}">Edit</a>
       {% if transaction.kind == "transfer" %}
         <a class="button" href="{% url 'transaction_transfer' transaction.pk %}">{% if transaction.transfer_pair_id %}Change linked half{% else %}Link its other half{% endif %}</a>
         <a class="button" href="{% url 'transaction_unmark_transfer' transaction.pk %}">Not a transfer</a>

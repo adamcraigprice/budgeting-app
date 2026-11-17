@@ -38,7 +38,21 @@ def test_activity_lists_the_users_own_calls(client, alice, bob):
 
 def test_activity_empty(client, alice):
     client.force_login(alice)
-    assert "No AI requests yet." in text(client.get(reverse("ai_activity")))
+    page = text(client.get(reverse("ai_activity")))
+    assert "No AI requests yet." in page
+    # an Assistant tab: its own name, no crumb to AI settings, no link to the chat tab
+    assert "<h1>Activity</h1>" in page and "← AI settings" not in page
+    assert "Open the chat" not in page
+
+
+def test_activity_says_when_ai_is_off(client, alice):
+    client.force_login(alice)
+    page = text(client.get(reverse("ai_activity")))
+    assert "AI is off, so nothing is being sent." in page
+    assert f'href="{reverse("ai_settings")}">Open AI settings</a>' in page
+    assert "Save limit" in page  # the limit and the record stay
+    AISettings.objects.update_or_create(user=alice, defaults={"enabled": True})
+    assert "AI is off" not in text(client.get(reverse("ai_activity")))
 
 
 def test_settings_page_links_to_activity(client, alice):

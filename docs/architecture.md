@@ -1127,7 +1127,25 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   handler in a template, and checks WCAG contrast of every token pair in both themes (4.5:1
   text, 3:1 borders, focus and chart marks), that every `var(--x)` used is defined, that the
   surface classes keep no border or shadow, and that the sprite holds exactly the icons `NAV`
-  names. Example page: `templates/banking/account_detail.html`.
+  names. Example page: `templates/banking/account_detail.html`. Every page uses one header:
+  `<header class="page-header">` with the page title as the only `h1`, at most one short
+  muted line, and `actions` holding at most one `button primary` (secondary actions are plain
+  buttons or links); a `crumb` ("← list or parent") only on pages below a tab's own page
+  (detail, form and sub-pages such as plan items, net pay or one-off spending), never on a
+  tab's own page; no header links that only reach a sibling tab (the tab row does that) or
+  the other side of the Goals/Sinking funds switch, while links that carry context stay (a
+  category's transactions, an account's transactions, "N proposals waiting"). Empty states are
+  `empty` with one sentence and one call to action; confirm pages are `card confirm`, with a
+  `danger` button for deletes, discards, undos and disconnects. `TestPageHeaders` in
+  `apps/core/tests/test_layout.py` checks the header rules on every tab page and the crumb on
+  common sub-pages. The Assistant's four tabs
+  (`ai/chat.html`, `proposals.html`, `suggestions.html`, `activity.html`) are titled by the
+  tab's name (Chat, Proposals, Suggestions, Activity), have no crumbs or links to each other
+  (the tab row has them), and with AI off each shows `ai/partials/ai_off.html` (an `empty
+  ai-off` box: what the page is, that AI is off, one "Open AI settings" button) while what
+  is already saved (old chats, waiting proposals, the AI record and monthly limit) stays
+  readable. The chat list (`.chat-list`) is each chat's title (two lines at most, the current
+  one `aria-current`) over a quiet date and Delete line, scrolling inside its card when long.
 - **Vendored assets:** never edit `static/vendor/` by hand. Change a pin in
   `scripts/vendor_assets.sh` and re-run it: it verifies each npm tarball's sha512, copies the file
   (plus its source map if the file references one, or production collectstatic fails) and rewrites

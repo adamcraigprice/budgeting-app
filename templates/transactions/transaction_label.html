@@ -5,7 +5,7 @@
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{{ transaction.get_absolute_url }}">← Back to the transaction</a></p>
+      <p class="crumb"><a href="{{ transaction.get_absolute_url }}">← {{ transaction.merchant_name }}</a></p>
       <h1>Label this person</h1>
     </div>
   </header>

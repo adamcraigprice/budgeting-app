@@ -300,7 +300,18 @@ def test_the_page_lists_pending_suggestions_only_for_the_user(client, pending, b
     assert reverse("ai_suggestion_accept", args=[pending.pk]) in page
     client.force_login(bob)
     page = client.get(reverse("ai_suggestions")).content.decode()
-    assert "Wdgt Wrld Mkt" not in page and "No suggestions waiting" in page
+    # Bob has AI off and nothing waiting: the page says what it is and where to turn AI on
+    assert "Wdgt Wrld Mkt" not in page and "No suggestions waiting" not in page
+    assert "AI is off, so nothing new is suggested." in page
+    assert f'href="{reverse("ai_settings")}">Open AI settings</a>' in page
+
+
+def test_the_page_is_the_suggestions_tab_with_one_empty_state(client, ai_user):
+    client.force_login(ai_user)
+    page = client.get(reverse("ai_suggestions")).content.decode()
+    assert "<h1>Suggestions</h1>" in page and "← Transactions" not in page
+    assert "No suggestions waiting." in page and "AI is off" not in page
+    assert "Accept all</a>" not in page
 
 
 def test_the_transactions_list_links_to_suggestions(client, pending):

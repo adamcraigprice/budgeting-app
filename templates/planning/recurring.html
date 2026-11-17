@@ -6,11 +6,10 @@
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{% url 'plan' %}">← Monthly plan</a></p>
       <h1>Bills</h1>
       <p class="muted">Amounts are in CAD; USD charges count at the Bank of Canada rate on their date. Per month is an average for comparing; your plan counts each real payment date.</p>
     </div>
-    <div class="actions"><a class="button" href="{% url 'expense_create' %}">Add a recurring expense</a></div>
+    <div class="actions"><a class="button primary" href="{% url 'expense_create' %}">Add a recurring expense</a></div>
   </header>
 
   {% include "planning/partials/subscription_headline.html" %}
