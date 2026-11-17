@@ -4,6 +4,9 @@
 # then static/vendor/VERSIONS.md records the version and the SHA-256 of every vendored file.
 # A file that names a source map gets its map vendored too: production collectstatic
 # (ManifestStaticFilesStorage) fails on a sourceMappingURL that points at a missing file.
+# The navigation's line icons are a sprite built here from single Lucide icons (ISC licence):
+# only the icons named in ICONS are copied, each as a <symbol> the templates reach with
+# <use href="...icons.svg#name">. A new icon is a name added to ICONS and a re-run.
 # Re-run after changing a pin below; commit the results.
 
 set -euo pipefail
@@ -15,6 +18,11 @@ ASSETS=(
   "@alpinejs/csp@3.17.4 package/dist/cdn.min.js alpine-csp.min.js"
   "chart.js@4.5.1 package/dist/chart.umd.min.js chart.umd.min.js"
 )
+
+# The icon package, and the icons the sprite holds (file names under package/icons/).
+ICON_PACKAGE="lucide-static@1.73.0"
+ICONS=(house sparkles receipt target landmark)
+SPRITE=icons.svg
 
 OUT=static/vendor
 work=$(mktemp -d)
@@ -31,10 +39,10 @@ mkdir -p "$OUT"
   echo "| --- | --- | --- |"
 } > "$work/VERSIONS.md"
 
-for entry in "${ASSETS[@]}"; do
-  read -r spec inner name <<< "$entry"
-  pkg=${spec%@*}
-  ver=${spec##*@}
+# fetch <package@version> <name>: download the tarball, check it against the registry's
+# sha512 and unpack it into $work/<name>.d
+fetch() {
+  local spec=$1 name=$2 meta url integrity tgz got
   meta=$(npm view "$spec" dist.tarball dist.integrity --json)
   url=$(node -e 'console.log(JSON.parse(process.argv[1])["dist.tarball"])' "$meta")
   integrity=$(node -e 'console.log(JSON.parse(process.argv[1])["dist.integrity"])' "$meta")
@@ -49,6 +57,13 @@ for entry in "${ASSETS[@]}"; do
 
   mkdir -p "$work/$name.d"
   tar -xzf "$tgz" -C "$work/$name.d"
+}
+
+for entry in "${ASSETS[@]}"; do
+  read -r spec inner name <<< "$entry"
+  pkg=${spec%@*}
+  ver=${spec##*@}
+  fetch "$spec" "$name"
   files=("$name")
   cp "$work/$name.d/$inner" "$OUT/$name"
   map=$(grep -o 'sourceMappingURL=[^ *]*' "$OUT/$name" | tail -n1 | cut -d= -f2 || true)
@@ -66,5 +81,31 @@ for entry in "${ASSETS[@]}"; do
   done
   echo "vendor_assets: ${files[*]} <- $spec"
 done
+
+# The icon sprite: each icon's shapes inside a <symbol id="name">, drawn with the stroke of
+# whatever text colour the <svg class="icon"> using it has.
+fetch "$ICON_PACKAGE" "$SPRITE"
+node - "$work/$SPRITE.d/package" "$OUT/$SPRITE" "$ICON_PACKAGE" "${ICONS[@]}" <<'NODE'
+const fs = require("fs");
+const [dir, out, spec, ...names] = process.argv.slice(2);
+const symbols = names.map((name) => {
+  const svg = fs.readFileSync(`${dir}/icons/${name}.svg`, "utf8");
+  const inner = svg.replace(/<!--[\s\S]*?-->/g, "").match(/<svg[^>]*>([\s\S]*)<\/svg>/)[1];
+  const shapes = inner.split("\n").map((line) => line.trim()).filter(Boolean).join("");
+  if (/<script|\son[a-z]+=|href=|style=/i.test(shapes)) {
+    throw new Error(`vendor_assets: ${name}.svg holds more than shapes`);
+  }
+  return `<symbol id="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shapes}</symbol>`;
+});
+const licence = fs.readFileSync(`${dir}/LICENSE`, "utf8").split("\n")[0].trim();
+fs.writeFileSync(
+  out,
+  `<!-- ${spec} (${licence}), built by scripts/vendor_assets.sh: don't edit by hand -->\n` +
+    `<svg xmlns="http://www.w3.org/2000/svg">\n${symbols.join("\n")}\n</svg>\n`,
+);
+NODE
+sha=$(sha256sum "$OUT/$SPRITE" | cut -d' ' -f1)
+echo "| $SPRITE | ${ICON_PACKAGE%@*} ${ICON_PACKAGE##*@} (${ICONS[*]}) | \`$sha\` |" >> "$work/VERSIONS.md"
+echo "vendor_assets: $SPRITE (${ICONS[*]}) <- $ICON_PACKAGE"
 
 cp "$work/VERSIONS.md" "$OUT/VERSIONS.md"

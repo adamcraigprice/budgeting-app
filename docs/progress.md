@@ -1590,3 +1590,21 @@ templates/{users/data,users/privacy,core/audit_log,imports/mapping_list}.html,
 templates/plaid_sync/guide.html, templates/insights/checkin_confirm_read.html,
 apps/core/tests/{test_layout,test_hardening}.py, apps/users/tests/{test_settings,test_onboarding}.py
 Next: Milestone 10 task 3: visual refresh. Milestone 9 tasks 7, 9 and 10 are still open.
+
+## 2026-11-17: Visual refresh (Milestone 10 task 3)
+Changed: app.css restyled to the calm look: neutral page and surfaces, one indigo accent,
+spacing and type scales (`--space-*`, `--text-*`), borderless cards, stats (larger numbers),
+tables, filters and empty states, quieter buttons and segmented switches, tinted messages with
+no side bar, muted page-header line. Every existing class keeps working; one new class
+(`date`, no wrapping) on the transaction row. The five sidebar items have Lucide line icons
+from a sprite `vendor_assets.sh` now builds (`lucide-static` 1.73.0, five symbols);
+`Section.icon` names each; on phones the bottom bar shows icon above label. Key choices
+(logged): build the sprite from single icons, keep a 3:1 edge on fields only. Design tests
+gained new contrast pairs, defined-variable, borderless-surface and sprite-matches-NAV checks.
+Browser check: 14 pages plus sign-in at 1280px and 390px in light and dark with seeded data;
+no sideways scroll, CSP or console errors.
+Files: static/css/app.css, scripts/vendor_assets.sh, static/vendor/{icons.svg,VERSIONS.md},
+apps/core/navigation.py, templates/base.html, templates/transactions/partials/transaction_row.html,
+tests/{test_design,test_smoke}.py, apps/core/tests/test_layout.py,
+apps/ai/tests/test_chat_views.py, docs/{architecture,decisions,roadmap}.md
+Next: Milestone 10 task 4: Home. Milestone 9 tasks 7, 9 and 10 are still open.

@@ -1,12 +1,15 @@
 """The design rules that hold across every page: templates stay CSP-safe (no inline styles or
-scripts), the stylesheet ships with the static files, and every colour pair in app.css meets
-WCAG contrast in both themes."""
+scripts), the stylesheet ships with the static files, every colour pair in app.css meets
+WCAG contrast in both themes, the spacing and type scales are defined before they're used,
+and the vendored icon sprite holds exactly the icons the navigation names."""
 
 import re
 from pathlib import Path
 
 import pytest
 from django.contrib.staticfiles import finders
+
+from apps.core import navigation
 
 ROOT = Path(__file__).resolve().parent.parent
 ALL_TEMPLATES = sorted((ROOT / "templates").rglob("*.html"))
@@ -82,7 +85,11 @@ PAIRS = [
     # (foreground, background, minimum)
     *[("text", bg, TEXT) for bg in ("bg", "surface", "surface-2")],
     *[("text-muted", bg, TEXT) for bg in ("bg", "surface", "surface-2")],
-    *[("accent", bg, TEXT) for bg in ("bg", "surface", "accent-soft")],
+    # links and the current bottom-bar item; links also sit in tinted messages and on the
+    # faint fill (chat answers, proposals)
+    *[("accent", bg, TEXT) for bg in ("bg", "surface", "surface-2", "accent-soft")],
+    *[("accent", bg, TEXT) for bg in ("success-soft", "warning-soft", "danger-soft")],
+    ("accent-hover", "bg", TEXT),
     ("accent-hover", "surface", TEXT),
     ("accent-contrast", "accent", TEXT),
     ("accent-contrast", "accent-hover", TEXT),
@@ -95,8 +102,16 @@ PAIRS = [
     ("warning", "warning-soft", TEXT),
     # messages and callouts
     *[("text", bg, TEXT) for bg in ("accent-soft", "success-soft", "warning-soft", "danger-soft")],
-    ("border-strong", "surface", UI),
-    ("border-strong", "bg", UI),
+    # field edges, wherever a field sits (a card, the page, a proposal's faint fill)
+    *[("border-strong", bg, UI) for bg in ("surface", "bg", "surface-2")],
+    # the current sidebar item's icon on its pill, and the tab row's underline on the page
+    ("accent", "surface", UI),
+    ("accent", "bg", UI),
+    # a surface must read as lighter or darker than the page without an outline: not a WCAG
+    # rule (it carries no meaning), so only "not identical" is checked
+    ("surface", "bg", 1.03),
+    ("surface-2", "surface", 1.1),
+    ("focus", "surface-2", UI),
     ("focus", "bg", UI),
     ("focus", "surface", UI),
     # the AI suggestions progress bar
@@ -122,6 +137,38 @@ def test_contrast(theme, fg, bg, minimum):
     colours = tokens()
     ratio = contrast(colours[fg][theme], colours[bg][theme])
     assert ratio >= minimum, f"{fg} on {bg}: {ratio:.2f}:1, needs {minimum}:1"
+
+
+# --- Scales and icons ---------------------------------------------------------------------------
+
+
+def test_spacing_and_type_scales_are_defined():
+    css = CSS.read_text()
+    defined = set(re.findall(r"^\s*(--[a-z0-9-]+):", css, re.M))
+    assert {f"--space-{n}" for n in range(1, 9)} <= defined
+    assert {f"--text-{s}" for s in ("xs", "sm", "base", "lg", "xl", "2xl", "3xl")} <= defined
+    used = set(re.findall(r"var\((--[a-z0-9-]+)\)", css))
+    assert used <= defined, used - defined
+
+
+def test_stylesheet_keeps_surfaces_borderless():
+    # Cards, stats, tables and empty states are set apart by space and a surface, not outlines.
+    css = CSS.read_text()
+    for selector in (".card", ".stat", ".table-scroll", ".empty", ".filters", "dl.details"):
+        block = re.search(rf"^{re.escape(selector)} \{{(.*?)^\}}", css, re.M | re.S).group(1)
+        assert "background: var(--surface)" in block, selector
+        assert "border:" not in block and "box-shadow" not in block, selector
+
+
+def test_icon_sprite_holds_the_navigation_icons():
+    sprite = Path(finders.find("vendor/icons.svg")).read_text()
+    symbols = re.findall(r'<symbol id="([a-z0-9-]+)"', sprite)
+    assert sorted(symbols) == sorted({section.icon for section in navigation.NAV})
+    # Shapes only: nothing in the sprite can run or load anything.
+    assert not re.search(r"<script|\son[a-z]+\s*=|href\s*=|<style|<foreignObject", sprite, re.I)
+    script = (ROOT / "scripts" / "vendor_assets.sh").read_text()
+    listed = re.search(r"^ICONS=\(([^)]*)\)", script, re.M).group(1).split()
+    assert listed == symbols
 
 
 def test_contrast_maths():

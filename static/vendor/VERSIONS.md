@@ -9,3 +9,4 @@ Don't edit these files by hand; change the pins in the script and re-run it.
 | alpine-csp.min.js | @alpinejs/csp 3.17.4 | `0d18d7f8d7910e2e0212f0f056b12f50bebc3abb7d88d2f7c7cb4c336fe4519a` |
 | chart.umd.min.js | chart.js 4.5.1 | `48444a82d4edcb5bec0f1965faacdde18d9c17db3063d042abada2f705c9f54a` |
 | chart.umd.min.js.map | chart.js 4.5.1 | `8c328df49d295935c81d64d3b36d6ac1c20c385f1ba5b4df3ec12a26b3d64d9b` |
+| icons.svg | lucide-static 1.73.0 (house sparkles receipt target landmark) | `d0aafdc1e51f6d95ea9d1551c8ce7fd53470e38ae6f8a8a499a5c95c8cab063f` |
