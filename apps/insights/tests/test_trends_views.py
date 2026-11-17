@@ -150,15 +150,35 @@ class TestApi:
         assert signed_in.post(reverse(name)).status_code in (403, 405)
 
 
-class TestDashboardProjection:
-    def test_card_this_month_only(self, signed_in, category, txn):
-        from django.utils import timezone
+class TestMovedCharts:
+    """Spending over time and income vs expenses, which used to be on the dashboard."""
 
-        txn("-30.00", category("Dining"), day=timezone.localdate())
-        html = signed_in.get(reverse("home")).content.decode()
-        assert "Month-end projection" in html and "See trends" in html
-        html = signed_in.get(reverse("home"), {"month": "2025-01"}).content.decode()
-        assert "Month-end projection" not in html
+    def test_both_charts_and_their_tables(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"))
+        txn("2000.00", category("Pay"))
+        html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
+        assert 'x-data="spendingOverTime"' in html and 'x-data="incomeExpenses"' in html
+        assert f'data-url="{reverse("chart_spending_over_time")}?month=2026-10"' in html
+        assert f'data-url="{reverse("chart_income_expenses")}?month=2026-10"' in html
+        assert "Monthly spending by category, November 2025 to October 2026" in html
+        assert '<th class="num">Dining</th>' in html  # spending over time, as a table
+        assert '<td class="num">$2,000.00</td>' in html  # income, as a table
+        assert '<td class="num">$1,970.00</td>' in html  # net
 
-    def test_no_card_without_spending(self, signed_in):
-        assert "Month-end projection" not in signed_in.get(reverse("home")).content.decode()
+    def test_net_below_zero_shows_a_minus(self, signed_in, category, txn):
+        txn("-80.00", category("Dining"))
+        html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
+        assert '<td class="num">−$80.00</td>' in html
+
+    def test_empty_states(self, signed_in):
+        html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
+        assert "No spending in the 12 months to October 2026." in html
+        assert "No income or spending in the 12 months to October 2026." in html
+        assert 'aria-label="Chart style"' not in html
+
+    def test_only_your_numbers(self, signed_in, bob, category, txn):
+        account = Account.objects.create(user=bob, name="Bob's", type="chequing")
+        txn("8888.00", Category.objects.get(user=bob, name="Pay"), account=account, user=bob)
+        txn("-30.00", category("Dining"))
+        html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
+        assert "$8,888" not in html

@@ -2193,3 +2193,20 @@ says where the page is and gives one click back to the right group. One list of 
 Alternatives: a Settings tab row of six group tabs (breaks the four-tab limit, and most tabs
 would be anchors, not pages); a sixth sidebar item (the spec keeps five); a "← Settings" crumb
 written into each template (allauth's two-factor and password pages would need overrides).
+
+## 2026-11-17: Home details: "Needs you" replaces the notices, key numbers are always today's (refines "Five sections with tabs, Settings as the hub" and "One-off expenses left out of forecasts")
+Decision: Home's "Needs you" is the one place for things waiting: base.html's reconnect notice
+is left off Home (other pages keep it), the check-in notice card and its Dismiss are gone
+(the line's one action is "Read it", and opening a check-in marks it read), and the top three
+insight cards skip reconnect and room cards, which would repeat a line above them ("See all"
+still counts every card). Proposals and suggestions show only with AI on, and a proposal past
+its expiry window isn't counted. The four key numbers are today's whichever month the chart
+pager shows. The projection number is the default forecast: it names the one-off spending it
+leaves out, and the `?one_offs=include` switch lives on Trends, which the number links to.
+The Subscriptions total leaves Home (it's on Bills); only "N detected" stays, as a line.
+Why: One screen that answers "how am I doing and what needs me" can't say the same thing in a
+banner, a card and a list. A number that changed with the chart's month would stop being "how
+am I doing today". The one-offs decision asks each forecast to say what it left out; a switch
+on a single number would need a second line of links in a row meant to be glanced at.
+Alternatives: keeping the banner on Home as well; a Dismiss on every line; honouring
+`?one_offs=include` on Home; filtering nothing from the top cards.

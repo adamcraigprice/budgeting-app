@@ -451,14 +451,16 @@ def test_empty_page(client, alice, today):
     assert "No subscriptions yet" in page and "Nothing new detected" in page
 
 
-def test_dashboard_shows_the_headline(client, alice, today):
+def test_home_lists_detected_subscriptions(client, alice, today):
     monthly(alice, account(alice), "Netflix", ["18.99"] * 3, cat=category(alice, "Subscriptions"))
     expense(alice, "Crave", "9.99", start=date(2026, 1, 1))
     client.force_login(alice)
     page = client.get(reverse("home")).content.decode()
-    assert "1 totaling $9.99/mo" in page and "1 more detected, not yet confirmed" in page
+    assert "1 subscription detected, not yet confirmed." in page
+    assert f'href="{reverse("recurring")}#detected"' in page
 
 
-def test_dashboard_hides_the_card_with_nothing_to_show(client, alice, today):
+def test_home_has_no_subscriptions_line_with_nothing_detected(client, alice, today):
+    expense(alice, "Crave", "9.99", start=date(2026, 1, 1))
     client.force_login(alice)
-    assert "subscriptions-heading" not in client.get(reverse("home")).content.decode()
+    assert 'data-need="subscriptions"' not in client.get(reverse("home")).content.decode()

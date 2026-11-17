@@ -103,7 +103,7 @@ def test_the_dashboard_shows_the_summary_first(signed_in, alice):
     checkin_for(alice, date(2026, 10, 26))
     summary_for(alice, date(2026, 10, 1))
     html = signed_in.get("/").content.decode()
-    assert "Your October summary is ready" in html
+    assert "Your October 2026 summary is ready" in html
     assert "Your weekly check-in is ready" not in html
 
 

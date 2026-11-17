@@ -1590,3 +1590,22 @@ templates/{users/data,users/privacy,core/audit_log,imports/mapping_list}.html,
 templates/plaid_sync/guide.html, templates/insights/checkin_confirm_read.html,
 apps/core/tests/{test_layout,test_hardening}.py, apps/users/tests/{test_settings,test_onboarding}.py
 Next: Milestone 10 task 3: visual refresh. Milestone 9 tasks 7, 9 and 10 are still open.
+
+## 2026-11-17: Home (Milestone 10 task 4)
+Changed: Home is now a key numbers row (safe to spend today, spent this month against budgets,
+month-end projection, net worth; each links to its page, a dash and a hint with no data), one
+"Needs you" list from the new `insights/home.py` (reconnects, imports to review, proposals and
+suggestions with AI on, the unread check-in, room warnings, detected subscriptions; absent
+when empty), the top 3 insight cards and the category chart with the month pager. "Spending
+over time" and "Income vs expenses" moved to Trends with their tables. Key choices (logged):
+base.html's reconnect notice is off on Home, top cards skip reconnect and room cards, key
+numbers are always today's, the one-offs switch stays on Trends (Home names what's left out),
+the check-in notice partial is deleted. Browser check on port 8001 (1280px light, 390px
+dark): Home and Trends, all charts drew, no sideways scroll, CSP or console errors.
+Files: apps/insights/{home,views}.py, templates/insights/{dashboard,trends}.html,
+templates/base.html, static/css/app.css (one "Home" block at the end),
+apps/insights/tests/{test_home,test_views,test_trends_views,test_checkin_views}.py,
+apps/plaid_sync/tests/test_reconnect.py, apps/planning/tests/{test_contributions,
+test_recurring}.py, apps/transactions/tests/test_oneoff_forecasts.py
+Next: Milestone 10 task 5: Assistant panel. `.checkin-notice` in app.css is now unused (left
+for the visual refresh to drop). Milestone 9 tasks 7, 9 and 10 are still open.

@@ -48,7 +48,8 @@ class TestDashboard:
         html = response.content.decode()
         assert "October 2026" in html
         assert "Spent $30.00 in October 2026." in html
-        assert '<td class="num">$2,000.00</td>' in html  # income table
+        assert "$2,000.00" not in html  # the income chart and table are on Trends
+        assert "spendingOverTime" not in html and "incomeExpenses" not in html
         assert 'src="/static/js/charts.js"' in html
         assert f'data-url="{reverse("chart_category_breakdown")}?month=2026-10"' in html
         assert "?month=2026-09" in html and "?month=2026-11" in html
@@ -64,19 +65,11 @@ class TestDashboard:
         assert response.context["is_this_month"]
         assert "Back to this month" not in response.content.decode()
         assert "No spending in" in response.content.decode()
-        assert "No income or spending in the 12 months" in response.content.decode()
-
-    def test_net_below_zero_shows_a_minus(self, signed_in, category, txn):
-        txn("-80.00", category("Dining"))
-        html = signed_in.get(reverse("home"), {"month": "2026-10"}).content.decode()
-        assert '<td class="num">−$80.00</td>' in html
 
     def test_usd_rows_without_a_rate_are_named(self, signed_in, category, txn, usd, valet_down):
         txn("-30.00", category("Dining"), account=usd)
         html = signed_in.get(reverse("home"), {"month": "2026-10"}).content.decode()
-        assert (
-            "1 USD transaction in these 12 months has no exchange rate yet and is left out" in html
-        )
+        assert "1 USD transaction in October 2026 has no exchange rate yet and is left out" in html
 
     def test_shows_only_your_numbers(self, signed_in, bobs_spending, category, txn):
         txn("-30.00", category("Dining"))

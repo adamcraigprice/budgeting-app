@@ -79,7 +79,8 @@
           </ol>
         </nav>
       {% endif %}
-      {% if reconnect_items and request.resolver_match.url_name != "plaid_reconnect" %}
+      {# Home lists these under "Needs you" instead. #}
+      {% if reconnect_items and request.resolver_match.url_name != "plaid_reconnect" and request.resolver_match.url_name != "home" %}
         <section aria-label="Bank connections that need you">
           <ul class="messages">
             {% for item in reconnect_items %}

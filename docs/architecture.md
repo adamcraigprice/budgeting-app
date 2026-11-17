@@ -779,8 +779,8 @@ Planned patterns get an example file path once they're built.
   place, a link to the transactions; a group whose refunds outweigh its spending is left out).
   `spending_over_time` and `income_vs_expenses` cover the 12 months ending with the span
   (`income_vs_expenses(..., exclude=)` skips the given transaction ids: only forecasts pass it);
-  over time draws the top 8 groups and puts the rest in "Everything else". The dashboard
-  (`insights.views.Dashboard`, URL name `home`, `?month=YYYY-MM`) renders a table per chart, and
+  over time draws the top 8 groups and puts the rest in "Everything else". Home shows the category chart and the
+  Trends page the other two, each with a table under it, and
   `static/js/charts.js` fetches the same numbers from `CategoryBreakdownView`,
   `SpendingOverTimeView` and `IncomeExpensesView` (GET `?month=`, 400 for a bad month). Their
   serializers send amounts as strings. DRF settings in `base.py`: session auth, `IsAuthenticated`,
@@ -789,6 +789,19 @@ Planned patterns get an example file path once they're built.
   in the dark theme). Text, grid, income, expense and net colours come from app.css's `--chart-*`
   tokens, read when a chart draws, and charts redraw when the device's theme changes. The chart objects live
   outside Alpine's reactive state (Chart.js breaks inside its proxies).
+- **Home:** `insights.views.Dashboard` (URL name `home`, `templates/insights/dashboard.html`),
+  top to bottom: the getting-started checklist until done or hidden; four key numbers, always
+  today's and each linking to its page (`rollover.today_for` safe to spend, `budgets.summary.
+  overview` for this month's spending against budgets, `trends.projection` with one-offs left
+  out and named, `networth.summary`), a dash and a hint when there's nothing to show; "Needs
+  you" from `insights/home.py` `needs(user, today, audit=, warnings=)`, a list of `Need(key,
+  text, url, action, style)` in this order: reconnects (`cards.reconnect_cards`), import
+  reviews with parsed batches, pending proposals not yet stale and pending suggestions (both
+  only with AI on), the latest unread check-in, contribution room warnings, detected
+  subscriptions; the section is absent when the list is empty. Then the top 3 insight cards
+  (`home.top_cards` skips reconnect and room cards, which "Needs you" already lists) and the
+  spending-by-category chart with the month pager (`?month=YYYY-MM`). base.html leaves its
+  reconnect notice off Home. Tests: `apps/insights/tests/test_home.py`.
 - **Trends:** `apps/insights/trends.py` counts as the charts do (net expense rows in CAD,
   subcategories rolled up, rows with no rate counted) from its own `expense_rows`, which also
   carries the merchant (`exclude=` skips ids; only forecasts pass it). `month_over_month` (top 8 groups this month vs last, the rest as
@@ -847,9 +860,8 @@ Planned patterns get an example file path once they're built.
   there: only marks the week handled; else writes the `CheckIn` and the date together, as the
   system, audited; the AI is skipped with under 15s left). Both texts render through
   `chat_text`. Pages: `CheckInDetail` (`/insights/check-ins/<pk>/`, marks it read), `CheckInRead`
-  (`.../read/`, the dashboard notice's Dismiss: GET confirm, POST marks read) and `CheckInDelete`
-  (`.../delete/`); the dashboard shows the latest unread one
-  (`insights/partials/checkin_notice.html`). Tests: `apps/insights/tests/test_cards.py`,
+  (`.../read/`: GET confirm, POST marks read) and `CheckInDelete`
+  (`.../delete/`); Home lists the latest unread one under "Needs you". Tests: `apps/insights/tests/test_cards.py`,
   `test_checkins.py`, `test_card_views.py`, `test_checkin_views.py`.
 - **Monthly summaries:** `apps/insights/summaries.py`, stored as `CheckIn` kind monthly and
   read through the same pages (the templates branch on `checkin.is_monthly`; the numbers are

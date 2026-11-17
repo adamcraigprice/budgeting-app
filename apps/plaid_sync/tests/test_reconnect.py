@@ -276,21 +276,32 @@ def test_banner_on_every_page_links_to_reconnect(signed_in, alice, fields, text)
         for name, value in fields.items()
     }
     item = item_with(alice, **fields)
-    for url in (reverse("home"), reverse("account_list"), reverse("plaid_connections")):
+    for url in (reverse("account_list"), reverse("plaid_connections")):
         shown = banner(signed_in.get(url))
         assert text in shown and str(item) in shown
         assert reconnect_url(item) in shown
 
 
+def test_home_lists_it_under_needs_you_instead_of_the_banner(signed_in, alice):
+    item = item_with(alice, status=ItemStatus.LOGIN_REQUIRED)
+    response = signed_in.get(reverse("home"))
+    assert banner(response) == ""
+    html = response.content.decode()
+    assert html.count(f'href="{reconnect_url(item)}"') == 1
+    assert 'data-need="reconnect"' in html
+
+
 @pytest.mark.parametrize("status", [ItemStatus.OK, ItemStatus.ERROR])
 def test_no_banner_for_working_items(signed_in, alice, status):
     item_with(alice, status=status, consent_expires_at=timezone.now() + timedelta(days=30))
-    assert banner(signed_in.get(reverse("home"))) == ""
+    assert banner(signed_in.get(reverse("account_list"))) == ""
+    assert 'data-need="reconnect"' not in signed_in.get(reverse("home")).content.decode()
 
 
 def test_no_banner_for_another_users_items(signed_in, bob):
     item_with(bob, status=ItemStatus.LOGIN_REQUIRED)
-    assert banner(signed_in.get(reverse("home"))) == ""
+    assert banner(signed_in.get(reverse("account_list"))) == ""
+    assert 'data-need="reconnect"' not in signed_in.get(reverse("home")).content.decode()
 
 
 def test_no_banner_on_the_reconnect_page_or_signed_out(client, alice):
