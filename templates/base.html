@@ -26,7 +26,8 @@
         <nav class="site-nav" aria-label="Main">
           <ul>
             {% for item in nav.sections %}
-              <li><a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}>{{ item.label }}</a></li>
+              {# A line icon from the vendored sprite (same origin, so the CSP allows it), then the label. #}
+              <li><a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}><svg class="icon" aria-hidden="true" focusable="false"><use href="{% static 'vendor/icons.svg' %}#{{ item.icon }}"></use></svg><span>{{ item.label }}</span></a></li>
             {% endfor %}
           </ul>
         </nav>

@@ -2193,3 +2193,20 @@ says where the page is and gives one click back to the right group. One list of 
 Alternatives: a Settings tab row of six group tabs (breaks the four-tab limit, and most tabs
 would be anchors, not pages); a sixth sidebar item (the spec keeps five); a "← Settings" crumb
 written into each template (allauth's two-factor and password pages would need overrides).
+
+## 2026-11-17: Visual refresh details (refines "Calm, minimal look; a vendored line-icon sprite")
+Decision: The accent is one indigo (`#3451c7` light, `#9db2ff` dark) on neutral greys; the
+spending calendar's shades are tints of it. Cards, stats, tables, filters and empty states are
+a surface with no border or shadow; hairlines stay only between rows, on fieldsets and under
+the tab row, and fields keep a 3:1 edge. Messages are tinted surfaces without a side bar. The
+sidebar sits on the page colour, its current item a surface pill with the icon in the accent;
+on phones the current bottom-bar item is accent-coloured. Sizes come from `--space-1..8` and
+`--text-xs..3xl`. Icons: `lucide-static` 1.73.0, five symbols (house, sparkles, receipt,
+target, landmark) built into `static/vendor/icons.svg` by `vendor_assets.sh` from the single
+icon files, since the package's own sprite holds every icon. `Section.icon` names the symbol.
+Why: One accent keeps colour for meaning (status) and for the one thing to press. Fields are
+the one place an edge carries information, so they keep it (WCAG 1.4.11). Building the sprite
+in the script keeps "never hand-edit static/vendor" true and the file under 3 KB.
+Alternatives: the package's full sprite (hundreds of KB for five icons); inline `<svg>` per
+template (repeats markup, harder to swap); keeping card outlines in dark theme, where surface
+and page are closer (the contrast test only asks that they differ).

@@ -1088,26 +1088,41 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   is Settings' and `/ai/chat/` stays the Assistant's while `/ai/` (AI settings, keys, models)
   is Settings'. A new set-up-once page slots in by adding its prefix to a `Group` and a link
   to that card. Goals and Sinking funds share a tab and each page has a `segmented`
-  switch to the other. Under 900px the sidebar becomes a top strip (brand, account menu) and
-  the five sections a fixed bottom bar. The account menu is a `<details>`: email, Settings and
+  switch to the other. Each sidebar item has a line icon: `Section.icon` names a
+  `<symbol>` in `static/vendor/icons.svg`, drawn with `<svg class="icon"><use href="{% static
+  'vendor/icons.svg' %}#name">` (same origin, so the CSP allows it; see Vendored assets). Under
+  900px the sidebar becomes a top strip (brand, account menu) and the five sections a fixed
+  bottom bar, icon above label. The account menu is a `<details>`: email, Settings and
   sign out; it and the More menu close on Escape or a click outside (`menu` in
   `static/js/layout.js`; without JS they're plain `<details>`). Styling is
-  `static/css/app.css` only: colour tokens as `light-dark()` pairs, so the device picks the theme
+  `static/css/app.css` only, a calm, minimal look: a neutral page (`--bg`), surfaces
+  (`--surface`: cards, stats, tables, filters, empty states) set apart by space with no
+  outline or shadow, a faint fill inside a surface (`--surface-2`), hairlines (`--border`)
+  only between rows, a visible edge (`--border-strong`, 3:1) on fields, and one accent
+  (`--accent`: links, the primary button, the current tab's underline, focus, progress);
+  status colours carry meaning only. Sizes come from two scales, `--space-1` to `--space-8`
+  and `--text-xs` to `--text-3xl` (key numbers in `.stat dd` use `--text-2xl`). Colour tokens
+  are `light-dark()` pairs, so the device picks the theme
   unless the `theme` cookie (set by POST `/theme/`, `core.views.set_theme`: system|light|dark,
   HttpOnly, a year; system deletes it) makes base.html put `data-theme` on `<html>`. Templates
   stay semantic and mostly classless (Django's `as_div` forms, tables, `<meter>`, `<details>`),
   plus a few classes: `page-header` (with `crumb` and `actions`), `button primary|danger|small|link`,
   `card`, `grid`, `stats`, `toolbar`, `pager`, `segmented`, `filters`, `form-actions`,
   `table-scroll` around every table, `num` on amount columns (`positive` for money in), `empty`
-  for empty states with a call to action, `badge`, `details` on `<dl>`, `confirm` for confirm
+  for empty states with a call to action, `badge`, `date` on a date column (no wrapping), `icon` on a sprite `<svg>`, `details` on `<dl>`, `confirm` for confirm
   pages (danger button for deletes), `entrance` on `<main>` for sign-in-style pages (`main_class`
   block). `tests/test_design.py` fails on any `style=`, `<style>`, inline `<script>` or `on*=`
   handler in a template, and checks WCAG contrast of every token pair in both themes (4.5:1
-  text, 3:1 borders, focus and chart marks). Example page: `templates/banking/account_detail.html`.
+  text, 3:1 borders, focus and chart marks), that every `var(--x)` used is defined, that the
+  surface classes keep no border or shadow, and that the sprite holds exactly the icons `NAV`
+  names. Example page: `templates/banking/account_detail.html`.
 - **Vendored assets:** never edit `static/vendor/` by hand. Change a pin in
   `scripts/vendor_assets.sh` and re-run it: it verifies each npm tarball's sha512, copies the file
   (plus its source map if the file references one, or production collectstatic fails) and rewrites
-  `static/vendor/VERSIONS.md` with each file's SHA-256. `tests/test_smoke.py` runs collectstatic
+  `static/vendor/VERSIONS.md` with each file's SHA-256. It also builds `static/vendor/icons.svg`,
+  the line-icon sprite, from the pinned `lucide-static` package (ISC): one `<symbol id="name">`
+  per name in the script's `ICONS` list, shapes only. A new icon is a name added to `ICONS`
+  (and to a `Section`), then a re-run. `tests/test_smoke.py` runs collectstatic
   with the production manifest storage.
 - **Serverless work (no workers):** anything slow runs inside a request with a
   `core.timebudget.TimeBudget` (well under Vercel's 300s), and must be idempotent and resumable

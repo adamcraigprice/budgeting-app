@@ -28,6 +28,13 @@ def tabs_of(html):
 
 LINK = r'<a href="[^"]+"[^>]*>([^<]+)</a>'
 CURRENT = r'<a href="[^"]+" aria-current="(page|true)">([^<]+)</a>'
+# A sidebar item: its icon from the sprite, then its label.
+ICON = (
+    r'<svg class="icon" aria-hidden="true" focusable="false">'
+    r'<use href="/static/vendor/icons\.svg#([a-z-]+)"></use></svg>'
+)
+ITEM = rf'<a href="[^"]+"[^>]*>{ICON}<span>([^<]+)</span></a>'
+CURRENT_ITEM = rf'<a href="[^"]+" aria-current="(page|true)">{ICON}<span>([^<]+)</span></a>'
 
 
 def trail_of(html):
@@ -41,7 +48,7 @@ def account_menu_of(html):
 
 
 def current_section(html):
-    return re.findall(CURRENT, nav_of(html))
+    return [(state, label) for state, _, label in re.findall(CURRENT_ITEM, nav_of(html))]
 
 
 def current_tab(html):
@@ -173,7 +180,13 @@ class TestLayoutFor:
 class TestSidebar:
     def test_sections_in_order(self, signed_in):
         html = nav_of(signed_in.get(reverse("home")).content.decode())
-        assert re.findall(LINK, html) == ["Home", "Assistant", "Spending", "Plan", "Accounts"]
+        assert re.findall(ITEM, html) == [
+            ("house", "Home"),
+            ("sparkles", "Assistant"),
+            ("receipt", "Spending"),
+            ("target", "Plan"),
+            ("landmark", "Accounts"),
+        ]
         assert "nav-heading" not in html
 
     def test_home_marks_home_and_has_no_tabs(self, signed_in):

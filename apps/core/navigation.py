@@ -25,14 +25,16 @@ class Tab:
 @dataclass(frozen=True)
 class Section:
     label: str
+    icon: str  # a symbol in static/vendor/icons.svg (the ICONS list in scripts/vendor_assets.sh)
     tabs: tuple[Tab, ...]  # the first tab is where the sidebar's link goes
     show_tabs: bool = True  # Home is one page: no row
 
 
 NAV = (
-    Section("Home", (Tab("Home", "home"),), show_tabs=False),
+    Section("Home", "house", (Tab("Home", "home"),), show_tabs=False),
     Section(
         "Assistant",
+        "sparkles",
         (
             Tab("Chat", "ai_chat"),
             Tab("Proposals", "ai_proposals"),
@@ -42,6 +44,7 @@ NAV = (
     ),
     Section(
         "Spending",
+        "receipt",
         (
             Tab("Transactions", "transaction_list"),
             Tab("Budgets", "budget_list"),
@@ -51,6 +54,7 @@ NAV = (
     ),
     Section(
         "Plan",
+        "target",
         (
             Tab("Monthly plan", "plan"),
             Tab("Goals & funds", "goal_list", prefixes=("/budgets/funds/",)),
@@ -64,6 +68,7 @@ NAV = (
     ),
     Section(
         "Accounts",
+        "landmark",
         (
             Tab("Accounts", "account_list", prefixes=("/banking/",)),
             Tab("Net worth", "net_worth"),
@@ -122,7 +127,7 @@ def _cover(path, url, prefixes):
 
 
 def layout_for(path, flags=frozenset()):
-    """NAV as template-ready dicts: `sections` (label, url, current) for the sidebar, and
+    """NAV as template-ready dicts: `sections` (label, icon, url, current) for the sidebar, and
     `section`, the one holding the current path (label, its row's `tabs`, the `more` menu's
     tabs and `more_label`, the menu's button text: the current tab's label when it's in the
     menu), or None on a page outside every section or in one without a row. Tabs whose flag
@@ -156,7 +161,9 @@ def layout_for(path, flags=frozenset()):
         state = None
         if section is here:
             state = "page" if path == url else "true"
-        sections.append({"label": section.label, "url": url, "current": state})
+        sections.append(
+            {"label": section.label, "icon": section.icon, "url": url, "current": state}
+        )
 
     detail = None
     if here and here.show_tabs:

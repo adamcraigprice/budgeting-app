@@ -1,5 +1,5 @@
 {% load money %}<tr id="transaction-{{ transaction.pk }}">
-  <td>{{ transaction.date|date:"Y-m-d" }}</td>
+  <td class="date">{{ transaction.date|date:"Y-m-d" }}</td>
   <td>
     <a href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a>
     {% if transaction.kind == "transfer" %}<small>(transfer{% if transaction.transfer_pair_id %}, linked{% endif %})</small>{% endif %}

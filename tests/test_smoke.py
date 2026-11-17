@@ -13,6 +13,7 @@ from django.core.management import call_command
 
 ROOT = Path(__file__).resolve().parent.parent
 VENDOR = ["vendor/htmx.min.js", "vendor/alpine-csp.min.js", "vendor/chart.umd.min.js"]
+SPRITE = "vendor/icons.svg"
 
 
 @pytest.mark.django_db
@@ -46,7 +47,7 @@ def test_production_collectstatic_succeeds(tmp_path, settings, monkeypatch):
     settings.STORAGES = production.STORAGES
     call_command("collectstatic", "--noinput", stdout=StringIO())
     manifest = (tmp_path / "staticfiles.json").read_text()
-    for asset in VENDOR:
+    for asset in [*VENDOR, SPRITE]:
         assert asset in manifest
 
 
