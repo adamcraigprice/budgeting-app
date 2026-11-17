@@ -386,4 +386,6 @@ class TestItemLinks:
         set_term_mode(Actor.for_user(alice), False)
         after = client.get(url).content.decode()
         assert "$1,000.00" in before and "$1,000.00" in after
-        assert before.split("<main", 1)[1] == after.split("<main", 1)[1]
+        # The page itself, below the tab row (whose More menu gains or loses Terms).
+        page = '<header class="page-header"'
+        assert before.split(page, 1)[1] == after.split(page, 1)[1]

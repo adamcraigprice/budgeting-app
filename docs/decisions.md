@@ -2163,3 +2163,17 @@ Why: Your choice of style. A sprite needs no inline SVG per template, no icon fo
 change; Lucide is permissively licensed and only the icons used are copied.
 Alternatives: warm and colourful, or compact and data-dense; hand-drawn icons; an icon font; no
 icons.
+
+## 2026-11-17: App shell details (refines "Five sections with tabs, Settings as the hub")
+Decision: The tab row is drawn by base.html at the top of `<main>`, above the page's own
+header, from `navigation.layout_for`; pages don't declare their section. The More menu's button
+shows the current tab's name when that tab is inside it. On phones the brand and account menu
+stay in a top strip and only the five sections go in the bottom bar. Home's heading and title
+say Home, and the recurring page's say Bills. Until the Settings hub task, Settings gets plain
+Appearance (theme), Organize and Security cards so nothing that left the menus is unreachable,
+and column mappings stay under the Import tab.
+Why: One place decides where a page lives, so a new page needs one `Tab` line and no template
+change. A menu that says "Scenarios" tells you where you are without opening it. A bottom bar
+with a sixth account item would crowd 390px screens.
+Alternatives: a `section` block in every template; the account menu as a sixth bottom-bar item;
+leaving the theme switch in the account menu until the hub exists.

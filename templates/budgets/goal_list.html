@@ -12,6 +12,11 @@
     <div class="actions"><a class="button primary" href="{% url 'goal_create' %}">Add a goal</a></div>
   </header>
 
+  <nav class="segmented" aria-label="Goals or sinking funds">
+    <strong aria-current="page">Goals</strong>
+    <a href="{% url 'fund_list' %}">Sinking funds</a>
+  </nav>
+
   {% if active %}
     <dl class="stats">
       <div class="stat"><dt>To put by this month</dt><dd>${{ month_total|money }}</dd></div>

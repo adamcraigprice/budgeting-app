@@ -47,7 +47,7 @@ def test_new_chat_page(client, ai_user):
         and "Nothing changes until you do, and it can never delete anything or move money" in page
     )
     assert "kept, encrypted, until you delete them" in page
-    assert 'href="/ai/chat/"' in page and "Ask AI" in page  # the sidebar item
+    assert '<a href="/ai/chat/" aria-current="page">Assistant</a>' in page  # the sidebar item
 
 
 def test_a_plain_post_starts_a_chat_and_redirects(client, ai_user, fake_llm):

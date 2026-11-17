@@ -10,6 +10,32 @@
     <div class="actions"><a class="button" href="{% url 'ai_settings' %}">AI settings</a></div>
   </header>
 
+  <section class="card" aria-labelledby="appearance">
+    <h2 id="appearance">Appearance</h2>
+    <form method="post" action="{% url 'set_theme' %}" class="theme-switch">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <span class="theme-label" id="theme-label">Theme</span>
+      <span class="segmented" role="group" aria-labelledby="theme-label">
+        {% for choice in themes %}
+          <button type="submit" name="theme" value="{{ choice }}" aria-pressed="{% if choice == theme %}true{% else %}false{% endif %}">{{ choice|capfirst }}</button>
+        {% endfor %}
+      </span>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="organize">
+    <h2 id="organize">Organize</h2>
+    <p>The categories your spending falls into, the names you give merchants, and the column layouts saved for statement imports.</p>
+    <p class="form-actions"><a class="button" href="{% url 'category_list' %}">Categories</a> <a class="button" href="{% url 'label_list' %}">Labels</a> <a class="button" href="{% url 'column_mapping_list' %}">Import column mappings</a></p>
+  </section>
+
+  <section class="card" aria-labelledby="security">
+    <h2 id="security">Security</h2>
+    <p>Protect your sign-in with a second step, or change your password.</p>
+    <p class="form-actions"><a class="button" href="{% url 'mfa_index' %}">Two-factor authentication</a> <a class="button" href="{% url 'account_change_password' %}">Change password</a></p>
+  </section>
+
   <section class="card" aria-labelledby="term-mode">
     <h2 id="term-mode">Term mode is {% if settings.term_mode %}on{% else %}off{% endif %}</h2>
     <p>{% if settings.term_mode %}<span class="badge success">On</span>{% else %}<span class="badge">Off</span>{% endif %} For students who switch between co-op and school terms. Term mode adds a Terms page under Planning: set up a co-op or school term from a template, see what each co-op leaves you, and plan a school term on your co-op savings, with a weekly spending allowance.</p>

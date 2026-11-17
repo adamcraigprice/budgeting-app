@@ -61,9 +61,10 @@ class TestTrendsPage:
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
         assert "777" not in html and "8,888" not in html
 
-    def test_in_the_sidebar(self, signed_in):
-        html = signed_in.get(reverse("home")).content.decode()
-        assert f'href="{reverse("trends")}"' in html
+    def test_in_spendings_tab_row(self, signed_in):
+        html = signed_in.get(reverse("transaction_list")).content.decode()
+        tabs = html.split('<nav class="section-tabs"', 1)[1].split("</nav>", 1)[0]
+        assert f'href="{reverse("trends")}"' in tabs
 
     def test_anonymous_is_sent_to_sign_in(self, client):
         response = client.get(reverse("trends"))
