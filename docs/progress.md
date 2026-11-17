@@ -1671,3 +1671,37 @@ templates/base.html, templates/ai/partials/{chat_panel,proposal,proposal_bundle,
 waiting_count}.html, static/css/app.css, apps/ai/tests/{test_panel_proposals,test_chat_views}.py,
 tests/test_cross_user_access.py, docs/{architecture,decisions,roadmap}.md
 Next: Milestone 10 task 7: Assistant page (tabs, AI-off state).
+
+## 2026-11-18: Assistant page (Milestone 10 task 7)
+Changed: The four Assistant pages are titled by their tab (Chat, Proposals, Suggestions,
+Activity) and lose the crumbs and links the tab row repeats. The chat header says deletes are
+proposals confirmed one at a time and it never moves money. The chat list shows each title
+(two lines at most) over a muted date and Delete, marks the current chat and scrolls past
+28rem. With AI off, each page shows one "Open AI settings" box (`ai/partials/ai_off.html`);
+old chats, waiting proposals and the activity record stay usable. Written in a worktree with
+tests but not run (as you asked), then merged onto the panel and verified here (see below).
+Files: templates/ai/{chat,proposals,suggestions,activity,proposal,proposal_bundle,
+proposal_tweak}.html, templates/ai/partials/ai_off.html, apps/ai/views.py, static/css/app.css,
+apps/ai/tests/{test_chat_views,test_proposal_views,test_suggestion_views,test_activity}.py
+Next: page pass (same merge).
+
+## 2026-11-18: Page pass (Milestone 10 task 8)
+Changed: Every list and detail page uses the one header (h1, at most one short line, at most
+one primary action, a crumb only below a tab's own page); links that only repeated the tab
+row or the Goals/Sinking funds switch are gone; empty states have one call to action. New
+`TestPageHeaders` in test_layout.py covers every tab page and 14 sub-pages. Merging this and
+the Assistant page onto the panel dropped one `}` in app.css, which nested the chat list's
+rules so they never applied; fixed, and a new test_design check fails on any nested rule.
+Verified: full suite 3,292 passed on the merge (before the CSS fix; test_design re-run after
+it), ruff, preflight. `check --deploy` not run here: it needs production env vars
+(DJANGO_ALLOWED_HOSTS), which /ship provides. Browser check (1280px light, 390px dark), three
+seeded users: 112 page loads (every tab page, Settings pages and 8 sub-pages; AI-off states on
+the four Assistant pages; 14 empty states), all 200, at most one primary per header, no
+sideways scroll, no CSP or console errors; deleting a chat, accepting and dismissing a
+suggestion, and confirming a proposal with AI off all work.
+Files: templates/{banking/account_detail,budgets/{goal_list,fund_list},insights/{checkin_detail,
+net_worth},planning/{contributions,items,net_pay,plan,recurring,runway,scenarios,terms},
+transactions/{transaction_detail,transaction_label}}.html, apps/core/tests/test_layout.py,
+static/css/app.css, tests/test_design.py
+Next: Milestone 10 is done. Open: Milestone 9 tasks (setup chat, trip and one-off tools,
+evals); the proposed project skill edits (add-owned-feature, browser-check) await your yes.

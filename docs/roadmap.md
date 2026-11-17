@@ -139,8 +139,8 @@ on every page. Spec: docs/features/ui-overhaul.md. No URL or model changes.
 - [x] Home: key numbers row (safe to spend, spent vs budgets, projection, net worth), one "Needs you" list (reconnects, imports, proposals, suggestions, check-in, room warnings, detected subscriptions), top 3 insights, category chart; the other two charts move to Trends; tests
 - [x] Assistant panel: Ask button on every page (AI on; a plain `?from=` link without JS), `/ai/panel/` loading the chat by htmx, `dock.js` (open state, focus, Escape), session-kept conversation, New chat and Full page links, the page key into `toolsets.PAGES` for every section, starter questions per section, full-screen sheet on phones; cross-user and budget tests; browser and live check
 - [x] Proposals in the panel: Confirm and Reject by htmx inside the panel, the page behind reloading with the panel open, Tweak and deletes opening the full page, a waiting count on the Assistant item; tests; browser check
-- [ ] Assistant page: tabs Chat, Proposals, Suggestions, Activity; tidier chat list; header wording fixed (deletes are proposals now); AI-off state; browser check
-- [ ] Page pass: every list and detail page on the one header pattern, cross-links the tabs replace removed, consistent empty states and actions; architecture.md and the project skills that name the sidebar groups updated; full browser check
+- [x] Assistant page: tabs Chat, Proposals, Suggestions, Activity; tidier chat list; header wording fixed (deletes are proposals now); AI-off state; browser check
+- [x] Page pass: every list and detail page on the one header pattern, cross-links the tabs replace removed, consistent empty states and actions; architecture.md and the project skills that name the sidebar groups updated; full browser check
 
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.

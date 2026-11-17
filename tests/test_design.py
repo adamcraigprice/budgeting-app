@@ -151,6 +151,23 @@ def test_spacing_and_type_scales_are_defined():
     assert used <= defined, used - defined
 
 
+def test_stylesheet_rules_are_never_nested():
+    # Native CSS nesting is valid, so a rule left open (a lost "}") silently nests every rule
+    # after it and they stop matching. Rules sit at the top level or directly in an at-rule.
+    css = re.sub(r"/\*.*?\*/", "", CSS.read_text(), flags=re.S)
+    stack = []
+    for match in re.finditer(r"([^{};]*)\{|\}", css):
+        if match.group(0) == "}":
+            assert stack, f"unmatched }} near {css[max(0, match.start() - 60) : match.start()]!r}"
+            stack.pop()
+            continue
+        head = match.group(1).strip()
+        at_rule = head.startswith("@")
+        assert at_rule or all(stack), f"rule {head!r} is nested inside another rule"
+        stack.append(at_rule)
+    assert not stack, f"{len(stack)} block(s) left open at the end of app.css"
+
+
 def test_stylesheet_keeps_surfaces_borderless():
     # Cards, stats, tables and empty states are set apart by space and a surface, not outlines.
     css = CSS.read_text()
