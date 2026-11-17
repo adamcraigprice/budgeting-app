@@ -5,7 +5,7 @@
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{% url 'ai_proposals' %}">← AI proposals</a></p>
+      <p class="crumb"><a href="{% url 'ai_proposals' %}">← Proposals</a></p>
       <h1>AI proposal</h1>
     </div>
     {% if object.conversation %}<div class="actions"><a href="{{ object.conversation.get_absolute_url }}">Back to the chat</a></div>{% endif %}

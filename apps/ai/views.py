@@ -791,6 +791,7 @@ class ProposalList(TemplateView):
             ]
         ]
         context["expiry_days"] = proposals.EXPIRY_DAYS
+        context["ai_enabled"] = services.settings_for(user).enabled
         return context
 
 

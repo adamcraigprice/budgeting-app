@@ -1,28 +1,28 @@
 {% extends "base.html" %}
 {% load money %}
 
-{% block title %}AI suggestions · Budget{% endblock %}
+{% block title %}Suggestions · Budget{% endblock %}
 
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{% url 'transaction_list' %}">← Transactions</a></p>
-      <h1>AI suggestions</h1>
+      <h1>Suggestions</h1>
+      <p class="muted">A category, and sometimes a tidier merchant name, for transactions your rules couldn't categorize. Nothing changes until you accept.</p>
     </div>
     {% if suggestions %}
       <div class="actions"><a class="button primary" href="{% url 'ai_suggestion_accept_all' %}">Accept all</a></div>
     {% endif %}
   </header>
-  <p>For transactions your rules couldn't categorize, the AI suggests a category and sometimes a tidier merchant name. Nothing changes until you accept. An accepted category is remembered for that merchant, unless you've taught a rule for it yourself, and an accepted name is used for that merchant's later transactions too. The AI sees only the cleaned merchant, date, amount and category (<a href="{% url 'ai_settings' %}">what the AI sees</a>).</p>
 
   {% if ai_enabled %}
     {% if queued %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML"><p class="muted" role="status">Asking the AI about {{ queued }} transaction{{ queued|pluralize }}…</p></div>{% endif %}
   {% else %}
-    <p role="status">AI is off, so nothing new is suggested. <a href="{% url 'ai_settings' %}">Turn it on in AI settings.</a></p>
+    {% include "ai/partials/ai_off.html" with what="Suggestions are the AI's picks for transactions your rules couldn't categorize." so="nothing new is suggested" %}
   {% endif %}
 
   {% if suggestions %}
     <section class="card">
+      <p class="note">An accepted category is remembered for that merchant, unless you've taught a rule for it yourself, and an accepted name is used for that merchant's later transactions too. The AI sees only the cleaned merchant, date, amount and category (<a href="{% url 'ai_settings' %}">what the AI sees</a>).</p>
       <div class="table-scroll">
         <table>
           <thead>
@@ -51,8 +51,8 @@
         </table>
       </div>
     </section>
-  {% else %}
-    <div class="empty"><p>No suggestions waiting.</p></div>
+  {% elif ai_enabled %}
+    <div class="empty"><p>No suggestions waiting. New ones appear here after an import or a sync brings in transactions your rules can't place.</p></div>
   {% endif %}
 
   {% if aliases %}

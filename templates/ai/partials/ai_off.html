@@ -1,0 +1,5 @@
+{# The AI-off state on an Assistant page: what the page is (`what`), what being off means here (`so`), and the one way to turn AI on. #}
+<div class="empty ai-off" role="status">
+  <p>{{ what }} AI is off, so {{ so }}.</p>
+  <p><a class="button primary" href="{% url 'ai_settings' %}">Open AI settings</a></p>
+</div>

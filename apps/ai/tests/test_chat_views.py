@@ -34,8 +34,17 @@ def test_ai_off_points_to_settings(client, alice):
     client.force_login(alice)
     page = text(client.get(reverse("ai_chat")))
     assert "AI is off" in page and reverse("ai_settings") in page
+    assert ">Open AI settings</a>" in page and "The chat answers questions" in page
     assert 'id="chat-form"' not in page
     assert chat.INVESTMENT_NOTE in page
+
+
+def test_ai_off_still_lists_old_chats(client, alice):
+    conversation = conversation_for(alice, question="Old one?")
+    client.force_login(alice)
+    page = text(client.get(reverse("ai_chat")))
+    assert "AI is off" in page and "Old one?" in page
+    assert reverse("ai_chat_delete", kwargs={"pk": conversation.pk}) in page
 
 
 def test_new_chat_page(client, ai_user):
@@ -44,8 +53,14 @@ def test_new_chat_page(client, ai_user):
     assert 'id="chat-form"' in page and "How much did I spend on dining this month?" in page
     assert (
         "Education only, not financial advice." in page
-        and "Nothing changes until you do, and it can never delete anything or move money" in page
+        and "It proposes and you confirm, deletes one at a time, and it can never move money"
+        in page
     )
+    assert "never delete" not in page
+    # one header: the tab's name, and no links the tab row already has
+    assert "<h1>Chat</h1>" in page and "New chat</a>" not in page
+    assert ">AI activity</a>" not in page and "← " not in page
+    assert "No chats yet." in page
     assert "kept, encrypted, until you delete them" in page
     # the sidebar item
     assert '<a href="/ai/chat/" aria-current="page"><svg class="icon"' in page
@@ -126,6 +141,23 @@ def test_the_list_shows_only_the_users_chats(client, ai_user, bob):
     page = text(client.get(mine.get_absolute_url()))
     assert "Mine?" in page and "Bob's secret?" not in page
     assert 'aria-current="page">Mine?' in page
+
+
+def test_the_chat_list_marks_the_current_chat_and_offers_a_quiet_delete(client, ai_user):
+    first = conversation_for(ai_user, question="First question?")
+    second = conversation_for(ai_user, question="Second question?")
+    client.force_login(ai_user)
+    page = text(client.get(second.get_absolute_url()))
+    assert page.count('<li class="current">') == 1
+    assert f'<a class="chat-title" href="{second.get_absolute_url()}" aria-current="page">' in page
+    assert f'<a class="chat-title" href="{first.get_absolute_url()}">First question?</a>' in page
+    for conversation in (first, second):
+        delete = reverse("ai_chat_delete", kwargs={"pk": conversation.pk})
+        assert f'<a href="{delete}" aria-label="Delete the chat {conversation.title}">' in page
+    assert page.count('<span class="chat-meta">') == 2 and "<time datetime=" in page
+    # an open chat offers a new one; the new-chat page marks none
+    assert f'<a class="button primary" href="{reverse("ai_chat")}">New chat</a>' in page
+    assert '<li class="current">' not in text(client.get(reverse("ai_chat")))
 
 
 def test_delete_confirms_then_deletes(client, ai_user):

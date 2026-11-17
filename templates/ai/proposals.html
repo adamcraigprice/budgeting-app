@@ -1,24 +1,33 @@
 {% extends "base.html" %}
 
-{% block title %}AI proposals · Budget{% endblock %}
+{% block title %}Proposals · Budget{% endblock %}
 
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{% url 'ai_chat' %}">← Chat</a></p>
-      <h1>AI proposals</h1>
+      <h1>Proposals</h1>
+      <p class="muted">Changes the assistant proposed in your chats. Nothing changes until you confirm, deletes are confirmed one at a time, and it can never move money.</p>
     </div>
   </header>
-  <p>Changes the AI proposed in your chats: new income, planned expenses and budgets. The changes from one answer are shown together with their effect on your projected monthly savings, and confirming applies them all at once. Nothing changes until you confirm, and the AI can never delete anything or move money. A proposal you don't decide on expires after {{ expiry_days }} days.</p>
 
-  <section aria-labelledby="pending-heading">
-    <h2 id="pending-heading">Waiting for you</h2>
-    {% for bundle in pending %}
-      <div class="card">{% include "ai/partials/proposal_bundle.html" %}</div>
-    {% empty %}
-      <div class="empty"><p>No proposals waiting. Tell the AI about a change in <a href="{% url 'ai_chat' %}">the Assistant's chat</a>, like a new job or a budget you want.</p></div>
-    {% endfor %}
-  </section>
+  {% if not ai_enabled %}
+    {% include "ai/partials/ai_off.html" with what="Proposals are changes the assistant drafts in a chat for you to confirm: income, planned expenses, budgets, goals and deletes." so="no new ones are made" %}
+  {% endif %}
+
+  {% if pending or ai_enabled %}
+    <section aria-labelledby="pending-heading">
+      <h2 id="pending-heading">Waiting for you</h2>
+      {% if pending %}<p class="note">The changes from one answer are shown together with their effect on your projected monthly savings, and confirming applies them all at once. A proposal you don't decide on expires after {{ expiry_days }} days.</p>{% endif %}
+      {% for bundle in pending %}
+        <div class="card">{% include "ai/partials/proposal_bundle.html" %}</div>
+      {% empty %}
+        <div class="empty">
+          <p>No proposals waiting. Tell the assistant about a change, like a new job or a budget you want.</p>
+          <p><a class="button" href="{% url 'ai_chat' %}">Open the chat</a></p>
+        </div>
+      {% endfor %}
+    </section>
+  {% endif %}
 
   {% if decided %}
     <section aria-labelledby="decided-heading">

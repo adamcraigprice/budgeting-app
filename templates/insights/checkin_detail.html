@@ -10,7 +10,7 @@
       <h1>{{ checkin.label }}</h1>
       <p class="muted">{% if checkin.is_monthly %}Monthly summary{% else %}Weekly check-in{% endif %}, {% if checkin.written_by == "ai" %}written by AI from the app's numbers (each number checked against them){% else %}written from the app's numbers{% endif %} on {{ checkin.created_at|date:"j M Y" }}.</p>
     </div>
-    <p class="actions"><a class="button small" href="{% url 'checkin_delete' checkin.pk %}">Delete</a></p>
+    <div class="actions"><a class="button" href="{% url 'checkin_delete' checkin.pk %}">Delete</a></div>
   </header>
 
   <section class="card checkin-text" aria-label="{% if checkin.is_monthly %}Summary{% else %}Check-in{% endif %}">

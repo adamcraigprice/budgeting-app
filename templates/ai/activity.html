@@ -1,16 +1,19 @@
 {% extends "base.html" %}
 {% load l10n %}
 
-{% block title %}AI activity · Budget{% endblock %}
+{% block title %}Activity · Budget{% endblock %}
 
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{% url 'ai_settings' %}">← AI settings</a></p>
-      <h1>AI activity</h1>
+      <h1>Activity</h1>
       <p class="muted">Every request the app made to an AI provider for you, and every one it stopped before sending.</p>
     </div>
   </header>
+
+  {% if not settings.enabled %}
+    {% include "ai/partials/ai_off.html" with what="Activity is the record of what the app sent to an AI provider for you." so="nothing is being sent" %}
+  {% endif %}
 
   <section class="card" aria-labelledby="ai-usage">
     <h2 id="ai-usage">This month</h2>
@@ -31,7 +34,7 @@
         {% endfor %}
       </nav>
     </div>
-    <p class="muted">A chat answer can take a few requests: one more each time the AI looks something up with a read-only tool. <a href="{% url 'ai_chat' %}">Open the chat</a></p>
+    <p class="muted">A chat answer can take a few requests: one more each time the AI looks something up with a read-only tool.</p>
     {% if calls %}
       <p class="muted">A blocked request was never sent. Only the kind of thing that was found is recorded, never the text itself.</p>
       <div class="table-scroll">

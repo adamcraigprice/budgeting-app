@@ -1,20 +1,21 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Assistant · Budget{% endblock %}
+{% block title %}Chat · Budget{% endblock %}
 {% block alpine_components %}<script src="{% static 'js/chat.js' %}" defer></script>{% endblock %}
 
 {% block content %}
   <header class="page-header">
     <div>
-      <h1>Assistant</h1>
-      <p class="muted">Questions about your own money, answered from numbers the app computes. Tell it about a change, like new pay, rent or a budget, and it can propose it for you to confirm. Nothing changes until you do, and it can never delete anything or move money.</p>
+      <h1>Chat</h1>
+      <p class="muted">Ask about your own money, or tell it about a change like new pay, rent or a budget. It proposes and you confirm, deletes one at a time, and it can never move money.</p>
     </div>
-    <div class="actions">
-      {% if conversation %}<a class="button" href="{% url 'ai_chat' %}">New chat</a>{% endif %}
-      <a href="{% url 'ai_proposals' %}">Proposals{% if pending_proposals %} <span class="badge warning">{{ pending_proposals }} waiting</span>{% endif %}</a>
-      <a href="{% url 'ai_activity' %}">AI activity</a>
-    </div>
+    {% if conversation or pending_proposals %}
+      <div class="actions">
+        {% if conversation %}<a class="button primary" href="{% url 'ai_chat' %}">New chat</a>{% endif %}
+        {% if pending_proposals %}<a href="{% url 'ai_proposals' %}">{{ pending_proposals }} proposal{{ pending_proposals|pluralize }} waiting</a>{% endif %}
+      </div>
+    {% endif %}
   </header>
 
   <p class="callout" role="note">{{ investment_note }}</p>
@@ -23,9 +24,7 @@
     <section class="card chat-card" aria-labelledby="chat-heading">
       <h2 id="chat-heading" class="visually-hidden">{% if conversation %}{{ conversation.title }}{% else %}New chat{% endif %}</h2>
       {% if not ai_enabled %}
-        <div class="empty">
-          <p>AI is off. Turn it on with your own key in <a href="{% url 'ai_settings' %}">AI settings</a> to ask questions.</p>
-        </div>
+        {% include "ai/partials/ai_off.html" with what="The chat answers questions about your money from numbers the app computes, and proposes changes for you to confirm." so="it can't answer" %}
       {% else %}
         {% include "ai/partials/chat_panel.html" %}
       {% endif %}
@@ -37,15 +36,18 @@
         <ul>
           {% for item in conversations %}
             <li{% if item.pk == conversation.pk %} class="current"{% endif %}>
-              <a href="{{ item.get_absolute_url }}"{% if item.pk == conversation.pk %} aria-current="page"{% endif %}>{{ item.title }}</a>
-              <small class="muted">{{ item.updated_at|date:"M j" }} · <a href="{% url 'ai_chat_delete' item.pk %}" aria-label="Delete the chat {{ item.title }}">Delete</a></small>
+              <a class="chat-title" href="{{ item.get_absolute_url }}"{% if item.pk == conversation.pk %} aria-current="page"{% endif %}>{{ item.title }}</a>
+              <span class="chat-meta">
+                <time datetime="{{ item.updated_at|date:'Y-m-d' }}">{{ item.updated_at|date:"M j" }}</time>
+                <a href="{% url 'ai_chat_delete' item.pk %}" aria-label="Delete the chat {{ item.title }}">Delete</a>
+              </span>
             </li>
           {% endfor %}
         </ul>
       {% else %}
-        <p class="muted">No chats yet.</p>
+        <p class="muted">No chats yet. Your first question starts one.</p>
       {% endif %}
-      <p class="note">Chats are kept, encrypted, until you delete them. Every request to the AI is listed on <a href="{% url 'ai_activity' %}">AI activity</a>.</p>
+      <p class="note">Chats are kept, encrypted, until you delete them. Every request to the AI is listed under Activity.</p>
     </aside>
   </div>
 {% endblock %}

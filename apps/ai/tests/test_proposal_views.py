@@ -43,7 +43,7 @@ def test_a_chat_answer_shows_its_proposals(client, ai_user, fake_llm):
     assert reverse("ai_proposal_tweak", kwargs={"pk": proposal.pk}) in page
     assert 'name="back" value="chat"' in page
     page = text(client.get(proposal.conversation.get_absolute_url()))
-    assert "1 waiting" in page and "Add the expense “Rent”" in page
+    assert "1 proposal waiting</a>" in page and "Add the expense “Rent”" in page
 
 
 def test_confirm_from_the_chat_goes_back_to_it(client, alice):
@@ -245,6 +245,33 @@ def test_reject_all_and_the_list_groups_bundles(client, alice):
     page = text(client.get(reverse("ai_proposals")))
     assert page.index("“Phone”") < page.index("Decided") < page.index("“Co-op”")
     assert reverse("ai_proposal_bundle", kwargs={"pk": waiting.pk}) in page
+
+
+def test_the_list_is_the_proposals_tab_with_one_empty_state(client, ai_user):
+    client.force_login(ai_user)
+    page = text(client.get(reverse("ai_proposals")))
+    assert "<h1>Proposals</h1>" in page and "← Chat" not in page
+    assert "never delete" not in page and "it can never move money" in page
+    assert "No proposals waiting." in page
+    assert f'<a class="button" href="{reverse("ai_chat")}">Open the chat</a>' in page
+    assert "AI is off" not in page
+
+
+def test_the_list_with_ai_off_says_so_and_keeps_what_is_waiting(client, alice):
+    client.force_login(alice)
+    page = text(client.get(reverse("ai_proposals")))
+    assert "AI is off, so no new ones are made." in page
+    assert f'href="{reverse("ai_settings")}">Open AI settings</a>' in page
+    assert "No proposals waiting." not in page and "Waiting for you" not in page
+    propose(alice, "add_recurring_expense", RENT)
+    page = text(client.get(reverse("ai_proposals")))
+    assert "AI is off" in page and "Waiting for you" in page and "“Rent”" in page
+
+
+def test_proposal_pages_point_back_to_the_list(client, alice):
+    proposal = propose(alice, "add_recurring_expense", RENT)
+    client.force_login(alice)
+    assert "← Proposals</a>" in text(client.get(proposal.get_absolute_url()))
 
 
 def test_a_proposal_page_links_its_bundle(client, alice):

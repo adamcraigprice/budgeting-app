@@ -457,3 +457,67 @@ class TestTheme:
     def test_needs_a_login(self, client):
         response = self.post(client, "dark")
         assert response.status_code == 302 and "/accounts/login/" in response["Location"]
+
+
+def header_of(html):
+    """The page's own header (`<header class="page-header">`), or "" when it has none."""
+    main = html.split('<main id="main"', 1)[1]
+    if '<header class="page-header">' not in main:
+        return ""
+    return main.split('<header class="page-header">', 1)[1].split("</header>", 1)[0]
+
+
+TAB_PAGES = [tab.url_name for section in navigation.NAV for tab in section.tabs]
+# Pages below a tab's own page, each pointing back up with a crumb.
+SUB_PAGES = [
+    "account_create",
+    "transaction_create",
+    "one_off_list",
+    "budget_create",
+    "goal_create",
+    "fund_create",
+    "plan_items",
+    "net_pay",
+    "income_create",
+    "expense_create",
+    "trip_create",
+    "room_create",
+    "import_upload",
+    "category_create",
+]
+
+
+@pytest.mark.django_db
+class TestPageHeaders:
+    """The one header pattern: the title as h1, at most one primary action, no crumb on a
+    tab's own page and no links that only repeat the section's tab row."""
+
+    @pytest.mark.parametrize("url_name", TAB_PAGES)
+    def test_a_tab_page_has_one_title_one_primary_action_and_no_crumb(self, signed_in, url_name):
+        html = signed_in.get(reverse(url_name)).content.decode()
+        header = header_of(html)
+        assert header.count("<h1") == 1, url_name
+        assert header.count("button primary") <= 1, url_name
+        assert 'class="crumb"' not in header, url_name
+
+    @pytest.mark.parametrize("url_name", TAB_PAGES)
+    def test_a_tab_page_header_doesnt_repeat_the_tab_row(self, signed_in, url_name):
+        html = signed_in.get(reverse(url_name)).content.decode()
+        siblings = set(re.findall(r'href="([^"?#]+)"', tabs_of(html))) - {reverse(url_name)}
+        linked = set(re.findall(r'href="([^"?#]+)"', header_of(html)))
+        assert not linked & siblings, (url_name, linked & siblings)
+
+    @pytest.mark.parametrize("url_name", SUB_PAGES)
+    def test_a_page_below_a_tab_has_a_crumb_back(self, signed_in, url_name):
+        header = header_of(signed_in.get(reverse(url_name)).content.decode())
+        assert re.search(r'<p class="crumb"><a href="[^"]+">← ', header), url_name
+        assert header.count("button primary") <= 1, url_name
+
+    def test_goals_and_funds_rely_on_their_switch(self, signed_in):
+        for name, other in (("goal_list", "fund_list"), ("fund_list", "goal_list")):
+            header = header_of(signed_in.get(reverse(name)).content.decode())
+            assert reverse(other) not in header, name
+
+    def test_bills_is_a_tab_not_a_page_under_the_plan(self, signed_in):
+        header = header_of(signed_in.get(reverse("recurring")).content.decode())
+        assert "← Monthly plan" not in header and "<h1>Bills</h1>" in header
