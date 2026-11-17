@@ -241,7 +241,9 @@ class OneOffs:
         self.kept_in.reverse()
 
     @classmethod
-    def for_user(cls, user, first, last):
+    def for_user(cls, user, first, last, trips=None):
+        """Loads the span's rows; `trips` replaces the user's saved trips (a proposal's preview
+        of a trip not saved yet, or one with new dates)."""
         from apps.planning.recurring import months_before
 
         rows = list(
@@ -257,9 +259,12 @@ class OneOffs:
         )
         rates = fx.rates_for(r.date for r in rows if r.currency != Currency.CAD)
         rows = [(row, rates.to_cad(-row.amount, row.currency, row.date)) for row in rows]
-        from apps.planning.models import Trip
+        if trips is None:
+            from apps.planning.models import Trip
 
-        trips = Trip.objects.for_user(user).filter(start_date__lte=last, end_date__gte=first)
+            trips = Trip.objects.for_user(user).filter(start_date__lte=last, end_date__gte=first)
+        else:
+            trips = [t for t in trips if t.start_date <= last and t.end_date >= first]
         return cls(first, last, rows, _recurring_keys(user, rows), list(trips))
 
     @property

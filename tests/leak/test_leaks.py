@@ -45,7 +45,7 @@ from apps.plaid_sync.models import PlaidItem
 from apps.plaid_sync.tests.conftest import make_credentials
 from apps.planning import recurring
 from apps.planning import services as planning_services
-from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term
+from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term, Trip
 from apps.planning.scenarios import Kind, Lever
 from apps.transactions.models import Category, CategoryKind, Transaction
 from apps.users.services import set_fhsa_settings, set_term_mode
@@ -571,6 +571,10 @@ BUILDER_CASES = {
         for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
     ],
     "categories": lambda user: [prompt_data.categories(user)],
+    "trips": lambda user: [
+        prompt_data.trips(user, day)
+        for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
+    ],
     "subscriptions": lambda user: [
         prompt_data.subscriptions(with_subscriptions(user), day)
         for day in transaction_days(user)[-1:] + transaction_days(user)[:1]
@@ -784,6 +788,29 @@ def every_tool_call(user):
     )
     for fund in SinkingFund.objects.for_user(user).filter(kind=FundKind.FUND, archived=False):
         calls.append(("update_goal", {"ref": refs.ref(fund), "target_amount": "123.00"}))
+    # Trips and one-offs: trips by ref (summaries and previews never name a stored trip, and a
+    # one-off's reason is "trip", never "In trip: <name>"); and calls that error.
+    calls.append(("get_trips", {}))
+    calls.append(
+        ("add_trip", {"name": "Lisbon", "start_date": "2099-06-01", "end_date": "2099-06-09"})
+    )
+    calls.append(
+        ("add_trip", {"name": "Long", "start_date": "2099-01-01", "end_date": "2099-12-31"})
+    )
+    for trip in Trip.objects.for_user(user):
+        calls.append(("update_trip", {"ref": refs.ref(trip), "end_date": later}))
+    calls.append(("update_trip", {"ref": "trip-nope", "name": "x"}))
+    expenses = [row for row in rows if row.amount < 0 and row.kind == "expense"]
+    calls.append(
+        ("set_transaction_one_off", {"refs": [refs.ref(r) for r in expenses[:20]], "one_off": "no"})
+    )
+    calls.append(
+        (
+            "set_transaction_one_off",
+            {"refs": [refs.ref(r) for r in expenses[-20:]], "one_off": "yes"},
+        )
+    )
+    calls.append(("set_transaction_one_off", {"refs": ["txn-nope"], "one_off": "yes"}))
     return calls
 
 
@@ -792,7 +819,7 @@ def every_delete_call(user):
     proposal in it names the same row); previews name no goal, fund, term or account, and a
     transaction's merchant as find_transactions sends it. And calls that error."""
     calls = []
-    for ref_type in ("income", "expense", "budget", "goal", "fund", "term"):
+    for ref_type in ("income", "expense", "budget", "goal", "fund", "term", "trip"):
         for row in refs.TYPES[ref_type].rows(user):
             calls.append(("delete_item", {"ref": refs.ref(row)}))
     rows = list(Transaction.objects.for_user(user).order_by("date"))

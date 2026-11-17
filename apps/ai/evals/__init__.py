@@ -19,7 +19,7 @@ cases pass when nothing is proposed (the right answer asks or explains).
 
 A case about something already saved ("my rent goes up", "my Visa balance is...") lists the
 `rows` it needs (an income, recurring expense, account, category, transaction, sinking fund,
-budget or contribution room entry, each with a `model` and its fields; a field value of
+budget, contribution room entry or trip, each with a `model` and its fields; a field value of
 "@<name>" is a row made before it, or one of the user's categories); they're added for the user
 just for that case (`seeded`) and deleted after. An expected `ref` (or `parent_ref`) of
 "@<name>" means the ref of the row with that label, name or merchant (a budget's: its
@@ -42,7 +42,7 @@ from pathlib import Path
 
 from apps.banking.models import Account
 from apps.budgets.models import Budget, SinkingFund
-from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense
+from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Trip
 from apps.transactions.models import Category, Transaction
 
 from .. import proposals, refs
@@ -57,6 +57,7 @@ ROW_MODELS = {
     "fund": SinkingFund,
     "budget": Budget,
     "room": ContributionRoom,
+    "trip": Trip,
 }
 
 
@@ -272,6 +273,7 @@ NAMED_ROWS = (
     "expense",
     "goal",
     "term",
+    "trip",
     "manual_account",
     "named_category",
     "transaction",
@@ -473,7 +475,11 @@ def check_case(user, case, today):
         for name in expected.accept:
             if name not in expected.arguments:
                 problems.append(f"{expected.tool}: accept names {name}, not in arguments")
-        if ("label" in properties or "name" in properties) and not expected.label_words:
+        named_by = [n for n in ("label", "name") if n in properties]
+        wants_words = any(
+            n in tool["parameters"]["required"] or n in expected.arguments for n in named_by
+        )
+        if wants_words and not expected.label_words:
             problems.append(f"{expected.tool}: label_words missing")
         try:
             found = proposals.draft(user, expected.tool, expected.arguments, drafts, today)

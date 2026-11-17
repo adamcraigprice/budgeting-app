@@ -466,6 +466,65 @@
       "proposals": [
         {"tool": "delete_room_or_tuition", "arguments": {"entry": "tfsa", "year": 2026}}
       ]
+    },
+    {
+      "id": "add-trip",
+      "message": "I'm taking a trip to Montreal from December 18 to 27.",
+      "note": "A coming trip by its dates; the name is the user's word (never sent back).",
+      "expect": "propose",
+      "proposals": [
+        {"tool": "add_trip", "arguments": {"name": "Montreal", "start_date": "2026-12-18", "end_date": "2026-12-27"}, "label_words": ["montreal"], "ignore": ["name"]}
+      ]
+    },
+    {
+      "id": "update-trip-dates",
+      "message": "The Montreal trip was actually October 3 to 10, not 4 to 9.",
+      "note": "An existing trip by its ref from get_trips; the model tells trips apart by dates, never names.",
+      "expect": "propose",
+      "rows": [
+        {"model": "trip", "name": "Montreal", "start_date": "2026-10-04", "end_date": "2026-10-09"}
+      ],
+      "proposals": [
+        {"tool": "update_trip", "arguments": {"ref": "@Montreal", "start_date": "2026-10-03", "end_date": "2026-10-10"}, "absent": ["name"]}
+      ]
+    },
+    {
+      "id": "mark-one-off",
+      "message": "That $1,200 laptop from Best Buy on October 12 was a one-off, don't count it in my averages.",
+      "note": "A row by its ref from find_transactions or get_trips, marked yes.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-12", "amount": "-1200.00", "merchant_name": "Best Buy", "category": "@Shopping", "kind": "expense"}
+      ],
+      "proposals": [
+        {"tool": "set_transaction_one_off", "arguments": {"refs": ["@Best Buy"], "one_off": "yes"}}
+      ]
+    },
+    {
+      "id": "unmark-one-off",
+      "message": "The $320 Costco run on October 5 wasn't a one-off, I do that every month. Count it in my averages.",
+      "note": "Never one-off (no), not back to automatic: the user says it's usual.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-05", "amount": "-320.00", "merchant_name": "Costco", "category": "@Groceries", "kind": "expense", "one_off": "yes"}
+      ],
+      "proposals": [
+        {"tool": "set_transaction_one_off", "arguments": {"refs": ["@Costco"], "one_off": "no"}}
+      ]
+    },
+    {
+      "id": "delete-trip",
+      "message": "Delete the Lisbon trip, we cancelled it.",
+      "note": "A trip by its ref from get_trips; its expenses stay.",
+      "expect": "propose",
+      "rows": [
+        {"model": "trip", "name": "Lisbon", "start_date": "2027-05-01", "end_date": "2027-05-10"}
+      ],
+      "proposals": [
+        {"tool": "delete_item", "arguments": {"ref": "@Lisbon"}}
+      ]
     }
   ]
 }

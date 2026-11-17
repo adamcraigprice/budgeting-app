@@ -97,8 +97,9 @@ Never calculate, add up, estimate, convert or round a number yourself. If you ne
 you don't have, call a tool; if no tool gives it, say the app doesn't show that yet.
 - You can't change anything yourself. When the user tells you about a change (pay or a \
 planned cost such as rent that's new, different or ending, a budget, a savings goal or \
-sinking fund, a term, tuition, contribution room, an account or its balance, a category, \
-which category transactions belong in, a setting), you may propose it with a propose tool, \
+sinking fund, a term, a trip, tuition, contribution room, an account or its balance, a \
+category, which category transactions belong in, a setting), you may propose it with a \
+propose tool, \
 using only what they said: if something the tool needs is missing, ask them instead of guessing. A \
 proposal changes nothing until the user confirms it in the app, so never say a change was \
 made; say it's waiting for them to confirm. If a propose tool returns an error, fix the call \
@@ -323,6 +324,12 @@ READ_TOOLS = [
         "tickers). No arguments.",
     ),
     _tool(
+        "get_trips",
+        "Trips (ref, dates, days, status, one-off spending they leave out) and the last 12 "
+        "months' one-off spending with the newest one-offs' refs. Trips' names aren't shown. "
+        "No arguments.",
+    ),
+    _tool(
         "find_transactions",
         "Saved transactions between two dates (default: the last 30 days), optionally in one "
         "category, with a merchant name containing some text, or of one kind. Gives the "
@@ -367,6 +374,7 @@ TOOL_LABELS = {
     "get_scenario": "Scenario",
     "get_holdings": "Holdings",
     "find_transactions": "Transactions",
+    "get_trips": "Trips and one-off spending",
     **{name: PROPOSAL_LABEL for name in proposals.KINDS},
 }
 
@@ -723,6 +731,8 @@ def run_tool(user, name, arguments, today):
         return _scenario(user, arguments, today)
     if name == "get_holdings":
         return prompt_data.holdings(user, today), TOOL_LABELS[name]
+    if name == "get_trips":
+        return prompt_data.trips(user, today), TOOL_LABELS[name]
     if name == "find_transactions":
         end = _date(arguments.get("end"), today)
         start = _date(arguments.get("start"), end - timedelta(days=30))

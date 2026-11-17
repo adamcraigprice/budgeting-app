@@ -2,14 +2,13 @@
 
 A read tool hands out each row it lists with a short reference ("inc-kqmzrtwp" for an income period,
 "exp-…" a recurring expense, "goal-…" a savings goal, "fund-…" a sinking fund, "cat-…" a category,
-"term-…" a co-op or school term, "acct-…" a manual account, "txn-…" a transaction, "bud-…" a
-category's budget; "det-…" a
-detected recurring charge, by its merchant key, `detected_ref`), and a propose tool that changes a
-row names it back by that reference. A reference is a keyed hash of the owner and the row's id:
-it stays the same between chat turns, says nothing about the row and can't be worked out from
-another one. `find` (and `find_many`, for several)
-resolves it only among the user's own rows of that type, so a reference from another user (or
-another type) matches nothing.
+"term-…" a co-op or school term, "trip-…" a trip, "acct-…" a manual account, "txn-…" a
+transaction, "bud-…" a category's budget; "det-…" a detected recurring charge, by its merchant
+key, `detected_ref`), and a propose tool that changes a row names it back by that reference. A
+reference is a keyed hash of the owner and the row's id: it stays the same between chat turns,
+says nothing about the row and can't be worked out from another one. `find` (and `find_many`,
+for several) resolves it only among the user's own rows of that type, so a reference from
+another user (or another type) matches nothing.
 
 Letters only, so a reference never looks like a number to the redaction scanner."""
 
@@ -20,7 +19,7 @@ from apps.banking.models import Account
 from apps.banking.models import Source as AccountSource
 from apps.budgets.models import Budget, FundKind, SinkingFund
 from apps.core import crypto
-from apps.planning.models import IncomePeriod, RecurringExpense, Term
+from apps.planning.models import IncomePeriod, RecurringExpense, Term, Trip
 from apps.transactions.models import Category, Transaction
 
 ALPHABET = "abcdefghjkmnpqrstuvwxyz"
@@ -58,6 +57,7 @@ TYPES = {
         RefType("expense", "exp", RecurringExpense),
         RefType("category", "cat", Category, active=(("archived", False),)),
         RefType("term", "term", Term),
+        RefType("trip", "trip", Trip),
         # Only manual accounts: a Plaid account's details come from the bank.
         RefType(
             "account",

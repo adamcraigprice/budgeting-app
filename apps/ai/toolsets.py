@@ -60,14 +60,14 @@ TOOLSETS = {
         ),
         Toolset(
             "plan_items",
-            "the plan's income and recurring expenses with refs, changing or ending one",
+            "the plan's income and recurring expenses, changing or ending one",
             ("get_plan_items", "update_plan_item", "end_plan_item"),
             PLAN_WORDS + r"|\bquit|goes up|went up|going up|\bends?\b|ending|\bstop|no longer|"
             r"anymore|\bchange|\bgym|membership",
         ),
         Toolset(
             "subscriptions",
-            "subscriptions and detected recurring charges, adding a detected one",
+            "subscriptions and detected recurring charges",
             ("get_subscriptions", "add_detected_expense"),
             r"subscri|recurring|detected|netflix|spotify|\bgym|membership",
         ),
@@ -99,6 +99,13 @@ TOOLSETS = {
             r"\b(?:put|move) (?:all|every|my|the|those|these|that)\b|\blabel",
         ),
         Toolset(
+            "trips",
+            "trips and one-off spending",
+            ("get_trips", "add_trip", "update_trip", "set_transaction_one_off"),
+            r"\btrips?\b|vacation|holiday|getaway|\btravel(?:l?ing|l?ed)\b|one-?offs?\b|"
+            r"\bunmark|\baway (?:from|in|to|for)\b",
+        ),
+        Toolset(
             "accounts",
             "investment holdings by security type",
             ("get_holdings",),
@@ -120,7 +127,7 @@ TOOLSETS = {
         ),
         Toolset(
             "registered",
-            "TFSA, FHSA and RRSP room, FHSA details, a year's tuition (T2202)",
+            "TFSA, FHSA and RRSP room, FHSA details, tuition",
             (
                 "get_contribution_room",
                 "set_contribution_room",
@@ -169,7 +176,7 @@ PAGES = {
     "home": "budgets",
     "insights": "budgets",
     "trends": "forecasts",
-    "trips": "transactions",
+    "trips": "trips",
     "net_worth": "accounts",
     "imports": "transactions",
     "connections": "manual_accounts",

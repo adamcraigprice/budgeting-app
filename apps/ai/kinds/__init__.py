@@ -2,9 +2,9 @@
 (`planning`), budgets (`budgets`), savings goals and sinking funds (`goals`), term mode
 (`terms`), registered accounts and tuition (`registered`), manual accounts and balances
 (`banking`), categories (`categories`), saved transactions' categories and e-transfer
-labels (`transactions`), and deletes (`deletes`: confirmed one by one, never in Confirm
-all). The lifecycle (draft, save, present, confirm, reject, tweak, expire) is in
-`ai.proposals`.
+labels (`transactions`), trips and one-off spending (`trips`), and deletes (`deletes`:
+confirmed one by one, never in Confirm all). The lifecycle (draft, save, present, confirm,
+reject, tweak, expire) is in `ai.proposals`.
 
 Each kind wraps the app's own audited services and validation, so a proposal can't do anything
 the page can't, and nothing changes until the user confirms. No kind moves money, and none may
@@ -27,6 +27,7 @@ from .planning import (
 from .registered import SetContributionRoom, SetFhsaDetails, SetTuitionYear
 from .terms import AddTerm, SetTermMode, UpdateTerm
 from .transactions import SetMerchantLabel, SetTransactionCategory
+from .trips import AddTrip, SetTransactionOneOff, UpdateTrip
 
 KINDS = {
     kind.name: kind
@@ -55,6 +56,9 @@ KINDS = {
         EndCategory(),
         SetTransactionCategory(),
         SetMerchantLabel(),
+        AddTrip(),
+        UpdateTrip(),
+        SetTransactionOneOff(),
         DeleteItem(),
         DeleteMerchantLabel(),
         DeleteRoomOrTuition(),
