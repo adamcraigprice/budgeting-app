@@ -133,7 +133,7 @@ docs/features/ai-first-setup.md. Trip tasks come after Milestone 8.
 Goal: five sections (Home, Assistant, Spending, Plan, Accounts) with short tab rows instead of a
 21-item sidebar, a calm minimal look, a Home page that fits one screen, and the assistant docked
 on every page. Spec: docs/features/ui-overhaul.md. No URL or model changes.
-- [ ] App shell: `core.navigation` as five sections with tabs, a "More" menu and flags; base.html sidebar (5 items), section tab row and a two-item account menu; bottom bar under 900px; renames (Home, Assistant, Bills, Goals & funds with a switch); navigation tests; browser check
+- [x] App shell: `core.navigation` as five sections with tabs, a "More" menu and flags; base.html sidebar (5 items), section tab row and a two-item account menu; bottom bar under 900px; renames (Home, Assistant, Bills, Goals & funds with a switch); navigation tests; browser check
 - [ ] Settings hub: Settings as grouped links (Preferences with theme, term mode and FHSA; Organize with Categories, Labels and column mappings; Assistant; Security; Your data; Getting started); those pages show Settings as their section; old labels fixed in help text, checklist and guide
 - [ ] Visual refresh: new tokens (neutral surfaces, one accent, spacing and type scale), page header, cards, buttons, forms, tables and empty states in app.css; line-icon sprite through vendor_assets.sh; contrast test updated; browser check of each section in both themes at 390px and desktop
 - [ ] Home: key numbers row (safe to spend, spent vs budgets, projection, net worth), one "Needs you" list (reconnects, imports, proposals, suggestions, check-in, room warnings, detected subscriptions), top 3 insights, category chart; the other two charts move to Trends; tests

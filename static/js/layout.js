@@ -1,31 +1,16 @@
-// The layout's one component: the sidebar's Menu button on narrow screens. Without JS the
-// button stays hidden and the navigation shows expanded, so every page is still reachable.
+// The layout's one component: a <details> menu (the account menu, a tab row's "More") that
+// closes on a click outside it or on Escape. Without JS it's a plain <details>: it opens and
+// closes on its summary, so every page is still reachable.
 document.addEventListener("alpine:init", () => {
-  window.Alpine.data("navMenu", () => ({
-    open: false,
-    enhanced: false,
-
-    init() {
-      this.$refs.toggle.hidden = false;
-      this.enhanced = true;
-    },
-
-    get classes() {
-      return { "has-menu": this.enhanced, "is-open": this.open };
-    },
-
-    get expanded() {
-      return this.open ? "true" : "false";
-    },
-
-    toggle() {
-      this.open = !this.open;
-    },
-
+  window.Alpine.data("menu", () => ({
     close() {
-      if (!this.open) return;
-      this.open = false;
-      this.$refs.toggle.focus();
+      this.$root.open = false;
+    },
+
+    closeAndFocus() {
+      if (!this.$root.open) return;
+      this.$root.open = false;
+      this.$root.querySelector("summary").focus();
     },
   }));
 });

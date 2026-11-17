@@ -1,5 +1,5 @@
-"""The layout around every page: grouped navigation with the current section marked, the
-account menu, the signed-out header, and the theme cookie."""
+"""The layout around every page: the five sections with the current one marked, a section's
+tab row and its More menu, the account menu, the signed-out header, and the theme cookie."""
 
 import re
 
@@ -19,66 +19,136 @@ def nav_of(html):
     return html.split('<nav class="site-nav"', 1)[1].split("</nav>", 1)[0]
 
 
-def current_links(html):
-    return re.findall(r'<a href="([^"]+)" aria-current="(page|true)">([^<]+)</a>', nav_of(html))
+def tabs_of(html):
+    if '<nav class="section-tabs"' not in html:
+        return ""
+    return html.split('<nav class="section-tabs"', 1)[1].split("</nav>", 1)[0]
+
+
+LINK = r'<a href="[^"]+"[^>]*>([^<]+)</a>'
+CURRENT = r'<a href="[^"]+" aria-current="(page|true)">([^<]+)</a>'
+
+
+def current_section(html):
+    return re.findall(CURRENT, nav_of(html))
+
+
+def current_tab(html):
+    return re.findall(CURRENT, tabs_of(html))
 
 
 class TestCurrent:
     def test_own_url_is_the_page(self):
         assert navigation.current("/banking/", "/banking/") == "page"
 
-    def test_deeper_url_is_in_the_section(self):
+    def test_deeper_url_is_among_its_pages(self):
         assert navigation.current("/budgets/123/edit/", "/budgets/") == "true"
 
-    def test_section_prefix_wider_than_the_url(self):
-        assert navigation.current("/banking/balances/1/delete/", "/banking/accounts/", "/banking/")
-        assert navigation.current("/banking/accounts/", "/banking/accounts/", "/banking/") == "page"
+    def test_prefix_wider_than_the_url(self):
+        url, prefixes = "/banking/accounts/", ("/banking/",)
+        assert navigation.current("/banking/balances/1/delete/", url, prefixes) == "true"
+        assert navigation.current("/banking/accounts/", url, prefixes) == "page"
 
-    def test_home_is_its_own_section_only(self):
+    def test_home_is_itself_only(self):
         assert navigation.current("/", "/") == "page"
         assert navigation.current("/banking/", "/") is None
 
-    def test_other_sections_are_not_current(self):
+    def test_other_pages_are_not_current(self):
         assert navigation.current("/budgets/", "/banking/") is None
-        assert navigation.current("/budgets/", "/banking/accounts/", "/banking/") is None
+        assert navigation.current("/budgets/", "/banking/accounts/", ("/banking/",)) is None
 
 
-def test_every_nav_item_resolves():
-    for group in navigation.groups_for("/"):
-        assert group["items"]
-        for item in group["items"]:
-            assert item["url"].startswith("/")
+class TestLayoutFor:
+    def test_five_sections_each_linking_to_its_first_tab(self):
+        sections = navigation.layout_for("/")["sections"]
+        assert [(s["label"], s["url"]) for s in sections] == [
+            ("Home", "/"),
+            ("Assistant", "/ai/chat/"),
+            ("Spending", "/transactions/"),
+            ("Plan", "/planning/"),
+            ("Accounts", "/banking/accounts/"),
+        ]
+
+    def test_no_row_holds_more_than_four_tabs(self):
+        flags = frozenset({"term_mode"})
+        for section in navigation.NAV:
+            url = navigation.reverse(section.tabs[0].url_name)
+            detail = navigation.layout_for(url, flags)["section"]
+            if not section.show_tabs:
+                assert detail is None
+                continue
+            assert 1 <= len(detail["tabs"]) <= 4
+            assert [t["label"] for t in detail["tabs"] + detail["more"]] == [
+                tab.label for tab in section.tabs
+            ]
+
+    def test_home_has_no_tab_row(self):
+        layout = navigation.layout_for("/")
+        assert layout["section"] is None
+        assert [s["current"] for s in layout["sections"]] == ["page", None, None, None, None]
+
+    @pytest.mark.parametrize("path", ["/settings/", "/ai/", "/categories/", "/labels/", "/nope/"])
+    def test_pages_outside_every_section(self, path):
+        layout = navigation.layout_for(path)
+        assert layout["section"] is None
+        assert not any(s["current"] for s in layout["sections"])
+
+    def test_more_menu_names_the_current_tab(self):
+        detail = navigation.layout_for("/planning/")["section"]
+        assert (detail["more_label"], detail["more_current"]) == ("More", False)
+        assert [t["label"] for t in detail["more"]] == ["Scenarios", "Trips", "Contribution room"]
+        detail = navigation.layout_for("/planning/trips/new/")["section"]
+        assert (detail["more_label"], detail["more_current"]) == ("Trips", True)
+        assert not any(t["current"] for t in detail["tabs"])
+
+    def test_sinking_funds_are_goals_and_funds_not_budgets(self):
+        layout = navigation.layout_for("/budgets/funds/")
+        assert [s["label"] for s in layout["sections"] if s["current"]] == ["Plan"]
+        assert [(t["label"], t["current"]) for t in layout["section"]["tabs"] if t["current"]] == [
+            ("Goals & funds", "true")
+        ]
 
 
 @pytest.mark.django_db
 class TestSidebar:
-    def test_groups_in_order(self, signed_in):
+    def test_sections_in_order(self, signed_in):
         html = nav_of(signed_in.get(reverse("home")).content.decode())
-        headings = re.findall(r'<p class="nav-heading"[^>]*>([^<]+)</p>', html)
-        assert headings == ["Overview", "Money", "Planning"]
-        labels = re.findall(r'<a href="[^"]+"[^>]*>([^<]+)</a>', html)
-        assert labels == [
-            "Dashboard",
-            "Insights",
-            "Trends",
-            "Net worth",
-            "Ask AI",
-            "Accounts",
-            "Transactions",
-            "Import",
-            "Bank connections",
+        assert re.findall(LINK, html) == ["Home", "Assistant", "Spending", "Plan", "Accounts"]
+        assert "nav-heading" not in html
+
+    def test_home_marks_home_and_has_no_tabs(self, signed_in):
+        html = signed_in.get(reverse("home")).content.decode()
+        assert current_section(html) == [("page", "Home")]
+        assert tabs_of(html) == ""
+
+    def test_tab_rows(self, signed_in):
+        def row(url_name):
+            return re.findall(LINK, tabs_of(signed_in.get(reverse(url_name)).content.decode()))
+
+        assert row("ai_chat") == ["Chat", "Proposals", "Suggestions", "Activity"]
+        assert row("transaction_list") == ["Transactions", "Budgets", "Insights", "Trends"]
+        assert row("plan") == [
             "Monthly plan",
+            "Goals &amp; funds",
+            "Bills",
             "Runway",
             "Scenarios",
             "Trips",
-            "Recurring &amp; subscriptions",
-            "Budgets",
-            "Sinking funds",
-            "Goals",
             "Contribution room",
-            "Categories",
-            "Labels",
         ]
+        assert row("account_list") == ["Accounts", "Net worth", "Import", "Bank connections"]
+
+    def test_more_menu(self, signed_in):
+        html = tabs_of(signed_in.get(reverse("plan")).content.decode())
+        row, menu = html.split('<details class="tab-more"', 1)
+        assert re.findall(LINK, row)[-1] == "Runway"
+        assert "<summary>More</summary>" in menu
+        assert re.findall(LINK, menu) == ["Scenarios", "Trips", "Contribution room"]
+        html = tabs_of(signed_in.get(reverse("scenarios")).content.decode())
+        assert '<details class="tab-more is-current"' in html
+        assert "<summary>Scenarios</summary>" in html
+        assert re.findall(CURRENT, html) == [("page", "Scenarios")]
+        assert "tab-more" not in tabs_of(signed_in.get(reverse("budget_list")).content.decode())
 
     def test_terms_only_with_term_mode(self, signed_in, alice):
         from apps.core.audit import Actor
@@ -86,67 +156,100 @@ class TestSidebar:
         from apps.users.services import set_term_mode
 
         def labels():
-            html = nav_of(signed_in.get(reverse("plan")).content.decode())
-            return re.findall(r'<a href="[^"]+"[^>]*>([^<]+)</a>', html)
+            return re.findall(LINK, tabs_of(signed_in.get(reverse("plan")).content.decode()))
 
         assert "Terms" not in labels()
         set_term_mode(Actor.for_user(alice), True)
-        planning = labels()[9:]
-        assert planning[:6] == [
-            "Monthly plan",
-            "Runway",
-            "Terms",
-            "Scenarios",
-            "Trips",
-            "Recurring &amp; subscriptions",
-        ]
+        assert labels()[4:] == ["Scenarios", "Trips", "Terms", "Contribution room"]
         html = signed_in.get(reverse("terms")).content.decode()
-        assert [(s, text) for _, s, text in current_links(html)] == [("page", "Terms")]
+        assert current_tab(html) == [("page", "Terms")]
+        assert current_section(html) == [("true", "Plan")]
         term = Term.objects.create(
             user=alice, kind="coop", name="W27", start_date="2027-01-04", end_date="2027-04-30"
         )
         html = signed_in.get(reverse("term_detail", args=[term.pk])).content.decode()
-        assert [(s, text) for _, s, text in current_links(html)] == [("true", "Terms")]
-
-    def test_home_marks_dashboard(self, signed_in):
-        html = signed_in.get(reverse("home")).content.decode()
-        assert current_links(html) == [("/", "page", "Dashboard")]
+        assert current_tab(html) == [("true", "Terms")]
 
     @pytest.mark.parametrize(
-        "url_name,label,state",
+        "url_name,section,section_state,tab,tab_state",
         [
-            ("account_list", "Accounts", "page"),
-            ("account_create", "Accounts", "true"),
-            ("transaction_list", "Transactions", "page"),
-            ("import_upload", "Import", "true"),
-            ("column_mapping_list", "Import", "true"),
-            ("budget_create", "Budgets", "true"),
-            ("category_list", "Categories", "page"),
-            ("label_list", "Labels", "page"),
-            ("plan", "Monthly plan", "page"),
-            ("net_pay", "Monthly plan", "true"),
-            ("runway", "Runway", "page"),
+            ("ai_chat", "Assistant", "page", "Chat", "page"),
+            ("ai_proposals", "Assistant", "true", "Proposals", "page"),
+            ("ai_suggestions", "Assistant", "true", "Suggestions", "page"),
+            ("ai_activity", "Assistant", "true", "Activity", "page"),
+            ("transaction_list", "Spending", "page", "Transactions", "page"),
+            ("one_off_list", "Spending", "true", "Transactions", "true"),
+            ("budget_create", "Spending", "true", "Budgets", "true"),
+            ("insights", "Spending", "true", "Insights", "page"),
+            ("trends", "Spending", "true", "Trends", "page"),
+            ("plan", "Plan", "page", "Monthly plan", "page"),
+            ("net_pay", "Plan", "true", "Monthly plan", "true"),
+            ("goal_list", "Plan", "true", "Goals &amp; funds", "page"),
+            ("fund_list", "Plan", "true", "Goals &amp; funds", "true"),
+            ("fund_create", "Plan", "true", "Goals &amp; funds", "true"),
+            ("recurring", "Plan", "true", "Bills", "page"),
+            ("runway", "Plan", "true", "Runway", "page"),
+            ("trip_list", "Plan", "true", "Trips", "page"),
+            ("contribution_room", "Plan", "true", "Contribution room", "page"),
+            ("account_list", "Accounts", "page", "Accounts", "page"),
+            ("account_create", "Accounts", "true", "Accounts", "true"),
+            ("net_worth", "Accounts", "true", "Net worth", "page"),
+            ("import_upload", "Accounts", "true", "Import", "true"),
+            ("plaid_connections", "Accounts", "true", "Bank connections", "page"),
         ],
     )
-    def test_section_is_marked(self, signed_in, url_name, label, state):
+    def test_section_and_tab_are_marked(
+        self, signed_in, url_name, section, section_state, tab, tab_state
+    ):
         html = signed_in.get(reverse(url_name)).content.decode()
-        assert [(s, text) for _, s, text in current_links(html)] == [(state, label)]
+        assert current_section(html) == [(section_state, section)]
+        assert current_tab(html) == [(tab_state, tab)]
 
-    def test_account_menu(self, signed_in, alice):
+    @pytest.mark.parametrize(
+        "url_name", ["settings", "ai_settings", "category_list", "label_list", "audit_log"]
+    )
+    def test_settings_pages_are_in_no_section(self, signed_in, url_name):
+        html = signed_in.get(reverse(url_name)).content.decode()
+        assert current_section(html) == [] and tabs_of(html) == ""
+
+    def test_account_menu_is_settings_and_sign_out(self, signed_in, alice):
         html = signed_in.get(reverse("home")).content.decode()
-        menu = html.split('<details class="account-menu">', 1)[1].split("</details>", 1)[0]
+        menu = html.split('<details class="account-menu"', 1)[1].split("</details>", 1)[0]
         assert alice.email in menu
-        assert reverse("mfa_index") in menu and reverse("account_change_password") in menu
-        assert f'href="{reverse("settings")}"' in menu
-        assert f'action="{reverse("account_logout")}"' in menu
-        assert f'action="{reverse("set_theme")}"' in menu
+        assert re.findall(r'href="([^"]+)"', menu) == [reverse("settings")]
+        assert re.findall(r'action="([^"]+)"', menu) == [reverse("account_logout")]
+
+    def test_settings_reaches_what_left_the_menus(self, signed_in):
+        html = signed_in.get(reverse("settings")).content.decode()
+        main = html.split('<main id="main"', 1)[1]
+        for name in (
+            "ai_settings",
+            "mfa_index",
+            "account_change_password",
+            "category_list",
+            "label_list",
+            "column_mapping_list",
+        ):
+            assert f'href="{reverse(name)}"' in main
+        assert f'action="{reverse("set_theme")}"' in main
+
+    def test_goals_and_funds_switch(self, signed_in):
+        goals = signed_in.get(reverse("goal_list")).content.decode()
+        funds = signed_in.get(reverse("fund_list")).content.decode()
+        switch = '<nav class="segmented" aria-label="Goals or sinking funds">'
+        on_goals = goals.split(switch, 1)[1].split("</nav>", 1)[0]
+        on_funds = funds.split(switch, 1)[1].split("</nav>", 1)[0]
+        assert '<strong aria-current="page">Goals</strong>' in on_goals
+        assert f'<a href="{reverse("fund_list")}">Sinking funds</a>' in on_goals
+        assert '<strong aria-current="page">Sinking funds</strong>' in on_funds
+        assert f'<a href="{reverse("goal_list")}">Goals</a>' in on_funds
 
     def test_stylesheet_skip_link_and_menu_script(self, signed_in):
-        html = signed_in.get(reverse("home")).content.decode()
+        html = signed_in.get(reverse("plan")).content.decode()
         assert 'href="/static/css/app.css"' in html
         assert 'src="/static/js/layout.js"' in html
         assert '<a class="skip-link" href="#main">' in html and 'id="main"' in html
-        assert 'x-data="navMenu"' in html and 'aria-controls="sidebar-body"' in html
+        assert html.count('x-data="menu"') == 2 and "menu-toggle" not in html
 
 
 @pytest.mark.django_db
@@ -173,7 +276,7 @@ class TestTheme:
         assert response.status_code == 302 and response["Location"] == "/budgets/"
         cookie = response.cookies[navigation.THEME_COOKIE]
         assert cookie.value == theme and cookie["httponly"] and cookie["samesite"] == "Lax"
-        html = signed_in.get(reverse("home")).content.decode()
+        html = signed_in.get(reverse("settings")).content.decode()
         assert f'<html lang="en" data-theme="{theme}">' in html
         assert f'value="{theme}" aria-pressed="true"' in html
 
@@ -181,7 +284,7 @@ class TestTheme:
         self.post(signed_in, "dark")
         response = self.post(signed_in, "system")
         assert response.cookies[navigation.THEME_COOKIE].value == ""
-        html = signed_in.get(reverse("home")).content.decode()
+        html = signed_in.get(reverse("settings")).content.decode()
         assert "data-theme" not in html.split(">", 2)[1]
         assert 'value="system" aria-pressed="true"' in html
 

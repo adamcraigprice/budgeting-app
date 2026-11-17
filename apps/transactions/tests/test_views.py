@@ -393,7 +393,7 @@ def test_labels_page_shows_counts_never_names(signed_in, alice, bob, chequing):
     assert "Rent" in page and ">2</a>" in page
     assert "Bob&#x27;s label" not in page
     assert "jane" not in page.casefold()
-    assert 'href="/labels/"' in page  # in the sidebar, under Planning
+    assert 'href="/labels/"' in signed_in.get(reverse("settings")).content.decode()
 
 
 def test_rename_and_delete_label(signed_in, alice, chequing):

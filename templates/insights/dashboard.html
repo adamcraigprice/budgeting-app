@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% load static money %}
 
-{% block title %}Dashboard · Budget{% endblock %}
+{% block title %}Home · Budget{% endblock %}
 
 {% block alpine_components %}<script src="{% static 'js/charts.js' %}" defer></script>{% endblock %}
 
 {% block content %}
   <header class="page-header">
     <div>
-      <h1>Dashboard</h1>
+      <h1>Home</h1>
       <p class="muted">Amounts are in CAD; USD transactions count at the Bank of Canada rate on their date.{% if income.unconverted %} {{ income.unconverted }} USD transaction{{ income.unconverted|pluralize }} in these 12 months {{ income.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ income.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
     </div>
   </header>
@@ -63,7 +63,7 @@
     <section class="card" aria-labelledby="subscriptions-heading">
       <h2 id="subscriptions-heading">Subscriptions</h2>
       {% include "planning/partials/subscription_headline.html" with audit=subscriptions %}
-      <p><a href="{% url 'recurring' %}">See recurring &amp; subscriptions</a></p>
+      <p><a href="{% url 'recurring' %}">See bills and subscriptions</a></p>
     </section>
   {% endif %}
 

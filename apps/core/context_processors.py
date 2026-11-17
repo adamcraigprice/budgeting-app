@@ -9,11 +9,12 @@ def _flags(user):
 
 
 def layout(request):
-    """What base.html needs on every page: the sidebar groups (signed-in only) and the theme."""
+    """What base.html needs on every page: the sidebar's sections and the current section's
+    tabs (signed-in only), and the theme."""
     user = getattr(request, "user", None)
     signed_in = user is not None and user.is_authenticated
     return {
-        "nav": navigation.groups_for(request.path, _flags(user)) if signed_in else [],
+        "nav": navigation.layout_for(request.path, _flags(user)) if signed_in else None,
         "theme": navigation.theme_of(request),
         "themes": navigation.THEMES,
     }

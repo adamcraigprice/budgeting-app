@@ -1,5 +1,5 @@
 """Recurring charge detection and the subscription audit (planning/recurring.py), its services
-and the Recurring & subscriptions page. Today is 26 Oct 2026 unless a test says otherwise."""
+and the Bills page. Today is 26 Oct 2026 unless a test says otherwise."""
 
 from datetime import date, timedelta
 from decimal import Decimal
@@ -397,7 +397,7 @@ def test_page_lists_subscriptions_and_candidates(client, alice, bob, today):
     assert "Netflix" in page and "was $16.99, now $18.99" in page and "Fido" in page
     assert "No charge lately" in page and "Rent" in page
     assert "secret club" not in page
-    assert 'aria-current="page"' in page and "Recurring &amp; subscriptions" in page
+    assert 'aria-current="page">Bills</a>' in page and "<h1>Bills</h1>" in page
 
 
 def test_confirm_from_the_page(client, alice, today):

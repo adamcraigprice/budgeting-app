@@ -13,7 +13,7 @@ unknown layouts, import intelligence: merchant cleanup, built-in and learned rul
 duplicates, transfer matching, pages under /imports/), the daily cron skeleton (/cron/daily/, job registry, TimeBudget, stale
 import purge), budgets (Budget, daily/weekly/monthly views with progress bars, pages under
 /budgets/), the charts dashboard (home page, DRF chart endpoints under /insights/api/), the UI
-design pass (static/css/app.css, grouped sidebar navigation, light/dark themes), BYO Plaid
+design pass (static/css/app.css, navigation in five sections with tab rows, light/dark themes), BYO Plaid
 credentials (PlaidCredentials, PlaidItem, the Bank connections page under /plaid/,
 seed_dev_credentials), the Plaid Link flow (link page, token exchange, account mapping, per-item
 load accounts and disconnect), transactions sync (cursor sync, Sync now, sync-if-stale from the
@@ -114,8 +114,8 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
                    (timebudget), the cron job registry (cron) and the /cron/daily/ view,
                    rate limits (ratelimit), the no-store header (middleware), production's
                    log formatter and filter (logs), the 500 handler,
-                   navigation (the sidebar's groups, items behind a user flag such as
-                   term_mode, theme cookie), the `layout` context
+                   navigation (the five sections and their tabs, tabs behind a user flag
+                   such as term_mode, theme cookie), the `layout` context
                    processor and the /theme/ view, fx (Bank of Canada USD/CAD rates from
                    Valet: ensure_rates on demand, RateTable, to_cad, the global `fx_rates`
                    cron job), ExchangeRate.
@@ -259,8 +259,8 @@ templates/         base layout + per-app templates; HTMX partials in templates/<
                    allauth/elements/button.html gives allauth's buttons our classes
 static/vendor/     pinned htmx, alpine, chart.js
 static/css/        app.css: the one stylesheet (tokens, layout, components)
-static/js/         our own scripts: Alpine components (layout.js: the sidebar's mobile Menu
-                   button; imports.js: the multi-file upload picker and its per-file
+static/js/         our own scripts: Alpine components (layout.js: the account and More
+                   menus; imports.js: the multi-file upload picker and its per-file
                    column-mapping panels; charts.js: the dashboard charts; plaid_link.js:
                    the Link and Reconnect pages' token, Plaid Link and exchange steps;
                    chat.js: the chat's rate-limit notice and countdown)
@@ -730,7 +730,7 @@ Planned patterns get an example file path once they're built.
   the later of its last charge and its start date). `Audit` gives the subscriptions' count,
   `monthly_total` and `yearly_total`, `others`, the candidates (most per month first) and
   `detected_subscriptions` ("N more detected, not yet confirmed": pre-flagged candidates).
-  Page `planning.views.Recurring` (`/planning/recurring/`, Planning in the sidebar): the
+  Page `planning.views.Recurring` (`/planning/recurring/`, the Bills tab under Plan): the
   headline (`planning/partials/subscription_headline.html`, also the dashboard's Subscriptions
   card when there's something to show), subscriptions and other recurring expenses with their
   audit columns, candidates with a Subscription tick, Confirm and Dismiss, and the dismissed
@@ -761,7 +761,7 @@ Planned patterns get an example file path once they're built.
   a passed RRSP minimum (notice), under $500 left (near). `KindRoom.needs` says what to ask for
   (room or the FHSA opening year), `Book.warnings` this year's warnings for the types shown (a
   type with accounts, entries, movements or FHSA settings). Page `planning.views.
-  ContributionRoomPage` (`/planning/contributions/`, Planning in the sidebar): a card per type
+  ContributionRoomPage` (`/planning/contributions/`, in Plan's More menu): a card per type
   with the warning (`planning/partials/room_warning.html`, also the dashboard's card, shown
   only with a warning, and the registered account page's note), room, contributed, left and
   every year; `RoomCreate` (`?kind=&year=`), `RoomUpdate`, `RoomDelete`; FHSA details at
@@ -806,7 +806,7 @@ Planned patterns get an example file path once they're built.
   with charges matching any recurring expense and one-offs left out (`include_one_offs`, from
   `?one_offs=include` on Trends, the dashboard and `ProjectionView`), per day; `Projection.one_offs`; set against
   `Planner.month().total_spending`. A past month is its actual spending, a future one nothing).
-  The Trends page (`insights.views.Trends`, URL name `trends`, Overview in the sidebar,
+  The Trends page (`insights.views.Trends`, URL name `trends`, a tab under Spending,
   `?month=`) renders a table per chart and the calendar as an HTML table (no Chart.js plugin);
   `MonthOverMonthView`, `WeekOverWeekView`, `SavingsRateView`, `TopMerchantsView` and
   `ProjectionView` (`chart_month_over_month`, `chart_week_over_week`, `chart_savings_rate`,
@@ -885,7 +885,7 @@ Planned patterns get an example file path once they're built.
   included investment accounts by security type from each account's newest holdings snapshot
   (CAD at its date; a cash equivalent counts as Cash), and an investment account with no
   holdings is one "Balance only" slice at its balance. The page (`insights.views.NetWorth`, URL
-  name `net_worth`, Overview in the sidebar) shows today; `NetWorthView` and `AllocationView`
+  name `net_worth`, a tab under Accounts) shows today; `NetWorthView` and `AllocationView`
   (`chart_net_worth`, `chart_allocation`) take `?month=` like the other charts and feed the
   `netWorthOverTime` and `allocationDonut` components in charts.js.
 - **Account numbers:** free-text fields users type into (account name, institution, notes, merchant names, category names) carry
@@ -1060,16 +1060,27 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   would copy an inline style attribute, which the CSP refuses). The CSRF token rides on every htmx request through
   `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/` (see Charts).
 - **Layout and styling:** `templates/base.html` draws a left sidebar (signed in) or a top bar
-  (signed out) and `<main id="main">` with a skip link. The sidebar's groups come from
-  `core.navigation.NAV` (Overview: Dashboard, Insights, Trends, Net worth, Ask AI; Money: Accounts, Transactions,
-  Import, Bank connections; Planning: Monthly plan, Runway, Terms (term mode), Recurring &
-  subscriptions, Budgets, Sinking funds, Goals, Contribution room, Categories, Labels), passed in by the
-  `core.context_processors.layout` context processor; a new page slots in by adding an `Item` (with `section=` when its pages live under a wider prefix, as
-  Accounts' do under `/banking/`). The current item gets `aria-current` ("page" on its own URL,
-  "true" elsewhere in its section; only one item is current: where sections overlap, as Runway's
-  `/planning/runway/` inside Monthly plan's `/planning/`, the longest match wins). Under 900px the sidebar collapses behind a Menu button
-  (`navMenu` in `static/js/layout.js`; without JS the nav shows expanded). The account menu is a
-  `<details>`: email, two-factor, password, theme and sign out. Styling is
+  (signed out) and `<main id="main">` with a skip link. The sidebar holds five sections from
+  `core.navigation.NAV`, each a `Section` of `Tab`s: Home (one page, no row); Assistant (Chat,
+  Proposals, Suggestions, Activity); Spending (Transactions, Budgets, Insights, Trends); Plan
+  (Monthly plan, Goals & funds, Bills, Runway; More: Scenarios, Trips, Terms (term mode),
+  Contribution room); Accounts (Accounts, Net worth, Import, Bank connections). A section's
+  link goes to its first tab. `navigation.layout_for(path, flags)`, passed in as `nav` by the
+  `core.context_processors.layout` context processor, gives `sections` for the sidebar and
+  `section` for the current section's tab row, which base.html draws at the top of `<main>`
+  (`nav.section-tabs`: at most four tabs in the row, `more=True` tabs in a `<details
+  class="tab-more">` whose summary shows the current tab's label). A new page slots in by
+  adding a `Tab` (with `prefixes=` when its pages live outside its own URL, as Accounts' do
+  under `/banking/` and Goals & funds' under `/budgets/funds/`). The current section and tab
+  get `aria-current` ("page" on their own URL, "true" elsewhere among their pages; only one
+  tab is current: where tabs overlap, as Runway's `/planning/runway/` inside Monthly plan's
+  `/planning/`, the longest match wins). Pages in no section (Settings, AI settings and keys,
+  Categories, Labels, the change log) mark nothing and have no row; Settings links to them and
+  holds the theme switch. Goals and Sinking funds share a tab and each page has a `segmented`
+  switch to the other. Under 900px the sidebar becomes a top strip (brand, account menu) and
+  the five sections a fixed bottom bar. The account menu is a `<details>`: email, Settings and
+  sign out; it and the More menu close on Escape or a click outside (`menu` in
+  `static/js/layout.js`; without JS they're plain `<details>`). Styling is
   `static/css/app.css` only: colour tokens as `light-dark()` pairs, so the device picks the theme
   unless the `theme` cookie (set by POST `/theme/`, `core.views.set_theme`: system|light|dark,
   HttpOnly, a year; system deletes it) makes base.html put `data-theme` on `<html>`. Templates

@@ -651,7 +651,7 @@ class AddDetectedExpense(Kind):
         data["rows"].append(["Subscription", "Yes" if obj.is_subscription else "No"])
         data["notes"].append(
             "From the latest charge's amount (in CAD) and date, with no end date, as Confirm "
-            "on the Recurring & subscriptions page adds it."
+            "on the Bills page adds it."
         )
         return data
 

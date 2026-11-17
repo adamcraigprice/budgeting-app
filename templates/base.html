@@ -21,51 +21,27 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <div class="app{% if not user.is_authenticated %} signed-out{% endif %}">
     {% if user.is_authenticated %}
-      <aside class="sidebar" x-data="navMenu" x-bind:class="classes" x-on:keydown.escape="close">
-        <div class="sidebar-top">
-          <a class="brand" href="{% url 'home' %}">Budget</a>
-          <button type="button" class="menu-toggle" hidden x-ref="toggle" aria-controls="sidebar-body"
-                  x-bind:aria-expanded="expanded" x-on:click="toggle">Menu</button>
-        </div>
-        <div class="sidebar-body" id="sidebar-body">
-          <nav class="site-nav" aria-label="Main">
-            {% for group in nav %}
-              <p class="nav-heading" id="nav-group-{{ forloop.counter }}">{{ group.label }}</p>
-              <ul aria-labelledby="nav-group-{{ forloop.counter }}">
-                {% for item in group.items %}
-                  <li><a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}>{{ item.label }}</a></li>
-                {% endfor %}
-              </ul>
+      <aside class="sidebar">
+        <a class="brand" href="{% url 'home' %}">Budget</a>
+        <nav class="site-nav" aria-label="Main">
+          <ul>
+            {% for item in nav.sections %}
+              <li><a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}>{{ item.label }}</a></li>
             {% endfor %}
-          </nav>
-          <details class="account-menu">
-            <summary><span class="account-email">{{ user.email }}</span></summary>
-            <ul>
-              <li><a href="{% url 'settings' %}">Settings</a></li>
-              <li><a href="{% url 'ai_settings' %}">AI settings</a></li>
-              <li><a href="{% url 'mfa_index' %}">Two-factor authentication</a></li>
-              <li><a href="{% url 'account_change_password' %}">Change password</a></li>
-              <li>
-                <form method="post" action="{% url 'set_theme' %}" class="theme-switch">
-                  {% csrf_token %}
-                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                  <span class="theme-label" id="theme-label">Theme</span>
-                  <span class="segmented" role="group" aria-labelledby="theme-label">
-                    {% for choice in themes %}
-                      <button type="submit" name="theme" value="{{ choice }}" aria-pressed="{% if choice == theme %}true{% else %}false{% endif %}">{{ choice|capfirst }}</button>
-                    {% endfor %}
-                  </span>
-                </form>
-              </li>
-              <li>
-                <form method="post" action="{% url 'account_logout' %}">
-                  {% csrf_token %}
-                  <button type="submit" class="link">Sign out</button>
-                </form>
-              </li>
-            </ul>
-          </details>
-        </div>
+          </ul>
+        </nav>
+        <details class="account-menu" x-data="menu" x-on:click.outside="close" x-on:keydown.escape="closeAndFocus">
+          <summary><span class="account-email">{{ user.email }}</span></summary>
+          <ul>
+            <li><a href="{% url 'settings' %}">Settings</a></li>
+            <li>
+              <form method="post" action="{% url 'account_logout' %}">
+                {% csrf_token %}
+                <button type="submit" class="link">Sign out</button>
+              </form>
+            </li>
+          </ul>
+        </details>
       </aside>
     {% else %}
       <header class="topbar">
@@ -74,6 +50,26 @@
       </header>
     {% endif %}
     <main id="main" tabindex="-1" class="{% block main_class %}page{% endblock %}">
+      {% if nav.section %}
+        {# The current section's pages. Without JS the More menu is a plain <details>. #}
+        <nav class="section-tabs" aria-label="{{ nav.section.label }}">
+          <ul>
+            {% for tab in nav.section.tabs %}
+              <li><a href="{{ tab.url }}"{% if tab.current %} aria-current="{{ tab.current }}"{% endif %}>{{ tab.label }}</a></li>
+            {% endfor %}
+          </ul>
+          {% if nav.section.more %}
+            <details class="tab-more{% if nav.section.more_current %} is-current{% endif %}" x-data="menu" x-on:click.outside="close" x-on:keydown.escape="closeAndFocus">
+              <summary>{{ nav.section.more_label }}</summary>
+              <ul>
+                {% for tab in nav.section.more %}
+                  <li><a href="{{ tab.url }}"{% if tab.current %} aria-current="{{ tab.current }}"{% endif %}>{{ tab.label }}</a></li>
+                {% endfor %}
+              </ul>
+            </details>
+          {% endif %}
+        </nav>
+      {% endif %}
       {% if reconnect_items and request.resolver_match.url_name != "plaid_reconnect" %}
         <section aria-label="Bank connections that need you">
           <ul class="messages">

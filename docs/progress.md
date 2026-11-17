@@ -1552,3 +1552,21 @@ Files: docs/features/ui-overhaul.md, docs/features/ai-first-setup.md, docs/roadm
 docs/decisions.md
 Next: Milestone 9 task 7 (setup chat) is still first in the roadmap; say so to start Milestone
 10 (app shell) first. Rerun `ai_eval --case delete-request` once Groq's daily limit resets.
+
+## 2026-11-17: App shell (Milestone 10 task 1)
+Changed: You chose to start Milestone 10 before Milestone 9's setup chat. `core.navigation` is
+now five `Section`s of `Tab`s (`layout_for` replaces `groups_for`); base.html draws a 5-item
+sidebar, the current section's tab row at the top of main with a More menu (Plan: Scenarios,
+Trips, Terms, Contribution room), and an account menu of Settings and Sign out. Under 900px: a
+top strip and a bottom bar; the Menu button is gone. Renames: Home, Assistant, Bills; Goals and
+Sinking funds share a tab with a switch on each page. Settings gained interim Appearance
+(theme), Organize and Security cards. No URL changes. Browser check (1280px light, 390px dark):
+9 pages, both menus open and close on Escape and outside click, no sideways scroll, no CSP or
+console errors.
+Files: apps/core/{navigation,context_processors}.py, templates/base.html, static/js/layout.js,
+static/css/app.css, templates/users/settings.html, templates/budgets/{goal_list,fund_list}.html,
+templates/insights/dashboard.html, templates/planning/recurring.html, apps/ai/kinds/planning.py,
+apps/core/tests/test_layout.py, apps/planning/tests/test_recurring.py,
+apps/ai/tests/test_chat_views.py, apps/insights/tests/test_trends_views.py,
+apps/planning/tests/test_term_views.py, apps/transactions/tests/test_views.py
+Next: Milestone 10 task 2: Settings hub. Milestone 9 tasks 7, 9 and 10 are still open.

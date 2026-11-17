@@ -1,5 +1,8 @@
-"""The sidebar's grouped navigation. A new page slots in by adding an `Item` to its group here;
-base.html draws whatever this lists, and marks the item whose section holds the current path."""
+"""The app's navigation: five sections in the sidebar (a bottom bar on phones), each with a row
+of tabs for its pages. A new page slots in by adding a `Tab` to its section here (`more=True`
+puts it in the row's "More" menu); base.html draws whatever this lists, and marks the section
+and tab whose pages hold the current path. Set-up-once pages (Settings, AI settings, Categories,
+Labels) are in no section: they're reached from Settings in the account menu."""
 
 from dataclasses import dataclass
 
@@ -10,109 +13,135 @@ THEME_COOKIE = "theme"
 
 
 @dataclass(frozen=True)
-class Item:
+class Tab:
     label: str
     url_name: str
-    section: str = ""  # a path prefix for the item's pages, when wider than its own URL
+    prefixes: tuple[str, ...] = ()  # path prefixes for the tab's pages, beyond its own URL
     flag: str = ""  # shown only when this flag is on (a user setting, like "term_mode")
+    more: bool = False  # listed in the row's "More" menu instead of the row
 
 
 @dataclass(frozen=True)
-class Group:
+class Section:
     label: str
-    items: tuple[Item, ...]
+    tabs: tuple[Tab, ...]  # the first tab is where the sidebar's link goes
+    show_tabs: bool = True  # Home is one page: no row
 
 
 NAV = (
-    Group(
-        "Overview",
+    Section("Home", (Tab("Home", "home"),), show_tabs=False),
+    Section(
+        "Assistant",
         (
-            Item("Dashboard", "home"),
-            Item("Insights", "insights", section="/insights/"),
-            Item("Trends", "trends"),
-            Item("Net worth", "net_worth"),
-            Item("Ask AI", "ai_chat", section="/ai/chat/"),
+            Tab("Chat", "ai_chat"),
+            Tab("Proposals", "ai_proposals"),
+            Tab("Suggestions", "ai_suggestions"),
+            Tab("Activity", "ai_activity"),
         ),
     ),
-    Group(
-        "Money",
+    Section(
+        "Spending",
         (
-            Item("Accounts", "account_list", section="/banking/"),
-            Item("Transactions", "transaction_list"),
-            Item("Import", "import_list"),
-            Item("Bank connections", "plaid_connections"),
+            Tab("Transactions", "transaction_list"),
+            Tab("Budgets", "budget_list"),
+            Tab("Insights", "insights"),
+            Tab("Trends", "trends"),
         ),
     ),
-    Group(
-        "Planning",
+    Section(
+        "Plan",
         (
-            Item("Monthly plan", "plan", section="/planning/"),
-            Item("Runway", "runway"),
-            Item("Terms", "terms", flag="term_mode"),
-            Item("Scenarios", "scenarios"),
-            Item("Trips", "trip_list", section="/planning/trips/"),
-            Item("Recurring & subscriptions", "recurring", section="/planning/recurring/"),
-            Item("Budgets", "budget_list"),
-            Item("Sinking funds", "fund_list", section="/budgets/funds/"),
-            Item("Goals", "goal_list", section="/planning/goals/"),
-            Item("Contribution room", "contribution_room", section="/planning/contributions/"),
-            Item("Categories", "category_list"),
-            Item("Labels", "label_list"),
+            Tab("Monthly plan", "plan"),
+            Tab("Goals & funds", "goal_list", prefixes=("/budgets/funds/",)),
+            Tab("Bills", "recurring"),
+            Tab("Runway", "runway"),
+            Tab("Scenarios", "scenarios", more=True),
+            Tab("Trips", "trip_list", more=True),
+            Tab("Terms", "terms", flag="term_mode", more=True),
+            Tab("Contribution room", "contribution_room", more=True),
+        ),
+    ),
+    Section(
+        "Accounts",
+        (
+            Tab("Accounts", "account_list", prefixes=("/banking/",)),
+            Tab("Net worth", "net_worth"),
+            Tab("Import", "import_list"),
+            Tab("Bank connections", "plaid_connections"),
         ),
     ),
 )
 
 
-def current(path, url, section=""):
-    """The item's aria-current: "page" on its own URL, "true" anywhere else in its section (its
-    `section` prefix, else its URL: `/budgets/new/` is under Budgets), None outside it. Home's
-    section is itself only."""
+def current(path, url, prefixes=()):
+    """A link's aria-current: "page" on its own URL, "true" anywhere else among its pages (under
+    its URL, as `/budgets/new/` is under Budgets, or under one of `prefixes`), None outside
+    them. Home's pages are itself only."""
     if path == url:
         return "page"
-    prefix = section or url
-    if prefix != "/" and path.startswith(prefix):
+    if any(prefix != "/" and path.startswith(prefix) for prefix in (url, *prefixes)):
         return "true"
     return None
 
 
-def _prefix_length(path, url, section):
-    """How much of `path` the item's own URL or section covers (the longer one wins)."""
-    if path == url or (url != "/" and path.startswith(url)):
-        return len(url) + 1  # its own URL beats a section of the same length
-    return len(section)
-
-
-def groups_for(path, flags=frozenset()):
-    """NAV as template-ready dicts, each item with its URL and `current` (its aria-current),
-    leaving out items whose flag isn't in `flags`. Only one item is current: when sections
-    overlap (Runway at /planning/runway/ sits inside Monthly plan's /planning/), the item
-    covering the most of the path wins."""
-    items = [
-        (item, url, current(path, url, item.section))
-        for group in NAV
-        for item in group.items
-        if not item.flag or item.flag in flags
-        for url in [reverse(item.url_name)]
-    ]
-    marked = [(item, url) for item, url, value in items if value]
-    best = max(
-        marked, key=lambda pair: _prefix_length(path, pair[1], pair[0].section), default=None
+def _cover(path, url, prefixes):
+    """How much of `path` the tab's own URL or prefixes cover (the longest wins)."""
+    if path == url:
+        return len(path) + 1  # its own URL beats a prefix of the same length
+    return max(
+        (len(prefix) for prefix in (url, *prefixes) if prefix != "/" and path.startswith(prefix)),
+        default=0,
     )
-    return [
-        {
-            "label": group.label,
-            "items": [
-                {
-                    "label": item.label,
-                    "url": url,
-                    "current": value if best and best[0] is item else None,
-                }
-                for item, url, value in items
-                if item in group.items
-            ],
-        }
-        for group in NAV
+
+
+def layout_for(path, flags=frozenset()):
+    """NAV as template-ready dicts: `sections` (label, url, current) for the sidebar, and
+    `section`, the one holding the current path (label, its row's `tabs`, the `more` menu's
+    tabs and `more_label`, the menu's button text: the current tab's label when it's in the
+    menu), or None on a page outside every section or in one without a row. Tabs whose flag
+    isn't in `flags` are left out. Only one tab is current: when tabs overlap (Runway at
+    /planning/runway/ sits inside Monthly plan's /planning/; sinking funds at /budgets/funds/
+    are Goals & funds', not Budgets'), the one covering the most of the path wins."""
+    shown = [
+        (section, tab, reverse(tab.url_name))
+        for section in NAV
+        for tab in section.tabs
+        if not tab.flag or tab.flag in flags
     ]
+    best = max(shown, key=lambda row: _cover(path, row[2], row[1].prefixes), default=None)
+    if best and not _cover(path, best[2], best[1].prefixes):
+        best = None
+    here = best[0] if best else None
+
+    sections = []
+    for section in NAV:
+        url = reverse(section.tabs[0].url_name)
+        state = None
+        if section is here:
+            state = "page" if path == url else "true"
+        sections.append({"label": section.label, "url": url, "current": state})
+
+    detail = None
+    if here and here.show_tabs:
+        tabs = [
+            {
+                "label": tab.label,
+                "url": url,
+                "more": tab.more,
+                "current": current(path, url, tab.prefixes) if tab is best[1] else None,
+            }
+            for section, tab, url in shown
+            if section is here
+        ]
+        more = [tab for tab in tabs if tab["more"]]
+        detail = {
+            "label": here.label,
+            "tabs": [tab for tab in tabs if not tab["more"]],
+            "more": more,
+            "more_label": next((tab["label"] for tab in more if tab["current"]), "More"),
+            "more_current": any(tab["current"] for tab in more),
+        }
+    return {"sections": sections, "section": detail}
 
 
 def theme_of(request):

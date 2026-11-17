@@ -197,19 +197,14 @@ main:focus {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.1rem 0.75rem 1rem;
   background: var(--surface);
   border-right: 1px solid var(--border);
 }
 
-.sidebar-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 1.1rem 1rem 0.5rem 1.25rem;
-}
-
 .brand {
+  padding: 0 0.6rem;
   color: var(--text);
   font-size: 1.15rem;
   font-weight: 750;
@@ -221,34 +216,27 @@ main:focus {
   color: var(--accent);
 }
 
-.sidebar-body {
-  display: flex;
+.site-nav {
   flex: 1;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0 0.75rem 1rem;
-}
-
-.nav-heading {
-  margin: 1.1rem 0.6rem 0.3rem;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .site-nav ul,
-.account-menu ul {
+.account-menu ul,
+.section-tabs ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
+.site-nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
 .site-nav a {
   display: block;
-  padding: 0.45rem 0.6rem;
+  padding: 0.55rem 0.6rem;
   border-radius: var(--radius);
   color: var(--text);
   text-decoration: none;
@@ -302,6 +290,7 @@ main:focus {
 .theme-switch {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 0.3rem;
 }
 
@@ -310,8 +299,103 @@ main:focus {
   font-size: 0.8rem;
 }
 
-.menu-toggle {
+/* A switch between two sibling pages (Goals, Sinking funds), straight under the page header. */
+main > nav.segmented {
+  margin-bottom: 1.25rem;
+}
+
+/* A section's pages: a row of tabs, the rest under "More". The row scrolls sideways when it
+   doesn't fit; the menu sits outside the scrolling list so it isn't clipped. */
+.section-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0.25rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.section-tabs > ul {
+  display: flex;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.section-tabs a,
+.tab-more > summary {
+  display: block;
+  margin-bottom: -1px;
+  padding: 0.55rem 0.8rem;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.section-tabs a:hover,
+.tab-more > summary:hover {
+  color: var(--text);
+}
+
+.section-tabs > ul a[aria-current],
+.tab-more.is-current > summary {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+
+.section-tabs > ul a:focus-visible,
+.tab-more > summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.tab-more {
+  position: relative;
+  flex: none;
+}
+
+.tab-more > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.tab-more > summary::-webkit-details-marker {
   display: none;
+}
+
+.tab-more > summary::after {
+  content: " ▾";
+}
+
+.tab-more > ul {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  min-width: 12rem;
+  padding: 0.35rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.tab-more > ul a {
+  margin: 0;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  color: var(--text);
+  font-weight: 400;
+}
+
+.tab-more > ul a:hover {
+  background: var(--surface-2);
+}
+
+.tab-more > ul a[aria-current] {
+  color: var(--accent);
+  font-weight: 650;
 }
 
 .topbar {
@@ -355,29 +439,82 @@ main.entrance input:not([type="checkbox"], [type="radio"]) {
     grid-template-rows: auto 1fr;
   }
 
+  /* Phones: a top strip (brand, account menu) and the five sections in a bottom bar. */
   .sidebar {
-    position: sticky;
     z-index: 10;
     height: auto;
-    max-height: 100vh;
+    overflow: visible;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
 
-  .sidebar-top {
-    padding: 0.6rem 1rem;
+  .site-nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
   }
 
-  .sidebar.has-menu .menu-toggle {
-    display: inline-flex;
+  .site-nav ul {
+    flex-direction: row;
+    gap: 0;
   }
 
-  .sidebar.has-menu:not(.is-open) .sidebar-body {
-    display: none;
+  .site-nav li {
+    flex: 1;
+    min-width: 0;
   }
 
-  .sidebar-body {
-    padding-bottom: 0.75rem;
+  .site-nav a {
+    padding: 0.85rem 0.15rem;
+    border-radius: 0;
+    font-size: 0.8rem;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .site-nav a[aria-current] {
+    background: none;
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+
+  .account-menu {
+    position: relative;
+    min-width: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .account-menu > ul {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    min-width: 11rem;
+    padding: 0.35rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+
+  .tab-more > ul {
+    right: 0;
+    left: auto;
+  }
+
+  main.page {
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
   }
 
   main.page {
@@ -1216,6 +1353,7 @@ main [role="alert"] > :last-child {
 
 @media print {
   .sidebar,
+  .section-tabs,
   .skip-link,
   .actions,
   button {
