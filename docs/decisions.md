@@ -2311,3 +2311,23 @@ Why: The tab row says where you are and gets you to the next page, so duplicates
 attention; one primary action tells you what the page is for.
 Alternatives: a primary action on every detail page (Edit isn't always the main thing);
 dropping every cross-section link (loses context such as runway's balances on Net worth).
+
+## 2026-11-17: Setup chat details (refines "Toolsets picked in Python to fit the free tier; a topic-by-topic setup chat")
+Decision: The setup chat lives at /ai/chat/setup/ (under the Chat tab, no assistant panel),
+one per user, found by owner, kept off the chat list and panel. Topics: accounts, income,
+bills and subscriptions, budgets, goals and sinking funds, school terms and tuition, and
+contribution room only with a TFSA, FHSA or RRSP account. Trips wait for the trip tools task.
+"A student answer" is the school topic itself: it opens asking whether you're a student and a
+non-student presses Skip; it counts as filled only with term mode on and a term. Done means
+filled from your rows or Next pressed; Next and Skip move to the next unsettled topic, wrapping
+round, then an app-written "That's every topic" message. Topic changes are refused while a
+question waits. The page shows the whole setup log; only the open topic's messages go to the
+AI. Its system prompt drops the tighten, runway, what-if and averages rules so the topic's
+prompt and opener fit: each topic's first toolset always fits the 6,500 budget with the
+richest profile, and all its toolsets fit for a beginner; the rest load with `use_tools`.
+Why: Product calls made during /build with auto-continue on; change any you'd like
+differently. Trip tools don't exist yet; one more button press is cheaper than a separate
+"are you a student" question; the extra setup text pushed the richest profile over budget.
+Alternatives: a /ai/setup/ page with its own tab; a "Student?" yes/no before the topics;
+raising the budget for setup calls; showing only the open topic's messages.
+

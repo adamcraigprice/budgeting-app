@@ -241,7 +241,8 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    AI suggestions pages at /ai/suggestions/, chat (the read-only chat:
                    TOOLS, run_tool, profile_for, ask, unverified_numbers, tools_for,
                    pick_toolsets, use_tools), toolsets (the tool groups, words, pages,
-                   candidates, PROMPT_BUDGET), Conversation,
+                   candidates, PROMPT_BUDGET), setup (the "Set up with AI" chat:
+                   TOPICS, State, start, move, status, finished), Conversation,
                    ChatMessage, FinancialProfile, the chat pages at /ai/chat/, the
                    `chat_text` template filter (safe answer formatting), kinds/ (the
                    propose tools, one Kind each: base, planning, budgets, goals; KINDS,
@@ -517,7 +518,8 @@ out. Every amount carries a currency code (CAD or USD).
   JSON `{task: "provider:model id"}`, only picks that differ from the default;
   monthly_token_cap (default 1,000,000); `model_for(task)`). `Conversation` (built: title (enc,
   the first question's first 60 characters), ordered by updated_at; kept until the user deletes
-  it) and `ChatMessage` (built: conversation, role user|assistant, content (enc), tokens in/out,
+  it; kind chat|setup (default chat) and setup_state (enc JSON `ai.setup.State`: topic, since,
+  done, skipped; empty for a chat), migration 0011) and `ChatMessage` (built: conversation, role user|assistant, content (enc), tokens in/out,
   tools_used (labels), toolsets (keys the turn used, migration 0010), unverified_numbers,
   investment_note; only answered turns are saved). `AIProposal` (built: conversation and the answer message it
   came with (both set null), tool name, verb add|set|update|end|delete (from the tool name;
@@ -1709,6 +1711,31 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `apps/ai/tests/test_panel.py`, `apps/ai/tests/test_panel_proposals.py`,
   `tests/test_cross_user_access.py` (`ai_panel_turn`, `ai_panel_proposal`, `ai_panel_bundle`
   cases, htmx posts from another user, a planted session id).
+- **Set up with AI:** `ai/setup.py`, page `/ai/chat/setup/` (`SetupPage`, under the Chat tab,
+  so no assistant panel), `/ai/chat/setup/start/` (POST, AI on: `setup.start` creates
+  request.user's one `Conversation` of kind setup, title "Set up with AI", and opens the first
+  topic not settled) and `/ai/chat/setup/topic/` (POST `action` next | skip | open with `topic`:
+  `setup.move`, refused while a PendingTurn waits in it). No id in any URL: the chat is found by
+  owner (`conversation_for`). `TOPICS` in order: accounts (manual_accounts), income (plan,
+  plan_items), bills (plan, subscriptions, plan_items), budgets (budgets), goals (goals), school
+  (terms, registered; filled only with term mode on and a term, so a non-student presses
+  Skip), room (registered; applies only with an active TFSA, FHSA or RRSP account). Each has
+  `have(user)` (counts in words from the user's own rows; filled when non-empty), a prompt
+  line, and two app-written openers (nothing yet / "You have {have}…"). Opening a topic saves
+  its opener as an assistant `ChatMessage` (no AI call, 0 tokens) and sets `since` to its time;
+  Next marks the topic done, Skip skipped, and both open the next unsettled topic (wrapping
+  round), or `FINISHED` when none is left (topic None). Status per topic: current, done (Next
+  or filled), skipped, todo. A question goes through the same `chat.ask`: `setup.current_topic`
+  swaps the system prompt for `chat.SETUP_PROMPT` (SYSTEM_PROMPT without the tighten, runway,
+  what-if and averages rules, `SETUP_LEFT_OUT`) plus `setup.prompt_addition(topic)`, the
+  topic's toolsets go first in `toolsets.candidates(topic=…)` (kept in the turn's `pick` for
+  `use_tools` re-picks), and history, earlier toolsets and the 100-message cap count only
+  messages since `since`. Confirms with `back=chat` return to `/ai/chat/setup/` (the setup
+  chat's `get_absolute_url`). The setup chat is left out of the chat list, the panel's session
+  chat, and `/ai/chat/<pk>/` (404). The checklist's optional `setup_chat` step and Settings'
+  Getting started group link there; the step is done when `setup.finished(user)`. Tests:
+  `apps/ai/tests/test_setup.py` (incl. each topic's first toolset fitting the richest profile,
+  and all of them fitting a beginner's).
 - **Leak tests:** `tests/leak/test_leaks.py` imports salted fake statements (the CSVs in
   `tests/leak/fixtures/`, the import tests' fixtures and a PDF drawn by
   `apps/imports/tests/pdfs.py`, header with name, address, account number, email, phone and

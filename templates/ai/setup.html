@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Set up with AI · Budget{% endblock %}
+{% block alpine_components %}<script src="{% static 'js/chat.js' %}" defer></script>{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'ai_chat' %}">← Chat</a></p>
+      <h1>Set up with AI</h1>
+      <p class="muted">A chat that goes topic by topic. Tell it about your money in your own words; it proposes the changes and you confirm each set. Topics you've filled in are done already.</p>
+    </div>
+  </header>
+
+  <div class="chat-layout">
+    <section class="card chat-card" aria-labelledby="setup-heading">
+      {% if not ai_enabled %}
+        <h2 id="setup-heading" class="visually-hidden">Setup chat</h2>
+        {% include "ai/partials/ai_off.html" with what="The setup chat walks you through accounts, income, bills, budgets and goals, and proposes each for you to confirm." so="it can't start" %}
+      {% elif not setup_started %}
+        <h2 id="setup-heading">How it works</h2>
+        <p>Each topic starts with a short question from the app. Answer in your own words; the AI asks for anything missing, then proposes that topic's changes. Nothing changes until you confirm. Then press Next, or Skip a topic that doesn't fit. You can leave and come back: it remembers where you were.</p>
+        <form method="post" action="{% url 'ai_setup_start' %}" class="form-actions">
+          {% csrf_token %}
+          <button type="submit" class="primary">Start setup</button>
+        </form>
+      {% else %}
+        <div class="setup-topic">
+          <h2 id="setup-heading">{% if setup_topic %}{{ setup_topic.title }}{% else %}All done{% endif %}</h2>
+          {% if setup_topic %}
+            <form method="post" action="{% url 'ai_setup_move' %}" class="actions">
+              {% csrf_token %}
+              <button type="submit" name="action" value="skip">Skip</button>
+              <button type="submit" name="action" value="next" class="primary">Next</button>
+            </form>
+          {% endif %}
+        </div>
+        {% include "ai/partials/chat_panel.html" %}
+      {% endif %}
+    </section>
+
+    <aside class="card chat-list setup-topics" aria-labelledby="topics-heading">
+      <h2 id="topics-heading">Topics</h2>
+      <ol>
+        {% for topic in setup_topics %}
+          <li{% if topic.status == "current" %} class="current"{% endif %}>
+            <span class="chat-title"{% if topic.status == "current" %} aria-current="step"{% endif %}>{{ topic.title }}</span>
+            <span class="chat-meta">
+              {% if topic.status == "current" %}<span class="badge">Now</span>{% elif topic.status == "done" %}<span class="badge success">Done</span>{% elif topic.status == "skipped" %}<span class="badge">Skipped</span>{% else %}<span class="muted">To do</span>{% endif %}
+              {% if setup_started and ai_enabled and topic.status != "current" %}
+                <form method="post" action="{% url 'ai_setup_move' %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="topic" value="{{ topic.key }}">
+                  <button type="submit" name="action" value="open" class="link" aria-label="{% if topic.status == 'todo' %}Open{% else %}Reopen{% endif %} {{ topic.title }}">{% if topic.status == "todo" %}Open{% else %}Reopen{% endif %}</button>
+                </form>
+              {% endif %}
+            </span>
+            {% if topic.have %}<span class="muted">You have {{ topic.have }}.</span>{% endif %}
+          </li>
+        {% endfor %}
+      </ol>
+      <p class="note">Every page and form still works without the AI. Linking a bank with Plaid is on Bank connections.</p>
+    </aside>
+  </div>
+{% endblock %}

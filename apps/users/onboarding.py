@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from allauth.mfa.models import Authenticator
 from django.urls import reverse
 
+from apps.ai import setup as ai_setup
 from apps.ai.models import AISettings
 from apps.banking.models import Account
 from apps.budgets.models import Budget
@@ -93,6 +94,15 @@ def checklist(user):
             "Off unless you turn it on, and only with your own key. It suggests; you confirm.",
             (("AI settings", reverse("ai_settings")),),
             AISettings.objects.for_user(user).filter(enabled=True).exists(),
+            optional=True,
+        ),
+        Step(
+            "setup_chat",
+            "Set up with AI",
+            "A chat that goes topic by topic (accounts, income, bills, budgets, goals) and "
+            "proposes each for you to confirm. Needs the AI assistant on.",
+            (("Set up with AI", reverse("ai_setup")),),
+            ai_setup.finished(user),
             optional=True,
         ),
     )

@@ -591,6 +591,10 @@ EXEMPT_ROUTES = {
     "ai_panel": "the panel's chat id is in the session, checked as request.user's own on every "
     "request (test_the_panel_never_loads_another_users_chat below, ai/tests/test_panel.py)",
     "ai_panel_new": "forgets the session's panel chat; no owned object in the URL",
+    "ai_setup": "request.user's own setup chat, found by owner, no id in the URL "
+    "(apps/ai/tests/test_setup.py)",
+    "ai_setup_start": "starts request.user's own setup chat; no owned object in the URL",
+    "ai_setup_move": "moves request.user's own setup chat, found by owner; no id in the URL",
     "ai_suggestions": "lists request.user's suggestions only (ai/tests/test_suggestion_views.py)",
     "ai_suggestion_run": "runs request.user's own queue; a group must be theirs (same tests)",
     "ai_suggestion_accept_all": "accepts request.user's own suggestions only (same tests)",

@@ -1713,3 +1713,20 @@ add-chart step 4 says chart pages keep that header; browser-check's sign-out got
 account menu. No code changes.
 Files: .claude/skills/{add-owned-feature,add-chart,browser-check}/SKILL.md
 Next: Milestone 9 task 7: setup chat (the next open roadmap task).
+
+## 2026-11-17: Setup chat (Milestone 9)
+Changed: "Set up with AI" at /ai/chat/setup/: `Conversation.kind` and encrypted `setup_state`
+(migration 0011), `ai/setup.py` topics (filled checks from your own rows, toolsets, prompt
+lines, app-written openers), Start, Next, Skip and reopen handled in Python, topic-scoped
+history, a slimmer setup system prompt so each topic's first toolset fits the budget, the
+checklist's optional "Set up with AI" step and a Settings link. Key choices (in decisions.md):
+trips topic waits for the trip tools task; the school topic's Skip is the "not a student"
+answer; room only with a registered account. Verified: new test_setup.py (23), full suite,
+ruff, preflight; browser check (1280px light, 390px dark, AI on and off): start, skip, next,
+reopen, Home and Settings links, no CSP or console errors, no sideways scroll.
+Files: apps/ai/{setup.py,chat.py,toolsets.py,views.py,urls.py,models.py,migrations/0011_*},
+templates/ai/setup.html, static/css/app.css, apps/users/onboarding.py,
+templates/users/settings.html, apps/ai/tests/test_setup.py, apps/core/tests/test_layout.py,
+apps/users/tests/test_onboarding.py, tests/test_cross_user_access.py
+Next: Milestone 9: trip and one-off tools.
+

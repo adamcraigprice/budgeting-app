@@ -258,11 +258,12 @@ def from_words(text):
     return keys
 
 
-def candidates(question, page=None, earlier=(), requested=()):
+def candidates(question, page=None, earlier=(), requested=(), topic=()):
     """The toolsets this call may get, most wanted first: those asked for with `use_tools`
-    (the latest first), the opening page's, the question's words', then those used earlier
-    in the chat (`earlier`, the newest first). Unknown keys are dropped."""
-    order = [*requested, PAGES.get(page or ""), *from_words(question), *earlier]
+    (the latest first), the setup chat's open topic's (`topic`, `ai.setup`), the opening
+    page's, the question's words', then those used earlier in the chat (`earlier`, the newest
+    first). Unknown keys are dropped."""
+    order = [*requested, *topic, PAGES.get(page or ""), *from_words(question), *earlier]
     picked = []
     for key in order:
         if key in TOOLSETS and key not in picked:
