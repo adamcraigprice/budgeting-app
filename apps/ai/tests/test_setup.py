@@ -24,7 +24,7 @@ from apps.banking.models import Account
 from apps.budgets.models import Budget
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
-from apps.planning.models import IncomePeriod, Term
+from apps.planning.models import IncomePeriod, Term, Trip
 from apps.transactions.models import Category
 from apps.users import onboarding
 from apps.users.services import set_term_mode
@@ -56,7 +56,7 @@ def account(user, **fields):
 
 
 def test_topics_apply_in_order_and_room_only_with_a_registered_account(alice):
-    assert keys(alice) == ["accounts", "income", "bills", "budgets", "goals", "school"]
+    assert keys(alice) == ["accounts", "income", "bills", "budgets", "goals", "trips", "school"]
     account(alice)
     assert "room" not in keys(alice)
     Account.objects.create(user=alice, name="Mine", type="tfsa")
@@ -90,6 +90,14 @@ def test_school_is_filled_only_with_term_mode_on_and_a_term(alice):
     assert not school.filled(alice)
     set_term_mode(Actor.for_user(alice), True)
     assert school.filled(alice) and school.have(alice) == "1 term"
+
+
+def test_trips_is_filled_by_a_trip_and_opens_with_the_trip_tools(alice):
+    trips = setup.BY_KEY["trips"]
+    assert setup.TOPICS.index(trips) == setup.TOPICS.index(setup.BY_KEY["goals"]) + 1
+    assert trips.toolsets == ("trips",) and not trips.filled(alice)
+    Trip.objects.create(user=alice, name="Lisbon", start_date=TODAY, end_date=TODAY)
+    assert trips.filled(alice) and trips.have(alice) == "1 trip"
 
 
 # --- Start, Next, Skip, reopen ---
@@ -133,6 +141,7 @@ def test_next_and_skip_move_on_and_mark_the_topic(alice):
         "bills": "current",
         "budgets": "todo",
         "goals": "todo",
+        "trips": "todo",
         "school": "todo",
     }
     openers = list(conversation.messages.values_list("content", flat=True))
@@ -149,7 +158,8 @@ def test_next_skips_topics_filled_since_and_ends_when_all_are_settled(alice):
     assert setup.State.load(conversation).topic == "goals"  # budgets is filled
     assert not setup.finished(alice)
     setup.move(alice, conversation, "next")
-    setup.move(alice, conversation, "skip")
+    setup.move(alice, conversation, "skip")  # trips
+    setup.move(alice, conversation, "skip")  # school
     conversation.refresh_from_db()
     assert setup.State.load(conversation).topic is None
     assert conversation.messages.last().content == setup.FINISHED

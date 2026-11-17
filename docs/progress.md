@@ -1730,3 +1730,22 @@ templates/users/settings.html, apps/ai/tests/test_setup.py, apps/core/tests/test
 apps/users/tests/test_onboarding.py, tests/test_cross_user_access.py
 Next: Milestone 9: trip and one-off tools.
 
+
+## 2026-11-17: Trip and one-off tools (Milestone 9)
+Changed: The chat can add, change and delete trips and mark rows one-off: a new `trips`
+toolset (`get_trips`, `add_trip`, `update_trip`, `set_transaction_one_off`), "trip-" refs that
+`delete_item` takes, and a trips topic in the setup chat after goals (it fit: its first call is
+about 6,270 tokens with the richest profile; budget tests still pass). Key choices (in
+decisions.md): stored trip names never reach the AI (get_trips tells trips apart by dates and
+also lists the last 12 months' one-offs with refs); one-offs are set yes/no/auto by row ref;
+past trips allowed; previews show what a trip's dates leave out of forecasts
+(`OneOffs.for_user(..., trips=)`); four `use_tools` descriptions shortened to stay under the
+6,500 budget. Users who had finished setup now see the new trips topic as to do. The eval
+gains 5 cases (35). Verified: new test_trip_proposals.py (26), test_setup, leak tests (trip
+calls and get_trips over the planted trip), full suite, ruff, preflight; live Groq
+gpt-oss-120b eval of the 5 new cases: 5/5, fields 12/12, about 2,660 tokens per call.
+Files: apps/ai/kinds/{trips,deletes,base,__init__}.py, apps/ai/{refs,prompt_data,chat,toolsets,
+setup,forms}.py, apps/ai/evals/{__init__.py,cases.json}, apps/transactions/oneoffs.py,
+apps/ai/tests/{test_trip_proposals,test_setup,test_proposals,test_eval}.py,
+tests/leak/test_leaks.py, docs/{architecture,decisions,roadmap}.md
+Next: Milestone 9: setup and tool evals (the last open task).

@@ -1,7 +1,7 @@
 """Proposal kinds that delete (decisions.md, "AI-first data entry" and "Delete proposals"):
 `delete_item` deletes one row named by its ref (income or a recurring expense, a budget, a goal
-or sinking fund, a term, a transaction the user added by hand), `delete_merchant_label` an
-e-transfer person's label and `delete_room_or_tuition` the room or tuition entered for a year.
+or sinking fund, a term, a trip, a transaction the user added by hand), `delete_merchant_label`
+an e-transfer person's label and `delete_room_or_tuition` the room or tuition entered for a year.
 
 Each preview says what goes with the row and what stays, and, for what the monthly plan counts,
 the plan's change without it (`planning.plan.compare` with the row marked `removed`). A delete is
@@ -23,6 +23,7 @@ from apps.planning.models import (
     RecurringExpense,
     RoomKind,
     Term,
+    Trip,
     TuitionYear,
 )
 from apps.planning.plan import compare
@@ -40,6 +41,7 @@ from .. import refs
 from .base import Kind, ProposalError, cad, day_text, signed
 from .registered import _year
 from .transactions import TRANSACTION_REF, _merchant, _missing_rows
+from .trips import _left_out, _others
 
 NOTHING_TO_TWEAK = "A delete has nothing to tweak: confirm or reject it."
 PLAN_NOTE = "The plan's change is worked out by the app over the next 12 months."
@@ -211,6 +213,29 @@ class TermTarget(Target):
         return [("delete", obj)]
 
 
+class TripTarget(Target):
+    """A trip: its name never reaches the AI (decisions.md, "Trip details")."""
+
+    def name(self, obj):
+        return obj.name
+
+    def details(self, obj, today):
+        totals = _left_out(obj.user, obj, _others(obj.user, obj))
+        rows = [
+            ["Dates", _dates(obj.start_date, obj.end_date)],
+            ["Left out of forecasts now", cad(totals.amount)],
+        ]
+        notes = [
+            "Its expenses stay, and go back to the automatic one-off rule (large purchases "
+            "only); ones you marked yourself keep your choice."
+        ]
+        return rows, notes
+
+    def apply(self, actor, obj):
+        planning_services.delete_trip(actor, obj)
+        return [("delete", obj)]
+
+
 class TransactionTarget(Target):
     def rows(self, user):
         return super().rows(user).filter(source=TransactionSource.MANUAL)
@@ -248,6 +273,7 @@ TARGETS = {
         FundTarget("goal", "get_goals_and_funds", "the goal", plan=True),
         FundTarget("fund", "get_goals_and_funds", "the sinking fund", plan=True),
         TermTarget("term", "get_terms", "the term"),
+        TripTarget("trip", "get_trips", "the trip"),
         TransactionTarget("transaction", "find_transactions", "the transaction"),
     )
 }
@@ -267,7 +293,8 @@ class DeleteItem(Kind):
     description = (
         "Propose deleting one row by its ref: income or a recurring expense (get_plan_items), "
         "a budget (get_budgets), a goal or sinking fund (get_goals_and_funds), a term "
-        "(get_terms) or a transaction the user added by hand (find_transactions). Only when "
+        "(get_terms), a trip (get_trips) or a transaction the user added by hand "
+        "(find_transactions). Only when "
         "the user asks to delete or remove it; ask which when several could match. It's only "
         "a proposal: the user confirms each delete on its own."
     )
@@ -288,6 +315,7 @@ class DeleteItem(Kind):
         SinkingFund,
         FundAdjustment,
         Term,
+        Trip,
         Transaction,
     )
 
@@ -303,7 +331,7 @@ class DeleteItem(Kind):
         if target is None:
             raise ProposalError(
                 "That isn't a ref delete_item takes. Use a ref from get_plan_items, get_budgets, "
-                "get_goals_and_funds, get_terms or find_transactions."
+                "get_goals_and_funds, get_terms, get_trips or find_transactions."
             )
         row = refs.find(user, target.ref_type, value, target.rows(user))
         if row is None:

@@ -2331,3 +2331,30 @@ differently. Trip tools don't exist yet; one more button press is cheaper than a
 Alternatives: a /ai/setup/ page with its own tab; a "Student?" yes/no before the topics;
 raising the budget for setup calls; showing only the open topic's messages.
 
+
+## 2026-11-17: Trip and one-off tools: a trips toolset, names never sent, one-offs by row ref (refines "Toolset details", "Delete proposals" and "Trip details")
+Decision: A new `trips` toolset holds `get_trips`, `add_trip`, `update_trip` and
+`set_transaction_one_off`; trip, vacation, holiday, one-off and unmark words pick it (one-off
+also picks transactions, for find_transactions' refs) and so does the Trips page (it opened
+transactions before). Trips get "trip-" refs; `delete_item` takes them (the trip goes, its
+expenses go back to the automatic rule). A trip's name is the user's word when proposing
+(scanner-checked) but a stored one never reaches the AI: get_trips tells trips apart by dates,
+days, status and what each leaves out, the update/delete model summaries name the ref, and a
+one-off's reason is its short word ("trip"). `get_trips` also lists the last 12 months'
+one-off spending (total, "1 trip, 1 large purchase", the newest 10 with refs, the count kept in),
+so "unmark that" works without a search. `set_transaction_one_off` takes 1 to 50 expense refs
+and yes/no/auto, changing only that choice. Past trips are allowed (a trip is often recorded
+after it). Trip previews show what the dates leave out of forecasts, worked out with the
+unsaved trip (`OneOffs.for_user(..., trips=)`). The setup chat gets a trips topic after goals.
+To fit the 6,500 budget (the heaviest groups were within 3 to 35 tokens of it), four toolset
+descriptions in `use_tools` were shortened and the prompt only adds "a trip" to its list of
+changes. The eval gains 5 cases (35); a check now asks for `label_words` only when a call
+gives or requires a name.
+Why: The task's tools, kept to the earlier rule that trip names stay out (decisions.md, "Trip
+details"), as for goal, fund, term and account names. One group of about 840 tokens fits next
+to any read group; set_transaction_one_off would have pushed transactions over the budget.
+Product calls made during /build with auto-continue on: trip names in particular, if you'd
+rather the AI matched "the Montreal trip" by name as it does plan labels.
+Alternatives: trip names sent through the scanner (names get through); a separate
+`get_one_offs` tool (one more schema per call); `set_transaction_one_off` in the transactions
+group (over budget); a `delete_trip` tool (delete_item already picks by prefix).

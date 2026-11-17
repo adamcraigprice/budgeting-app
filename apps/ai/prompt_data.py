@@ -22,7 +22,8 @@ from apps.planning import recurring as planning_recurring
 from apps.planning import runway as planning_runway
 from apps.planning import scenarios as planning_scenarios
 from apps.planning import terms as planning_terms
-from apps.planning.models import IncomePeriod, RecurringExpense
+from apps.planning.models import IncomePeriod, RecurringExpense, Trip
+from apps.transactions import oneoffs as transaction_oneoffs
 from apps.transactions.models import Category, Transaction
 from apps.transactions.oneoffs import OneOffs
 
@@ -48,6 +49,7 @@ __all__ = [
     "terms",
     "transaction",
     "transaction_search",
+    "trips",
     "week_tightening",
 ]
 
@@ -479,6 +481,82 @@ def terms(user, day, include_one_offs=False):
             "(gross after estimated tax, CPP and EI), recurring expense and budget paid in its "
             "dates; a term under way counts from tomorrow. The weekly allowance is what's left "
             "each week beyond recurring expenses to finish the school term at $0. An estimate."
+        ),
+    }
+
+
+# Trips and one-offs `trips` lists at most.
+MAX_TRIPS = 12
+MAX_ONE_OFFS = 10
+
+
+def _trip_status(trip, day):
+    if trip.end_date < day:
+        return "past"
+    return "under way" if trip.holds(day) else "coming"
+
+
+def _one_off(item):
+    """A one-off expense: its `ref` (for set_transaction_one_off), what `transaction` sends and
+    why it's a one-off in a word ("trip", "large purchase", "marked by you"), never a trip's
+    name."""
+    return {
+        "ref": refs.ref(item.transaction),
+        **transaction(item.transaction),
+        "why": item.reason.short,
+    }
+
+
+def trips(user, day):
+    """The user's trips, newest first: each one's `ref` (for update_trip and delete_item),
+    dates, days, status and the one-off spending its dates leave out of forecasts (never a
+    trip's name); then the last 12 months' one-off spending: its total, what it was made of
+    ("1 trip, 1 large purchase"), the newest one-offs with refs, and how many expenses the user
+    said are never one-off."""
+    saved = sorted(
+        Trip.objects.for_user(user), key=lambda t: (t.start_date, t.end_date), reverse=True
+    )
+    shown = saved[:MAX_TRIPS]
+    window = planning_recurring.months_before(day, transaction_oneoffs.WINDOW_MONTHS)
+    first = min([window, *(t.start_date for t in shown)])
+    last = max([day, *(t.end_date for t in shown)])
+    found = OneOffs.for_user(user, first, last)
+    recent = found.left_out(window, day)
+    if not shown and not recent and not found.kept_in:
+        return {
+            "error": "No trips yet and no one-off spending in the last 12 months (add_trip "
+            "adds a trip)."
+        }
+    listed = []
+    for trip in shown:
+        totals = found.trip_totals(trip)
+        listed.append(
+            {
+                "ref": refs.ref(trip),
+                "start": trip.start_date.isoformat(),
+                "end": trip.end_date.isoformat(),
+                "days": trip.days,
+                "status": _trip_status(trip, day),
+                "one_off_spending_cad": _money(totals.amount),
+                "expenses": totals.count,
+            }
+        )
+    items = list(recent.items)
+    kept = [row for row in found.kept_in if window <= row.date <= day]
+    return {
+        "trips": listed,
+        "more_trips_not_shown": len(saved) - len(shown),
+        "one_offs_last_12_months": {
+            "amount_cad": _money(recent.amount),
+            "made_up_of": recent.unnamed or "nothing",
+            "newest": [_one_off(item) for item in items[:MAX_ONE_OFFS]],
+            "more_not_shown": max(0, len(items) - MAX_ONE_OFFS),
+            "never_one_off_by_your_choice": len(kept),
+        },
+        "note": (
+            "Trips' names aren't shown: tell trips apart by their dates, and ask when more than "
+            "one could match. Every expense in a trip's dates is one-off except recurring "
+            "bills; forecasts and averages leave one-offs out."
         ),
     }
 

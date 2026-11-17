@@ -16,8 +16,8 @@ from apps.planning.forms import (
 )
 from apps.planning.models import Basis
 from apps.planning.schedule import Frequency
-from apps.transactions.forms import CategoryForm, LabelForm, category_choices
-from apps.transactions.models import Category, CategoryKind
+from apps.transactions.forms import ONE_OFF_HELP, CategoryForm, LabelForm, category_choices
+from apps.transactions.models import Category, CategoryKind, OneOff
 
 from . import routing
 from .models import Provider
@@ -292,6 +292,14 @@ class RecategorizeProposalForm(ProposalForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["category"].queryset = category_choices(self.user)
+
+
+class OneOffProposalForm(ProposalForm):
+    """Tweaking a proposed one-off choice: always, never or automatic (the transactions stay)."""
+
+    one_off = forms.ChoiceField(
+        choices=OneOff.choices, widget=forms.RadioSelect, label="One-off", help_text=ONE_OFF_HELP
+    )
 
 
 class LabelProposalForm(LabelForm):

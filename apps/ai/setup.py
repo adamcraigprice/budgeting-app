@@ -1,6 +1,6 @@
 """The guided "Set up with AI" chat (decisions.md, "Toolsets picked in Python to fit the free
 tier; a topic-by-topic setup chat"). One `Conversation` of kind setup per user goes topic by
-topic: accounts, income, bills, budgets, goals, then school terms and contribution room when
+topic: accounts, income, bills, budgets, goals, trips, then school terms and contribution room when
 they apply. Each topic opens with a message the app writes (no AI call); its questions send
 only that topic's toolsets first, a short prompt addition and the messages since it opened;
 the AI proposes, the user confirms, then Next (or Skip) moves on, decided here in Python.
@@ -18,7 +18,7 @@ from django.db import transaction as db_transaction
 
 from apps.banking.models import Account, AccountType
 from apps.budgets.models import Budget, FundKind, SinkingFund
-from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term
+from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term, Trip
 from apps.users.services import term_mode_on
 
 from .models import ChatMessage, ChatRole, Conversation, ConversationKind, PendingTurn
@@ -93,6 +93,11 @@ def _goals(user):
     return " and ".join(found)
 
 
+def _trips(user):
+    n = _count(Trip, user)
+    return _plural(n, "trip") if n else ""
+
+
 def _school(user):
     # Filled once term mode is on with a term in it; a non-student skips it.
     n = _count(Term, user)
@@ -110,6 +115,7 @@ HAVE = {
     "bills": _bills,
     "budgets": _budgets,
     "goals": _goals,
+    "trips": _trips,
     "school": _school,
     "room": _room,
 }
@@ -179,6 +185,17 @@ TOPICS = (
         "that come round each year, like car insurance or gifts? Tell me the amount and when "
         "you need it.",
         "You have {have} already. Tell me about any to add or change, or press Next.",
+    ),
+    Topic(
+        "trips",
+        "Trips",
+        ("trips",),
+        "Add the trips they describe (add_trip: a name, first and last day). Spending in a "
+        "trip's dates is left out of forecasts as one-off spending.",
+        "Any trips coming up, or ones from the last year? Tell me where and the first and last "
+        "day, and what you spend in those dates stays out of your forecasts. If not, press "
+        "Skip.",
+        "You have {have} already. Tell me about any trip to add or change, or press Next.",
     ),
     Topic(
         "school",

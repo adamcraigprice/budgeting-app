@@ -245,7 +245,8 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    TOPICS, State, start, move, status, finished), Conversation,
                    ChatMessage, FinancialProfile, the chat pages at /ai/chat/, the
                    `chat_text` template filter (safe answer formatting), kinds/ (the
-                   propose tools, one Kind each: base, planning, budgets, goals; KINDS,
+                   propose tools, one Kind each: base, planning, budgets, goals, terms,
+                   registered, banking, categories, transactions, trips, deletes; KINDS,
                    TOOLS, VERBS, NEVER_AVAILABLE), refs (opaque per-user refs: ref, find),
                    proposals (the lifecycle: draft, save, present, confirm, reject,
                    tweak, expire_stale; bundles: effect, bundle_result, confirm_bundle,
@@ -668,9 +669,10 @@ Planned patterns get an example file path once they're built.
   row of the other kind is a 404, GoalForm has no Repeats). Tests:
   `apps/budgets/tests/test_funds.py`, `test_goals.py`.
 - **One-off spending** (`apps/transactions/oneoffs.py`, computed when read):
-  `OneOffs.for_user(user, first, last)` loads the user's expense rows with money out from 12
-  months before `first` to `last` (USD in CAD at the date's rate), the user's `planning.Trip`s
-  overlapping the span, and the recurring keys (every `RecurringExpense`'s `expense_keys`, plus
+  `OneOffs.for_user(user, first, last, trips=None)` loads the user's expense rows with money out
+  from 12 months before `first` to `last` (USD in CAD at the date's rate), the user's
+  `planning.Trip`s overlapping the span (or the `trips` given: a trip proposal's preview with an
+  unsaved or re-dated trip), and the recurring keys (every `RecurringExpense`'s `expense_keys`, plus
   merchants with a `recurring.regular_run` among those rows unless dismissed). A row in the span
   is one-off when `one_off` is yes (reason "Marked by you"), or, on auto, when its merchant isn't
   recurring and either a trip's dates hold it (any amount, reason "In trip: Montreal", badge
@@ -1586,11 +1588,13 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   manual_accounts
   (add_account, update_account, end_account, set_account_balance), categories (add_category,
   update_category, end_category), registered (room, FHSA details, tuition,
-  delete_room_or_tuition), terms (get_terms, add_term, update_term, set_term_mode) and deletes
+  delete_room_or_tuition), terms (get_terms, add_term, update_term, set_term_mode), trips
+  (get_trips, add_trip, update_trip, set_transaction_one_off; "trip", "vacation", "holiday",
+  "one-off", "unmark"; "one-off" picks transactions too, for find_transactions' refs) and deletes
   (delete_item; "delete", "remove", "get rid of", "erase"); income and planned-cost words pick
   both plan groups, except in a delete question, where the words leave `plan` (the adds) out;
   pages accounts → manual_accounts, holdings → accounts, categories → categories, labels →
-  transactions; `toolsets.candidates` orders
+  transactions, trips → trips; `toolsets.candidates` orders
   them by a `use_tools` request, the page the chat was opened from (`?from=<page>` on
   `/ai/chat/`, or the assistant panel's page key, kept as the form's hidden `page`,
   `toolsets.PAGES`), the question's words
@@ -1604,7 +1608,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   estimated once, so the check stays fast as groups grow), and the leak tests check the
   richest planted profile is within it) out of `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
   get_goals_and_funds, get_plan_items, get_categories, get_subscriptions, get_contribution_room, get_scenario, get_holdings,
-  find_transactions; strict schemas, none writes; the tools that return averages
+  find_transactions, get_trips; strict schemas, none writes; the tools that return averages
   (get_income_expenses, get_week_tightening, get_runway, get_scenario, get_terms) take an
   optional boolean `include_one_offs` (default false, `_include_one_offs` refuses anything else)
   and their results carry `one_off_spending_left_out_of_averages` (or `..._counted_in_averages`)
@@ -1636,7 +1640,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `tools_for(user)` adds `get_terms` and `update_term`: `prompt_data.terms`, each term's ref,
   kinds, dates and totals only, never a term's or item's name, the current or next school term
   first, and `run_tool` refuses it with term mode off; get_subscriptions' detected charges
-  carry a `det-` ref for add_detected_expense) plus the propose tools, and runs each read
+  carry a `det-` ref for add_detected_expense; `get_trips` sends `prompt_data.trips`: at most 12
+  trips newest first (ref, dates, days, past/under way/coming, the one-off spending and count
+  its dates leave out, `trip_totals`), never a name, then the last 12 months' one-offs (amount,
+  `unnamed` description, the newest 10 with "txn-" refs and a one-word `why`, never "In trip:
+  <name>", and how many the user kept in), or `{"error"}` with none of either) plus the propose tools, and runs each read
   call through `run_tool` (a bad date goes back as `{"error"}`) and each propose call through
   `proposals.draft` (kept as a draft, at most 10 a turn, saved with the answer) for at most 5 rounds, each started only with 65s of the
   200s `TimeBudget` left. Calls ask Groq for max_tokens 2,000 (`routing.Task.provider_max_tokens`)
@@ -1717,7 +1725,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   topic not settled) and `/ai/chat/setup/topic/` (POST `action` next | skip | open with `topic`:
   `setup.move`, refused while a PendingTurn waits in it). No id in any URL: the chat is found by
   owner (`conversation_for`). `TOPICS` in order: accounts (manual_accounts), income (plan,
-  plan_items), bills (plan, subscriptions, plan_items), budgets (budgets), goals (goals), school
+  plan_items), bills (plan, subscriptions, plan_items), budgets (budgets), goals (goals), trips
+  (trips; filled by any trip, a user with none presses Skip), school
   (terms, registered; filled only with term mode on and a term, so a non-student presses
   Skip), room (registered; applies only with an active TFSA, FHSA or RRSP account). Each has
   `have(user)` (counts in words from the user's own rows; filled when non-empty), a prompt
@@ -1779,14 +1788,15 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `set_contribution_room`, `set_fhsa_details` in `registered.py`, `add_account`,
   `update_account`, `end_account`, `set_account_balance` in `banking.py`, `add_category`,
   `update_category`, `end_category` in `categories.py`, `set_transaction_category`,
-  `set_merchant_label` in `transactions.py`; `base.py` has `Kind`, the schemas and parsers; strict schemas, money as text like "795.00", categories by the
+  `set_merchant_label` in `transactions.py`, `add_trip`, `update_trip`,
+  `set_transaction_one_off` in `trips.py`; `base.py` has `Kind`, the schemas and parsers; strict schemas, money as text like "795.00", categories by the
   user's own expense category name, rows by `ref`); `apps/ai/proposals.py` has the lifecycle. A
   kind's name starts with its verb (`VERBS`: add, set, update, end, delete; stored as
   `AIProposal.verb`), it lists the models its `apply` `writes`, and `_check_written` rolls a
   confirm back when anything else, or anything on `kinds.NEVER_AVAILABLE`, was written. Its
   `check_values(values, today)` and `check_draft(obj, earlier, today)` hold the chat-turn checks
   (dates already over, the same budget or goal twice). Refs (`apps/ai/refs.py`): `ref(obj)` is a
-  prefix (inc, exp, goal, fund, cat, term, acct, txn) and 8 letters from `crypto.blind_index` of
+  prefix (inc, exp, goal, fund, cat, term, trip, acct, txn, bud) and 8 letters from `crypto.blind_index` of
   owner and id (purpose `ai.ref.<prefix>`); `find(user, type, value, rows=None)` and
   `find_many(user, type, values)` match only the user's own rows of that type (active goals,
   funds and categories; active manual accounts only: a Plaid account has no ref), hashing only
@@ -1836,7 +1846,16 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   over the user's own picks); it changes only categories, so synced rows' amounts and dates
   stay; `set_merchant_label` (a person-to-person row's ref, a label checked by `clean_label`
   and the scanner) applies `set_label` (creates or renames the person's label); previews list
-  rows with the merchant as find_transactions sends it. `add_fund` (name, target, date,
+  rows with the merchant as find_transactions sends it. Trips (`kinds/trips.py`): `add_trip`
+  (name scanner-checked like a term's, first and last day, past or coming, at most 90 days by
+  the model's own validation) applies `create_trip`; `update_trip` ("trip-" ref; name, dates)
+  `update_trip`; both previews show the days and what the trip's dates leave out of forecasts
+  (`OneOffs.for_user(..., trips=)` with the unsaved trip, "(now $X)" for a change), a note when
+  it overlaps another trip, and never tell the model a stored name; Tweak is `TripForm`.
+  `set_transaction_one_off` (1 to 50 "txn-" refs of expenses with money out, `one_off`
+  yes/no/auto) applies `services.set_one_off` to each (only that field changes); its preview
+  lists rows with their status now ("one-off (trip)", "never one-off (your choice)"; the reason's
+  short word, never a trip's name); Tweak is `ai.forms.OneOffProposalForm`. `add_fund` (name, target, date,
   optional frequency and starting amount) is a sinking fund through `create_fund`. Archive
   tweak forms pick another account or category. Plain tweak forms live in `ai/forms.py`
   (`ProposalForm.model_data`). `proposals.plan_objects` feeds `effect` each object's
@@ -1873,7 +1892,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   is in Python.
   Deletes (`ai/kinds/deletes.py`): `delete_item(ref)` deletes one row named by its ref, the
   prefix picking the type (`inc-`/`exp-` from get_plan_items, `bud-` from get_budgets, new
-  `refs` type "budget", `goal-`/`fund-` from get_goals_and_funds, `term-` from get_terms, `txn-`
+  `refs` type "budget", `goal-`/`fund-` from get_goals_and_funds, `term-` from get_terms,
+  `trip-` from get_trips (`delete_trip`: its expenses go back to the automatic rule), `txn-`
   from find_transactions, manual rows only); `acct-`/`cat-` refs are refused with a pointer
   to end_account/end_category (archive only). `delete_merchant_label(ref)` takes a person's
   transaction ref; `delete_room_or_tuition(entry, year)` entered TFSA/FHSA/RRSP room or a

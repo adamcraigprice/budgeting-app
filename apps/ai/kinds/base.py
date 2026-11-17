@@ -11,7 +11,14 @@ from apps.banking.models import Account
 from apps.banking.models import Source as AccountSource
 from apps.budgets.models import SinkingFund
 from apps.budgets.periods import Period, Span
-from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term, TuitionYear
+from apps.planning.models import (
+    ContributionRoom,
+    IncomePeriod,
+    RecurringExpense,
+    Term,
+    Trip,
+    TuitionYear,
+)
 from apps.planning.schedule import Frequency
 from apps.transactions.models import Category, CategoryKind, MerchantLabel, Transaction
 
@@ -239,6 +246,7 @@ OBJECT_FIELDS = {
         "That expense no longer exists.",
     ),
     "term": (lambda user: Term.objects.for_user(user), "That term no longer exists."),
+    "trip": (lambda user: Trip.objects.for_user(user), "That trip no longer exists."),
     "manual_account": (
         lambda user: Account.objects.for_user(user).filter(
             source=AccountSource.MANUAL, archived=False
