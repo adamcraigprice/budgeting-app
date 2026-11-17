@@ -151,6 +151,62 @@
     </section>
   </div>
 
+  <div class="grid">
+    <section class="card" x-data="spendingOverTime" data-url="{% url 'chart_spending_over_time' %}{{ api_query }}">
+      <header class="card-header">
+        <h2>Spending over time</h2>
+        {% if over_time.series %}
+          <span class="segmented" role="group" aria-label="Chart style">
+            <button type="button" x-on:click="showLine" x-bind:aria-pressed="isLine">Lines</button>
+            <button type="button" x-on:click="showStacked" x-bind:aria-pressed="isStacked">Stacked bars</button>
+          </span>
+        {% endif %}
+      </header>
+      {% if over_time.series %}
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Monthly spending by category, {{ over_time.spans.0.label }} to {{ span.label }}"></canvas></div>
+        <details>
+          <summary>Show as table</summary>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr><th>Month</th>{% for series in over_time.series %}<th class="num">{{ series.name }}</th>{% endfor %}</tr>
+              </thead>
+              <tbody>
+                {% for month, amounts in over_time_rows %}
+                  <tr><td>{{ month.label }}</td>{% for amount in amounts %}<td class="num">${{ amount|money }}</td>{% endfor %}</tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% else %}
+        <div class="empty"><p>No spending in the 12 months to {{ span.label }}.</p></div>
+      {% endif %}
+    </section>
+
+    <section class="card" x-data="incomeExpenses" data-url="{% url 'chart_income_expenses' %}{{ api_query }}">
+      <h2>Income vs expenses</h2>
+      {% if income.has_data %}
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Monthly income and expenses, {{ income.spans.0.label }} to {{ span.label }}"></canvas></div>
+        <details>
+          <summary>Show as table</summary>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Net</th></tr></thead>
+              <tbody>
+                {% for month, earned, spent, net in income_rows %}
+                  <tr><td>{{ month.label }}</td><td class="num">${{ earned|money }}</td><td class="num">${{ spent|money }}</td><td class="num">{% if net < 0 %}−${{ net|money|slice:"1:" }}{% else %}${{ net|money }}{% endif %}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% else %}
+        <div class="empty"><p>No income or spending in the 12 months to {{ span.label }}.</p></div>
+      {% endif %}
+    </section>
+  </div>
+
   <section class="card" aria-labelledby="calendar-heading">
     <h2 id="calendar-heading">Spending calendar</h2>
     {% if streaks.days_counted %}

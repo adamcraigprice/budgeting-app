@@ -390,14 +390,15 @@ def test_fhsa_settings_page(signed_in, alice):
     assert b"FHSA details" in signed_in.get(reverse("settings")).content
 
 
-def test_dashboard_card_only_with_a_warning(signed_in, alice):
+def test_home_needs_you_line_only_with_a_warning(signed_in, alice):
     tfsa = account(alice, "tfsa")
     room(alice, "tfsa", THIS_YEAR, "7000.00")
     move(alice, tfsa, date(THIS_YEAR, 1, 10), "1000.00")
-    assert b"room-heading" not in signed_in.get(reverse("home")).content
+    assert b'data-need="room"' not in signed_in.get(reverse("home")).content
     move(alice, tfsa, date(THIS_YEAR, 1, 11), "6700.00")
     body = signed_in.get(reverse("home")).content.decode()
-    assert "room-heading" in body and "Over your TFSA room by $700.00" in body
+    assert 'data-need="room"' in body and "Over your TFSA room by $700.00" in body
+    assert f'href="{reverse("contribution_room")}"' in body
 
 
 def test_account_page_notes_the_pooled_room(signed_in, alice):

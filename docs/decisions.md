@@ -2210,3 +2210,20 @@ in the script keeps "never hand-edit static/vendor" true and the file under 3 KB
 Alternatives: the package's full sprite (hundreds of KB for five icons); inline `<svg>` per
 template (repeats markup, harder to swap); keeping card outlines in dark theme, where surface
 and page are closer (the contrast test only asks that they differ).
+
+## 2026-11-17: Home details: "Needs you" replaces the notices, key numbers are always today's (refines "Five sections with tabs, Settings as the hub" and "One-off expenses left out of forecasts")
+Decision: Home's "Needs you" is the one place for things waiting: base.html's reconnect notice
+is left off Home (other pages keep it), the check-in notice card and its Dismiss are gone
+(the line's one action is "Read it", and opening a check-in marks it read), and the top three
+insight cards skip reconnect and room cards, which would repeat a line above them ("See all"
+still counts every card). Proposals and suggestions show only with AI on, and a proposal past
+its expiry window isn't counted. The four key numbers are today's whichever month the chart
+pager shows. The projection number is the default forecast: it names the one-off spending it
+leaves out, and the `?one_offs=include` switch lives on Trends, which the number links to.
+The Subscriptions total leaves Home (it's on Bills); only "N detected" stays, as a line.
+Why: One screen that answers "how am I doing and what needs me" can't say the same thing in a
+banner, a card and a list. A number that changed with the chart's month would stop being "how
+am I doing today". The one-offs decision asks each forecast to say what it left out; a switch
+on a single number would need a second line of links in a row meant to be glanced at.
+Alternatives: keeping the banner on Home as well; a Dismiss on every line; honouring
+`?one_offs=include` on Home; filtering nothing from the top cards.

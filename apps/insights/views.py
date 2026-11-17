@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.banking import networth
-from apps.budgets import rollover
+from apps.budgets import rollover, summary
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 from apps.plaid_sync.models import PlaidItem
@@ -21,7 +21,7 @@ from apps.transactions import oneoffs
 from apps.transactions.views import safe_next
 from apps.users import onboarding
 
-from . import cards, charts, checkins, trends
+from . import cards, charts, checkins, home, trends
 from .models import CardKind, CheckIn, CheckInKind
 from .serializers import (
     AllocationSerializer,
@@ -48,9 +48,10 @@ def parse_month(value):
 
 
 class Dashboard(TemplateView):
-    """`?month=YYYY-MM` (this month by default): spending by category that month, and spending
-    and income for the 12 months ending with it. The charts fetch the same numbers from the
-    API views below; the tables under them work without JS."""
+    """Home. Today's key numbers (safe to spend, spent against budgets, the month-end
+    projection, net worth), the "Needs you" list, the top insight cards, and spending by
+    category for `?month=YYYY-MM` (this month by default). The chart fetches the same numbers
+    from the API view below; the table under it works without JS."""
 
     template_name = "insights/dashboard.html"
 
@@ -61,39 +62,30 @@ class Dashboard(TemplateView):
         this_month = charts.month_containing(today)
         span = parse_month(self.request.GET.get("month")) or this_month
         url = reverse("home")
-        month = f"{span.start:%Y-%m}"
-        breakdown = charts.category_breakdown(user, span)
-        over_time = charts.spending_over_time(user, span)
-        income = charts.income_vs_expenses(user, span)
         subscriptions = recurring.audit(user, today)
         room_warnings = contributions.Book(user, today).warnings
-        include = oneoffs.wants_included(self.request.GET)
-        projection = trends.projection(user, this_month, today, include)
+        projection = trends.projection(user, this_month, today)
+        insights = cards.insights_for(
+            user, today, audit=subscriptions, warnings=room_warnings, projection=projection
+        )
         context.update(
             span=span,
             is_this_month=span == this_month,
             previous_url=f"{url}?month={span.previous().start:%Y-%m}",
             next_url=f"{url}?month={span.next().start:%Y-%m}",
             this_month_url=url,
-            breakdown=breakdown,
-            over_time=over_time,
-            over_time_rows=_rows_by_month(over_time.spans, over_time.series),
-            income=income,
-            income_rows=list(
-                zip(income.spans, income.income, income.expenses, income.net, strict=True)
-            ),
-            api_query=f"?month={month}",
+            breakdown=charts.category_breakdown(user, span),
+            api_query=f"?month={span.start:%Y-%m}",
             # The page asks for a sync of stale linked banks once it has loaded.
             has_plaid_items=PlaidItem.objects.for_user(user).exists(),
-            today=rollover.today_for(user),
-            subscriptions=subscriptions,
-            room_warnings=room_warnings,
-            projection=projection if span == this_month else None,
-            one_offs_url=oneoffs.switch_url(self.request),
-            insights=cards.insights_for(
-                user, today, audit=subscriptions, warnings=room_warnings, projection=projection
-            ),
-            checkin=checkins.latest_unread(user),
+            # Key numbers: always today's, whichever month the chart shows.
+            today=rollover.today_for(user, today),
+            budgets=summary.overview(user, this_month),
+            projection=projection,
+            net_worth=networth.summary(user, today),
+            needs=home.needs(user, today, audit=subscriptions, warnings=room_warnings),
+            insights=insights,
+            top_cards=home.top_cards(insights),
             checklist=onboarding.checklist(user),
         )
         return context
@@ -186,9 +178,10 @@ class CheckInDelete(OwnedObjectMixin, DetailView):
 
 
 class Trends(TemplateView):
-    """`?month=YYYY-MM` (this month by default): the month against last month, recent weeks,
-    savings rate, top merchants, a spending calendar with no-spend and dining-out days, and the
-    month-end projection. The charts fetch the same numbers from the API views below."""
+    """`?month=YYYY-MM` (this month by default): the month-end projection, the month against
+    last month, recent weeks, savings rate, top merchants, spending and income over the 12
+    months ending with it, and a spending calendar with no-spend and dining-out days. The
+    charts fetch the same numbers from the API views below."""
 
     template_name = "insights/trends.html"
 
@@ -201,6 +194,8 @@ class Trends(TemplateView):
         url = reverse("trends")
         include = oneoffs.wants_included(self.request.GET)
         projection = trends.projection(user, span, today, include)
+        over_time = charts.spending_over_time(user, span)
+        income = charts.income_vs_expenses(user, span)
         context.update(
             span=span,
             is_this_month=span == this_month,
@@ -218,6 +213,12 @@ class Trends(TemplateView):
             merchants=trends.top_merchants(user, span),
             heatmap=trends.heatmap(user, span, today),
             streaks=trends.streaks(user, span, today),
+            over_time=over_time,
+            over_time_rows=_rows_by_month(over_time.spans, over_time.series),
+            income=income,
+            income_rows=list(
+                zip(income.spans, income.income, income.expenses, income.net, strict=True)
+            ),
             projection=projection,
             projection_rows=[
                 (day, actual, projected)

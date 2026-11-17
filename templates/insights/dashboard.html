@@ -9,7 +9,7 @@
   <header class="page-header">
     <div>
       <h1>Home</h1>
-      <p class="muted">Amounts are in CAD; USD transactions count at the Bank of Canada rate on their date.{% if income.unconverted %} {{ income.unconverted }} USD transaction{{ income.unconverted|pluralize }} in these 12 months {{ income.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ income.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
+      <p class="muted">Amounts are in CAD; USD transactions count at the Bank of Canada rate on their date.{% if breakdown.unconverted %} {{ breakdown.unconverted }} USD transaction{{ breakdown.unconverted|pluralize }} in {{ span.label }} {{ breakdown.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ breakdown.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
     </div>
   </header>
 
@@ -17,53 +17,76 @@
 
   {% if checklist.visible %}{% include "users/partials/checklist.html" %}{% endif %}
 
-  {% if checkin %}{% include "insights/partials/checkin_notice.html" %}{% endif %}
+  <section aria-labelledby="numbers-heading">
+    <h2 id="numbers-heading" class="visually-hidden">Key numbers</h2>
+    <dl class="stats key-numbers">
+      <div class="stat">
+        <dt><a href="{% url 'budget_list' %}">Safe to spend today</a></dt>
+        {% if today.rows %}
+          <dd>${{ today.total_per_day|money }}</dd>
+          <dd class="stat-note">{% if today.funds_per_day %}after ${{ today.funds_per_day|money }} a day for funds and goals{% else %}across your budgets{% endif %}</dd>
+        {% else %}
+          <dd>–</dd>
+          <dd class="stat-note">Set a budget to see this</dd>
+        {% endif %}
+      </div>
+      <div class="stat">
+        <dt><a href="{% url 'budget_list' %}">Spent this month</a></dt>
+        {% if budgets.rows %}
+          <dd{% if budgets.total_over > 0 %} class="over"{% endif %}>${{ budgets.total_spent|money }}</dd>
+          <dd class="stat-note">of ${{ budgets.total_budgeted|money }} budgeted</dd>
+        {% else %}
+          <dd>${{ budgets.unbudgeted_spent|money }}</dd>
+          <dd class="stat-note">No budgets yet</dd>
+        {% endif %}
+      </div>
+      <div class="stat">
+        <dt><a href="{% url 'trends' %}">Month-end projection</a></dt>
+        {% if projection.has_data %}
+          <dd{% if projection.over_plan %} class="over"{% endif %}>${{ projection.total|money }}</dd>
+          <dd class="stat-note">{% if projection.planned is not None %}${{ projection.plan_difference|money }} {% if projection.over_plan %}over{% else %}under{% endif %} your plan{% else %}at your usual pace{% endif %}</dd>
+          {% if projection.one_offs %}<dd class="stat-note">leaving out ${{ projection.one_offs.amount|money }} of one-off spending</dd>{% endif %}
+        {% else %}
+          <dd>–</dd>
+          <dd class="stat-note">No spending to project yet</dd>
+        {% endif %}
+      </div>
+      <div class="stat">
+        <dt><a href="{% url 'net_worth' %}">Net worth</a></dt>
+        {% if net_worth.has_data %}
+          <dd{% if net_worth.total < 0 %} class="over"{% endif %}>{{ net_worth.total|signed_money }}</dd>
+          <dd class="stat-note">${{ net_worth.assets|money }} in assets{% if net_worth.debt %}, ${{ net_worth.debt|money }} owed{% endif %}</dd>
+        {% else %}
+          <dd>–</dd>
+          <dd class="stat-note">Add an account balance to see this</dd>
+        {% endif %}
+      </div>
+    </dl>
+  </section>
 
-  {% if insights.top %}
-    <section class="card" aria-labelledby="insights-heading">
-      <header class="card-header">
-        <h2 id="insights-heading">Insights</h2>
-        <a href="{% url 'insights' %}">See all{% if insights.more %} {{ insights.cards|length }}{% endif %}</a>
-      </header>
-      <ul class="insights">
-        {% for card in insights.top %}{% include "insights/partials/insight_card.html" with dismissable=True %}{% endfor %}
+  {% if needs %}
+    <section class="card" aria-labelledby="needs-heading">
+      <h2 id="needs-heading">Needs you</h2>
+      <ul class="needs">
+        {% for need in needs %}
+          <li class="need{% if need.style %} {{ need.style }}{% endif %}" data-need="{{ need.key }}">
+            <p>{{ need.text }}</p>
+            <a class="button small" href="{{ need.url }}">{{ need.action }}</a>
+          </li>
+        {% endfor %}
       </ul>
     </section>
   {% endif %}
 
-  {% if today.rows %}
-    <section class="card" aria-labelledby="safe-heading">
-      <h2 id="safe-heading">Safe to spend today</h2>
-      <dl class="stats">
-        <div class="stat"><dt>Across your budgets</dt><dd>${{ today.total_per_day|money }}</dd>{% if today.funds_per_day %}<dd class="stat-note">after ${{ today.funds_per_day|money }} a day for <a href="{% url 'fund_list' %}">sinking funds</a> and <a href="{% url 'goal_list' %}">goals</a></dd>{% endif %}</div>
-      </dl>
-      <p><a href="{% url 'budget_list' %}">See each budget</a></p>
-    </section>
-  {% endif %}
-
-  {% if projection.has_data %}
-    <section class="card" aria-labelledby="projection-heading">
-      <h2 id="projection-heading">Month-end projection</h2>
-      {% include "insights/partials/projection_summary.html" %}
-      <p><a href="{% url 'trends' %}">See trends</a></p>
-    </section>
-  {% endif %}
-
-  {% if room_warnings %}
-    <section class="card" aria-labelledby="room-heading">
-      <h2 id="room-heading">Contribution room</h2>
-      {% for section, warning in room_warnings %}
-        {% include "planning/partials/room_warning.html" with label=section.label %}
-      {% endfor %}
-      <p><a href="{% url 'contribution_room' %}">See contribution room</a></p>
-    </section>
-  {% endif %}
-
-  {% if subscriptions.subscriptions or subscriptions.detected_subscriptions %}
-    <section class="card" aria-labelledby="subscriptions-heading">
-      <h2 id="subscriptions-heading">Subscriptions</h2>
-      {% include "planning/partials/subscription_headline.html" with audit=subscriptions %}
-      <p><a href="{% url 'recurring' %}">See bills and subscriptions</a></p>
+  {% if top_cards %}
+    <section class="card" aria-labelledby="insights-heading">
+      <header class="card-header">
+        <h2 id="insights-heading">Insights</h2>
+        <a href="{% url 'insights' %}">See all{% if insights.cards|length > top_cards|length %} {{ insights.cards|length }}{% endif %}</a>
+      </header>
+      <ul class="insights">
+        {% for card in top_cards %}{% include "insights/partials/insight_card.html" with dismissable=True %}{% endfor %}
+      </ul>
     </section>
   {% endif %}
 
@@ -98,60 +121,4 @@
       <div class="empty"><p>No spending in {{ span.label }}.</p></div>
     {% endif %}
   </section>
-
-  <div class="grid">
-    <section class="card" x-data="spendingOverTime" data-url="{% url 'chart_spending_over_time' %}{{ api_query }}">
-      <header class="card-header">
-        <h2>Spending over time</h2>
-        {% if over_time.series %}
-          <span class="segmented" role="group" aria-label="Chart style">
-            <button type="button" x-on:click="showLine" x-bind:aria-pressed="isLine">Lines</button>
-            <button type="button" x-on:click="showStacked" x-bind:aria-pressed="isStacked">Stacked bars</button>
-          </span>
-        {% endif %}
-      </header>
-      {% if over_time.series %}
-        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Monthly spending by category, {{ over_time.spans.0.label }} to {{ span.label }}"></canvas></div>
-        <details>
-          <summary>Show as table</summary>
-          <div class="table-scroll">
-            <table>
-              <thead>
-                <tr><th>Month</th>{% for series in over_time.series %}<th class="num">{{ series.name }}</th>{% endfor %}</tr>
-              </thead>
-              <tbody>
-                {% for month, amounts in over_time_rows %}
-                  <tr><td>{{ month.label }}</td>{% for amount in amounts %}<td class="num">${{ amount|money }}</td>{% endfor %}</tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      {% else %}
-        <div class="empty"><p>No spending in the 12 months to {{ span.label }}.</p></div>
-      {% endif %}
-    </section>
-
-    <section class="card" x-data="incomeExpenses" data-url="{% url 'chart_income_expenses' %}{{ api_query }}">
-      <h2>Income vs expenses</h2>
-      {% if income.has_data %}
-        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Monthly income and expenses, {{ income.spans.0.label }} to {{ span.label }}"></canvas></div>
-        <details>
-          <summary>Show as table</summary>
-          <div class="table-scroll">
-            <table>
-              <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Net</th></tr></thead>
-              <tbody>
-                {% for month, earned, spent, net in income_rows %}
-                  <tr><td>{{ month.label }}</td><td class="num">${{ earned|money }}</td><td class="num">${{ spent|money }}</td><td class="num">{% if net < 0 %}−${{ net|money|slice:"1:" }}{% else %}${{ net|money }}{% endif %}</td></tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      {% else %}
-        <div class="empty"><p>No income or spending in the 12 months to {{ span.label }}.</p></div>
-      {% endif %}
-    </section>
-  </div>
 {% endblock %}
