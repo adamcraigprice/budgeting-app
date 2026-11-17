@@ -47,12 +47,15 @@ def test_settings_page_and_toggle(client, alice, bob):
     services.set_term_mode(Actor.for_user(bob), True)
     client.force_login(alice)
     page = client.get(reverse("settings")).content.decode()
-    assert "Term mode is off" in page and "Turn term mode on" in page
+    assert 'Term mode</span> <span class="badge">Off</span>' in page and "Turn term mode on" in page
     response = client.post(reverse("term_mode_toggle"), {"term_mode": "on"})
     assert response.status_code == 302 and response.url == reverse("terms")
     assert services.term_mode_on(alice)
     page = client.get(reverse("settings")).content.decode()
-    assert "Term mode is on" in page and "Turn term mode off" in page
+    assert (
+        'Term mode</span> <span class="badge success">On</span>' in page
+        and "Turn term mode off" in page
+    )
     response = client.post(reverse("term_mode_toggle"), {"term_mode": "off"}, follow=True)
     assert "Your terms are kept" in response.content.decode()
     assert not services.term_mode_on(alice)

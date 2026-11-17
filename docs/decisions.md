@@ -2177,3 +2177,19 @@ change. A menu that says "Scenarios" tells you where you are without opening it.
 with a sixth account item would crowd 390px screens.
 Alternatives: a `section` block in every template; the account menu as a sixth bottom-bar item;
 leaving the theme switch in the account menu until the hub exists.
+
+## 2026-11-17: Settings pages show a trail, not a sixth section (refines "Five sections with tabs, Settings as the hub")
+Decision: Settings is one page of six link groups (Preferences, Organize, Assistant, Security,
+Your data, Getting started), listed with their pages' path prefixes in `navigation.SETTINGS`.
+On a page a group leads to, base.html draws a two-link trail where a tab row would be
+("Settings › Organize", the second link landing on that group's card), marks Settings in the
+account menu and marks no sidebar section. Column mappings are Settings' (no longer under the
+Import tab; the upload page still links to them). The Plaid guide stays under Bank connections
+and AI activity stays an Assistant tab; Settings only links to them. Theme and term mode are
+changed on the Settings page itself; the monthly AI limit keeps its form on the Activity page.
+Why: The sidebar has five items and Settings isn't one, so nothing there can light up; a trail
+says where the page is and gives one click back to the right group. One list of prefixes keeps
+"pages don't declare their section" true for Settings too.
+Alternatives: a Settings tab row of six group tabs (breaks the four-tab limit, and most tabs
+would be anchors, not pages); a sixth sidebar item (the spec keeps five); a "← Settings" crumb
+written into each template (allauth's two-factor and password pages would need overrides).

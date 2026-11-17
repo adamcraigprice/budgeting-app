@@ -9,6 +9,7 @@ from django.views import View
 from django.views.generic import FormView, TemplateView
 
 from apps.ai import data_rules
+from apps.ai.models import AISettings
 from apps.core import ratelimit
 from apps.core.audit import Actor
 from apps.plaid_sync.models import PlaidItem
@@ -58,7 +59,8 @@ TERM_MODE_OFF = "Term mode is off. Your terms are kept for when you turn it back
 
 
 class SettingsPage(TemplateView):
-    """The app's settings for request.user: term mode for now."""
+    """The hub for set-up-once things, as groups of links (Preferences, Organize, Assistant,
+    Security, Your data, Getting started). Shows request.user's own settings only."""
 
     template_name = "users/settings.html"
 
@@ -66,11 +68,14 @@ class SettingsPage(TemplateView):
         context = super().get_context_data(**kwargs)
         context["settings"] = services.settings_for(self.request.user)
         context["checklist"] = onboarding.checklist(self.request.user)
+        context["ai_on"] = (
+            AISettings.objects.for_user(self.request.user).filter(enabled=True).exists()
+        )
         return context
 
 
 CHECKLIST_HIDDEN = "Checklist hidden. You can bring it back from Settings."
-CHECKLIST_SHOWN = "The getting-started checklist is back on your dashboard."
+CHECKLIST_SHOWN = "The getting-started checklist is back on Home."
 
 
 class ChecklistToggle(View):

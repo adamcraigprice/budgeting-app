@@ -4,7 +4,7 @@
 
 {% block content %}
   <section class="card confirm">
-    <h1>Take this {{ checkin.noun }} off the dashboard?</h1>
+    <h1>Take this {{ checkin.noun }} off Home?</h1>
     <p>{{ checkin.label }} stays on the <a href="{% url 'insights' %}">Insights</a> page.</p>
     <form method="post">
       {% csrf_token %}

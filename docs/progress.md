@@ -1570,3 +1570,23 @@ apps/core/tests/test_layout.py, apps/planning/tests/test_recurring.py,
 apps/ai/tests/test_chat_views.py, apps/insights/tests/test_trends_views.py,
 apps/planning/tests/test_term_views.py, apps/transactions/tests/test_views.py
 Next: Milestone 10 task 2: Settings hub. Milestone 9 tasks 7, 9 and 10 are still open.
+
+## 2026-11-17: Settings hub (Milestone 10 task 2)
+Changed: Settings is six cards of links (Preferences with the theme switch, term mode toggle
+and FHSA details; Organize; Assistant; Security; Your data; Getting started), one per `Group`
+in `navigation.SETTINGS`. Pages a group leads to (Categories, Labels, column mappings, AI
+settings and keys, two-factor, password, privacy note, your data, change log, FHSA details)
+show a "Settings › group" trail where a tab row would be and mark Settings in the account
+menu; column mappings left the Import tab. Key choice (logged): a trail from path prefixes,
+not a sixth section or per-template crumbs. Old labels fixed: "dashboard" is Home (error
+pages, checklist, check-in, Plaid guide, messages), "Ask AI" is Assistant, term notes say
+"under Plan". Browser check (1280px light, 390px dark): 16 pages, trail link, account menu,
+term toggle; no sideways scroll, CSP or console errors. Error pages changed one word only, so
+they were checked by tests, not in the browser.
+Files: apps/core/navigation.py, templates/base.html, templates/users/settings.html,
+apps/users/views.py, apps/plaid_sync/views.py, static/css/app.css, templates/{400,403,403_csrf,
+404,429}.html, templates/ai/{chat,proposals}.html, templates/planning/term_{create,detail}.html,
+templates/{users/data,users/privacy,core/audit_log,imports/mapping_list}.html,
+templates/plaid_sync/guide.html, templates/insights/checkin_confirm_read.html,
+apps/core/tests/{test_layout,test_hardening}.py, apps/users/tests/{test_settings,test_onboarding}.py
+Next: Milestone 10 task 3: visual refresh. Milestone 9 tasks 7, 9 and 10 are still open.

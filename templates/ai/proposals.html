@@ -5,7 +5,7 @@
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{% url 'ai_chat' %}">← Ask AI</a></p>
+      <p class="crumb"><a href="{% url 'ai_chat' %}">← Chat</a></p>
       <h1>AI proposals</h1>
     </div>
   </header>
@@ -16,7 +16,7 @@
     {% for bundle in pending %}
       <div class="card">{% include "ai/partials/proposal_bundle.html" %}</div>
     {% empty %}
-      <div class="empty"><p>No proposals waiting. Tell the AI about a change in <a href="{% url 'ai_chat' %}">Ask AI</a>, like a new job or a budget you want.</p></div>
+      <div class="empty"><p>No proposals waiting. Tell the AI about a change in <a href="{% url 'ai_chat' %}">the Assistant's chat</a>, like a new job or a budget you want.</p></div>
     {% endfor %}
   </section>
 

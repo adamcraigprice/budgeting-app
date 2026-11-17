@@ -1,5 +1,6 @@
 """The layout around every page: the five sections with the current one marked, a section's
-tab row and its More menu, the account menu, the signed-out header, and the theme cookie."""
+tab row and its More menu, the account menu, Settings and the trail on its pages, the
+signed-out header, and the theme cookie."""
 
 import re
 
@@ -27,6 +28,16 @@ def tabs_of(html):
 
 LINK = r'<a href="[^"]+"[^>]*>([^<]+)</a>'
 CURRENT = r'<a href="[^"]+" aria-current="(page|true)">([^<]+)</a>'
+
+
+def trail_of(html):
+    if '<nav class="settings-trail"' not in html:
+        return ""
+    return html.split('<nav class="settings-trail"', 1)[1].split("</nav>", 1)[0]
+
+
+def account_menu_of(html):
+    return html.split('<details class="account-menu', 1)[1].split("</details>", 1)[0]
 
 
 def current_section(html):
@@ -92,6 +103,55 @@ class TestLayoutFor:
         layout = navigation.layout_for(path)
         assert layout["section"] is None
         assert not any(s["current"] for s in layout["sections"])
+
+    def test_settings_page_is_current_with_no_group(self):
+        assert navigation.layout_for("/settings/")["settings"] == {
+            "url": "/settings/",
+            "current": "page",
+            "group": None,
+        }
+
+    @pytest.mark.parametrize(
+        "path,group,anchor",
+        [
+            ("/settings/fhsa/", "Preferences", "preferences"),
+            ("/categories/", "Organize", "organize"),
+            ("/categories/new/", "Organize", "organize"),
+            ("/labels/", "Organize", "organize"),
+            ("/imports/mappings/", "Organize", "organize"),
+            ("/ai/", "Assistant", "assistant"),
+            ("/ai/models/", "Assistant", "assistant"),
+            ("/ai/keys/new/groq/", "Assistant", "assistant"),
+            ("/accounts/2fa/", "Security", "security"),
+            ("/accounts/2fa/totp/activate/", "Security", "security"),
+            ("/accounts/password/change/", "Security", "security"),
+            ("/privacy/", "Your data", "your-data"),
+            ("/settings/data/", "Your data", "your-data"),
+            ("/settings/changes/", "Your data", "your-data"),
+        ],
+    )
+    def test_settings_groups_hold_their_pages(self, path, group, anchor):
+        layout = navigation.layout_for(path)
+        assert layout["settings"] == {
+            "url": "/settings/",
+            "current": "true",
+            "group": {"label": group, "url": f"/settings/#{anchor}"},
+        }
+        assert layout["section"] is None
+        assert not any(s["current"] for s in layout["sections"])
+
+    @pytest.mark.parametrize(
+        "path",
+        ["/", "/ai/chat/", "/ai/activity/", "/imports/", "/imports/upload/", "/plaid/guide/"],
+    )
+    def test_section_pages_are_not_settings(self, path):
+        layout = navigation.layout_for(path)
+        assert layout["settings"] == {"url": "/settings/", "current": None, "group": None}
+        assert any(s["current"] for s in layout["sections"])
+
+    def test_every_group_has_a_heading_to_land_on(self):
+        anchors = [group.anchor for group in navigation.SETTINGS]
+        assert len(set(anchors)) == len(anchors) == 6
 
     def test_more_menu_names_the_current_tab(self):
         detail = navigation.layout_for("/planning/")["section"]
@@ -206,11 +266,88 @@ class TestSidebar:
         assert current_tab(html) == [(tab_state, tab)]
 
     @pytest.mark.parametrize(
-        "url_name", ["settings", "ai_settings", "category_list", "label_list", "audit_log"]
+        "url_name,group",
+        [
+            ("fhsa_settings", "Preferences"),
+            ("category_list", "Organize"),
+            ("category_create", "Organize"),
+            ("label_list", "Organize"),
+            ("column_mapping_list", "Organize"),
+            ("ai_settings", "Assistant"),
+            ("mfa_index", "Security"),
+            ("account_change_password", "Security"),
+            ("privacy", "Your data"),
+            ("your_data", "Your data"),
+            ("audit_log", "Your data"),
+        ],
     )
-    def test_settings_pages_are_in_no_section(self, signed_in, url_name):
+    def test_settings_pages_show_settings_and_their_group(self, signed_in, url_name, group):
         html = signed_in.get(reverse(url_name)).content.decode()
         assert current_section(html) == [] and tabs_of(html) == ""
+        assert re.findall(LINK, trail_of(html)) == ["Settings", group]
+        anchor = next(g.anchor for g in navigation.SETTINGS if g.label == group)
+        assert f'href="/settings/#{anchor}"' in trail_of(html)
+        assert '<a href="/settings/" aria-current="true">Settings</a>' in account_menu_of(html)
+        assert '<details class="account-menu is-current"' in html
+
+    def test_settings_page_is_marked_in_the_account_menu(self, signed_in):
+        html = signed_in.get(reverse("settings")).content.decode()
+        assert current_section(html) == [] and tabs_of(html) == "" and trail_of(html) == ""
+        assert '<a href="/settings/" aria-current="page">Settings</a>' in account_menu_of(html)
+
+    @pytest.mark.parametrize("url_name", ["home", "ai_activity", "import_list", "plaid_guide"])
+    def test_section_pages_have_no_settings_trail(self, signed_in, url_name):
+        html = signed_in.get(reverse(url_name)).content.decode()
+        assert trail_of(html) == "" and '<details class="account-menu"' in html
+        assert '<a href="/settings/">Settings</a>' in account_menu_of(html)
+
+    def test_signed_out_privacy_note_has_no_trail(self, client):
+        html = client.get(reverse("privacy")).content.decode()
+        assert trail_of(html) == "" and "account-menu" not in html
+
+    def test_settings_groups(self, signed_in):
+        html = signed_in.get(reverse("settings")).content.decode()
+        main = html.split('<main id="main"', 1)[1]
+        assert re.findall(r"<h2 id=\"([a-z-]+)\">([^<]+)</h2>", main) == [
+            (group.anchor, group.label) for group in navigation.SETTINGS
+        ]
+        groups = dict(
+            zip(
+                [group.label for group in navigation.SETTINGS],
+                main.split('<section class="card"')[1:],
+                strict=True,
+            )
+        )
+        expected = {
+            "Preferences": ["fhsa_settings", "contribution_room"],
+            "Organize": ["category_list", "label_list", "column_mapping_list"],
+            "Assistant": ["ai_settings", "ai_activity"],
+            "Security": ["mfa_index", "account_change_password"],
+            "Your data": ["privacy", "your_data", "audit_log"],
+            "Getting started": ["home", "plaid_guide"],
+        }
+        for label, names in expected.items():
+            links = [
+                href.split("#")[0] for href in re.findall(r'<a [^>]*href="([^"]+)"', groups[label])
+            ]
+            assert links == [reverse(name) for name in names], label
+        assert f'action="{reverse("set_theme")}"' in groups["Preferences"]
+        assert f'action="{reverse("term_mode_toggle")}"' in groups["Preferences"]
+        assert "dashboard" not in main.lower() and "under Planning" not in main
+
+    def test_settings_says_whether_ai_and_term_mode_are_on(self, signed_in, alice):
+        from apps.ai.models import AISettings
+        from apps.core.audit import Actor
+        from apps.users.services import set_term_mode
+
+        def badges():
+            main = signed_in.get(reverse("settings")).content.decode().split('<main id="main"')[1]
+            return re.findall(r'<span class="badge[^"]*">([^<]+)</span>', main)
+
+        assert badges() == ["Off", "Off"]
+        set_term_mode(Actor.for_user(alice), True)
+        AISettings.objects.update_or_create(user=alice, defaults={"enabled": True})
+        assert badges() == ["On", "On"]
 
     def test_account_menu_is_settings_and_sign_out(self, signed_in, alice):
         html = signed_in.get(reverse("home")).content.decode()

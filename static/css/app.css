@@ -287,16 +287,91 @@ main:focus {
   color: var(--text);
 }
 
-.theme-switch {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.3rem;
+.account-menu a[aria-current] {
+  color: var(--accent);
+  font-weight: 600;
 }
 
-.theme-label {
+.account-menu.is-current > summary {
+  background: var(--accent-soft);
+}
+
+/* Where a Settings page is: Settings, then its group. It stands where a section's tab row
+   would, since Settings is in the account menu and not the sidebar. */
+.settings-trail {
+  margin-bottom: 1.5rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+.settings-trail ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-trail li + li::before {
+  content: "\203A";
+  margin-right: 0.4rem;
   color: var(--text-muted);
-  font-size: 0.8rem;
+}
+
+.settings-trail a {
+  color: var(--text-muted);
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.settings-trail a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* The Settings page: a card per group, each a list of links with a line on what's there. */
+.settings-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-links > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.settings-links > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.settings-links > li:last-child {
+  padding-bottom: 0;
+}
+
+.settings-links > li > div {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.settings-links p {
+  margin: 0.15rem 0 0;
+}
+
+.settings-links form {
+  margin: 0;
+}
+
+.settings-links .item-title {
+  font-weight: 600;
 }
 
 /* A switch between two sibling pages (Goals, Sinking funds), straight under the page header. */
@@ -1354,6 +1429,7 @@ main [role="alert"] > :last-child {
 @media print {
   .sidebar,
   .section-tabs,
+  .settings-trail,
   .skip-link,
   .actions,
   button {
