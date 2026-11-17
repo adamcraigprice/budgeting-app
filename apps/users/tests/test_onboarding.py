@@ -161,7 +161,7 @@ def test_dashboard_shows_the_checklist_until_hidden(client, alice, bob):
     assert not onboarding.checklist(bob).dismissed
 
     # Settings can bring it back.
-    assert "Show it on the dashboard again" in html(client.get(reverse("settings")))
+    assert "Show it on Home again" in html(client.get(reverse("settings")))
     response = client.post(reverse("checklist_toggle"), {"checklist": "show"}, follow=True)
     assert "0 of 6 done" in html(response)
 

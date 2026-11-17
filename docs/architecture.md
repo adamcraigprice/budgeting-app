@@ -1074,9 +1074,20 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   under `/banking/` and Goals & funds' under `/budgets/funds/`). The current section and tab
   get `aria-current` ("page" on their own URL, "true" elsewhere among their pages; only one
   tab is current: where tabs overlap, as Runway's `/planning/runway/` inside Monthly plan's
-  `/planning/`, the longest match wins). Pages in no section (Settings, AI settings and keys,
-  Categories, Labels, the change log) mark nothing and have no row; Settings links to them and
-  holds the theme switch. Goals and Sinking funds share a tab and each page has a `segmented`
+  `/planning/`, the longest match wins). Settings (`templates/users/settings.html`) is the hub
+  for set-up-once things: six cards of links, one per `Group` in `navigation.SETTINGS`
+  (Preferences: theme switch, term mode toggle, FHSA details; Organize: Categories, Labels,
+  column mappings; Assistant: AI settings, monthly limit; Security: two-factor, password; Your
+  data: privacy note, export or delete, change log; Getting started: checklist, Plaid guide),
+  each card's `<h2 id>` the group's `anchor`. Settings is in the account menu, not the sidebar,
+  so its pages mark no section and have no tab row: `layout_for` also returns `settings` (url,
+  current, group), base.html puts `aria-current` on the account menu's Settings link (and
+  `is-current` on the menu) and, on a page inside a group's `prefixes`, draws
+  `nav.settings-trail` ("Settings › Organize", the second link going to the group's card) where
+  the tab row would be. A group's prefix competes with the tabs by length, so `/imports/mappings/`
+  is Settings' and `/ai/chat/` stays the Assistant's while `/ai/` (AI settings, keys, models)
+  is Settings'. A new set-up-once page slots in by adding its prefix to a `Group` and a link
+  to that card. Goals and Sinking funds share a tab and each page has a `segmented`
   switch to the other. Under 900px the sidebar becomes a top strip (brand, account menu) and
   the five sections a fixed bottom bar. The account menu is a `<details>`: email, Settings and
   sign out; it and the More menu close on Escape or a click outside (`menu` in

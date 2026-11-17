@@ -222,7 +222,7 @@ class PlaidReconnect(OwnedObjectMixin, DetailView):
                 if not public_token or len(public_token) > PUBLIC_TOKEN_MAX_LENGTH:
                     return _json_error("Plaid Link didn't finish. Try reconnecting again.")
                 created, skipped = services.finish_reconnect(actor, item)
-                text = f"Reconnected {item}. It syncs next time you open the dashboard."
+                text = f"Reconnected {item}. It syncs next time you open Home."
                 if created:
                     text += " " + _accounts_message(item, created, skipped)
                 messages.success(request, text)

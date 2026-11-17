@@ -170,7 +170,7 @@ def test_404_signed_out_and_signed_in(client, alice):
     client.force_login(alice)
     signed_in = client.get("/no-such-page/")
     assert signed_in.status_code == 404
-    assert b"Back to the dashboard" in signed_in.content and b"sidebar" in signed_in.content
+    assert b"Back to Home" in signed_in.content and b"sidebar" in signed_in.content
 
 
 def test_csrf_failure_page(alice):

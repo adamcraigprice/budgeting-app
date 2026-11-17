@@ -8,5 +8,5 @@
 {% block content %}
   <h1>We can't find that page</h1>
   <p>The link may be old or mistyped, or the page may belong to something that was deleted.</p>
-  <p><a class="button primary" href="{% url 'home' %}">{% if user.is_authenticated %}Back to the dashboard{% else %}Sign in{% endif %}</a></p>
+  <p><a class="button primary" href="{% url 'home' %}">{% if user.is_authenticated %}Back to Home{% else %}Sign in{% endif %}</a></p>
 {% endblock %}

@@ -30,10 +30,10 @@
             {% endfor %}
           </ul>
         </nav>
-        <details class="account-menu" x-data="menu" x-on:click.outside="close" x-on:keydown.escape="closeAndFocus">
+        <details class="account-menu{% if nav.settings.current %} is-current{% endif %}" x-data="menu" x-on:click.outside="close" x-on:keydown.escape="closeAndFocus">
           <summary><span class="account-email">{{ user.email }}</span></summary>
           <ul>
-            <li><a href="{% url 'settings' %}">Settings</a></li>
+            <li><a href="{{ nav.settings.url }}"{% if nav.settings.current %} aria-current="{{ nav.settings.current }}"{% endif %}>Settings</a></li>
             <li>
               <form method="post" action="{% url 'account_logout' %}">
                 {% csrf_token %}
@@ -68,6 +68,15 @@
               </ul>
             </details>
           {% endif %}
+        </nav>
+      {% endif %}
+      {% if nav.settings.group %}
+        {# A page Settings leads to: Settings isn't in the sidebar, so the trail says where this is. #}
+        <nav class="settings-trail" aria-label="Breadcrumb">
+          <ol>
+            <li><a href="{{ nav.settings.url }}">Settings</a></li>
+            <li><a href="{{ nav.settings.group.url }}">{{ nav.settings.group.label }}</a></li>
+          </ol>
         </nav>
       {% endif %}
       {% if reconnect_items and request.resolver_match.url_name != "plaid_reconnect" %}

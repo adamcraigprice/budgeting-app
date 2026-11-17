@@ -1,8 +1,9 @@
 """The app's navigation: five sections in the sidebar (a bottom bar on phones), each with a row
 of tabs for its pages. A new page slots in by adding a `Tab` to its section here (`more=True`
 puts it in the row's "More" menu); base.html draws whatever this lists, and marks the section
-and tab whose pages hold the current path. Set-up-once pages (Settings, AI settings, Categories,
-Labels) are in no section: they're reached from Settings in the account menu."""
+and tab whose pages hold the current path. Set-up-once pages (AI settings, Categories, Labels,
+column mappings, two-factor, your data) are in no section: they belong to Settings, which is in
+the account menu, and `SETTINGS` says which of the Settings page's groups each sits in."""
 
 from dataclasses import dataclass
 
@@ -73,6 +74,32 @@ NAV = (
 )
 
 
+@dataclass(frozen=True)
+class Group:
+    """One group of links on the Settings page, and the pages it leads to."""
+
+    label: str
+    anchor: str  # the group's heading id on the Settings page
+    prefixes: tuple[str, ...] = ()
+
+
+SETTINGS_URL_NAME = "settings"
+SETTINGS = (
+    Group("Preferences", "preferences", ("/settings/fhsa/",)),
+    Group("Organize", "organize", ("/categories/", "/labels/", "/imports/mappings/")),
+    # /ai/ is AI settings, keys and models; the Assistant section's tabs (/ai/chat/ and so
+    # on) cover more of their own paths, so they keep them.
+    Group("Assistant", "assistant", ("/ai/",)),
+    Group(
+        "Security",
+        "security",
+        ("/accounts/2fa/", "/accounts/password/change/", "/accounts/reauthenticate/"),
+    ),
+    Group("Your data", "your-data", ("/privacy/", "/settings/data/", "/settings/changes/")),
+    Group("Getting started", "getting-started"),
+)
+
+
 def current(path, url, prefixes=()):
     """A link's aria-current: "page" on its own URL, "true" anywhere else among its pages (under
     its URL, as `/budgets/new/` is under Budgets, or under one of `prefixes`), None outside
@@ -101,7 +128,12 @@ def layout_for(path, flags=frozenset()):
     menu), or None on a page outside every section or in one without a row. Tabs whose flag
     isn't in `flags` are left out. Only one tab is current: when tabs overlap (Runway at
     /planning/runway/ sits inside Monthly plan's /planning/; sinking funds at /budgets/funds/
-    are Goals & funds', not Budgets'), the one covering the most of the path wins."""
+    are Goals & funds', not Budgets'), the one covering the most of the path wins.
+
+    `settings` is the account menu's Settings link (url, current) and, on a page one of the
+    Settings groups leads to, `group` (label, url: the group's heading on the Settings page)
+    for the trail base.html draws where a section's tab row would be. A Settings page marks no
+    section, and column mappings (/imports/mappings/) are Settings', not the Import tab's."""
     shown = [
         (section, tab, reverse(tab.url_name))
         for section in NAV
@@ -109,8 +141,13 @@ def layout_for(path, flags=frozenset()):
         if not tab.flag or tab.flag in flags
     ]
     best = max(shown, key=lambda row: _cover(path, row[2], row[1].prefixes), default=None)
-    if best and not _cover(path, best[2], best[1].prefixes):
+    covered = _cover(path, best[2], best[1].prefixes) if best else 0
+    settings = _settings_for(path)
+    if not covered or settings["cover"] > covered:
         best = None
+    else:
+        settings |= {"current": None, "group": None}
+    del settings["cover"]
     here = best[0] if best else None
 
     sections = []
@@ -141,7 +178,34 @@ def layout_for(path, flags=frozenset()):
             "more_label": next((tab["label"] for tab in more if tab["current"]), "More"),
             "more_current": any(tab["current"] for tab in more),
         }
-    return {"sections": sections, "section": detail}
+    return {"sections": sections, "section": detail, "settings": settings}
+
+
+def _settings_for(path):
+    """The Settings link for `path`: current on the Settings page ("page") and on the pages
+    its groups lead to ("true", with the group), and `cover`, how much of the path that match
+    holds, for `layout_for` to weigh against the sections' tabs."""
+    url = reverse(SETTINGS_URL_NAME)
+    found = {"url": url, "current": None, "group": None, "cover": 0}
+    if path == url:
+        return found | {"current": "page", "cover": len(path) + 1}
+    cover, group = max(
+        (
+            (len(prefix), group)
+            for group in SETTINGS
+            for prefix in group.prefixes
+            if path.startswith(prefix)
+        ),
+        key=lambda pair: pair[0],
+        default=(0, None),
+    )
+    if group:
+        found["group"] = {"label": group.label, "url": f"{url}#{group.anchor}"}
+    elif path.startswith(url):
+        cover = len(url)  # a settings action with no page of its own
+    if cover:
+        found |= {"current": "true", "cover": cover}
+    return found
 
 
 def theme_of(request):

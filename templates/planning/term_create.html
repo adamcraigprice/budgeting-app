@@ -10,7 +10,7 @@
       <p class="muted">{% if kind == "school" %}Fill in what you know: each amount becomes a recurring expense or income for the term's dates, linked to it. You can edit them after.{% else %}The pay and rent you fill in become income and a recurring expense for the term's dates, linked to it. You can edit them after.{% endif %}</p>
     </div>
   </header>
-  {% if not term_mode %}<p class="note">Term mode is off, so the Terms page isn't in the menu. <a href="{% url 'settings' %}">Settings</a></p>{% endif %}
+  {% if not term_mode %}<p class="note">Term mode is off, so the Terms page isn't listed under Plan. <a href="{% url 'settings' %}">Settings</a></p>{% endif %}
   <form method="post" class="card">
     {% csrf_token %}
     {{ form.as_div }}
