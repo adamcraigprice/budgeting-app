@@ -12,6 +12,8 @@
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
   {# Alpine components register on alpine:init, so their scripts load before Alpine. #}
   <script src="{% static 'js/layout.js' %}" defer></script>
+  {# The assistant panel (AI on; not on the chat pages, which hold the chat themselves). #}
+  {% if dock %}<script src="{% static 'js/chat.js' %}" defer></script><script src="{% static 'js/dock.js' %}" defer></script>{% endif %}
   {% block alpine_components %}{% endblock %}
   <script src="{% static 'vendor/alpine-csp.min.js' %}" defer></script>
   <script src="{% static 'vendor/chart.umd.min.js' %}" defer></script>
@@ -19,7 +21,7 @@
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <a class="skip-link" href="#main">Skip to content</a>
-  <div class="app{% if not user.is_authenticated %} signed-out{% endif %}">
+  <div class="app{% if not user.is_authenticated %} signed-out{% endif %}"{% if dock %} x-data="dock" x-bind:class="appClass" x-on:keydown.escape.window="onEscape"{% endif %}>
     {% if user.is_authenticated %}
       <aside class="sidebar">
         <a class="brand" href="{% url 'home' %}">Budget</a>
@@ -27,7 +29,7 @@
           <ul>
             {% for item in nav.sections %}
               {# A line icon from the vendored sprite (same origin, so the CSP allows it), then the label. #}
-              <li><a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}><svg class="icon" aria-hidden="true" focusable="false"><use href="{% static 'vendor/icons.svg' %}#{{ item.icon }}"></use></svg><span>{{ item.label }}</span></a></li>
+              <li><a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}{% if dock and item.icon == "sparkles" %} data-dock-nav x-on:click="openFromNav"{% endif %}><svg class="icon" aria-hidden="true" focusable="false"><use href="{% static 'vendor/icons.svg' %}#{{ item.icon }}"></use></svg><span>{{ item.label }}</span></a></li>
             {% endfor %}
           </ul>
         </nav>
@@ -51,6 +53,10 @@
       </header>
     {% endif %}
     <main id="main" tabindex="-1" class="{% block main_class %}page{% endblock %}">
+      {% if dock %}
+        {# Opens the assistant beside the page (static/js/dock.js). Without JS it's a link to the Assistant page, which gets the same page key. #}
+        <p class="ask-bar"><a class="button small ask-button" href="{% url 'ai_chat' %}{% if nav.page %}?from={{ nav.page }}{% endif %}" data-dock-ask aria-controls="assistant-dock" x-bind:aria-expanded="open" x-on:click.prevent="toggle"><svg class="icon" aria-hidden="true" focusable="false"><use href="{% static 'vendor/icons.svg' %}#sparkles"></use></svg><span>Ask</span></a></p>
+      {% endif %}
       {% if nav.section %}
         {# The current section's pages. Without JS the More menu is a plain <details>. #}
         <nav class="section-tabs" aria-label="{{ nav.section.label }}">
@@ -106,6 +112,18 @@
       {% endif %}
       {% block content %}{% endblock %}
     </main>
+    {% if dock %}
+      {# The assistant panel: the chat, loaded by htmx the first time the panel shows. Beside the page on wide screens, over it on narrower ones, a full-screen sheet on phones. #}
+      <aside id="assistant-dock" class="dock" aria-labelledby="dock-title" tabindex="-1" hidden x-bind:hidden="closed" x-bind:role="role" x-bind:aria-modal="modal">
+        <header class="dock-header">
+          <h2 id="dock-title">Assistant</h2>
+          <button type="button" class="small" x-on:click="close">Close</button>
+        </header>
+        <div class="dock-body" hx-get="{% url 'ai_panel' %}{% if nav.page %}?from={{ nav.page }}{% endif %}" hx-trigger="intersect once" hx-swap="innerHTML">
+          <p class="dock-loading muted" role="status">Loading the assistant…</p>
+        </div>
+      </aside>
+    {% endif %}
   </div>
   {% block body_end %}{% endblock %}
 </body>

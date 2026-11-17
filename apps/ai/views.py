@@ -465,15 +465,17 @@ BUSY_POLL_SECONDS = 5
 PENDING_NOTE = "It took longer than one request allows, so it carries on in another."
 
 
-def _present_pending(pending, busy=False):
+def _present_pending(pending, busy=False, dock=False):
     """A waiting turn as the chat panel shows it: why, about how long, and when the page
-    resumes it by itself (htmx `load delay:Ns`)."""
+    resumes it by itself (htmx `load delay:Ns`). `url` is where its forms post: the docked
+    panel's own route, so the answer comes back as the panel."""
     if pending is None:
         return None
     seconds = max(0, math.ceil((pending.resume_at - timezone.now()).total_seconds()))
     poll = BUSY_POLL_SECONDS if busy else (seconds + 1 if seconds else 0)
     return {
         "obj": pending,
+        "url": reverse("ai_panel_turn" if dock else "ai_chat_turn", kwargs={"pk": pending.pk}),
         "seconds": seconds,
         "words": chat.wait_words(seconds),
         "reason": pending.reason,
@@ -492,14 +494,19 @@ def _opened_from(request):
     return page if page in toolsets.PAGES else None
 
 
-def _chat_context(request, conversation, text="", error="", busy=False):
+def _chat_context(request, conversation, text="", error="", busy=False, dock=False):
+    """What the chat panel shows. `dock`: the assistant panel on another page, whose forms
+    post to `/ai/panel/` (the chat it's in is kept in the session, not in the URL)."""
     user = request.user
     current = services.settings_for(user)
-    action = (
-        reverse("ai_chat_conversation", kwargs={"pk": conversation.pk})
-        if conversation
-        else reverse("ai_chat")
-    )
+    page = _opened_from(request)
+    full_page = conversation.get_absolute_url() if conversation else reverse("ai_chat")
+    if dock:
+        action = reverse("ai_panel")
+        if not conversation and page:
+            full_page += f"?from={page}"
+    else:
+        action = full_page
     proposals.expire_stale(user)
     chat_messages = []
     if conversation:
@@ -510,7 +517,7 @@ def _chat_context(request, conversation, text="", error="", busy=False):
     return {
         "conversation": conversation,
         "chat_messages": chat_messages,
-        "pending": _present_pending(pending, busy),
+        "pending": _present_pending(pending, busy, dock),
         "pending_note": PENDING_NOTE,
         # The page's key for this request's waits (`ChatWait`): the waiting turn's, or new.
         "wait_key": str(pending.pk) if pending else str(uuid.uuid4()),
@@ -523,8 +530,11 @@ def _chat_context(request, conversation, text="", error="", busy=False):
         "error": error,
         "ai_enabled": current.enabled,
         "max_question": chat.MAX_QUESTION,
-        "page": _opened_from(request),
+        "page": page,
         "examples": EXAMPLE_QUESTIONS,
+        "dock": dock,
+        "full_page": full_page,
+        "starters": toolsets.starters_for(page) if dock else (),
         "investment_note": chat.INVESTMENT_NOTE,
     }
 
@@ -538,29 +548,35 @@ def _wait_key(request):
 
 
 def _chat_response(request, before, context):
-    """The chat panel for htmx (pushing the chat's URL when this request started it), else
-    the whole page."""
+    """The chat panel for htmx (pushing the chat's URL when this request started it on the
+    chat page; the docked panel leaves the page's URL alone), else the whole page."""
     if not request.htmx:
         return render(request, "ai/chat.html", context)
     response = render(request, "ai/partials/chat_panel.html", context)
-    if before is None and context["conversation"] is not None:
+    if before is None and context["conversation"] is not None and not context["dock"]:
         response["HX-Push-Url"] = context["conversation"].get_absolute_url()
     return response
 
 
-def _after_turn(request, before, found):
+def _after_turn(request, before, found, dock=False):
     """After a question or a resume: the answered chat, or the turn waiting in it."""
     if not request.htmx:
         return redirect(found.conversation or "ai_chat")
     busy = isinstance(found, chat.Waiting) and found.busy
-    return _chat_response(request, before, _chat_context(request, found.conversation, busy=busy))
+    context = _chat_context(request, found.conversation, busy=busy, dock=dock)
+    return _chat_response(request, before, context)
 
 
 class _ChatView(View):
     """GET shows the chat; POST asks a question in it (htmx answers the chat panel only)."""
 
+    dock = False
+
     def get_conversation(self):
         return None
+
+    def keep(self, conversation):
+        """Called with the chat a question or a resume ended in."""
 
     def get(self, request, *args, **kwargs):
         context = _chat_context(request, self.get_conversation())
@@ -582,11 +598,13 @@ class _ChatView(View):
                 page=_opened_from(request),
             )
         except ValidationError as error:
-            context = _chat_context(request, conversation, text, " ".join(error.messages))
+            message = " ".join(error.messages)
         except chat.ChatError as error:
-            context = _chat_context(request, conversation, text, error.message)
+            message = error.message
         else:
-            return _after_turn(request, conversation, found)
+            self.keep(found.conversation)
+            return _after_turn(request, conversation, found, self.dock)
+        context = _chat_context(request, conversation, text, message, dock=self.dock)
         return _chat_response(request, conversation, context)
 
 
@@ -609,6 +627,10 @@ class ChatTurn(OwnedObjectMixin, SingleObjectMixin, View):
     `action=cancel` drops it and puts the question back in the box."""
 
     model = PendingTurn
+    dock = False
+
+    def keep(self, conversation):
+        """Called with the chat a resume ended in."""
 
     def get(self, request, *args, **kwargs):
         pending = self.get_object()
@@ -619,14 +641,95 @@ class ChatTurn(OwnedObjectMixin, SingleObjectMixin, View):
         before = pending.conversation
         if request.POST.get("action") == "cancel":
             question = chat.cancel(request.user, pending)
-            return _chat_response(request, before, _chat_context(request, before, question))
+            context = _chat_context(request, before, question, dock=self.dock)
+            return _chat_response(request, before, context)
         on_wait = chat.wait_notifier(request.user, str(pending.pk))
         try:
             found = chat.resume(request.user, pending, TimeBudget(chat.TURN_SECONDS), on_wait)
         except chat.ChatError as error:
-            context = _chat_context(request, before, error.question, error.message)
+            context = _chat_context(request, before, error.question, error.message, dock=self.dock)
             return _chat_response(request, before, context)
-        return _after_turn(request, before, found)
+        self.keep(found.conversation)
+        return _after_turn(request, before, found, self.dock)
+
+
+# --- The assistant panel (the same chat, docked on every other page) ---
+
+# The session's key for the chat the panel last used.
+PANEL_CHAT = "ai_panel_chat"
+
+
+def _panel_chat(request):
+    """The chat the panel last used this session, looked up among request.user's own on every
+    request (anything else, or a deleted chat, is forgotten), or None for a new chat."""
+    try:
+        pk = uuid.UUID(str(request.session.get(PANEL_CHAT, "")))
+    except ValueError:
+        pk = None
+    found = Conversation.objects.for_user(request.user).filter(pk=pk).first() if pk else None
+    if found is None:
+        request.session.pop(PANEL_CHAT, None)
+    return found
+
+
+def _keep_panel_chat(request, conversation):
+    if conversation is not None:
+        request.session[PANEL_CHAT] = str(conversation.pk)
+
+
+class ChatDock(_ChatView):
+    """The assistant panel's chat, loaded by htmx into the panel base.html draws on every
+    page (`static/js/dock.js`). It is the chat page's chat: the same `chat.ask`, tools,
+    limits, waits and proposal cards. GET shows the chat the panel last used (kept in the
+    session) or the starter questions for the page it's on (`?from=<key>`, a key only); POST
+    asks in that chat, or starts one and keeps it. Without htmx there is no panel: GET goes
+    to the full page."""
+
+    dock = True
+
+    def get_conversation(self):
+        return _panel_chat(self.request)
+
+    def keep(self, conversation):
+        _keep_panel_chat(self.request, conversation)
+
+    def dispatch(self, request, *args, **kwargs):
+        # Without htmx a POST behaves as the chat page's does.
+        self.dock = bool(request.htmx)
+        return super().dispatch(request, *args, **kwargs)
+
+    def get(self, request, *args, **kwargs):
+        conversation = self.get_conversation()
+        if not request.htmx:
+            page = _opened_from(request)
+            if conversation:
+                return redirect(conversation)
+            return redirect(reverse("ai_chat") + (f"?from={page}" if page else ""))
+        context = _chat_context(request, conversation, dock=True)
+        return render(request, "ai/partials/chat_panel.html", context)
+
+
+class ChatDockNew(View):
+    """POST: the panel forgets its chat (the chat itself is kept, on the Assistant page) and
+    shows the starters again."""
+
+    def post(self, request):
+        request.session.pop(PANEL_CHAT, None)
+        if not request.htmx:
+            return redirect("ai_chat")
+        context = _chat_context(request, None, dock=True)
+        return render(request, "ai/partials/chat_panel.html", context)
+
+
+class ChatDockTurn(ChatTurn):
+    """A waiting turn resumed or cancelled from the panel (404 for anyone else's)."""
+
+    def dispatch(self, request, *args, **kwargs):
+        self.dock = bool(request.htmx)
+        return super().dispatch(request, *args, **kwargs)
+
+    def keep(self, conversation):
+        _keep_panel_chat(self.request, conversation)
 
 
 def chat_wait(request, turn):

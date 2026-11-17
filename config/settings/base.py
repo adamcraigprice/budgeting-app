@@ -90,6 +90,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.layout",
                 "apps.plaid_sync.context_processors.reconnect_banner",
+                "apps.ai.context_processors.assistant",
             ],
         },
     },

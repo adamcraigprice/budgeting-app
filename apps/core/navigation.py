@@ -20,6 +20,9 @@ class Tab:
     prefixes: tuple[str, ...] = ()  # path prefixes for the tab's pages, beyond its own URL
     flag: str = ""  # shown only when this flag is on (a user setting, like "term_mode")
     more: bool = False  # listed in the row's "More" menu instead of the row
+    # The key the assistant panel sends for the tab's pages (never their content): it picks
+    # the chat's toolset and starter questions. Every key is in `ai.toolsets.PAGES`.
+    page: str = ""
 
 
 @dataclass(frozen=True)
@@ -31,7 +34,7 @@ class Section:
 
 
 NAV = (
-    Section("Home", "house", (Tab("Home", "home"),), show_tabs=False),
+    Section("Home", "house", (Tab("Home", "home", page="home"),), show_tabs=False),
     Section(
         "Assistant",
         "sparkles",
@@ -46,34 +49,34 @@ NAV = (
         "Spending",
         "receipt",
         (
-            Tab("Transactions", "transaction_list"),
-            Tab("Budgets", "budget_list"),
-            Tab("Insights", "insights"),
-            Tab("Trends", "trends"),
+            Tab("Transactions", "transaction_list", page="transactions"),
+            Tab("Budgets", "budget_list", page="budgets"),
+            Tab("Insights", "insights", page="insights"),
+            Tab("Trends", "trends", page="trends"),
         ),
     ),
     Section(
         "Plan",
         "target",
         (
-            Tab("Monthly plan", "plan"),
-            Tab("Goals & funds", "goal_list", prefixes=("/budgets/funds/",)),
-            Tab("Bills", "recurring"),
-            Tab("Runway", "runway"),
-            Tab("Scenarios", "scenarios", more=True),
-            Tab("Trips", "trip_list", more=True),
-            Tab("Terms", "terms", flag="term_mode", more=True),
-            Tab("Contribution room", "contribution_room", more=True),
+            Tab("Monthly plan", "plan", page="plan"),
+            Tab("Goals & funds", "goal_list", prefixes=("/budgets/funds/",), page="goals"),
+            Tab("Bills", "recurring", page="recurring"),
+            Tab("Runway", "runway", page="runway"),
+            Tab("Scenarios", "scenarios", more=True, page="scenarios"),
+            Tab("Trips", "trip_list", more=True, page="trips"),
+            Tab("Terms", "terms", flag="term_mode", more=True, page="terms"),
+            Tab("Contribution room", "contribution_room", more=True, page="room"),
         ),
     ),
     Section(
         "Accounts",
         "landmark",
         (
-            Tab("Accounts", "account_list", prefixes=("/banking/",)),
-            Tab("Net worth", "net_worth"),
-            Tab("Import", "import_list"),
-            Tab("Bank connections", "plaid_connections"),
+            Tab("Accounts", "account_list", prefixes=("/banking/",), page="accounts"),
+            Tab("Net worth", "net_worth", page="net_worth"),
+            Tab("Import", "import_list", page="imports"),
+            Tab("Bank connections", "plaid_connections", page="connections"),
         ),
     ),
 )
@@ -103,6 +106,11 @@ SETTINGS = (
     Group("Your data", "your-data", ("/privacy/", "/settings/data/", "/settings/changes/")),
     Group("Getting started", "getting-started"),
 )
+
+
+# Pages under Settings that have a key of their own for the assistant panel (the rest of
+# Settings sends none).
+SETTINGS_PAGES = (("/categories/", "categories"), ("/labels/", "labels"))
 
 
 def current(path, url, prefixes=()):
@@ -138,7 +146,10 @@ def layout_for(path, flags=frozenset()):
     `settings` is the account menu's Settings link (url, current) and, on a page one of the
     Settings groups leads to, `group` (label, url: the group's heading on the Settings page)
     for the trail base.html draws where a section's tab row would be. A Settings page marks no
-    section, and column mappings (/imports/mappings/) are Settings', not the Import tab's."""
+    section, and column mappings (/imports/mappings/) are Settings', not the Import tab's.
+
+    `page` is the current page's key for the assistant panel: its tab's `page`, a Settings
+    page's own key (`SETTINGS_PAGES`), or "" where there is none."""
     shown = [
         (section, tab, reverse(tab.url_name))
         for section in NAV
@@ -154,6 +165,10 @@ def layout_for(path, flags=frozenset()):
         settings |= {"current": None, "group": None}
     del settings["cover"]
     here = best[0] if best else None
+    if best:
+        page = best[1].page
+    else:
+        page = next((key for prefix, key in SETTINGS_PAGES if path.startswith(prefix)), "")
 
     sections = []
     for section in NAV:
@@ -185,7 +200,7 @@ def layout_for(path, flags=frozenset()):
             "more_label": next((tab["label"] for tab in more if tab["current"]), "More"),
             "more_current": any(tab["current"] for tab in more),
         }
-    return {"sections": sections, "section": detail, "settings": settings}
+    return {"sections": sections, "section": detail, "settings": settings, "page": page}
 
 
 def _settings_for(path):

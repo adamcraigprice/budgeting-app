@@ -2227,3 +2227,26 @@ am I doing today". The one-offs decision asks each forecast to say what it left 
 on a single number would need a second line of links in a row meant to be glanced at.
 Alternatives: keeping the banner on Home as well; a Dismiss on every line; honouring
 `?one_offs=include` on Home; filtering nothing from the top cards.
+
+## 2026-11-17: Assistant panel details (refines "The assistant is a docked panel on every page")
+Decision: The panel is its own route, `/ai/panel/` (plus `/ai/panel/new/` and
+`/ai/panel/turns/<pk>/`), rendering the chat page's `chat_panel.html` with a dock flag, so its
+forms post back to the panel and never push a URL onto the page behind. The page key is a
+`page` field on each navigation `Tab` (Categories and Labels by Settings prefix), and new
+`PAGES` keys map Home and Insights to budgets, Trends to forecasts, Trips and Import to
+transactions, Net worth to holdings and Bank connections to manual accounts. Starters are per
+section (Home, Spending, Plan, Accounts; three each); one ending in a space ("Set a monthly
+budget for …") leaves the box for the user to finish. The Ask link sits at the top right of
+`<main>` on every page instead of in each template's header; on phones it hides and the bottom
+bar's Assistant item opens the sheet (on wider screens that item still goes to the Assistant
+page). The sheet is a modal dialog with the page inert; docked or overlaid it's a plain region.
+The open state reopens the panel after a navigation, but never as a sheet. "New chat" only
+forgets the panel's chat; the chat itself stays on the Assistant page.
+Why: A separate route keeps the chat page's URLs and behaviour untouched while reusing every
+part of the chat. One place for the Ask link means no page can miss it, and a key on `Tab`
+keeps "pages don't declare their section" true. A sheet that reopened on its own would hide
+the page someone just navigated to.
+Alternatives: a `dock` query flag on the existing chat routes (the conversation id would sit
+in the panel's URLs); an Ask button in each page header (every template touched, easy to miss);
+per-page starters (too many to keep good).
+

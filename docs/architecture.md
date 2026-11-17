@@ -1572,7 +1572,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   pages accounts → manual_accounts, holdings → accounts, categories → categories, labels →
   transactions; `toolsets.candidates` orders
   them by a `use_tools` request, the page the chat was opened from (`?from=<page>` on
-  `/ai/chat/`, kept as the form's hidden `page`, `toolsets.PAGES`), the question's words
+  `/ai/chat/`, or the assistant panel's page key, kept as the form's hidden `page`,
+  `toolsets.PAGES`), the question's words
   (earliest mention first) and toolsets the chat's last 5 answers used (`ChatMessage.toolsets`,
   newest first); `chat.pick_toolsets` adds them in that order while the gateway's estimate of
   the first call's messages and tools plus Groq's 2,000 max_tokens stays within 6,500
@@ -1642,6 +1643,35 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   about investing (`touches_investing`); the page always shows `INVESTMENT_NOTE`. Answers render
   through `chat_text` (escape, then paragraphs, lists and bold only). Tests:
   `apps/ai/tests/test_chat.py`, `test_chat_views.py`.
+- **Assistant panel:** with AI on, every signed-in page except the `/ai/chat/` pages (they
+  hold the chat: one `#chat-panel` a page) and the Plaid Link pages (their own CSP) gets the
+  chat docked on the right (`ai.context_processors.assistant` sets `dock`). base.html puts an
+  Ask link at the top of `<main>` (`href="/ai/chat/?from=<key>"`, so without JS it opens the
+  Assistant page) and `<aside id="assistant-dock">`, whose body loads `/ai/panel/?from=<key>`
+  by htmx the first time it shows (`hx-trigger="intersect once"`). The key is
+  `nav.page` from `core.navigation` (each `Tab` has a `page`; Categories and Labels come from
+  `SETTINGS_PAGES`), always one of `toolsets.PAGES`, never page content.
+  `/ai/panel/` (`ChatDock`) is the chat page's chat (`_ChatView`, same `chat.ask`, limits,
+  waits and proposal cards) rendering `chat_panel.html` with `dock=True`: forms post to
+  `/ai/panel/`, waiting turns to `/ai/panel/turns/<pk>/` (`ChatDockTurn`, an owned
+  `ChatTurn`), no `HX-Push-Url`. The chat it continues is `session["ai_panel_chat"]`, looked
+  up among request.user's own conversations on every request and forgotten when it isn't
+  one; a question or resume keeps the chat it ended in. The panel shows "New chat" (POST
+  `/ai/panel/new/`: forgets the session's chat, keeps the chat itself) and "Open full page"
+  (the chat, or `/ai/chat/?from=<key>`). Without htmx `/ai/panel/` redirects to the full
+  page. An empty panel shows its section's starters (`toolsets.STARTERS` by
+  `toolsets.SECTION_OF[key]`, Home's for no key): `type="button"`s that fill the box and send
+  nothing. `static/js/dock.js` (Alpine `dock` on `.app`): the Ask link toggles it
+  (`aria-expanded`, Space too), focus goes to the question box (the panel itself on phones)
+  and back to the opener on Close or Escape; open state in `localStorage`
+  (`assistant-open`, try/catch) reopens it after a navigation except as a sheet. Layout
+  (app.css, "Assistant panel"): at 1200px and up `.app.dock-open` adds a `--dock-width`
+  column and the page narrows; 900-1199px it's fixed over the page's right edge; under 900px
+  the Ask link hides, the bottom bar's Assistant item opens it (`openFromNav`) as a
+  full-screen sheet with `role="dialog" aria-modal="true"` and the rest of `.app` `inert`.
+  Beside or over the page it's a plain labelled region, so keyboard users move freely
+  between the two. Tests: `apps/ai/tests/test_panel.py`, `tests/test_cross_user_access.py`
+  (`ai_panel_turn` case, a planted session id).
 - **Leak tests:** `tests/leak/test_leaks.py` imports salted fake statements (the CSVs in
   `tests/leak/fixtures/`, the import tests' fixtures and a PDF drawn by
   `apps/imports/tests/pdfs.py`, header with name, address, account number, email, phone and
