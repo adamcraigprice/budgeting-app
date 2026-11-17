@@ -49,7 +49,11 @@ def test_new_chat_page(client, ai_user):
     assert "kept, encrypted, until you delete them" in page
     # the sidebar item
     assert '<a href="/ai/chat/" aria-current="page"><svg class="icon"' in page
-    assert "<span>Assistant</span></a>" in page
+    # with AI on, followed by its count of what's waiting (empty at zero)
+    assert (
+        '<span>Assistant</span><small id="assistant-waiting" class="nav-waiting"></small></a>'
+        in page
+    )
 
 
 def test_a_plain_post_starts_a_chat_and_redirects(client, ai_user, fake_llm):

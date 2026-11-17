@@ -1,4 +1,4 @@
-{# One chat answer's proposals, decided together, with their effect on projected savings. #}
+{# One chat answer's proposals, decided together, with their effect on projected savings. In the assistant panel (`in_panel`) its forms post by htmx and the panel comes back in their place. #}
 <article class="proposal proposal-bundle" aria-labelledby="bundle-{{ bundle.pk }}">
   <p class="proposal-head">
     {% if bundle.waiting %}<span class="badge warning">Waiting for you</span>{% endif %}
@@ -16,17 +16,19 @@
     {% if bundle.problems %}<p class="message error" role="alert">{% if bundle.problems == 1 %}One change can't{% else %}{{ bundle.problems }} changes can't{% endif %} be applied as it is. Tweak it or leave it out, then confirm the rest.</p>{% endif %}
     <div class="proposal-actions">
       {% if bundle.pending and not bundle.problems %}
-        <form method="post" action="{% url 'ai_proposal_bundle' bundle.pk %}">
+        <form method="post" action="{% url 'ai_proposal_bundle' bundle.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_bundle' bundle.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
           {% csrf_token %}
           <input type="hidden" name="decision" value="confirm">
           {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+          {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
           <button type="submit" class="primary small">{% if bundle.pending == 1 %}Confirm{% else %}Confirm all {{ bundle.pending }}{% endif %}</button>
         </form>
       {% endif %}
-      <form method="post" action="{% url 'ai_proposal_bundle' bundle.pk %}">
+      <form method="post" action="{% url 'ai_proposal_bundle' bundle.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_bundle' bundle.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
         {% csrf_token %}
         <input type="hidden" name="decision" value="reject">
         {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+          {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
         <button type="submit" class="small">{% if bundle.waiting == 1 %}Reject{% else %}Reject all{% endif %}</button>
       </form>
     </div>

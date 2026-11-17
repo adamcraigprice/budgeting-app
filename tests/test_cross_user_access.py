@@ -488,6 +488,10 @@ CASES: dict[str, Case] = {
     # apps/ai/tests/test_proposal_views.py also checks B's confirm writes nothing.
     "ai_proposal": Case(make_proposal, post_data={"decision": "confirm"}),
     "ai_proposal_bundle": Case(make_proposal_bundle, post_data={"decision": "confirm"}),
+    # The assistant panel's routes for the same (apps/ai/tests/test_panel_proposals.py also
+    # checks B's htmx posts from a panel write nothing and show nothing of A's).
+    "ai_panel_proposal": Case(make_proposal, post_data={"decision": "confirm"}),
+    "ai_panel_bundle": Case(make_proposal_bundle, post_data={"decision": "confirm"}),
     "ai_proposal_tweak": Case(
         make_proposal,
         post_data={
@@ -702,6 +706,28 @@ def test_the_panel_never_loads_another_users_chat(client):
     assert ChatMessage.objects.filter(conversation=conversation).count() == 1
     assert not Conversation.objects.filter(user=other).exists()
     assert PendingTurn.objects.filter(pk=turn.pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", ["ai_panel_proposal", "ai_panel_bundle"])
+@pytest.mark.parametrize("decision", ["confirm", "reject"])
+def test_the_panel_never_decides_another_users_proposal(client, name, decision):
+    """From the assistant panel (htmx) another user's proposal or bundle is not found: it is
+    never confirmed, rejected or shown."""
+    from apps.ai.models import AIProposal, ProposalStatus
+
+    owner = User.objects.create_user("owner-decide@example.com", "x-password-123")
+    other = User.objects.create_user("other-decide@example.com", "x-password-123")
+    proposal = make_proposal(owner)
+    target = proposal if name == "ai_panel_proposal" else proposal.bundle
+    client.force_login(other)
+    response = client.post(
+        reverse(name, kwargs={"pk": target.pk}), {"decision": decision}, HTTP_HX_REQUEST="true"
+    )
+    assert response.status_code == 404
+    assert "Owner" not in response.content.decode()
+    assert "HX-Refresh" not in response
+    assert AIProposal.objects.get(pk=proposal.pk).status == ProposalStatus.PENDING
 
 
 # --- The checker itself, run on the owned views in tests/testapp ---
