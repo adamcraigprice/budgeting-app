@@ -1705,3 +1705,11 @@ transactions/{transaction_detail,transaction_label}}.html, apps/core/tests/test_
 static/css/app.css, tests/test_design.py
 Next: Milestone 10 is done. Open: Milestone 9 tasks (setup chat, trip and one-off tools,
 evals); the proposed project skill edits (add-owned-feature, browser-check) await your yes.
+
+## 2026-11-18: Project skills updated for the new navigation
+Changed: With your approval, add-owned-feature step 7 now says how a page joins the navigation
+(a `Tab` in its section, or a Settings `Group` and card link) and the one page header pattern;
+add-chart step 4 says chart pages keep that header; browser-check's sign-out gotcha names the
+account menu. No code changes.
+Files: .claude/skills/{add-owned-feature,add-chart,browser-check}/SKILL.md
+Next: Milestone 9 task 7: setup chat (the next open roadmap task).

@@ -48,7 +48,8 @@ Gotchas:
 - Console emails are quoted-printable: strip `=\n` and replace `=3D` with `=` before matching links.
 - allauth sends one confirmation email per address every 3 minutes, so use a unique email per run (`browser.check+${Date.now()}@example.com`).
 - TOTP codes are single-use: wait for the next 30s window before reusing a secret's code.
-- The nav's sign-out form comes first on every page: target `main form button[type=submit]`.
+- The account menu's sign-out form (in the sidebar) comes first on every page: target
+  `main form button[type=submit]`.
 - Don't `pkill -f "manage.py runserver"` in a compound command: it matches and kills your own shell. Stop the background task, or run pkill on its own.
 - `runserver --noreload` keeps serving the old version of a template edited after it started:
   stop the background task and start the server again after every template fix, before re-checking.

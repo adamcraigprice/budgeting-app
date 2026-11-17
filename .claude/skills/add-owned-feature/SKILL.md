@@ -28,7 +28,13 @@ Example to copy from: `apps/banking/` (models, services, forms, views, urls, tes
    POST-only actions (archive, delete) still answer GET with a confirm page, because the
    cross-user checker needs the owner's GET to be 200.
 7. **Templates:** `templates/<app>/`, extend `base.html`, `{% load money %}` and `{{ x|money }}`
-   for amounts, no inline `<script>` or `style=` (CSP). Add a nav link if it's a top-level page.
+   for amounts, no inline `<script>` or `style=` (CSP). A top-level page gets a `Tab` in its
+   section in `apps/core/navigation.py` (`more=True` for a rarely used one, `prefixes=` when its
+   pages live outside its URL); a set-up-once page gets its path prefix in a `Group` of
+   `navigation.SETTINGS` and a link on that Settings card. Use the one page header: h1, at most
+   one `button primary`, a `crumb` only on pages below the list, no links to sibling tabs, an
+   `empty` state with one call to action, and `card confirm` with a danger button for deletes
+   (`TestPageHeaders` in `apps/core/tests/test_layout.py` checks the tab and sub-pages).
 8. **Cross-user cases:** add a `make_<thing>` and a `Case` per pk route to `CASES` in
    `tests/test_cross_user_access.py` (with `post_data` for writes), and an `EXEMPT_ROUTES` reason
    for list/create routes plus an app test proving the list shows only the user's rows. If a
