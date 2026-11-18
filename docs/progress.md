@@ -1786,3 +1786,20 @@ Files: apps/ai/{prompt_data,chat}.py, apps/ai/kinds/deletes.py,
 apps/ai/tests/test_trip_proposals.py, tests/leak/test_leaks.py,
 docs/{architecture,decisions,progress}.md
 
+## 2026-11-18: Provider fallback on a daily limit (Milestone 11)
+Changed: Your choices: always on, Groq ↔ Cloudflare only. A call refused for a limit resetting
+over 15 minutes away retries once on the other free provider (same weights where both serve
+them) with the user's own key; `LLMCallLog.fallback_from` + migration; settings ("When a daily
+limit runs out", a Fallback badge naming who answered today) and activity rows say so. Live
+fixes: Cloudflare needs `""` not null content on tool-call turns (every tool round trip was a
+400), and gets `reasoning_effort` for GPT-OSS. Browser check of /ai/ and /ai/activity/.
+Verified: 28 fallback tests, 2 chat tests (switch mid-turn, kept turn resumes on Cloudflare),
+full suite, ruff, preflight. Live: chat turns with Groq's day simulated answered on Cloudflare;
+eval on Cloudflare gpt-oss-120b 42/52 (81%, setup 7/10), ~2,660 tokens a call, 141 calls, no
+waits; misses were asking instead of proposing and 2 invalid tool calls.
+Files: apps/ai/{gateway,routing,models,views}.py, apps/ai/providers/openai_compatible.py,
+apps/ai/migrations/0012_call_log_fallback_from.py, apps/ai/tests/{test_fallback,test_chat_waits,
+test_gateway,test_providers}.py, templates/ai/{settings,activity}.html,
+docs/{architecture,decisions,roadmap}.md
+Next: Cloudflare's live list no longer has `@cf/meta/llama-3.1-8b-instruct-fast` (its small
+default): your call whether to switch it to `@cf/openai/gpt-oss-20b`. Milestone 11 is done.
