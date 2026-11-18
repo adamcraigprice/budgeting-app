@@ -6,7 +6,6 @@ the user's own rows."""
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
-from django.utils import timezone
 
 from apps.budgets.models import Budget
 from apps.planning import recurring as planning_recurring
@@ -31,6 +30,7 @@ from .base import (
     ProposalError,
     cad,
     day_text,
+    draft_day,
     errors_text,
     expense_category,
     on_year,
@@ -568,7 +568,9 @@ class EndPlanItem(Kind):
 
 
 def _candidates(user):
-    return planning_recurring.audit(user, timezone.localdate()).candidates
+    """The detected charges on offer on the draft's day (the turn's today, as
+    get_subscriptions listed them)."""
+    return planning_recurring.audit(user, draft_day()).candidates
 
 
 class AddDetectedExpense(Kind):

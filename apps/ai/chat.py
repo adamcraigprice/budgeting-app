@@ -472,6 +472,15 @@ class ChatError(Exception):
         self.message = message
 
 
+class LimitReached(ChatError):
+    """A dry run held past the longest wait (a daily or monthly limit): `resume_at` is when
+    the provider says it frees up."""
+
+    def __init__(self, message, resume_at):
+        super().__init__(message)
+        self.resume_at = resume_at
+
+
 @dataclass
 class Turn:
     conversation: Conversation
@@ -905,12 +914,14 @@ def _use_tools(user, arguments, context):
     return {"toolset": key, "tools": names, "note": "These tools come with your next step."}
 
 
-def _first_messages(user, conversation, question, today, profile, page=None):
+def _first_messages(user, conversation, question, today, profile, page=None, script=None):
     """The system prompt (with the profile), earlier turns and the question, and the
     turn's context holding every text the app sent and the toolsets picked for it. In the
-    setup chat the open topic adds its prompt and its toolsets come first."""
+    setup chat the open topic adds its prompt and its toolsets come first. `script` (a
+    dry run's `Script`, with no conversation) stands in for a saved chat's topic, history and
+    earlier toolsets."""
     context = _Context(texts=[profile])
-    topic = setup.current_topic(conversation)
+    topic = script.topic if script else setup.current_topic(conversation)
     if topic is None:
         system = SYSTEM_PROMPT.format(today=today.isoformat(), profile=profile)
     else:
@@ -918,11 +929,11 @@ def _first_messages(user, conversation, question, today, profile, page=None):
         system += setup.prompt_addition(topic)
     messages = [
         {"role": "system", "content": system},
-        *_history(conversation),
+        *(script.history if script else _history(conversation)),
         {"role": "user", "content": question},
     ]
     context.texts += [m["content"] for m in messages[1:]]
-    earlier = earlier_toolsets(conversation)
+    earlier = list(script.earlier) if script else earlier_toolsets(conversation)
     context.pick = {
         "prompt_tokens": gateway.estimate_tokens({"messages": messages}),
         "question": question,
@@ -990,15 +1001,52 @@ class DryRun:
     toolsets_used: list = field(default_factory=list)
 
 
-def dry_run(user, text, today, seconds=TURN_SECONDS, sleep=time.sleep, on_wait=None, page=None):
-    """Runs a question as the first turn of a new chat, exactly as `ask` would (same prompt,
-    profile, tools, checks and request time), but saves nothing: no chat, messages,
+@dataclass
+class Script:
+    """A dry run's stand-in for a saved chat, so a scripted conversation can go on without
+    saving anything: the setup topic it's in (None: an ordinary chat), the messages before
+    this turn (`{"role", "content"}`, as `_history` gives them: in a setup chat from the
+    topic's opener on) and the toolsets earlier answers used, the newest first."""
+
+    topic: object = None
+    history: list = field(default_factory=list)
+    earlier: list = field(default_factory=list)
+
+    @classmethod
+    def setup(cls, user, topic):
+        """A setup chat with `topic` just opened: its history is the app's opener."""
+        return cls(topic=topic, history=[{"role": "assistant", "content": topic.opening(user)}])
+
+    def answered(self, question, turn):
+        """The script after `turn` (a DryRun) answered `question`, as `ask` would save it."""
+        history = [
+            *self.history,
+            {"role": "user", "content": question},
+            {"role": "assistant", "content": turn.answer},
+        ]
+        earlier = [*turn.toolsets_used, *(k for k in self.earlier if k not in turn.toolsets_used)]
+        return Script(self.topic, history[-HISTORY_MESSAGES:], earlier)
+
+
+def dry_run(
+    user,
+    text,
+    today,
+    seconds=TURN_SECONDS,
+    sleep=time.sleep,
+    on_wait=None,
+    page=None,
+    script=None,
+):
+    """Runs a question as the first turn of a new chat (or, with `script`, the next turn of
+    a scripted one: a setup topic, earlier messages and toolsets), exactly as `ask` would (same
+    prompt, profile, tools, checks and request time), but saves nothing: no chat, messages,
     proposals, pending turn or cached profile. A wait that `ask` would keep as a PendingTurn
     is slept through here (`sleep`) and the turn carries on with a new request's time, as the
     page's resume would. For the AI eval. Raises ValidationError or ChatError like `ask`."""
     question = clean_question(text)
     profile = json.dumps(prompt_data.financial_profile(user, today), ensure_ascii=False)
-    messages, context = _first_messages(user, None, question, today, profile, page)
+    messages, context = _first_messages(user, None, question, today, profile, page, script)
     asked_at, waited = timezone.now(), 0.0
     while True:
         try:
@@ -1006,7 +1054,7 @@ def dry_run(user, text, today, seconds=TURN_SECONDS, sleep=time.sleep, on_wait=N
             break
         except _Wait as wait:
             if wait.resume_at > asked_at + timedelta(seconds=MAX_TURN_WAIT):
-                raise ChatError(wait.message) from None
+                raise LimitReached(wait.message, wait.resume_at) from None
             pause = max(0.0, (wait.resume_at - timezone.now()).total_seconds())
             if on_wait is not None and pause:
                 on_wait(pause, wait.reason)

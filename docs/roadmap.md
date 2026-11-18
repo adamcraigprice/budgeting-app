@@ -127,7 +127,7 @@ docs/features/ai-first-setup.md. Trip tasks come after Milestone 8.
 - [x] Setup chat: `Conversation.kind` and `setup_state` + migration, `ai/setup.py` topics (filled checks, toolsets, prompt additions, templated openers), Next/Skip, topic-scoped history, the checklist's "Set up with AI" step; browser check
 - [x] Replaced, not built (2026-11-16): Milestone 10's assistant panel tasks do this instead. Was: AI-first entry points: dashboard Ask box, "Ask AI to change this" with a prefilled question on each editable page, Ask AI first in the menu, AI-off fallbacks; browser check
 - [x] Trip and one-off tools (after Milestone 8): add, update and delete trips, mark or unmark a transaction one-off; `get_trips`; eval cases
-- [ ] Setup and tool evals: scripted multi-turn setup cases, the per-tool cases in the scorecard, a live run on Groq's free tier recording tokens, waits and pass rate
+- [x] Setup and tool evals: scripted multi-turn setup cases, the per-tool cases in the scorecard, a live run on Groq's free tier recording tokens, waits and pass rate
 
 ## Milestone 10: UI overhaul
 Goal: five sections (Home, Assistant, Spending, Plan, Accounts) with short tab rows instead of a

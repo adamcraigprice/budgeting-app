@@ -113,10 +113,17 @@ def test_candidates_put_requested_then_page_then_words_then_earlier():
 
 @pytest.mark.parametrize("case", load_cases()[1], ids=lambda case: case.id)
 def test_each_eval_question_picks_the_toolsets_its_tools_need(case, alice):
-    """The eval's questions alone (no page, no earlier chat) get the tools they should call."""
+    """The eval's questions alone (no page, no earlier chat) get the tools they should call; a
+    setup case's every turn, in its topic."""
     needed = {toolsets.of(p.tool) for p in case.proposals} - {None}
-    messages, context = chat._first_messages(alice, None, case.message, TODAY, "{}")
-    assert needed <= set(context.toolsets)
+    script = chat.Script.setup(alice, case.setup_topic) if case.setup_topic else None
+    picked = set()
+    for step in case.steps:
+        messages, context = chat._first_messages(
+            alice, None, step.message, TODAY, "{}", script=script
+        )
+        picked |= set(context.toolsets)
+    assert needed <= picked
 
 
 # --- The prompt budget ---
