@@ -101,6 +101,13 @@ class AccountDetail(OwnedObjectMixin, DetailView):
         if account.type in contributions_module.KINDS:
             book = contributions_module.Book(self.request.user, timezone.localdate())
             context["room"] = book[account.type]
+            # Where this account's contributions come from (contributions.movements): Plaid's
+            # investment activity from its first row, else the account's own transactions.
+            context["activity_since"] = (
+                account.investment_transactions.order_by("date")
+                .values_list("date", flat=True)
+                .first()
+            )
         return context
 
 
