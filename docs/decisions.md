@@ -2469,3 +2469,20 @@ the sync's lookups as they are. A source marker lets the page say "entered by ha
 Alternatives: blank plaid_security_id with a conditional unique constraint on (user, ticker,
 name); a `manual:<ticker>` key (collides for name-only rows); counting the balance difference as
 cash in allocation; an Alpine add-row control.
+
+## 2026-11-18: Brokerage activity import and derived holdings (refines "CIBC and Wealthsimple parsers, multi-file review" and "Manual holdings")
+Decision: wealth-sleuth's technique is adopted for accounts without Plaid holdings: Wealthsimple
+activity CSV, Qtrade HTML-table `.xls` and Disnat Excel exports go through the import review into
+the investment ledger (`InvestmentTransaction`, never budget transactions), deduplicated by a
+fingerprint of brokerage, dates, symbol, quantity, price, amount and type. Holdings are derived by
+replaying the ledger (average cost, splits keep total cost, a coded spinoff table, cash per
+currency), valued at each security's last trade price, with a nullable book cost and source
+`derived`. Wealthsimple buys and sells are now imported for the activity layouts; the older
+cash-movement layouts are unchanged. Parsing uses the standard library (csv, html.parser) and
+openpyxl for `.xlsx`; no pandas or lxml. Plaid's holdings still win; a later manual snapshot wins
+by date.
+Why: Your request to follow wealth-sleuth and support the same brokerages, and your answers to
+the plan (ledger only, last trade price, book cost with splits). pandas and lxml would add tens of
+MB to the Vercel bundle for three small formats.
+Alternatives: trades also as budget rows; valuing at book cost; a market-price feed (yfinance);
+quantities without cost; pandas as wealth-sleuth uses.

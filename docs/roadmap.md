@@ -150,6 +150,17 @@ chat capacity at the same quality. Your choice (option A, 2026-11-18).
 - [x] Faster labeling: suggestions ask once per merchant (same merchant, direction and currency) instead of once per row, the answer on every row of the group, 40 merchants a call; tests
 - [x] Faster chat: chat and proposals go to Cloudflare first when the default is Groq and a Cloudflare key works (Groq takes over when its day is used up), Groq's chat cap 2,000 → 1,200; live check
 
+## Milestone 12: Brokerage activity import and derived holdings
+Goal: import Wealthsimple, Qtrade and Disnat activity exports into the investment ledger and
+derive each account's holdings from it (wealth-sleuth's approach), for accounts Plaid can't give
+holdings for. Spec: docs/features/brokerage-activity-import.md.
+- [ ] Activity ledger groundwork: import fingerprint (`import:<sha256>`) and batch link on InvestmentTransaction, `book_cost` and a `derived` source on HoldingSnapshot, an investment-activity ImportBatch kind with `PendingInvestmentRow` staging (encrypted raw text, purged like ImportRow), migrations, cross-user and purge tests
+- [ ] Wealthsimple activity CSV: parser (wealth-sleuth's columns and type map, MoneyMovement sign rule), review and confirm into the ledger, duplicate fingerprints skipped, registered contributions and withdrawals flagged, undo; tests against fake-data rows
+- [ ] Derived holdings: `banking/derive.py` replays an account's ledger (average cost, sells at average cost, signed transfers, splits keep total cost, the TRP→SOBO spinoff table, cash per currency), snapshot dated the last activity at last trade prices with book cost, rebuilt on confirm and undo, off when Plaid provides holdings; account page label, book cost and incomplete-history warnings; allocation and contribution-room tests
+- [ ] Qtrade activity export: the HTML-table `.xls` read with the standard library's html.parser (no lxml), its type map, garbage footer rows skipped; tests
+- [ ] Disnat activity export: `.xlsx` read from memory with openpyxl (new pin), per-row currency, quantity ignored on non-trade rows, Disnat name and account-ID cleanup, legacy binary `.xls` refused with a message; tests
+- [ ] Yours (optional): fake-data header rows of a Wealthsimple activity CSV, a Qtrade `.xls` and a Disnat export, to check the layouts taken from wealth-sleuth
+
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes
