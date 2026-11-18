@@ -250,6 +250,10 @@ def test_contributions_this_year_and_recent_activity(client, alice, tfsa):
     page = response.content.decode()
     assert f"Contributions Plaid reported for this account in {today.year}" in page
     assert "Contribution</span>" in page and "VFV.TO" in page
+    earliest = today.replace(year=today.year - 1)
+    assert response.context["activity_since"] == earliest
+    assert "investment activity Plaid reports from" in page
+    assert "counted from this account's transactions" not in page
 
 
 def test_cash_accounts_show_no_investment_sections(client, alice, account):

@@ -39,6 +39,10 @@
           {% else %}${{ year.contributed|money }} contributed of {{ year.room|signed_money }}{% if year.basis == "minimum" %} (at least){% elif year.basis == "estimate" %} (estimate){% endif %}, ${{ year.left|money }} left.{% endif %}
           Counts all your {{ room.label }}s together.
         </p>
+        <p>
+          {% if activity_since %}This account's contributions come from the investment activity Plaid reports from {{ activity_since }}, and from its transactions before that.
+          {% else %}Contributions and withdrawals here are counted from this account's transactions: money in is a contribution and money out a withdrawal, except interest, dividends and moves between your own {{ room.label }}s. <a href="{% url 'transaction_list' %}?account={{ account.pk }}">Check its transactions</a>; each one's page lets you change how it counts.{% endif %}
+        </p>
         <p><a href="{% url 'contribution_room' %}">Contribution room</a></p>
       </section>
     {% endwith %}
@@ -111,7 +115,7 @@
 
     <section class="card">
       <h2>Investment activity</h2>
-      {% if account.group == "registered" %}
+      {% if account.group == "registered" and investment_transactions %}
         <p>Contributions Plaid reported for this account in {{ contribution_year }}:
           {% for currency, total in contributions %}{% if not forloop.first %}, {% endif %}<strong>{{ total|money }} {{ currency }}</strong>{% empty %}<strong>none yet</strong>{% endfor %}.
         </p>

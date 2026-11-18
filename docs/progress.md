@@ -1834,3 +1834,21 @@ Files: apps/ai/{suggestions,routing,gateway,views}.py, apps/ai/providers/openai_
 apps/ai/tests/{test_suggestions,test_fallback,test_gateway,test_chat_waits,test_routing,
 test_toolsets}.py, docs/{architecture,decisions,roadmap,progress}.md
 Next: check a Cloudflare chat turn's time after 00:00 UTC.
+
+## 2026-11-18: TFSA contribution room check (Milestone 7)
+Changed: Took this over Mobile PWA (first unchecked, but Milestone 7 items need /add-feature first;
+progress named this one next). Tested a synced CIBC TFSA whose holdings answer
+PRODUCTS_NOT_SUPPORTED: deposits and transfers in (Plaid's TRANSFER_IN, a linked half from
+chequing) count as contributions, transfers out as withdrawals, interest, dividends and
+TFSA-to-TFSA moves as neither; the room card adds them up. The rule works, so no fix. The account
+page's room card now says where the account's contributions come from (Plaid's investment
+activity from its first row, else its own transactions, with a link to them), and the "Contributions
+Plaid reported: none yet" line is hidden when Plaid reports no activity. One gap left for you: a
+deposit Plaid labels plain INCOME ("Other income") or that matches the "direct deposit" keyword
+(Pay) counts as neither, per the logged "income-category rows" rule.
+Verified: 3 new sync tests, account page test, full suite, ruff, preflight; Chromium: TFSA page
+200, no CSP or console errors.
+Files: apps/banking/views.py, templates/banking/account_detail.html,
+apps/plaid_sync/tests/test_registered_flows.py, apps/banking/tests/test_views.py,
+docs/{architecture,roadmap,progress}.md
+Next: your call on the income gap; then Manual holdings (Milestone 7).

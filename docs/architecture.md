@@ -769,13 +769,18 @@ Planned patterns get an example file path once they're built.
   ContributionRoomPage` (`/planning/contributions/`, in Plan's More menu): a card per type
   with the warning (`planning/partials/room_warning.html`, also the dashboard's card, shown
   only with a warning, and the registered account page's note), room, contributed, left and
-  every year; `RoomCreate` (`?kind=&year=`), `RoomUpdate`, `RoomDelete`; FHSA details at
+  every year. The registered account page's room card also says where that account's
+  contributions come from (`activity_since`, its first Plaid investment row: Plaid's activity
+  from then, else its own transactions, with a link to them); the investment activity card's
+  "Contributions Plaid reported" line shows only when Plaid reports activity; `RoomCreate` (`?kind=&year=`), `RoomUpdate`, `RoomDelete`; FHSA details at
   `/settings/fhsa/` (`users.views.FhsaSettings`). A transaction's flow: its page shows it and
   `/transactions/<pk>/room/` (`TransactionRegisteredFlow`, registered accounts only, else 404)
   sets it through `transactions.services.set_registered_flow` (or `AUTO_FLOW` back to the
   rule); `banking.services.update_account` runs `refresh_registered_flows` when a type changes.
   Limits in `contribution_limits.py` (TFSA 2009-2026). Tests:
-  `apps/planning/tests/test_contributions.py`, `apps/transactions/tests/test_registered_flow.py`.
+  `apps/planning/tests/test_contributions.py`, `apps/transactions/tests/test_registered_flow.py`,
+  `apps/plaid_sync/tests/test_registered_flows.py` (a synced CIBC TFSA with no investment
+  activity: deposits and transfers in count, interest, dividends and TFSA-to-TFSA moves don't).
 - **Charts:** `apps/insights/charts.py` computes everything in Python and Decimal, counting
   spending as budgets do (net expense rows in CAD, USD converted, rows with no rate counted in
   `unconverted` for a note) and
