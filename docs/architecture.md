@@ -533,7 +533,8 @@ out. Every amount carries a currency code (CAD or USD).
   saved and again when confirmed); status comes from its proposals).
   `LLMCallLog` (built: provider, model, task, status ok|blocked|over_cap|rate_limited|error,
   blocked_kinds (scanner kinds, comma-separated), error code, redacted payload and response
-  (enc; empty for blocked calls), tokens in/out, latency_ms; written only by the gateway).
+  (enc; empty for blocked calls), tokens in/out, latency_ms, fallback_from (the provider whose
+  daily limit sent the call here, blank otherwise); written only by the gateway).
   `AIUsage` (built: month (first day), tokens in and out, requests; unique per user and month).
   `Suggestion` (built: the AI's suggestion for a saved transaction, one-to-one, cascade;
   category (nullable, set null), merchant_name, status pending|accepted|dismissed|empty; a
@@ -1480,7 +1481,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   names: "Your Groq plan allows 8,000 tokens a minute, …"),
   then the adapter (`providers.adapter_for(provider)(provider, key, account_id, ProviderRequest)`
   returning a `ProviderReply`; `ProviderRequest.reasoning_effort` is set from `reasoning` only
-  where `routing.reasoning_effort` allows: Groq's `openai/gpt-oss-*`). Every reply's and 429's
+  where `routing.reasoning_effort` allows: Groq's `openai/gpt-oss-*` and Cloudflare's
+  `@cf/openai/gpt-oss-*`). Every reply's and 429's
   `limits` (`ratelimits.parse_headers`: `x-ratelimit-{limit,remaining,reset}-{requests,tokens}`,
   `anthropic-ratelimit-{requests,tokens,input-tokens,output-tokens}-*`, `retry-after`) are
   remembered in the cache (`ai-ratelimit:<user>:<provider>:<model hash>`, until they reset;
@@ -1490,12 +1492,25 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `reserve`, `on_wait` told first; `_sleep` is
   patched in tests), then `RateLimited(provider, resets_at)`, whose message names the provider
   and the reset time ("Groq's rate limit is used up for this minute. Try again after 10:32
-  a.m."); `gateway.route(user, task)` gives the (provider, model) a call would use. A refused key is
+  a.m."). **Fallback:** a `RateLimited` whose reset is over `DAILY_WAIT` (15 minutes) away
+  (`gateway.is_daily`; an unknown reset doesn't count) is retried once on
+  `routing.fallback(provider, model, task)` (Groq ↔ Cloudflare only, `routing.FALLBACKS`; the
+  same weights per `SAME_WEIGHTS`, else the other's default for the model's size; Anthropic
+  never) when the user holds a working key for it: its own cap check and `max_tokens`, the same
+  payload (one scanner pass), every row logged with `fallback_from`, `Result.fallback_from`
+  set. A primary's paced daily refusal isn't logged when a fallback can take it, so while
+  Groq's day is used up (remembered by `ratelimits`) calls go straight to Cloudflare with one
+  row each. Both used up: the `RateLimited` that frees first is raised. `model_override` (the
+  eval) never falls back. One provider's attempt is `gateway._Attempt.run`. Chat turns, kept
+  `PendingTurn`s, proposals, suggestions and check-ins get it through `call`.
+  `gateway.route(user, task)` gives the (provider, model) a call would use. A refused key is
   marked invalid (`services.mark_invalid`, system actor) and raises `KeyRejected`; other failures
   `ProviderFailed`. Tool-call arguments and JSON answers go through `ai/schema.py`
   (`InvalidOutput`). Every call logs an `LLMCallLog` (redacted payload/response) and counts in
   `AIUsage`. Errors carry a `message` fit to show. Returns `Result(text, provider, model,
-  tokens_in, tokens_out, log_id, tool_calls=[ToolCall(id, name, arguments dict)], data)`.
+  tokens_in, tokens_out, log_id, tool_calls=[ToolCall(id, name, arguments dict)], data,
+  fallback_from)`. The OpenAI-compatible adapter sends an assistant tool-call turn with no text
+  as `content: null`, but `""` to Cloudflare (it refuses null there with an HTTP 400).
   Adapters pass the user's key and an explicit base URL (SDK environment fallbacks never apply),
   turn SDK retries off and map SDK errors to `providers.RateLimited/KeyRejected/Unreachable/
   ProviderError`. The AI activity page (`/ai/activity/`, linked from AI settings) shows this
@@ -1772,7 +1787,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   word on the AI settings page; `apps/ai/tests/test_views.py` checks both match decisions.md.
 - **AI settings and keys:** `/ai/` (account menu) shows the toggle, the lists, the no-training
   rule, one card per provider (last 4 only, Replace, Delete, a setup guide from
-  `templates/ai/partials/guide_<provider>.html`) and the model per task. `ai.services`:
+  `templates/ai/partials/guide_<provider>.html`) and the model per task, with "When a daily
+  limit runs out" (`views._fallback_context`: which provider carries on, or the key that would
+  let one, and a Fallback badge naming who answered when today's latest ok call was a fallback);
+  the activity page adds "(Cloudflare Workers AI, Groq's daily limit ran out)" to such rows. `ai.services`:
   `connect_key`/`replace_key` call `keycheck.validate(provider, key, account_id)` first (a
   rejected or unchecked key is never stored; the old key stays on a failed replace),
   `delete_key` drops that provider's task picks and turns AI off when it was the default

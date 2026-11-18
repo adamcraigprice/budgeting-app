@@ -45,7 +45,7 @@
               <tr>
                 <td>{{ call.log.created_at|date:"M j, H:i" }}</td>
                 <td>{{ call.task_label }}</td>
-                <td>{{ call.model_label }} <small class="muted">({{ call.log.get_provider_display }})</small></td>
+                <td>{{ call.model_label }} <small class="muted">({{ call.log.get_provider_display }}{% if call.log.fallback_from %}, {{ call.log.get_fallback_from_display }}'s daily limit ran out{% endif %})</small></td>
                 <td>
                   {% if call.log.status == "ok" %}<span class="badge success">{{ call.log.get_status_display }}</span>
                   {% elif call.log.status == "blocked" %}<span class="badge danger">Blocked</span> Looked like: {{ call.blocked|join:", " }}

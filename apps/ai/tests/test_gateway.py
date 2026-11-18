@@ -512,8 +512,19 @@ def test_reasoning_effort_goes_only_where_the_provider_takes_it(alice, fake_llm)
         settings.provider = provider
         settings.save()
         gateway.call(alice, "categorize", USER, reasoning="low")
+    settings.provider = "cloudflare"
+    settings.task_models = {"categorize": "cloudflare:@cf/openai/gpt-oss-20b"}
+    settings.save()
+    gateway.call(alice, "categorize", USER, reasoning="low")
     efforts = [(call[0], call[3].reasoning_effort) for call in fake_llm.calls]
-    assert efforts == [("groq", "low"), ("groq", ""), ("cloudflare", ""), ("anthropic", "")]
+    # Cloudflare's Llama default takes none; its GPT-OSS models do.
+    assert efforts == [
+        ("groq", "low"),
+        ("groq", ""),
+        ("cloudflare", ""),
+        ("anthropic", ""),
+        ("cloudflare", "low"),
+    ]
 
 
 def test_route_names_the_provider_and_model(alice, ai_user):

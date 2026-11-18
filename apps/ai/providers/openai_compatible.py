@@ -43,9 +43,12 @@ def client(provider, api_key, account_id=""):
     )
 
 
-def wire_message(message):
+def wire_message(message, provider=routing.GROQ):
     """A gateway message in chat completions form: an assistant's tool calls as functions with
-    JSON-string arguments, a tool's answer as a "tool" message naming its call."""
+    JSON-string arguments, a tool's answer as a "tool" message naming its call. An assistant
+    turn with no text sends null content, except to Cloudflare, whose endpoint refuses null
+    there (HTTP 400 "Type mismatch of '/messages/N/content'", seen live 2026-11-18) and takes
+    an empty string."""
     if message["role"] == "tool":
         return {
             "role": "tool",
@@ -55,7 +58,7 @@ def wire_message(message):
     if message.get("tool_calls"):
         return {
             "role": "assistant",
-            "content": message["content"] or None,
+            "content": message["content"] or ("" if provider == routing.CLOUDFLARE else None),
             "tool_calls": [
                 {
                     "id": call["id"],
@@ -68,10 +71,10 @@ def wire_message(message):
     return {"role": message["role"], "content": message["content"]}
 
 
-def build_kwargs(request):
+def build_kwargs(request, provider=routing.GROQ):
     kwargs = {
         "model": request.model,
-        "messages": [wire_message(m) for m in request.messages],
+        "messages": [wire_message(m, provider) for m in request.messages],
         "max_tokens": request.max_tokens,
     }
     if request.tools:
@@ -114,7 +117,7 @@ def parse(response):
 def complete(provider, api_key, account_id, request):
     try:
         raw = client(provider, api_key, account_id).chat.completions.with_raw_response.create(
-            **build_kwargs(request)
+            **build_kwargs(request, provider)
         )
         response = raw.parse()
     except openai.RateLimitError as error:

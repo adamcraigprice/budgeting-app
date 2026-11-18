@@ -304,6 +304,14 @@ def test_openai_compatible_tool_calls_without_text_send_null_content(wire):
     assert wire.sent["messages"][2]["content"] is None
 
 
+def test_cloudflare_tool_calls_without_text_send_empty_content(wire):
+    # Cloudflare refuses null content there (HTTP 400, seen live 2026-11-18).
+    wire.body = chat_completion({"role": "assistant", "content": "Done."})
+    messages = [*TOOL_TURN[:2], {**TOOL_TURN[2], "content": ""}, *TOOL_TURN[3:]]
+    openai_compatible.complete("cloudflare", CF_TOKEN, CF_ACCOUNT, request(messages=messages))
+    assert wire.sent["messages"][2]["content"] == ""
+
+
 def test_anthropic_tool_results_go_back_in_one_user_turn(wire):
     wire.body = anthropic_message([{"type": "text", "text": "About $80."}])
     anthropic_messages.complete(

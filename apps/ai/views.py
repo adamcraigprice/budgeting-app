@@ -36,6 +36,7 @@ from . import (
 from .forms import KeyForm, ModelsForm, TokenCapForm
 from .models import (
     AIProposal,
+    CallStatus,
     Conversation,
     ConversationKind,
     CredentialStatus,
@@ -80,6 +81,7 @@ class AISettingsPage(TemplateView):
             ],
             has_key=bool(connected),
             default_has_key=current.provider in connected,
+            fallback=_fallback_context(user, current, connected),
             tasks=[
                 {
                     "label": task.label,
@@ -92,6 +94,27 @@ class AISettingsPage(TemplateView):
             ],
         )
         return context
+
+
+def _fallback_context(user, current, connected):
+    """What the settings page says about the daily-limit fallback (decisions.md, "Provider
+    fallback on a daily limit"): which provider takes over, or the key that would let one, and
+    the last answer today when the fallback gave it. None for a provider with no fallback."""
+    other = routing.FALLBACKS.get(current.provider)
+    if other is None:
+        return None
+    latest = (
+        LLMCallLog.objects.for_user(user)
+        .filter(status=CallStatus.OK, created_at__date=timezone.localdate())
+        .first()
+    )
+    return {
+        "provider_label": Provider(current.provider).label,
+        "other": other,
+        "other_label": Provider(other).label,
+        "ready": other in connected,
+        "answered": latest if latest is not None and latest.fallback_from else None,
+    }
 
 
 class AIToggle(View):

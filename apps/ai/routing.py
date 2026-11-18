@@ -122,10 +122,10 @@ def max_tokens(task_key, requested=None, provider=None):
 
 
 # Reasoning efforts a caller may ask for, and the (provider, model) pairs that take one.
-# Groq takes `reasoning_effort` (low/medium/high) for its GPT-OSS models (checked live:
-# "low" cut a short answer's reasoning from 68 to 37 tokens). Cloudflare's OpenAI-compatible
-# endpoint isn't confirmed to take it (no key, docs unreachable) and Claude doesn't reason
-# unless asked to, so neither is sent one.
+# Groq and Cloudflare take `reasoning_effort` (low/medium/high) for their GPT-OSS models
+# (checked live: "low" cut a short answer's reasoning from 68 to 37 tokens on Groq, and from
+# 59 to 19 on Cloudflare's gpt-oss-120b, 2026-11-18). Claude doesn't reason unless asked to,
+# so it isn't sent one.
 REASONING_EFFORTS = ("low", "medium", "high")
 
 
@@ -135,6 +135,8 @@ def reasoning_effort(provider, model_id, requested):
     if requested not in REASONING_EFFORTS:
         return ""
     if provider == GROQ and model_id.startswith("openai/gpt-oss-"):
+        return requested
+    if provider == CLOUDFLARE and model_id.startswith("@cf/openai/gpt-oss-"):
         return requested
     return ""
 
@@ -149,3 +151,35 @@ def resolve(provider, task_models, task_key):
     task's size."""
     picked = parse_choice(task_models.get(task_key, ""))
     return picked or (provider, default_model(provider, task_key))
+
+
+# Provider fallback (decisions.md, "Provider fallback on a daily limit"): when a call is refused
+# for a daily limit, it goes once to the other free provider, with the same weights where both
+# serve them. Anthropic (paid) is never a fallback, and never falls back.
+FALLBACKS = {GROQ: CLOUDFLARE, CLOUDFLARE: GROQ}
+SAME_WEIGHTS = (
+    ("openai/gpt-oss-120b", "@cf/openai/gpt-oss-120b"),
+    ("openai/gpt-oss-20b", "@cf/openai/gpt-oss-20b"),
+)
+
+
+def model_size(provider, model_id):
+    for model in MODELS.get(provider, ()):
+        if model.id == model_id:
+            return model.size
+    return None
+
+
+def fallback(provider, model_id, task_key):
+    """(provider, model id) to retry a daily-limited call on: the other free provider's model
+    with the same weights, else its default for the model's size (the task's when the model
+    isn't an offered one). None for a provider without a fallback."""
+    other = FALLBACKS.get(provider)
+    if other is None:
+        return None
+    for groq_id, cloudflare_id in SAME_WEIGHTS:
+        pair = {GROQ: groq_id, CLOUDFLARE: cloudflare_id}
+        if pair[provider] == model_id:
+            return other, pair[other]
+    size = model_size(provider, model_id) or TASKS_BY_KEY[task_key].size
+    return other, DEFAULTS[other][size]
