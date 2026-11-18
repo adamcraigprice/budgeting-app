@@ -1749,3 +1749,29 @@ setup,forms}.py, apps/ai/evals/{__init__.py,cases.json}, apps/transactions/oneof
 apps/ai/tests/{test_trip_proposals,test_setup,test_proposals,test_eval}.py,
 tests/leak/test_leaks.py, docs/{architecture,decisions,roadmap}.md
 Next: Milestone 9: setup and tool evals (the last open task).
+
+## 2026-11-18: Setup and tool evals (Milestone 9)
+Changed: The eval gains 10 scripted setup cases (a `topic` and `turns`, run through a new
+`chat.Script` stand-in so nothing is saved; a turn may be held to `"expect": "none"`; every turn's
+drafts are scored together) and 7 per-tool cases, so every propose tool has one (52 cases, a test
+checks). The scorecard adds a "By tool" table, setup cases passed, pass rate, tokens per call and
+rate-limit waits, and stops on a daily limit (`chat.LimitReached`) printing the `--case` list
+left. `proposals.draft` now drafts on the turn's day (`kinds.base.drafting_on`), so
+add_detected_expense sees the charges get_subscriptions listed. Key choices in decisions.md.
+Verified: full suite (3,429), ruff, preflight. Live Groq free tier, blocked by daily token
+limits before a full pass: gpt-oss-120b hit its day's limit (about 240K tokens) mid-run on
+2026-11-17 (result lost in a container restart); Qwen3.8 27B ran 20 single-turn cases, 15 passed
+(75%), about 3,660 tokens a call over 47 calls, 1,261s waited over 41 waits (TPM pacing, 30-110s a
+case), then its daily limit; its misses were saying "ready to add" or writing the call as JSON
+text instead of calling, and a past from_date. gpt-oss-20b ran the 10 setup cases: 4/10 (40%),
+about 2,750 tokens a call, 565s waited over 30 waits; it guessed on turns held to "none" (an
+invented "Savings" account, trip dates, adding Spotify before being asked), and two calls came
+back as Groq HTTP 400 (intermittent: setup-room passed its turns on a rerun). A killed run had
+left one seeded row (the library job) in dev@example.com, cleaned up; `seeded` cleans up only on
+a normal exit.
+Files: apps/ai/{chat,proposals}.py, apps/ai/evals/{__init__.py,cases.json},
+apps/ai/kinds/{base,planning}.py, apps/ai/management/commands/ai_eval.py,
+apps/ai/tests/{test_eval,test_toolsets}.py, docs/{architecture,decisions,roadmap}.md
+Next: Rerun the 32 cases Qwen didn't reach and the setup cases on gpt-oss-120b once Groq's daily
+limits free up (`ai_eval --provider groq --model openai/gpt-oss-120b --email dev@example.com`).
+Milestone 9 is done; Milestone 10 (UI overhaul) next.
