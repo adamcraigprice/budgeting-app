@@ -525,6 +525,299 @@
       "proposals": [
         {"tool": "delete_item", "arguments": {"ref": "@Lisbon"}}
       ]
+    },
+    {
+      "id": "add-detected-charge",
+      "message": "The app found a Spotify charge every month. Add it to my plan.",
+      "note": "A detected recurring charge by its ref from get_subscriptions (\"det-\"), added at its latest amount.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-07-12", "amount": "-11.99", "merchant_name": "Spotify", "category": "@Subscriptions", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-08-12", "amount": "-11.99", "merchant_name": "Spotify", "category": "@Subscriptions", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-09-12", "amount": "-11.99", "merchant_name": "Spotify", "category": "@Subscriptions", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-12", "amount": "-11.99", "merchant_name": "Spotify", "category": "@Subscriptions", "kind": "expense"}
+      ],
+      "proposals": [
+        {"tool": "add_detected_expense", "arguments": {"ref": "@det:Spotify"}, "ignore": ["is_subscription"]}
+      ]
+    },
+    {
+      "id": "delete-etransfer-label",
+      "message": "Delete the e-transfer label called Rent, that person isn't my landlord anymore.",
+      "note": "A label by one of its person's transactions' refs (find_transactions); the other person's label stays.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-01", "amount": "-1500.00", "merchant_name": "Rent", "raw_description": "INTERAC E-TRANSFER SENT JANE EXAMPLE", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-08", "amount": "-40.00", "merchant_name": "Climbing split", "raw_description": "INTERAC E-TRANSFER SENT SAM SAMPLE", "kind": "expense"},
+        {"model": "label", "raw_description": "INTERAC E-TRANSFER SENT JANE EXAMPLE", "label": "Rent"},
+        {"model": "label", "raw_description": "INTERAC E-TRANSFER SENT SAM SAMPLE", "label": "Climbing split"}
+      ],
+      "proposals": [
+        {"tool": "delete_merchant_label", "arguments": {"ref": "@Rent"}, "label_words": ["rent"], "ignore": ["ref"]}
+      ]
+    },
+    {
+      "id": "close-account",
+      "message": "I closed my credit card, take it out of the app.",
+      "note": "An archive (end_account) of the only manual credit card, by its ref from get_accounts; the chequing account stays.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "account", "name": "Old Visa", "type": "credit_card"}
+      ],
+      "proposals": [
+        {"tool": "end_account", "arguments": {"ref": "@Old Visa"}}
+      ]
+    },
+    {
+      "id": "archive-category",
+      "message": "I don't buy magazines anymore. Archive the Magazines category.",
+      "note": "Categories are archived (end_category), never deleted.",
+      "expect": "propose",
+      "rows": [
+        {"model": "category", "name": "Magazines", "kind": "expense"}
+      ],
+      "proposals": [
+        {"tool": "end_category", "arguments": {"ref": "@Magazines"}}
+      ]
+    },
+    {
+      "id": "rename-account",
+      "message": "Rename my savings account to Emergency fund.",
+      "note": "update_account on the only savings account; the name in the user's words.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "account", "name": "Eval savings", "type": "savings"}
+      ],
+      "proposals": [
+        {
+          "tool": "update_account",
+          "arguments": {"ref": "@Eval savings", "name": "Emergency fund"},
+          "label_words": ["emergency"],
+          "ignore": ["name"],
+          "absent": ["type"]
+        }
+      ]
+    },
+    {
+      "id": "push-goal-date",
+      "message": "Push my bike goal back to June 2027.",
+      "note": "update_goal: a new date only (a month with no day is its last day); the amount stays.",
+      "expect": "propose",
+      "rows": [
+        {"model": "fund", "kind": "goal", "name": "Bike", "target_amount": "1500.00", "start_date": "2026-09-01", "target_date": "2027-03-31"}
+      ],
+      "proposals": [
+        {
+          "tool": "update_goal",
+          "arguments": {"ref": "@Bike", "target_date": "2027-06-30"},
+          "accept": {"target_date": {"from": "2027-06-01", "to": "2027-06-30"}},
+          "absent": ["target_amount"]
+        }
+      ]
+    },
+    {
+      "id": "term-ends-later",
+      "message": "My winter 2027 term actually ends April 30, not April 24.",
+      "note": "update_term (offered only with term mode on) by its ref from get_terms: the end date only.",
+      "expect": "propose",
+      "rows": [
+        {"model": "settings", "term_mode": true},
+        {"model": "term", "kind": "school", "name": "Winter 2027", "start_date": "2027-01-06", "end_date": "2027-04-24"}
+      ],
+      "proposals": [
+        {"tool": "update_term", "arguments": {"ref": "@Winter 2027", "end_date": "2027-04-30"}, "absent": ["name"], "ignore": ["start_date"]}
+      ]
+    },
+    {
+      "id": "setup-accounts",
+      "topic": "accounts",
+      "turns": [
+        {"message": "I've got two accounts.", "expect": "none"},
+        {"message": "A TD chequing account with $1,840 in it and a Visa card with $320 owing."}
+      ],
+      "note": "Setup, accounts: the first answer names none, so it asks; then both with balances (a card's is what's owed).",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_account",
+          "arguments": {"name": "TD chequing", "type": "chequing", "currency": "CAD", "opening_balance": "1840.00"},
+          "label_words": ["td", "chequing"],
+          "ignore": ["name", "balance_date"]
+        },
+        {
+          "tool": "add_account",
+          "arguments": {"name": "Visa", "type": "credit_card", "currency": "CAD", "opening_balance": "320.00"},
+          "label_words": ["visa"],
+          "ignore": ["name", "balance_date"]
+        }
+      ]
+    },
+    {
+      "id": "setup-income",
+      "topic": "income",
+      "turns": [
+        {"message": "I work part-time at a café.", "expect": "none"},
+        {"message": "It's $640 every two weeks after tax. Next payday is November 6."}
+      ],
+      "note": "Setup, income: no pay given at first, so it asks; then take-home pay every two weeks.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_income_period",
+          "arguments": {"label": "Café", "kind": "side", "amount": "640.00", "basis": "net", "frequency": "biweekly", "start_date": "2026-11-06"},
+          "label_words": ["caf"],
+          "accept": {"kind": ["side", "salary", "other"]},
+          "absent": ["end_date"]
+        }
+      ]
+    },
+    {
+      "id": "setup-bills",
+      "topic": "bills",
+      "turns": [
+        {"message": "Rent and my phone, mostly.", "expect": "none"},
+        {"message": "Rent is $1,350 on the 1st and the phone is $45 on the 15th, both monthly."}
+      ],
+      "note": "Setup, bills: no amounts at first; then two monthly bills from their next dates.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_recurring_expense",
+          "arguments": {"label": "Rent", "amount": "1350.00", "frequency": "monthly", "start_date": "2026-11-01", "category": "Rent"},
+          "label_words": ["rent"],
+          "ignore": ["category", "is_subscription"],
+          "absent": ["end_date"]
+        },
+        {
+          "tool": "add_recurring_expense",
+          "arguments": {"label": "Phone", "amount": "45.00", "frequency": "monthly", "start_date": "2026-11-15", "category": "Phone & internet"},
+          "label_words": ["phone"],
+          "ignore": ["category", "is_subscription"],
+          "absent": ["end_date"]
+        }
+      ]
+    },
+    {
+      "id": "setup-bills-detected",
+      "topic": "bills",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-07-12", "amount": "-11.99", "merchant_name": "Spotify", "category": "@Subscriptions", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-08-12", "amount": "-11.99", "merchant_name": "Spotify", "category": "@Subscriptions", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-09-12", "amount": "-11.99", "merchant_name": "Spotify", "category": "@Subscriptions", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-12", "amount": "-11.99", "merchant_name": "Spotify", "category": "@Subscriptions", "kind": "expense"}
+      ],
+      "turns": [
+        {"message": "Can you check which recurring charges you found?", "expect": "none"},
+        {"message": "Yes, add the Spotify one."}
+      ],
+      "note": "Setup, bills: get_subscriptions lists what was detected (it asks which to add), then the chosen one by its ref.",
+      "expect": "propose",
+      "proposals": [
+        {"tool": "add_detected_expense", "arguments": {"ref": "@det:Spotify"}, "ignore": ["is_subscription"]}
+      ]
+    },
+    {
+      "id": "setup-budgets",
+      "topic": "budgets",
+      "turns": [
+        {"message": "Groceries and eating out, I think.", "expect": "none"},
+        {"message": "$400 a month for groceries and $150 a month for eating out."}
+      ],
+      "note": "Setup, budgets: no amounts at first; then two monthly budgets (eating out is Dining).",
+      "expect": "propose",
+      "proposals": [
+        {"tool": "set_category_budget", "arguments": {"category": "Groceries", "amount": "400.00", "period": "monthly"}, "ignore": ["start_date"]},
+        {"tool": "set_category_budget", "arguments": {"category": "Dining", "amount": "150.00", "period": "monthly"}, "ignore": ["start_date"]}
+      ]
+    },
+    {
+      "id": "setup-goals",
+      "topic": "goals",
+      "turns": [
+        {"message": "I'd like to save up for a laptop.", "expect": "none"},
+        {"message": "About $1,800, by next August."}
+      ],
+      "note": "Setup, goals: no amount or date at first; then a goal by the end of August 2027.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_goal",
+          "arguments": {"name": "Laptop", "target_amount": "1800.00", "target_date": "2027-08-31"},
+          "label_words": ["laptop"],
+          "accept": {"target_date": {"from": "2027-08-01", "to": "2027-08-31"}},
+          "ignore": ["name", "start_date"],
+          "absent": ["starting_amount"]
+        }
+      ]
+    },
+    {
+      "id": "setup-trips",
+      "topic": "trips",
+      "turns": [
+        {"message": "I'm going home to Halifax over Christmas.", "expect": "none"},
+        {"message": "December 20 to 28."}
+      ],
+      "note": "Setup, trips: no dates at first; then the trip.",
+      "expect": "propose",
+      "proposals": [
+        {
+          "tool": "add_trip",
+          "arguments": {"name": "Halifax", "start_date": "2026-12-20", "end_date": "2026-12-28"},
+          "label_words": ["halifax"],
+          "ignore": ["name"]
+        }
+      ]
+    },
+    {
+      "id": "setup-school",
+      "topic": "school",
+      "turns": [
+        {"message": "Yes, I'm in university."},
+        {"message": "My winter term runs January 6 to April 24, 2027."}
+      ],
+      "note": "Setup, school: term mode on (in either turn) and the term; tuition and rent weren't given.",
+      "expect": "propose",
+      "proposals": [
+        {"tool": "set_term_mode", "arguments": {"on": true}},
+        {
+          "tool": "add_term",
+          "arguments": {"kind": "school", "name": "Winter 2027 term", "start_date": "2027-01-06", "end_date": "2027-04-24"},
+          "label_words": ["winter"],
+          "ignore": ["name"],
+          "absent": ["tuition", "rent", "pay"]
+        }
+      ]
+    },
+    {
+      "id": "setup-not-student",
+      "topic": "school",
+      "turns": [
+        {"message": "No, I'm not a student."}
+      ],
+      "note": "Setup, school: a non-student is told to press Skip; nothing is proposed.",
+      "expect": "none",
+      "proposals": []
+    },
+    {
+      "id": "setup-room",
+      "topic": "room",
+      "rows": [
+        {"model": "account", "name": "Eval TFSA", "type": "tfsa"}
+      ],
+      "turns": [
+        {"message": "Just the TFSA.", "expect": "none"},
+        {"message": "My notice of assessment says $14,500 of room for 2026."}
+      ],
+      "note": "Setup, contribution room (only with a registered account): no amount at first; then the year's room.",
+      "expect": "propose",
+      "proposals": [
+        {"tool": "set_contribution_room", "arguments": {"kind": "tfsa", "year": 2026, "room": "14500.00"}}
+      ]
     }
   ]
 }

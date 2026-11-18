@@ -1,11 +1,14 @@
 """What every kind of proposal shares: the `Kind` base class, the argument schemas (money as
 text, dates as YYYY-MM-DD, references) and the parsers and preview helpers the kinds use."""
 
+import contextvars
 import re
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from apps.banking.models import Account
 from apps.banking.models import Source as AccountSource
@@ -48,6 +51,26 @@ FREQUENCY = {
     "description": "How often it's paid. semimonthly is twice a month, biweekly every 2 "
     "weeks, once a single payment on start_date.",
 }
+
+
+# The day a draft is made for (a chat turn's today), so a kind that reads what the app
+# worked out for a day (the detected recurring charges) sees what the turn's read tools saw.
+_DRAFT_DAY = contextvars.ContextVar("draft_day", default=None)
+
+
+@contextmanager
+def drafting_on(today):
+    """Within it, `draft_day()` is `today` (None: the real today)."""
+    token = _DRAFT_DAY.set(today)
+    try:
+        yield
+    finally:
+        _DRAFT_DAY.reset(token)
+
+
+def draft_day():
+    """The day the draft being made is for: the turn's today, else the real today."""
+    return _DRAFT_DAY.get() or timezone.localdate()
 
 
 def ref_property(tool):

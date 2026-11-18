@@ -2358,3 +2358,27 @@ rather the AI matched "the Montreal trip" by name as it does plan labels.
 Alternatives: trip names sent through the scanner (names get through); a separate
 `get_one_offs` tool (one more schema per call); `set_transaction_one_off` in the transactions
 group (over budget); a `delete_trip` tool (delete_item already picks by prefix).
+
+## 2026-11-17: Setup and tool evals: scripted turns, every tool scored, the turn's day for drafts (refines "AI eval details")
+Decision: The eval gains scripted multi-turn setup cases: a case with a `topic` and `turns`
+runs as that topic's setup chat (the app's opener, then each message with the model's real
+answer as the next turn's history, through a `chat.Script` stand-in so nothing is saved). A
+turn may be held to `"expect": "none"` (its message lacks what a good reply asks for); the
+case is scored on every turn's drafts together, so a guess on turn 1 and a second proposal
+on turn 2 fail as the duplicate cards a user would see. Each setup topic has a case (the
+school topic also has a "not a student" case that must propose nothing, and bills a detected
+charge chosen after get_subscriptions). Every propose tool now has at least one case (a test
+checks), and the scorecard adds a "By tool" table, the setup cases passed, the pass rate,
+tokens per call and the rate-limit waits (the gateway's within a request counted too).
+`proposals.draft` now makes a draft on the turn's `today` (`kinds.base.drafting_on`), so
+`add_detected_expense` finds the same detected charges `get_subscriptions` listed that day
+(it used the real today, which differed from the turn's in the eval and left the case
+time-dependent).
+Why: The task's scripted setup cases and per-tool coverage, scored by the same rules as the
+single-turn cases. Fixed scripts (not a simulated user) keep runs comparable between models;
+holding the first turn to "none" checks that the model asks instead of guessing. Product calls
+made during /build with auto-continue on (which turns are held to "none", scoring all turns
+together); change any if you'd like.
+Alternatives: an LLM playing the user (not repeatable, costs calls); scoring only the last
+turn's drafts (hides duplicate proposals); a `today` argument on every kind's `parse` (30
+kinds changed for one that reads a day).

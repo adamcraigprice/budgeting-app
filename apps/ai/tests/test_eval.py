@@ -10,8 +10,8 @@ import pytest
 from django.core.management import CommandError, call_command
 from django.utils import timezone
 
-from apps.ai import chat, evals, gateway, keycheck, proposals, scanner
-from apps.ai.evals import Case, Expected
+from apps.ai import chat, evals, gateway, keycheck, proposals, scanner, setup
+from apps.ai.evals import Case, Expected, Step
 from apps.ai.models import (
     AIProposal,
     ChatMessage,
@@ -51,10 +51,25 @@ def drafts_for(user, case, **changes):
 # --- The cases ---
 
 
-def test_twenty_six_cases_with_unique_ids():
-    assert len(CASES) == 35
-    assert len({c.id for c in CASES}) == 35
+def test_the_cases_have_unique_ids():
+    assert len(CASES) == 52
+    assert len({c.id for c in CASES}) == 52
     assert {c.expect for c in CASES} == {"propose", "none"}
+
+
+def test_every_propose_tool_has_a_case():
+    """The scorecard's "By tool" table covers every propose tool."""
+    tools = {e.tool for c in CASES for e in c.proposals}
+    assert sorted(set(proposals.KINDS) - tools) == []
+
+
+def test_every_setup_topic_has_a_scripted_case():
+    scripted = [c for c in CASES if c.topic]
+    assert {c.topic for c in scripted} == set(setup.BY_KEY)
+    multi = [c for c in scripted if len(c.steps) > 1]
+    assert len(multi) >= len(setup.BY_KEY)
+    # Most open with an answer that's missing what a good reply asks for.
+    assert sum(c.steps[0].expect == "none" for c in multi) >= 7
 
 
 def test_the_coop_case_covers_asking_instead_of_proposing():
@@ -74,8 +89,10 @@ def test_expected_answers_match_the_schemas_and_validate(alice, case):
 
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
 def test_messages_can_be_asked(case):
-    assert chat.clean_question(case.message) == case.message
-    assert scanner.kinds(case.message) == []
+    assert case.message == case.steps[0].message
+    for step in case.steps:
+        assert chat.clean_question(step.message) == step.message
+        assert scanner.kinds(step.message) == []
 
 
 def bad_case(**fields):
@@ -140,6 +157,72 @@ def test_the_offline_check_wants_label_words_and_consistent_expectations(alice):
     problems = evals.check_case(alice, case, TODAY)
     assert any("label_words" in p for p in problems)
     assert any('expect "none"' in p for p in problems)
+
+
+@pytest.mark.parametrize(
+    "fields, problem",
+    [
+        ({"topic": "nope"}, "unknown setup topic nope"),
+        ({"topic": "room"}, "doesn't apply"),
+        ({"turns": [Step("Set dining to $60 a week.")]}, "only a setup case"),
+        ({"topic": "budgets", "turns": [Step("Hi"), Step("Set it.")]}, "not in message"),
+        ({"topic": "budgets", "turns": [Step("Set dining to $60 a week.", "maybe")]}, "turn 1"),
+        (
+            {"topic": "budgets", "turns": [Step("Set dining to $60 a week.", "none")]},
+            "last turn",
+        ),
+    ],
+)
+def test_the_offline_check_finds_broken_scripts(alice, fields, problem):
+    case = bad_case()
+    for name, value in fields.items():
+        setattr(case, name, value)
+    problems = evals.check_case(alice, case, TODAY)
+    assert any(problem in p for p in problems), problems
+
+
+def test_seeded_rows_can_be_labels_and_settings_put_back(alice):
+    from apps.transactions.models import MerchantLabel
+    from apps.users.models import UserSettings
+
+    UserSettings.objects.create(user=alice, term_mode=False, fhsa_opened_year=2024)
+    case = next(c for c in CASES if c.id == "term-ends-later")
+    with evals.seeded(alice, case):
+        assert UserSettings.objects.get(user=alice).term_mode is True
+    assert UserSettings.objects.get(user=alice).term_mode is False
+    assert UserSettings.objects.get(user=alice).fhsa_opened_year == 2024
+
+    case = next(c for c in CASES if c.id == "delete-etransfer-label")
+    with evals.seeded(alice, case) as seeded:
+        assert sorted(MerchantLabel.objects.values_list("label", flat=True)) == [
+            "Climbing split",
+            "Rent",
+        ]
+        assert seeded.proposals[0].arguments["ref"].startswith("txn-")
+    assert not MerchantLabel.objects.exists()
+
+
+def test_settings_made_for_a_case_are_deleted_after(alice):
+    from apps.users.models import UserSettings
+
+    case = next(c for c in CASES if c.id == "term-ends-later")
+    with evals.seeded(alice, case):
+        assert UserSettings.objects.get(user=alice).term_mode is True
+    assert not UserSettings.objects.filter(user=alice).exists()
+
+
+def test_a_detected_charge_is_drafted_on_the_turns_day(alice):
+    """add_detected_expense finds the charges get_subscriptions listed on the turn's today, not
+    the real one (the eval's fixed day; a chat turn's own)."""
+    case = next(c for c in CASES if c.id == "add-detected-charge")
+    with evals.seeded(alice, case) as seeded:
+        arguments = seeded.proposals[0].arguments
+        assert arguments["ref"].startswith("det-")
+        found = proposals.draft(alice, "add_detected_expense", arguments, [], TODAY)
+        assert found.obj.merchant == "Spotify"
+        # A year on, the charge has lapsed: nothing is on offer that day.
+        with pytest.raises(proposals.ProposalError, match="no detected charge"):
+            proposals.draft(alice, "add_detected_expense", arguments, [], date(2027, 10, 25))
 
 
 # --- Scoring ---
@@ -268,6 +351,24 @@ def test_the_offline_check_wants_the_quoted_row(alice):
     ]
 
 
+def test_a_turn_held_to_none_fails_when_it_proposes(alice):
+    case = next(c for c in CASES if c.id == "setup-budgets")
+    found = drafts_for(alice, case)
+    assert evals.score(case, found, turns=[[], found]).passed
+    result = evals.score(case, found, turns=[found[:1], found[1:]])
+    assert not result.passed
+    assert result.problems == [
+        "turn 1 proposed when it should ask: Set the Groceries budget to $400.00 monthly"
+    ]
+
+
+def test_scores_count_each_tool(alice):
+    case = next(c for c in CASES if c.id == "setup-budgets")
+    result = evals.score(case, drafts_for(alice, case)[:1])
+    assert result.by_tool == {"set_category_budget": [2, 1, 6, 3]}
+    assert evals.errored(case, "boom").by_tool == {"set_category_budget": [2, 0, 6, 0]}
+
+
 def test_none_cases_pass_only_without_proposals(alice):
     case = next(c for c in CASES if c.id == "job-without-pay")
     assert evals.score(case, [], "What does it pay, and how often?").passed
@@ -354,8 +455,50 @@ def test_a_dry_run_gives_up_past_the_longest_wait(ready, monkeypatch):
         raise chat._Wait(timezone.now() + timedelta(hours=3), "daily", "Used up until 3 PM.")
 
     monkeypatch.setattr(chat, "_converse", converse)
-    with pytest.raises(chat.ChatError, match="Used up until 3 PM."):
+    with pytest.raises(chat.LimitReached, match="Used up until 3 PM."):
         chat.dry_run(ready, "Hi", TODAY, sleep=lambda s: pytest.fail("slept"))
+
+
+def test_a_scripted_setup_case_runs_each_turn_in_its_topic(ready, fake_llm):
+    """evals.run: the topic's opener and prompt, each earlier turn as history, its toolsets
+    first; the drafts of every turn, nothing saved."""
+    case = next(c for c in CASES if c.id == "setup-budgets")
+    groceries, dining = case.proposals
+    fake_llm.replies = [
+        reply("How much a month for each?", tokens_in=700, tokens_out=10),
+        reply(tool_calls=[propose_call(groceries, "c1"), propose_call(dining, "c2")]),
+        reply("Proposed both budgets.", tokens_in=900, tokens_out=20),
+    ]
+    found = evals.run(ready, case, TODAY)
+    assert [len(t) for t in found.turns] == [0, 2]
+    assert evals.score(case, found.drafts, found.answer, turns=found.turns).passed
+    assert (found.rounds, found.answer) == (3, "Proposed both budgets.")
+    assert found.tokens_in == 700 + 10 + 900
+    first, second = fake_llm.calls[0][3], fake_llm.calls[1][3]
+    topic = setup.BY_KEY["budgets"]
+    assert "This topic: Budgets." in first.messages[0]["content"]
+    assert first.messages[1] == {"role": "assistant", "content": topic.opening(ready)}
+    assert first.messages[2] == {"role": "user", "content": case.steps[0].message}
+    assert second.messages[1:5] == [
+        {"role": "assistant", "content": topic.opening(ready)},
+        {"role": "user", "content": case.steps[0].message},
+        {"role": "assistant", "content": "How much a month for each?"},
+        {"role": "user", "content": case.steps[1].message},
+    ]
+    assert "set_category_budget" in {t["name"] for t in first.tools}
+    assert all(not model.objects.exists() for model in SAVED)
+
+
+def test_a_run_counts_every_wait(ready, monkeypatch):
+    def dry_run(user, text, today, on_wait=None, script=None, **options):
+        on_wait(12.0, "Groq's minute limit")
+        on_wait(3.0, "Groq's minute limit")
+        return chat.DryRun("Which?", [], [], [], 10, 5, 1)
+
+    monkeypatch.setattr(chat, "dry_run", dry_run)
+    seen = []
+    found = evals.run(ready, COOP, TODAY, on_wait=lambda s, r: seen.append(s))
+    assert (found.waits, found.waited, seen) == (2, 15.0, [12.0, 3.0])
 
 
 def test_a_dry_run_turns_gateway_errors_into_chat_errors(alice, fake_llm):
@@ -488,13 +631,35 @@ def test_the_command_prints_a_scorecard(ready, settings, live_models, fake_llm):
     assert "AI eval: Groq qwen/qwen3.8-27b as alice@example.com, 2 cases, today 2026-10-25" in out
     assert " 1 coop-and-rent            PASS   2 proposed, 2 calls, 1,955 tokens" in out
     assert " 2 job-without-pay          PASS   0 proposed, 1 call, 820 tokens" in out
+    assert "By tool (cases passed, proposals made, fields right):" in out
+    assert "  add_income_period          1/1 cases, 1/1 proposals, 7/7 fields" in out
+    assert "  add_recurring_expense      1/1 cases, 1/1 proposals, 5/5 fields" in out
     assert (
-        "Score: 2/2 cases passed; proposals made 2/2; fields right 12/12; asked or "
+        "Score: 2/2 cases passed (100%); proposals made 2/2; fields right 12/12; asked or "
         "explained when it should 1/1." in out
     )
-    assert "Used 2,700 tokens in and 75 out over 3 model calls" in out
+    assert (
+        "Used 2,700 tokens in and 75 out over 3 model calls (about 925 a call) in 0s; waited "
+        "0s for rate limits over 0 waits." in out
+    )
+    assert "Setup cases" not in out
     assert {c[3].model for c in fake_llm.calls} == {"qwen/qwen3.8-27b"}
     assert all(not model.objects.exists() for model in SAVED)
+
+
+def test_the_command_scores_setup_cases(ready, settings, live_models, fake_llm):
+    settings.DEBUG = True
+    case = next(c for c in CASES if c.id == "setup-trips")
+    fake_llm.replies = [
+        reply(tool_calls=[propose_call(case.proposals[0], "c1")]),
+        reply("Proposed it."),
+        reply("Which dates?"),
+    ]
+    out = run(*ARGS, "--case", "setup-trips")
+    assert "setup-trips              FAIL   2 turns, 1 proposed, 3 calls" in out
+    assert "- turn 1 proposed when it should ask: Add the trip" in out
+    assert "  add_trip                   0/1 cases, 1/1 proposals" in out
+    assert "Setup cases: 0/1 passed." in out
 
 
 def test_the_command_lists_what_went_wrong(ready, settings, live_models, fake_llm):
@@ -503,7 +668,7 @@ def test_the_command_lists_what_went_wrong(ready, settings, live_models, fake_ll
     out = run(*ARGS, "--case", "coop-and-rent", "--skip-model-check")
     assert "coop-and-rent            FAIL   0 proposed, 1 call" in out
     assert '- asked instead of proposing: "What dates does it start and end?"' in out
-    assert "Score: 0/1 cases passed; proposals made 0/2; fields right 0/12" in out
+    assert "Score: 0/1 cases passed (0%); proposals made 0/2; fields right 0/12" in out
     assert live_models == []
 
 
@@ -514,7 +679,23 @@ def test_the_command_reports_a_turn_that_failed(ready, settings, live_models, fa
     fake_llm.replies = [ProviderError("server_error")]
     out = run(*ARGS, "--case", "phone-plan")
     assert "phone-plan               ERROR" in out
-    assert "Score: 0/1 cases passed" in out
+    assert "Score: 0/1 cases passed (0%)" in out
+
+
+def test_the_command_stops_at_a_daily_limit(ready, settings, live_models, monkeypatch):
+    settings.DEBUG = True
+    resume_at = timezone.now() + timedelta(hours=3)
+
+    def limited(user, case, today, **options):
+        raise chat.LimitReached("Used up until 7:57 p.m.", resume_at)
+
+    monkeypatch.setattr(evals, "run", limited)
+    out = run(*ARGS, "--case", "phone-plan", "--case", "tfsa-room")
+    assert (
+        "Stopped at case 1: Used up until 7:57 p.m. Run the 2 left later with: "
+        "--case phone-plan --case tfsa-room" in out
+    )
+    assert "Score: 0/0 cases passed;" in out
 
 
 def test_the_command_notes_missing_categories(ready, settings, live_models, fake_llm):

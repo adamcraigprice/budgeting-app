@@ -38,7 +38,7 @@ from apps.planning.models import IncomePeriod, RecurringExpense
 from apps.planning.plan import compare
 
 from .kinds import KINDS, NEVER_AVAILABLE, TOOLS, Kind, ProposalError
-from .kinds.base import cad, errors_text, signed
+from .kinds.base import cad, drafting_on, errors_text, signed
 from .models import AIProposal, ProposalBundle, ProposalStatus
 
 __all__ = ["KINDS", "TOOLS", "ProposalError", "cad", "signed"]
@@ -104,12 +104,13 @@ def draft(user, name, arguments, earlier=(), today=None):
     kind = KINDS.get(name)
     if kind is None:
         raise ProposalError("Unknown tool.")
-    values = kind.parse(user, arguments)
-    if today is not None:
-        kind.check_values(values, today)
-    obj = kind.check(user, values)
-    kind.check_draft(obj, earlier, today)
-    preview = kind.preview_on(obj, today)
+    with drafting_on(today):
+        values = kind.parse(user, arguments)
+        if today is not None:
+            kind.check_values(values, today)
+        obj = kind.check(user, values)
+        kind.check_draft(obj, earlier, today)
+        preview = kind.preview_on(obj, today)
     return Draft(kind, values, kind.summary(obj), preview, obj, kind.model_summary(obj))
 
 

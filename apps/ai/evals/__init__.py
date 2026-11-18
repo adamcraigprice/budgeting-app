@@ -27,6 +27,17 @@ category's name), and "@<name>" in `refs` means every such row. A proposal's `re
 scored by the row its draft names, `refs` by the transactions it names (in any order) and
 `<field>_ref` by the row in that field.
 
+A setup case (`topic`: an `ai.setup` topic key) is scripted: `turns` are the user's messages
+in order, each the next turn of that topic's setup chat (the app's opener first, then each
+message and the model's answer as `ask` would save them, through `chat.Script`). A turn with
+`"expect": "none"` must propose nothing (it's missing what a good answer asks for); the case
+is scored on every turn's drafts together. An ordinary case is one turn, its `message`.
+
+A case's `rows` may also be a `label` (an e-transfer label: `raw_description` names the person,
+as on their transfers) or `settings` (the user's settings, `term_mode` and the like: changed
+for the case and put back after). "@det:<merchant>" in an expected `ref` is the detected
+recurring charge of that merchant's seeded transactions (get_subscriptions' ref).
+
 A case's `answer_quotes` names preview rows ("Saves") whose first amount the answer must state,
 as the app worked it out ("what does that save": the number comes from Python, never the
 model). The offline check only checks that the expected drafts' previews have those rows."""
@@ -42,10 +53,12 @@ from pathlib import Path
 
 from apps.banking.models import Account
 from apps.budgets.models import Budget, SinkingFund
-from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Trip
-from apps.transactions.models import Category, Transaction
+from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term, Trip
+from apps.transactions import labels
+from apps.transactions.models import Category, MerchantLabel, Transaction
+from apps.users.models import UserSettings
 
-from .. import proposals, refs
+from .. import proposals, refs, setup
 
 # The models a case's `rows` may add, by name.
 ROW_MODELS = {
@@ -58,7 +71,13 @@ ROW_MODELS = {
     "budget": Budget,
     "room": ContributionRoom,
     "trip": Trip,
+    "term": Term,
+    "label": MerchantLabel,
 }
+# A `settings` row changes the user's own UserSettings for the case (put back after).
+SETTINGS = "settings"
+# "@det:<merchant>": the detected recurring charge of that merchant's transactions.
+DETECTED = "det:"
 
 
 def _name_of(obj):
@@ -103,6 +122,8 @@ def _expected_refs(user, by_name, arguments):
 
 CASES_FILE = Path(__file__).with_name("cases.json")
 EXPECTS = ("propose", "none")
+# What one turn of a scripted case may be held to: "" anything, "none" no proposal.
+TURN_EXPECTS = ("", "none")
 ANSWER_PREVIEW = 160
 
 
@@ -126,6 +147,15 @@ class Expected:
 
 
 @dataclass
+class Step:
+    """One user message of a scripted case, and what that turn may do ("none": propose
+    nothing, it should ask)."""
+
+    message: str
+    expect: str = ""
+
+
+@dataclass
 class Case:
     id: str
     message: str
@@ -134,23 +164,39 @@ class Case:
     note: str = ""
     rows: list = field(default_factory=list)
     answer_quotes: list = field(default_factory=list)
+    # A setup case: its `ai.setup` topic key and every turn (the first is `message`).
+    topic: str = ""
+    turns: list = field(default_factory=list)
+
+    @property
+    def steps(self):
+        """The case's turns in order: its `turns`, or its one `message`."""
+        return self.turns or [Step(self.message)]
+
+    @property
+    def setup_topic(self):
+        return setup.BY_KEY.get(self.topic) if self.topic else None
 
 
 def load(path=CASES_FILE):
     """(today, cases) from the cases file."""
     data = json.loads(Path(path).read_text())
-    cases = [
-        Case(
-            id=c["id"],
-            message=c["message"],
-            expect=c["expect"],
-            note=c.get("note", ""),
-            proposals=[Expected(**p) for p in c["proposals"]],
-            rows=c.get("rows", []),
-            answer_quotes=c.get("answer_quotes", []),
+    cases = []
+    for c in data["cases"]:
+        turns = [Step(**t) for t in c.get("turns", [])]
+        cases.append(
+            Case(
+                id=c["id"],
+                message=c.get("message") or (turns[0].message if turns else ""),
+                expect=c["expect"],
+                note=c.get("note", ""),
+                proposals=[Expected(**p) for p in c["proposals"]],
+                rows=c.get("rows", []),
+                answer_quotes=c.get("answer_quotes", []),
+                topic=c.get("topic", ""),
+                turns=turns,
+            )
         )
-        for c in data["cases"]
-    ]
     return date.fromisoformat(data["today"]), cases
 
 
@@ -159,7 +205,7 @@ def seeded(user, case):
     """The case with its `rows` added for `user` and "@<name>" refs in its expected
     arguments resolved; the rows are deleted afterwards (they're never audited: the eval's own
     scaffolding, like a test's)."""
-    made = []
+    made, put_back = [], []
     try:
         for row in case.rows:
             fields = {}
@@ -169,13 +215,23 @@ def seeded(user, case):
                 if isinstance(value, str) and value.startswith("@"):
                     value = _resolve_field(user, made, value)
                 fields[key] = value
+            if row["model"] == SETTINGS:
+                _change_settings(user, fields, made, put_back)
+                continue
+            if row["model"] == "label":
+                fields["counterparty_hash"] = labels.counterparty_hash(
+                    fields.pop("raw_description")
+                )
             made.append(ROW_MODELS[row["model"]].objects.create(user=user, **fields))
         by_name = {}
         for obj in made:
             try:
                 by_name.setdefault(_name_of(obj), []).append(refs.ref(obj))
-            except ValueError:  # a row with no ref (contribution room)
+            except ValueError:  # a row with no ref (contribution room, a label, settings)
                 pass
+            if isinstance(obj, Transaction):
+                found = by_name.setdefault(DETECTED + obj.merchant_name, [])
+                found[:] = [refs.detected_ref(user, obj.merchant_key)]
         expected = [
             replace(item, arguments=_expected_refs(user, by_name, item.arguments))
             for item in case.proposals
@@ -184,6 +240,19 @@ def seeded(user, case):
     finally:
         for obj in reversed(made):
             type(obj).objects.filter(pk=obj.pk).delete()
+        for saved, before in put_back:
+            UserSettings.objects.filter(pk=saved.pk).update(**before)
+
+
+def _change_settings(user, fields, made, put_back):
+    """A `settings` row: the user's UserSettings with `fields`, made for the case (deleted
+    after) or changed (its earlier values put back after)."""
+    saved = UserSettings.objects.filter(user=user).first()
+    if saved is None:
+        made.append(UserSettings.objects.create(user=user, **fields))
+        return
+    put_back.append((saved, {name: getattr(saved, name) for name in fields}))
+    UserSettings.objects.filter(pk=saved.pk).update(**fields)
 
 
 # --- Comparing values ---
@@ -246,7 +315,7 @@ def field_ok(expected, name, value):
 def label_ok(expected, label):
     if not expected.label_words:
         return True
-    text = (label or "").casefold()
+    text = str(label or "").casefold()  # a label row (delete_merchant_label) by its text
     return any(word.casefold() in text for word in expected.label_words)
 
 
@@ -265,6 +334,20 @@ class Score:
     fields: int = 0
     fields_right: int = 0
     problems: list = field(default_factory=list)
+    # Per expected tool: [proposals expected, made, fields, fields right] (the scorecard's
+    # "By tool" table).
+    by_tool: dict = field(default_factory=dict)
+
+    def _tally(self, tool, made, fields, right):
+        counts = self.by_tool.setdefault(tool, [0, 0, 0, 0])
+        for index, value in enumerate((1, made, fields, right)):
+            counts[index] += value
+
+    def _missed(self, expected):
+        """An expected proposal that wasn't made: its fields count, none right."""
+        total = len(expected.checked_fields()) + bool(expected.label_words)
+        self.fields += total
+        self._tally(expected.tool, 0, total, 0)
 
 
 # Field kinds holding the row a proposal changes (not one it merely mentions, a category).
@@ -282,10 +365,13 @@ NAMED_ROWS = (
 
 
 def _named_ref(found):
-    """The ref of the row a draft names (an update's or an end's), or None."""
+    """The ref of the row a draft names (an update's or an end's; a detected charge's
+    "det-" ref), or None."""
     for name, value in found.values.items():
         if found.kind.fields.get(name) in NAMED_ROWS and value is not None:
             return refs.ref(value)
+    if found.values.get("merchant_key") and found.obj is not None:
+        return refs.detected_ref(found.obj.user, found.values["merchant_key"])
     return None
 
 
@@ -393,11 +479,25 @@ def _answer_problems(case, drafts, answer):
     return problems
 
 
-def score(case, drafts, answer="", check_answer=True):
+def _turn_problems(case, turns):
+    """A scripted case's turns held to "none" that proposed anyway. `turns`: each turn's
+    drafts, in order."""
+    problems = []
+    for number, (step, drafts) in enumerate(zip(case.steps, turns, strict=False), 1):
+        if step.expect == "none" and drafts:
+            names = ", ".join(d.summary for d in drafts)
+            problems.append(f"turn {number} proposed when it should ask: {names}")
+    return problems
+
+
+def score(case, drafts, answer="", check_answer=True, turns=None):
     """How a turn's drafts (and answer) compare with the case's expected proposals; with
-    `check_answer`, the answer must also state the case's `answer_quotes`."""
+    `check_answer`, the answer must also state the case's `answer_quotes`. A scripted case's
+    `drafts` are every turn's, `answer` the last turn's, and `turns` each turn's drafts (for
+    the turns that must ask)."""
     drafts = list(drafts)
     result = Score(case=case, passed=False, proposed=len(drafts))
+    turn_problems = _turn_problems(case, turns or [])
     if case.expect == "none":
         result.passed = not drafts
         if drafts:
@@ -405,26 +505,91 @@ def score(case, drafts, answer="", check_answer=True):
             result.problems.append(f"proposed when it should ask or explain: {names}")
         return result
     if not drafts:
-        result.fields = sum(len(e.checked_fields()) + bool(e.label_words) for e in case.proposals)
+        for expected in case.proposals:
+            result._missed(expected)
         result.problems.append(f'asked instead of proposing: "{_answer_preview(answer)}"')
         return result
     pairs, extra = _best_pairing(case.proposals, drafts)
     for expected, found in pairs:
         if found is None:
-            result.fields += len(expected.checked_fields()) + bool(expected.label_words)
+            result._missed(expected)
             result.problems.append(f"missing: {expected.tool} ({expected.kind.label.lower()})")
             continue
         result.matched += 1
         total, right, problems = _compare(expected, found)
         result.fields += total
         result.fields_right += right
+        result._tally(expected.tool, 1, total, right)
         result.problems += problems
     for found in extra:
         result.problems.append(f"extra: {found.summary}")
+    result.problems += turn_problems
     if check_answer:
         result.problems += _answer_problems(case, drafts, answer)
     result.passed = not result.problems
     return result
+
+
+def errored(case, message):
+    """The Score of a case whose run failed (`message`): nothing it expects was made."""
+    result = Score(case=case, passed=False, problems=[f"error: {message}"])
+    for expected in case.proposals:
+        result._missed(expected)
+    return result
+
+
+# --- Running a case ---
+
+
+@dataclass
+class Run:
+    """A case run through `chat.dry_run`, every turn of it: the drafts made, each turn's
+    drafts, the last answer, tool calls sent back as errors, numbers not from the app,
+    tokens, model calls, seconds waited for the provider's limits and how many waits."""
+
+    drafts: list = field(default_factory=list)
+    turns: list = field(default_factory=list)
+    answer: str = ""
+    errors: list = field(default_factory=list)
+    unverified: list = field(default_factory=list)
+    tokens_in: int = 0
+    tokens_out: int = 0
+    rounds: int = 0
+    waited: float = 0.0
+    waits: int = 0
+
+
+def run(user, case, today, **options):
+    """Runs every turn of `case` (already `seeded`) as `user`, saving nothing: an ordinary case
+    as a new chat's first turn, a setup case as its topic's chat from the opener on (each
+    answer becomes the next turn's history). `options` go to `chat.dry_run` (sleep,
+    on_wait). Raises ChatError or ValidationError like it."""
+    from .. import chat
+
+    found = Run()
+    script = chat.Script.setup(user, case.setup_topic) if case.setup_topic else None
+    on_wait = options.pop("on_wait", None)
+
+    def counted(seconds, reason):
+        # Every wait: the gateway's within a request and dry_run's between requests.
+        found.waits += 1
+        found.waited += seconds
+        if on_wait is not None:
+            on_wait(seconds, reason)
+
+    for step in case.steps:
+        turn = chat.dry_run(user, step.message, today, script=script, on_wait=counted, **options)
+        found.drafts += turn.drafts
+        found.turns.append(turn.drafts)
+        found.answer = turn.answer
+        found.errors += turn.errors
+        found.unverified += [n for n in turn.unverified if n not in found.unverified]
+        found.tokens_in += turn.tokens_in
+        found.tokens_out += turn.tokens_out
+        found.rounds += turn.rounds
+        if script is not None:
+            script = script.answered(step.message, turn)
+    return found
 
 
 # --- Offline check of the expected answers ---
@@ -439,11 +604,30 @@ def _with(arguments, name, value):
     return changed
 
 
+def _script_problems(user, case):
+    """What's wrong with a case's topic and turns."""
+    problems = []
+    if case.topic and case.setup_topic is None:
+        problems.append(f"unknown setup topic {case.topic}")
+    elif case.setup_topic is not None and not case.setup_topic.applies(user):
+        problems.append(f"the {case.topic} topic doesn't apply to this user (add its rows)")
+    if case.turns and not case.topic:
+        problems.append("only a setup case (with a topic) has turns")
+    if case.turns and case.message != case.turns[0].message:
+        problems.append("a case with turns gives its messages there, not in message")
+    for number, step in enumerate(case.steps, 1):
+        if step.expect not in TURN_EXPECTS:
+            problems.append(f"turn {number}: expect must be empty or none")
+    if case.expect == "propose" and case.steps[-1].expect == "none":
+        problems.append("the last turn can't be held to none in a case that proposes")
+    return problems
+
+
 def check_case(user, case, today):
     """Problems with a case's expected answers, as lines (empty when it's sound): each expected
     call must match its tool's schema and be a valid draft for `user` on `today`, and so must
-    each accepted alternative; the scoring rules must name real fields; and the expected
-    arguments must score as a pass."""
+    each accepted alternative; the scoring rules must name real fields; a setup case's topic
+    must apply and its turns be sound; and the expected arguments must score as a pass."""
     from ..schema import SchemaError, validate
 
     problems = []
@@ -453,6 +637,7 @@ def check_case(user, case, today):
         problems.append('an expect "none" case lists no proposals')
     if case.expect == "propose" and not case.proposals:
         problems.append('an expect "propose" case lists its proposals')
+    problems += _script_problems(user, case)
     drafts = []
     for expected in case.proposals:
         if expected.tool not in proposals.KINDS:

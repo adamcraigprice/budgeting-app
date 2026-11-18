@@ -68,10 +68,20 @@ class Command(BaseCommand):
             f"AI eval: {label} {model} as {user.email}, {len(cases)} case"
             f"{'s' * (len(cases) != 1)}, today {today.isoformat()}"
         )
-        scores, totals = [], {"in": 0, "out": 0, "calls": 0, "seconds": 0.0}
+        scores = []
+        totals = {"in": 0, "out": 0, "calls": 0, "seconds": 0.0, "waited": 0.0, "waits": 0}
         with gateway.model_override(provider, model):
             for number, item in enumerate(cases, 1):
-                scores.append(self.run_case(user, item, today, number, totals))
+                try:
+                    scores.append(self.run_case(user, item, today, number, totals))
+                except chat.LimitReached as error:
+                    # A daily limit: every case left would fail the same way.
+                    left = cases[number - 1 :]
+                    self.stdout.write(
+                        f"Stopped at case {number}: {error.message} Run the {len(left)} left "
+                        "later with: " + " ".join(f"--case {c.id}" for c in left)
+                    )
+                    break
         self.summary(scores, totals)
 
     def check_model(self, provider, label, model, credential):
@@ -113,21 +123,26 @@ class Command(BaseCommand):
         try:
             # A case's own rows (an expense its message changes) exist only while it runs.
             with evals.seeded(user, item) as item:
-                turn = chat.dry_run(user, item.message, today)
-                result = evals.score(item, turn.drafts, turn.answer)
+                turn = evals.run(user, item, today)
+                result = evals.score(item, turn.drafts, turn.answer, turns=turn.turns)
+        except chat.LimitReached:
+            raise
         except (chat.ChatError, ValidationError) as error:
             message = getattr(error, "message", None) or " ".join(error.messages)
             self.stdout.write(f"{number:>2} {item.id:<24} ERROR  {message}")
-            return evals.Score(case=item, passed=False, problems=[f"error: {message}"])
+            return evals.errored(item, message)
         seconds = time.monotonic() - started
         totals["in"] += turn.tokens_in
         totals["out"] += turn.tokens_out
         totals["calls"] += turn.rounds
         totals["seconds"] += seconds
+        totals["waited"] += turn.waited
+        totals["waits"] += turn.waits
         verdict = "PASS" if result.passed else "FAIL"
+        turns = f"{len(item.steps)} turns, " if len(item.steps) > 1 else ""
         waited = f", waited {turn.waited:.0f}s" if turn.waited else ""
         self.stdout.write(
-            f"{number:>2} {item.id:<24} {verdict}   {len(turn.drafts)} proposed, "
+            f"{number:>2} {item.id:<24} {verdict}   {turns}{len(turn.drafts)} proposed, "
             f"{turn.rounds} call{'s' * (turn.rounds != 1)}, "
             f"{turn.tokens_in + turn.tokens_out:,} tokens, {seconds:.1f}s{waited}"
         )
@@ -146,12 +161,46 @@ class Command(BaseCommand):
         fields = sum(s.fields for s in scores)
         right = sum(s.fields_right for s in scores)
         asks = [s for s in scores if s.case.expect == "none"]
+        self.by_tool(scores)
+        scripted = [s for s in scores if s.case.topic]
+        if scripted:
+            self.stdout.write(
+                f"Setup cases: {sum(s.passed for s in scripted)}/{len(scripted)} passed."
+            )
+        rate = f" ({100 * passed / len(scores):.0f}%)" if scores else ""
         self.stdout.write(
-            f"Score: {passed}/{len(scores)} cases passed; proposals made {matched}/{expected}; "
-            f"fields right {right}/{fields}; asked or explained when it should "
-            f"{sum(s.passed for s in asks)}/{len(asks)}."
+            f"Score: {passed}/{len(scores)} cases passed{rate}; proposals made "
+            f"{matched}/{expected}; fields right {right}/{fields}; asked or explained when it "
+            f"should {sum(s.passed for s in asks)}/{len(asks)}."
         )
+        calls = totals["calls"]
+        per_call = f" (about {(totals['in'] + totals['out']) // calls:,} a call)" if calls else ""
         self.stdout.write(
             f"Used {totals['in']:,} tokens in and {totals['out']:,} out over "
-            f"{totals['calls']} model calls in {totals['seconds']:.0f}s."
+            f"{calls} model calls{per_call} in {totals['seconds']:.0f}s; waited "
+            f"{totals['waited']:.0f}s for rate limits over {totals['waits']} "
+            f"wait{'s' * (totals['waits'] != 1)}."
         )
+
+    def by_tool(self, scores):
+        """Per propose tool: the cases expecting it that passed, its proposals made and its
+        fields right."""
+        tools = {}
+        for result in scores:
+            for tool, counts in result.by_tool.items():
+                found = tools.setdefault(tool, [0, 0, 0, 0, 0, 0])
+                for index, value in enumerate(counts):
+                    found[index] += value
+            for tool in dict.fromkeys(e.tool for e in result.case.proposals):
+                found = tools.setdefault(tool, [0, 0, 0, 0, 0, 0])
+                found[4] += 1
+                found[5] += result.passed
+        if not tools:
+            return
+        self.stdout.write("By tool (cases passed, proposals made, fields right):")
+        for tool in sorted(tools):
+            expected, made, fields, right, cases, passed = tools[tool]
+            self.stdout.write(
+                f"  {tool:<26} {passed}/{cases} cases, {made}/{expected} proposals, "
+                f"{right}/{fields} fields"
+            )

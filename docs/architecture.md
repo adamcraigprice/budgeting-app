@@ -252,9 +252,9 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    tweak, expire_stale; bundles: effect, bundle_result, confirm_bundle,
                    reject_bundle, present_bundle), AIProposal, ProposalBundle, the
                    proposal pages at /ai/proposals/ and /ai/proposals/bundles/<pk>/,
-                   evals/ (the AI eval: cases.json, 26 natural-language updates with
-                   expected proposals; load, score, check_case), ai_eval (DEBUG: the
-                   scorecard command)
+                   evals/ (the AI eval: cases.json, 52 natural-language updates with
+                   expected proposals, 10 of them scripted setup chats; load, seeded,
+                   run, score, check_case), ai_eval (DEBUG: the scorecard command)
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
                    allauth/layouts/base.html puts allauth's pages inside our layout,
                    allauth/layouts/entrance.html makes sign-in pages a centred card and
@@ -1937,8 +1937,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `test_money_side_proposals.py` (accounts, categories, transactions, labels, funds),
   `test_delete_proposals.py` (the delete kinds, bundles and red cards); the leak test's chat
   round calls every propose tool, good calls and failing ones, and a second turn every delete.
-  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 30 chat
-  messages (a savings goal, `add_goal`, is the 11th; a goal's or term's `name` is scored by
+  AI eval (`apps/ai/evals/`): `cases.json` holds a fixed `today` (2026-10-25) and 52 cases
+  (every propose tool has at least one, a test checks; besides the list below: the five trip
+  and one-off cases, a detected charge added by its "det-" ref, deleting an e-transfer label,
+  archiving a credit card and a category, renaming an account, pushing a goal's date, a term's
+  new end date with term mode on; and 10 scripted setup cases, one or two per topic, below).
+  The earlier chat messages (a savings goal, `add_goal`, is the 11th; a goal's or term's `name` is scored by
   `label_words` like a label) (co-op plus rent, written out and in shorthand; net biweekly part-time pay; a
   phone plan; one-off tuition; a one-off gross bonus; a weekly budget; two budgets at once;
   "$300 a month on eating out" and what it saves (Dining rows with a marked one-off; its
@@ -1967,6 +1971,19 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   or without cents and commas). `evals.check_case(user, case, today)` is
   the offline check: schema, `proposals.draft` on `today` for the expected arguments and each
   accepted alternative, rule fields that exist, and the expected answer scoring as a pass.
+  A setup case has a `topic` (an `ai.setup` key) and `turns` (user messages; a turn with
+  `"expect": "none"` must propose nothing, as its message lacks what a good reply asks for:
+  "I've got two accounts.", then the accounts with balances). `evals.run(user, case, today)`
+  runs each turn through `chat.dry_run(..., script=)` with a `chat.Script` standing in for the
+  saved chat (the topic, its opener and every earlier question and answer as history, toolsets
+  used earlier), scores every turn's drafts together and returns `Run` (drafts, each turn's
+  drafts, last answer, errors, tokens, calls, seconds waited and waits, counting the gateway's
+  waits inside a request too). Rows may also be a `label` (from the person's
+  `raw_description`) or `settings` (e.g. `term_mode`, put back after), and "@det:<merchant>"
+  is the detected charge's ref. `Score.by_tool` tallies each expected tool's proposals made and
+  fields right. `proposals.draft` makes a draft on the turn's `today`
+  (`kinds.base.drafting_on`/`draft_day`), so add_detected_expense finds the charges
+  get_subscriptions listed that day.
   `chat.dry_run(user, text, today)` runs a question as a new chat's first turn exactly as
   `ask` does (prompt, profile, tools, 200s per request) but saves nothing (no chat, proposal,
   PendingTurn or cached profile) and sleeps through a wait `ask` would keep pending (up to
@@ -1975,9 +1992,13 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   [--skip-model-check]` refuses unless DEBUG, needs that user to have AI on and a working key
   for the provider, checks the model ID against the provider's live list (`keycheck.
   list_models`), runs each case inside `model_override` and prints a line per case (PASS/FAIL/
-  ERROR, proposals, calls, tokens, seconds, waits), its problems, tool calls that came back as
-  errors and numbers not from the app, then the score (cases, proposals made, fields right,
-  asked or explained when it should) and the tokens used. Calls are logged and count against
+  ERROR, turns, proposals, calls, tokens, seconds, waits), its problems, tool calls that came
+  back as errors and numbers not from the app, then a "By tool" table (cases passed,
+  proposals made and fields right per propose tool), the setup cases passed, the score (cases
+  and pass rate, proposals made, fields right, asked or explained when it should), the tokens
+  used (and per call) and the seconds waited for rate limits over how many waits. A wait past
+  `MAX_TURN_WAIT` (a daily limit: `chat.LimitReached`, with `resume_at`) stops the run and
+  prints the `--case` list of the cases left, instead of failing each of them. Calls are logged and count against
   the user's monthly tokens. Tests: `apps/ai/tests/test_eval.py` (in the normal run; the live
   eval is the command itself).
   AI category and merchant-name suggestions follow the same rule: they apply only when the user
