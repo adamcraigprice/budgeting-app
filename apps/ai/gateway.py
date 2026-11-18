@@ -9,6 +9,11 @@ and JSON answers against strict schemas, and logs a redacted copy of what was se
 received. Every call, sent or not, leaves an `LLMCallLog` row the user sees on the AI activity
 page. No key ever comes from settings or the environment.
 
+A call refused for a daily limit (a reset more than DAILY_WAIT away) goes once to the other
+free provider (`routing.fallback`: Groq and Cloudflare, the same weights where both serve them)
+when the user holds a working key for it; its rows name the provider that ran out
+(`LLMCallLog.fallback_from`). Anthropic is never a fallback.
+
 `model_override(provider, model)` (DEBUG only, for `manage.py ai_eval`) sends every call in
 its block to that model, still with the user's own key for that provider."""
 
@@ -190,6 +195,8 @@ class Result:
     tool_calls: list = field(default_factory=list)
     # The parsed answer when the caller asked for JSON.
     data: object = None
+    # The provider whose daily limit sent this call to `provider` ("" when it didn't fall back).
+    fallback_from: str = ""
 
 
 def _check_messages(messages):
@@ -470,7 +477,8 @@ def call(
     `max_wait` (seconds, default MAX_WAIT) is the longest wait for the provider's limits this
     caller will sit through, `reserve` (default SAFETY_MARGIN) the seconds of `deadline` a
     wait must leave, and `on_wait(seconds, reason)` is told before each such wait. A longer
-    wait raises `RateLimited` (with `resets_at` and `reason`) without sending."""
+    wait raises `RateLimited` (with `resets_at` and `reason`) without sending, unless it's a
+    daily limit and the other free provider can take the call (`Result.fallback_from`)."""
     waits = (
         MAX_WAIT if max_wait is None else max_wait,
         SAFETY_MARGIN if reserve is None else reserve,
@@ -489,13 +497,9 @@ def call(
     provider, model, credential = _route(user, current, task)
     if credential is None:
         raise NoKey
-    limit = routing.max_tokens(task, max_tokens, provider)
     payload = {"messages": messages, "tools": tools}
     estimate = estimate_tokens(payload)
-
-    if tokens_this_month(user) + estimate + limit > current.monthly_token_cap:
-        _log(user, provider, model, task, CallStatus.OVER_CAP)
-        raise OverCap
+    _check_cap(user, current, provider, model, task, estimate, max_tokens)
 
     kinds = scanner.kinds(_scannable(payload))
     if kinds:
@@ -503,82 +507,171 @@ def call(
         logger.warning("LLM call blocked: user=%s task=%s kinds=%s", user.pk, task, ",".join(kinds))
         raise Blocked(kinds)
 
-    request = providers.ProviderRequest(
-        model=model,
-        messages=messages,
-        max_tokens=limit,
-        tools=tools,
-        json_output=json_output,
-        reasoning_effort=routing.reasoning_effort(provider, model, reasoning),
+    attempt = _Attempt(
+        user,
+        task,
+        payload,
+        estimate,
+        max_tokens,
+        json_output,
+        response_schema,
+        reasoning,
+        deadline,
+        waits,
     )
+    second = _fallback_route(user, provider, model, task)
     try:
-        _pace(user, provider, model, estimate, limit, deadline, waits)
-    except _Paced as paced:
-        _log(user, provider, model, task, CallStatus.RATE_LIMITED, error="paced")
-        raise RateLimited(provider, _resets_at(paced.wait), paced.reason) from None
-    started = _clock()
-    sent = _dump(payload)
+        return attempt.run(provider, model, credential, quiet_daily=second is not None)
+    except RateLimited as error:
+        if second is None or not is_daily(error):
+            raise
+        first = error
+    _check_cap(user, current, second[0], second[1], task, estimate, max_tokens)
+    try:
+        return attempt.run(*second, fallback_from=provider)
+    except RateLimited as error:
+        # Both used up: say whichever frees up first (a known reset beats an unknown one).
+        raise min((first, error), key=_reset_order) from None
 
-    def failed(status, code):
-        latency = int((_clock() - started) * 1000)
-        _record_usage(user, 0, 0)
-        return _log(
-            user, provider, model, task, status, error=code, payload=sent, latency_ms=latency
+
+# A refusal whose limit resets further off than this is a daily (or longer) limit: the chat
+# would give up rather than wait (chat.MAX_TURN_WAIT), so the call goes to the fallback.
+DAILY_WAIT = 15 * 60
+
+
+def is_daily(error):
+    """Whether a RateLimited is for a limit that won't free up within DAILY_WAIT. An unknown
+    reset (a 429 that never said) isn't counted: it's usually a minute's limit."""
+    if error.resets_at is None:
+        return False
+    return (error.resets_at - timezone.now()).total_seconds() > DAILY_WAIT
+
+
+def _reset_order(error):
+    return (error.resets_at is None, error.resets_at or timezone.now())
+
+
+def _fallback_route(user, provider, model, task):
+    """(provider, model, credential) a daily-limited call retries on, or None: never inside
+    `model_override` (the eval measures one model) and only with the user's own working key."""
+    if _override.get() is not None:
+        return None
+    other = routing.fallback(provider, model, task)
+    if other is None:
+        return None
+    credential = _credential(user, other[0])
+    return (*other, credential) if credential is not None else None
+
+
+def _check_cap(user, current, provider, model, task, estimate, max_tokens):
+    limit = routing.max_tokens(task, max_tokens, provider)
+    if tokens_this_month(user) + estimate + limit > current.monthly_token_cap:
+        _log(user, provider, model, task, CallStatus.OVER_CAP)
+        raise OverCap
+
+
+@dataclass
+class _Attempt:
+    """One request sent to one provider: pacing, sending, logging and parsing. `call` runs it
+    once, and again on the fallback provider after a daily limit."""
+
+    user: object
+    task: str
+    payload: dict
+    estimate: int
+    max_tokens: object
+    json_output: bool
+    response_schema: object
+    reasoning: object
+    deadline: object
+    waits: tuple
+
+    def run(self, provider, model, credential, fallback_from="", quiet_daily=False):
+        """The Result, or a GatewayError. `fallback_from` names the provider whose daily limit
+        sent the call here (logged on every row); with `quiet_daily`, a daily-limited pace isn't
+        logged, as the fallback's row says why it answered."""
+        user, task = self.user, self.task
+        limit = routing.max_tokens(task, self.max_tokens, provider)
+        tools = self.payload["tools"]
+        request = providers.ProviderRequest(
+            model=model,
+            messages=self.payload["messages"],
+            max_tokens=limit,
+            tools=tools,
+            json_output=self.json_output,
+            reasoning_effort=routing.reasoning_effort(provider, model, self.reasoning),
         )
 
-    try:
-        reply = _send(user, provider, credential, request, deadline, waits)
-    except providers.RateLimited as error:
-        failed(CallStatus.RATE_LIMITED, "rate_limited")
-        wait, bucket = ratelimits.wait_for(user, provider, model, estimate, limit)
-        if not wait and error.retry_after:
-            wait = error.retry_after
-        raise RateLimited(provider, _resets_at(wait), wait_reason(provider, bucket)) from None
-    except providers.KeyRejected as error:
-        failed(CallStatus.ERROR, error.code)
-        services.mark_invalid(credential)
-        raise KeyRejected(
-            f"{Provider(provider).label} refused your key. Replace it in AI settings."
-        ) from None
-    except providers.ProviderError as error:
-        failed(CallStatus.ERROR, error.code)
-        raise ProviderFailed from None
+        def log(status, **fields):
+            return _log(user, provider, model, task, status, fallback_from=fallback_from, **fields)
 
-    latency = int((_clock() - started) * 1000)
-    _record_usage(user, reply.tokens_in, reply.tokens_out)
-    received = _dump(
-        {
-            "text": reply.text,
-            "tool_calls": [{"name": c.name, "arguments": c.arguments} for c in reply.tool_calls],
-        }
-    )
-    log = _log(
-        user,
-        provider,
-        model,
-        task,
-        CallStatus.OK,
-        payload=sent,
-        response=received,
-        tokens_in=reply.tokens_in,
-        tokens_out=reply.tokens_out,
-        latency_ms=latency,
-    )
-    try:
-        tool_calls = _parse_tool_calls(reply.tool_calls, tools)
-        wants_json = json_output and not tool_calls
-        data = _parse_json(reply.text, response_schema) if wants_json else None
-    except InvalidOutput:
-        log.status, log.error = CallStatus.ERROR, "invalid_output"
-        log.save(update_fields=["status", "error", "updated_at"])
-        raise
-    return Result(
-        text=reply.text,
-        provider=provider,
-        model=model,
-        tokens_in=reply.tokens_in,
-        tokens_out=reply.tokens_out,
-        log_id=log.pk,
-        tool_calls=tool_calls,
-        data=data,
-    )
+        try:
+            _pace(user, provider, model, self.estimate, limit, self.deadline, self.waits)
+        except _Paced as paced:
+            error = RateLimited(provider, _resets_at(paced.wait), paced.reason)
+            if not (quiet_daily and is_daily(error)):
+                log(CallStatus.RATE_LIMITED, error="paced")
+            raise error from None
+        started = _clock()
+        sent = _dump(self.payload)
+
+        def failed(status, code):
+            latency = int((_clock() - started) * 1000)
+            _record_usage(user, 0, 0)
+            return log(status, error=code, payload=sent, latency_ms=latency)
+
+        try:
+            reply = _send(user, provider, credential, request, self.deadline, self.waits)
+        except providers.RateLimited as error:
+            failed(CallStatus.RATE_LIMITED, "rate_limited")
+            wait, bucket = ratelimits.wait_for(user, provider, model, self.estimate, limit)
+            if not wait and error.retry_after:
+                wait = error.retry_after
+            raise RateLimited(provider, _resets_at(wait), wait_reason(provider, bucket)) from None
+        except providers.KeyRejected as error:
+            failed(CallStatus.ERROR, error.code)
+            services.mark_invalid(credential)
+            raise KeyRejected(
+                f"{Provider(provider).label} refused your key. Replace it in AI settings."
+            ) from None
+        except providers.ProviderError as error:
+            failed(CallStatus.ERROR, error.code)
+            raise ProviderFailed from None
+
+        latency = int((_clock() - started) * 1000)
+        _record_usage(user, reply.tokens_in, reply.tokens_out)
+        received = _dump(
+            {
+                "text": reply.text,
+                "tool_calls": [
+                    {"name": c.name, "arguments": c.arguments} for c in reply.tool_calls
+                ],
+            }
+        )
+        row = log(
+            CallStatus.OK,
+            payload=sent,
+            response=received,
+            tokens_in=reply.tokens_in,
+            tokens_out=reply.tokens_out,
+            latency_ms=latency,
+        )
+        try:
+            tool_calls = _parse_tool_calls(reply.tool_calls, tools)
+            wants_json = self.json_output and not tool_calls
+            data = _parse_json(reply.text, self.response_schema) if wants_json else None
+        except InvalidOutput:
+            row.status, row.error = CallStatus.ERROR, "invalid_output"
+            row.save(update_fields=["status", "error", "updated_at"])
+            raise
+        return Result(
+            text=reply.text,
+            provider=provider,
+            model=model,
+            tokens_in=reply.tokens_in,
+            tokens_out=reply.tokens_out,
+            log_id=row.pk,
+            tool_calls=tool_calls,
+            data=data,
+            fallback_from=fallback_from,
+        )

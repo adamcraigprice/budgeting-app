@@ -1,7 +1,7 @@
 """Chat turns and the provider's rate limits: a wait that fits the turn's time is slept in the
 request (and told to the page), a longer one keeps the turn as a PendingTurn the browser
-resumes without redoing tool calls, and a daily limit is still an error. The model is
-`fake_llm`; nothing reaches a provider."""
+resumes without redoing tool calls, and a daily limit is still an error unless the other free
+provider can take the turn on. The model is `fake_llm`; nothing reaches a provider."""
 
 import json
 from dataclasses import replace
@@ -17,7 +17,7 @@ from apps.ai.providers import RateLimited as ProviderRateLimited
 from apps.ai.providers import RawToolCall
 from apps.core.timebudget import TimeBudget
 
-from .conftest import reply
+from .conftest import CF_ACCOUNT, CF_TOKEN, make_key, reply
 from .test_proposals import RENT
 
 pytestmark = pytest.mark.django_db
@@ -142,6 +142,37 @@ def test_a_daily_limit_is_still_an_error(ai_user, fake_llm):
     with pytest.raises(chat.ChatError, match="rate limit is used up for now. Try again after"):
         ask(ai_user)
     assert not PendingTurn.objects.exists() and not ChatMessage.objects.exists()
+
+
+def daily_limit():
+    return ProviderRateLimited(
+        retry_after=4 * 3600, limits=ratelimits.parse_headers({"retry-after": "14400"})
+    )
+
+
+def test_a_daily_limit_mid_turn_carries_on_with_cloudflare(ai_user, fake_llm):
+    make_key(ai_user, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)
+    fake_llm.replies = [propose_rent(), daily_limit(), reply("Proposed your rent.")]
+    turn = ask(ai_user)
+    assert isinstance(turn, chat.Turn) and turn.answer.content == "Proposed your rent."
+    assert [c[0] for c in fake_llm.calls] == ["groq", "groq", "cloudflare"]
+    # Cloudflare picks up after the tool's answer, with Groq's tool call in the history.
+    sent = fake_llm.calls[2][3].messages
+    assert sent[-1]["role"] == "tool" and sent[-2]["tool_calls"][0]["id"] == "c1"
+    assert AIProposal.objects.count() == 1 and not PendingTurn.objects.exists()
+
+
+def test_a_kept_turn_resumes_on_cloudflare_after_groqs_daily_limit(ai_user, fake_llm):
+    make_key(ai_user, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)
+    fake_llm.replies = [with_limits(propose_rent(), "600s")]
+    assert isinstance(ask(ai_user), chat.Waiting)
+    cache.clear()
+    fake_llm.replies = [daily_limit(), reply("Proposed your rent.")]
+    fake_llm.calls.clear()
+    turn = chat.resume(ai_user, PendingTurn.objects.get(), TimeBudget(chat.TURN_SECONDS))
+    assert isinstance(turn, chat.Turn) and turn.answer.content == "Proposed your rent."
+    assert [c[0] for c in fake_llm.calls] == ["groq", "cloudflare"]
+    assert AIProposal.objects.count() == 1
 
 
 def test_waiting_past_the_turns_limit_is_an_error(ai_user, fake_llm):

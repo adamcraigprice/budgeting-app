@@ -2396,3 +2396,27 @@ is clumsy when a user names the trip. Names the scanner can't recognise ("Visiti
 now reach the provider, only through this one tool.
 Alternatives: names kept out (the earlier call); names in every AI result (wider than asked).
 
+## 2026-11-18: Provider fallback on a daily limit (refines "AI settings page and keys", "LLM gateway" and "AI rate limits: pacing")
+Decision: Your choice (option A; always on, no switch; free providers only): a gateway call
+refused for a limit that resets more than 15 minutes away (`gateway.DAILY_WAIT`, the chat's
+`MAX_TURN_WAIT`; an unknown reset isn't counted) is retried once on the other free provider,
+Groq ↔ Cloudflare, when the user holds a working key for it. Same weights where both serve
+them (gpt-oss-120b, gpt-oss-20b), else the other's default for the model's size. Anthropic
+(paid) is never a fallback and never falls back; the eval's `model_override` never falls back.
+The fallback runs its own monthly-cap check with its own `max_tokens` (the chat gets 4,000 on
+Cloudflare; Groq's 2,000 is a Groq rule). Rows carry `LLMCallLog.fallback_from`; a primary's
+paced daily refusal isn't logged when the fallback takes the call, so while Groq's day is used
+up calls go straight to Cloudflare. If both are used up, the error names whichever frees first.
+This refines "the app never moves your data to another provider on its own": a provider the
+user added a key for may now answer when the default's day runs out, and the settings and
+activity pages say so. Also from the live check: Cloudflare refuses `content: null` on an
+assistant tool-call turn (HTTP 400), so it gets `""`; it takes `reasoning_effort` for GPT-OSS
+("low" cut 59 to 19 reasoning tokens), so Cloudflare's `@cf/openai/gpt-oss-*` now get it.
+Measured: Cloudflare gpt-oss-120b on the full eval, 42/52 cases (81%; setup 7/10), about 2,660
+tokens a call over 141 calls, no rate-limit waits; two cases came back as invalid tool calls.
+Why: Groq's free daily limit (about 240K tokens for gpt-oss-120b) ran out mid-eval; Cloudflare
+serves the same weights and doesn't train on prompts, so this roughly doubles daily capacity
+at the same quality.
+Alternatives: a switch on AI settings (default on or off; you chose none); Anthropic last in
+the chain (could start paid usage silently); falling back on any 429 (a minute's limit is
+better waited out); a fallback toggle per task.

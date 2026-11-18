@@ -91,6 +91,17 @@
         {% endfor %}
       </tbody>
     </table>
+    {% if fallback %}
+      <h3>When a daily limit runs out</h3>
+      {% if fallback.ready %}
+        <p>When {{ fallback.provider_label }}'s daily limit runs out, the AI carries on with your {{ fallback.other_label }} key, on the same model where both have it, until {{ fallback.provider_label }} resets. Neither provider trains on your prompts.</p>
+      {% else %}
+        <p class="muted">Add a {{ fallback.other_label }} key (also free) and the AI carries on with it when {{ fallback.provider_label }}'s daily limit runs out.</p>
+      {% endif %}
+      {% if fallback.answered %}
+        <p><span class="badge warning">Fallback</span> {{ fallback.answered.get_provider_display }} answered at {{ fallback.answered.created_at|time:"TIME_FORMAT" }} because {{ fallback.answered.get_fallback_from_display }}'s daily limit ran out.</p>
+      {% endif %}
+    {% endif %}
     <div class="form-actions">
       {% if has_key %}<a class="button" href="{% url 'ai_models' %}">Choose models</a>{% else %}<p class="muted">Add a key to choose models.</p>{% endif %}
     </div>

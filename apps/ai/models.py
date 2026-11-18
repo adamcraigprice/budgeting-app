@@ -129,6 +129,8 @@ class LLMCallLog(OwnedModel):
     tokens_in = models.PositiveIntegerField(default=0)
     tokens_out = models.PositiveIntegerField(default=0)
     latency_ms = models.PositiveIntegerField(default=0)
+    # The provider whose daily limit sent this call here instead ("" when it didn't fall back).
+    fallback_from = models.CharField(max_length=12, choices=Provider.choices, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
