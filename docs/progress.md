@@ -1775,3 +1775,14 @@ apps/ai/tests/{test_eval,test_toolsets}.py, docs/{architecture,decisions,roadmap
 Next: Rerun the 32 cases Qwen didn't reach and the setup cases on gpt-oss-120b once Groq's daily
 limits free up (`ai_eval --provider groq --model openai/gpt-oss-120b --email dev@example.com`).
 Milestone 9 is done; Milestone 10 (UI overhaul) next.
+
+## 2026-11-18: Trip names reach the AI
+Changed: Your decision: `get_trips` now sends each trip's name (null when the scanner flags it),
+and its note says to match a trip by name or dates. Averages, profiles, one-off reasons and the
+model's summaries still name no trip. Leak tests allow the planted trip name for the trips
+builder and on the wire, and a new test checks a flagged name goes as null.
+Verified: test_trip_proposals (26), leak tests (56), ruff.
+Files: apps/ai/{prompt_data,chat}.py, apps/ai/kinds/deletes.py,
+apps/ai/tests/test_trip_proposals.py, tests/leak/test_leaks.py,
+docs/{architecture,decisions,progress}.md
+

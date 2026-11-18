@@ -325,9 +325,8 @@ READ_TOOLS = [
     ),
     _tool(
         "get_trips",
-        "Trips (ref, dates, days, status, one-off spending they leave out) and the last 12 "
-        "months' one-off spending with the newest one-offs' refs. Trips' names aren't shown. "
-        "No arguments.",
+        "Trips (ref, name, dates, days, status, one-off spending they leave out) and the last "
+        "12 months' one-off spending with the newest one-offs' refs. No arguments.",
     ),
     _tool(
         "find_transactions",

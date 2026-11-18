@@ -1,7 +1,7 @@
 """The trip and one-off tools: get_trips (trips by ref with what each leaves out of forecasts,
 and the last 12 months' one-offs by ref), add_trip, update_trip, set_transaction_one_off and
-delete_item with a trip's ref. A trip's name never reaches the model: not in get_trips, a
-summary it's told, a preview row it's sent, or a one-off's reason."""
+delete_item with a trip's ref. A trip's name reaches the model through get_trips only (your
+decision): not in a summary it's told, a preview row it's sent, or a one-off's reason."""
 
 import json
 from datetime import date
@@ -77,7 +77,7 @@ def told(found):
 # --- get_trips ---
 
 
-def test_get_trips_lists_trips_by_ref_and_dates_never_names(alice, bob):
+def test_get_trips_lists_trips_by_ref_name_and_dates(alice, bob):
     account = make_account(alice)
     trip = make_trip(alice)
     make_trip(bob, name="Bob's trip")
@@ -87,6 +87,7 @@ def test_get_trips_lists_trips_by_ref_and_dates_never_names(alice, bob):
     assert result["trips"] == [
         {
             "ref": refs.ref(trip),
+            "name": NAME,
             "start": "2026-10-03",
             "end": "2026-10-10",
             "days": 8,
@@ -109,9 +110,8 @@ def test_get_trips_lists_trips_by_ref_and_dates_never_names(alice, bob):
         }
     ]
     assert list(result) == ["trips", "more_trips_not_shown", "one_offs_last_12_months", "note"]
-    sent = json.dumps(result)
-    assert "Montreal" not in sent and "Priya" not in sent and "Bob" not in sent
-    assert "Jordan" not in sent and str(trip.pk) not in sent
+    sent = json.dumps(result).replace(NAME, "")  # the trip's own name only (your decision)
+    assert "Bob" not in sent and "Jordan" not in sent and str(trip.pk) not in sent
 
 
 def test_get_trips_status_and_the_no_data_answer(alice):
@@ -388,4 +388,4 @@ def test_a_chat_turn_reads_trips_then_changes_one(ready, fake_llm):
     assert [p.tool for p in turn.proposals] == ["update_trip"]
     assert "update_trip" in [t["name"] for t in fake_llm.calls[0][3].tools]
     sent = json.dumps([m for call in fake_llm.calls for m in call[3].messages[1:]])
-    assert ref in sent and "Priya" not in sent and str(trip.pk) not in sent
+    assert ref in sent and NAME in sent and str(trip.pk) not in sent

@@ -214,7 +214,7 @@ class TermTarget(Target):
 
 
 class TripTarget(Target):
-    """A trip: its name never reaches the AI (decisions.md, "Trip details")."""
+    """A trip, named by its ref (get_trips also gives its name)."""
 
     def name(self, obj):
         return obj.name

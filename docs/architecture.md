@@ -1641,8 +1641,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   kinds, dates and totals only, never a term's or item's name, the current or next school term
   first, and `run_tool` refuses it with term mode off; get_subscriptions' detected charges
   carry a `det-` ref for add_detected_expense; `get_trips` sends `prompt_data.trips`: at most 12
-  trips newest first (ref, dates, days, past/under way/coming, the one-off spending and count
-  its dates leave out, `trip_totals`), never a name, then the last 12 months' one-offs (amount,
+  trips newest first (ref, name (`_typed_label`: null when the scanner flags it; your
+  decision), dates, days, past/under way/coming, the one-off spending and count its dates leave
+  out, `trip_totals`), then the last 12 months' one-offs (amount,
   `unnamed` description, the newest 10 with "txn-" refs and a one-word `why`, never "In trip:
   <name>", and how many the user kept in), or `{"error"}` with none of either) plus the propose tools, and runs each read
   call through `run_tool` (a bad date goes back as `{"error"}`) and each propose call through
@@ -1851,7 +1852,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   the model's own validation) applies `create_trip`; `update_trip` ("trip-" ref; name, dates)
   `update_trip`; both previews show the days and what the trip's dates leave out of forecasts
   (`OneOffs.for_user(..., trips=)` with the unsaved trip, "(now $X)" for a change), a note when
-  it overlaps another trip, and never tell the model a stored name; Tweak is `TripForm`.
+  it overlaps another trip; the model's summaries name the trip by ref (get_trips gives its
+  name); Tweak is `TripForm`.
   `set_transaction_one_off` (1 to 50 "txn-" refs of expenses with money out, `one_off`
   yes/no/auto) applies `services.set_one_off` to each (only that field changes); its preview
   lists rows with their status now ("one-off (trip)", "never one-off (your choice)"; the reason's
