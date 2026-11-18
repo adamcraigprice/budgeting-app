@@ -86,7 +86,7 @@
     <section class="card">
       <h2>Holdings</h2>
       {% if holdings %}
-        <p>As of {{ holdings_date }}.</p>
+        <p>As of {{ holdings_date }}{% if holdings_manual %}, entered by hand{% endif %}.{% if can_enter_holdings %} <a href="{% url 'holdings_edit' account.pk %}">Update holdings</a>{% endif %}</p>
         <div class="table-scroll">
           <table>
             <thead><tr><th>Security</th><th>Ticker</th><th class="num">Quantity</th><th class="num">Price</th><th class="num">Value</th></tr></thead>
@@ -108,8 +108,13 @@
             </tfoot>
           </table>
         </div>
+        {% if unallocated %}
+          <p>Balance on {{ unallocated.balance.date }}: <strong>{{ unallocated.balance.balance|money }} {{ account.currency }}</strong>; holdings: {{ unallocated.held|money }} {{ account.currency }}.
+            {% if unallocated.difference %}The difference, <strong>{{ unallocated.difference|money }} {{ account.currency }}</strong>, is cash or holdings not listed{% if unallocated.balance.date != holdings_date %} (the balance and holdings are from different dates){% endif %}.{% else %}They match.{% endif %}
+          </p>
+        {% endif %}
       {% else %}
-        <div class="empty"><p>{% if holdings_unavailable %}{{ account.institution_name|default:"This bank" }} doesn't share holdings through Plaid, so only this account's balance is available.{% else %}No holdings yet. {% if account.is_plaid %}They arrive when this account syncs, if the bank shares investments with Plaid.{% else %}Holdings come from Plaid-linked accounts.{% endif %}{% endif %}</p></div>
+        <div class="empty"><p>{% if holdings_unavailable %}{{ account.institution_name|default:"This bank" }} doesn't share holdings through Plaid, so only this account's balance is available.{% else %}No holdings yet. {% if account.is_plaid %}They arrive when this account syncs, if the bank shares investments with Plaid.{% else %}This account isn't linked to Plaid.{% endif %}{% endif %}{% if can_enter_holdings %} <a href="{% url 'holdings_edit' account.pk %}">Add holdings by hand</a>{% endif %}</p></div>
       {% endif %}
     </section>
 

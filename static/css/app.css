@@ -1234,6 +1234,16 @@ form > .errorlist:first-of-type {
 
 /* ---------- Tables ---------- */
 
+/* Hand-entered holdings: one row of inputs per security, scrolling sideways on a phone. */
+.holdings-entry td {
+  min-width: 7rem;
+  padding-inline: var(--space-1);
+}
+
+.holdings-entry td:first-child {
+  min-width: 12rem;
+}
+
 /* A table sits on its own surface; rows are divided by hairlines, the header by a muted
    label and no fill. Positioned, so a visually-hidden header inside stays inside the scroll
    box. */

@@ -128,8 +128,10 @@ apps/users/        custom User, Invite + services, allauth adapters (invite-only
                    AccountDeletion, the Your data pages at /settings/data/
 apps/banking/      built: Account, BalanceSnapshot, Security, HoldingSnapshot,
                    InvestmentTransaction, services (accounts, balances, save_security,
-                   replace_holdings, save_investment_transaction), account pages at /banking/
-                   (holdings and investment activity on investment accounts), merge
+                   replace_holdings, can_enter_holdings, manual_security,
+                   replace_manual_holdings, save_investment_transaction), account pages at
+                   /banking/ (holdings and investment activity on investment accounts; holdings
+                   entered by hand at `/banking/accounts/<pk>/holdings/`), merge
                    (a manual account into a Plaid account, `/banking/accounts/<pk>/merge/`),
                    networth (summary, over_time, allocation in CAD); a registered account's
                    page notes its type's pooled room (planning.contributions)
@@ -328,10 +330,22 @@ out. Every amount carries a currency code (CAD or USD).
   non-registered) are the groups whose accounts show holdings and investment activity.
   `Security` (built: owned per user, plaid_security_id unique per user, name and ticker with
   identifiers stripped, type equity|etf|mutual_fund|fixed_income|cash|crypto|derivative|other,
-  is_cash_equivalent; never ISIN, CUSIP or SEDOL). `HoldingSnapshot` (built: account, date,
-  security, quantity and price (24 digits, 8 places; price nullable), value (money), currency of
-  the holding, which can differ from the account's; unique per account, date and security; a
-  refresh the same day replaces that day's rows). `InvestmentTransaction` (built: account,
+  is_cash_equivalent; never ISIN, CUSIP or SEDOL). A security entered by hand has
+  `plaid_security_id` `manual:<random hex>` (`Security.is_manual`); `manual_security` reuses the
+  user's security with the same ticker (any case), or the same name when there's no ticker,
+  preferring a Plaid one, which it leaves as Plaid described it. `HoldingSnapshot` (built: account,
+  date, security, quantity and price (24 digits, 8 places; price nullable), value (money), currency
+  of the holding, which can differ from the account's; source plaid|manual; unique per account,
+  date and security; a refresh the same day replaces that day's rows, whoever saved them, so
+  Plaid's holdings win over a hand-entered day). Holdings by hand (`HoldingsEdit`,
+  `HoldingRowFormSet`): allowed on an active investment account unless its Plaid item's
+  `holdings_status` is ok; an "as of" date (not in the future) and rows of name, ticker, type,
+  quantity, price, value and currency (value defaults to quantity × price, a cash row's quantity
+  to its value; a blank row is removed); saving replaces that date's snapshot, no rows removes it.
+  The form starts from the newest snapshot on or before `?date=`. The account page labels a
+  hand-entered snapshot and shows the newest balance less the holdings (`views.unallocated`, in
+  the account's currency, USD holdings of a CAD account at the snapshot's rate) as cash or
+  holdings not listed. Allocation needs no change: it reads each account's newest snapshot. `InvestmentTransaction` (built: account,
   plaid_investment_transaction_id unique per account, date, security (nullable, set null), type
   buy|sell|cash|fee|transfer|cancel, Plaid's subtype, quantity, price, amount (cash effect,
   negative is cash out: a buy), fees, currency, description (enc, identifiers stripped),

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}Holdings · {{ account.name }} · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{{ account.get_absolute_url }}">← {{ account.name }}</a></p>
+      <h1>Holdings of {{ account.name }}</h1>
+    </div>
+  </header>
+
+  <p>{% if loaded_date %}The rows start as the holdings saved for {{ loaded_date }}.{% else %}No holdings saved on or before this date yet.{% endif %} Load another date to start from what the account held then.</p>
+  <form method="get" class="filters" aria-label="Load holdings from a date">
+    <div>
+      <label for="id_load_date">Start from holdings as of</label>
+      <input type="date" name="date" id="id_load_date" value="{{ load_date|date:'Y-m-d' }}">
+    </div>
+    <div class="form-actions"><button type="submit">Load</button></div>
+  </form>
+
+  <form method="post" class="card wide" novalidate>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {{ rows.non_form_errors }}
+    {{ form.date.as_field_group }}
+    <p class="muted">One row per security. Leave the value blank to work it out from quantity × price; for cash, the quantity can stay blank. Blank a row to remove it. Names and tickers are free text, never account numbers. Holdings aren't revalued later, so the account page shows their date and how far they are from the balance.</p>
+    {{ rows.management_form }}
+    <div class="table-scroll">
+      <table class="holdings-entry">
+        <thead><tr><th>Name</th><th>Ticker</th><th>Type</th><th class="num">Quantity</th><th class="num">Price</th><th class="num">Value</th><th>Currency</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+            {% if row.non_field_errors or row.errors %}
+              <tr><td colspan="7">{{ row.non_field_errors }}{% for field in row %}{% if field.errors %}<strong>{{ field.label }}:</strong> {{ field.errors }}{% endif %}{% endfor %}</td></tr>
+            {% endif %}
+            <tr>
+              <td>{{ row.name }}</td>
+              <td>{{ row.ticker }}</td>
+              <td>{{ row.type }}</td>
+              <td>{{ row.quantity }}</td>
+              <td>{{ row.price }}</td>
+              <td>{{ row.value }}</td>
+              <td>{{ row.currency }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">Need more rows? Save, then come back: the saved rows load with five blank ones.</p>
+    <div class="form-actions">
+      <button type="submit" class="primary">Save holdings</button>
+      <a href="{{ account.get_absolute_url }}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}
