@@ -1873,3 +1873,12 @@ templates/banking/{holdings_form,account_detail}.html, static/css/app.css,
 apps/banking/tests/test_manual_holdings.py, tests/test_cross_user_access.py,
 docs/{architecture,decisions,roadmap,progress}.md
 Next: CIBC holdings import needs your fake-data export header rows; your call on the TFSA income gap.
+
+## 2026-11-18: Plan feature: brokerage activity import (Milestone 12)
+Changed: Read wealth-sleuth (consolidate.py parsers, config.py type maps, refresh_holdings.py
+replay, spinoffs.py) and planned its technique here: Wealthsimple, Qtrade and Disnat activity
+exports into the investment ledger, holdings derived from it. Your answers: ledger only (no budget
+rows), value at last trade price, book cost with splits and the spinoff table. Spec, 5 build tasks
+plus an optional sample to-do in Milestone 12, decision logged. No application code.
+Files: docs/features/brokerage-activity-import.md, docs/{roadmap,decisions,progress}.md
+Next: /build Milestone 12 task 1 (activity ledger groundwork).
