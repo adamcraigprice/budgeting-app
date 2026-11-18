@@ -198,6 +198,7 @@ class Security(OwnedModel):
 class HoldingSource(models.TextChoices):
     PLAID = "plaid", "Plaid"
     MANUAL = "manual", "Entered by hand"
+    DERIVED = "derived", "Derived from imported activity"
 
 
 class HoldingSnapshot(OwnedModel):
@@ -214,8 +215,10 @@ class HoldingSnapshot(OwnedModel):
     value = money_field()
     currency = currency_field()
     source = models.CharField(
-        max_length=6, choices=HoldingSource.choices, default=HoldingSource.PLAID
+        max_length=7, choices=HoldingSource.choices, default=HoldingSource.PLAID
     )
+    # What was paid for the quantity held (average cost), when known: derived holdings only.
+    book_cost = money_field(null=True, blank=True)
 
     class Meta:
         ordering = ["-date", "-value"]
@@ -246,7 +249,9 @@ class InvestmentType(models.TextChoices):
 
 class InvestmentTransaction(OwnedModel):
     """A buy, sell, cash movement (contribution, dividend, withdrawal), fee or transfer in an
-    investment account, from Plaid's Investments product. Kept apart from `Transaction`, so it
+    investment account, from Plaid's Investments product or an imported brokerage activity file
+    (`import_batch` set, and `plaid_investment_transaction_id` is `import:<fingerprint>`, see
+    `apps.imports.activity.fingerprint`). Kept apart from `Transaction`, so it
     never counts in budgets or charts. `amount` is the cash effect on the account in the
     transaction's currency: negative is cash out (a buy), positive is cash in (a sale or a
     contribution). `is_contribution` marks money put into a registered account."""
@@ -274,6 +279,15 @@ class InvestmentTransaction(OwnedModel):
     # Plaid's description with identifiers stripped.
     description = EncryptedTextField(blank=True)
     is_contribution = models.BooleanField(default=False)
+    import_batch = models.ForeignKey(
+        "imports.ImportBatch",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="investment_transactions",
+    )
+
+    IMPORT_PREFIX = "import:"
 
     class Meta:
         ordering = ["-date", "-created_at"]
@@ -298,3 +312,9 @@ class InvestmentTransaction(OwnedModel):
             raise ValidationError("An investment transaction belongs to its account's owner.")
         if self.security_id and self.security.user_id != self.user_id:
             raise ValidationError("An investment transaction's security belongs to its owner.")
+        if self.import_batch_id and self.import_batch.user_id != self.user_id:
+            raise ValidationError("An investment transaction's import belongs to its owner.")
+        if self.import_batch_id and self.import_batch.account_id != self.account_id:
+            raise ValidationError(
+                "An imported investment transaction belongs to its file's account."
+            )
