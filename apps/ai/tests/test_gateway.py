@@ -133,9 +133,9 @@ def test_max_tokens_never_goes_above_the_tasks_cap(ai_user, fake_llm):
     assert [call[3].max_tokens for call in fake_llm.calls] == [cap, 100]
 
 
-def test_the_chat_asks_groq_for_2000_tokens_and_others_for_4000(alice, fake_llm):
+def test_the_chat_asks_groq_for_1200_tokens_and_others_for_4000(alice, fake_llm):
     """Groq charges a call its whole max_tokens against the minute up front, so the chat asks
-    it for 2,000; the other providers keep the task's 4,000."""
+    it for 1,200; the other providers keep the task's 4,000."""
     make_key(alice)
     make_key(alice, "anthropic", api_key=ANTHROPIC_KEY)
     settings = make_settings(alice, enabled=True)
@@ -145,7 +145,7 @@ def test_the_chat_asks_groq_for_2000_tokens_and_others_for_4000(alice, fake_llm)
     settings.save()
     gateway.call(alice, "chat", USER)
     sent = [(call[0], call[3].max_tokens) for call in fake_llm.calls]
-    assert sent == [("groq", 2000), ("groq", 2000), ("anthropic", 4000)]
+    assert sent == [("groq", 1200), ("groq", 1200), ("anthropic", 4000)]
 
 
 def test_the_monthly_cap_stops_calls_before_sending(ai_user, fake_llm):
@@ -153,7 +153,7 @@ def test_the_monthly_cap_stops_calls_before_sending(ai_user, fake_llm):
     settings.monthly_token_cap = routing.MIN_MONTHLY_TOKEN_CAP
     settings.save()
     AIUsage.objects.create(
-        user=ai_user, month=gateway._month_start(), tokens_in=routing.MIN_MONTHLY_TOKEN_CAP - 2000
+        user=ai_user, month=gateway._month_start(), tokens_in=routing.MIN_MONTHLY_TOKEN_CAP - 1000
     )
     with pytest.raises(gateway.OverCap):
         gateway.call(ai_user, "chat", USER)
@@ -446,10 +446,10 @@ def replied_with(headers, text="ok"):
 
 
 def test_limits_from_a_reply_pace_the_next_call(ai_user, fake_llm):
-    # 0 of 8,000 tokens left, full in 120s: the next call's ~estimate + 2,000 tokens (the chat
-    # on Groq) need a quarter of the bucket, so it waits ~30s; with a 240s budget that's too
-    # long for MAX_WAIT.
-    slow = {**TIGHT, "x-ratelimit-reset-tokens": "120s"}
+    # 0 of 8,000 tokens left, full in 180s: the next call's ~estimate + 1,200 tokens (the chat
+    # on Groq) need about a sixth of the bucket, so it waits ~27s; with a 240s budget that's
+    # too long for MAX_WAIT.
+    slow = {**TIGHT, "x-ratelimit-reset-tokens": "180s"}
     fake_llm.replies = [replied_with(slow), reply("second")]
     gateway.call(ai_user, "chat", USER, deadline=TimeBudget(240))
     with pytest.raises(gateway.RateLimited) as caught:
@@ -513,17 +513,18 @@ def test_reasoning_effort_goes_only_where_the_provider_takes_it(alice, fake_llm)
         settings.save()
         gateway.call(alice, "categorize", USER, reasoning="low")
     settings.provider = "cloudflare"
-    settings.task_models = {"categorize": "cloudflare:@cf/openai/gpt-oss-20b"}
+    settings.task_models = {"categorize": "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast"}
     settings.save()
     gateway.call(alice, "categorize", USER, reasoning="low")
     efforts = [(call[0], call[3].reasoning_effort) for call in fake_llm.calls]
-    # Cloudflare's Llama default takes none; its GPT-OSS models do.
+    # Cloudflare's GPT-OSS models take one; its Llama model doesn't. (The chat goes to
+    # Cloudflare first, as a Cloudflare key works.)
     assert efforts == [
         ("groq", "low"),
-        ("groq", ""),
         ("cloudflare", ""),
-        ("anthropic", ""),
         ("cloudflare", "low"),
+        ("anthropic", ""),
+        ("cloudflare", ""),
     ]
 
 
@@ -537,7 +538,7 @@ def test_route_names_the_provider_and_model(alice, ai_user):
 def test_a_caller_may_wait_longer_and_is_told_why(ai_user, fake_llm):
     """The chat allows waits past MAX_WAIT while its budget keeps `reserve` seconds for the
     call; `on_wait` hears each wait first, with the limit that holds it."""
-    slow = {**TIGHT, "x-ratelimit-reset-tokens": "120s"}
+    slow = {**TIGHT, "x-ratelimit-reset-tokens": "180s"}
     fake_llm.replies = [replied_with(slow), reply("second")]
     gateway.call(ai_user, "chat", USER)
     told = []
@@ -557,7 +558,7 @@ def test_a_caller_may_wait_longer_and_is_told_why(ai_user, fake_llm):
 
 
 def test_a_wait_must_leave_the_callers_reserve(ai_user, fake_llm):
-    slow = {**TIGHT, "x-ratelimit-reset-tokens": "120s"}  # ~30s
+    slow = {**TIGHT, "x-ratelimit-reset-tokens": "180s"}  # ~27s
     fake_llm.replies = [replied_with(slow)]
     gateway.call(ai_user, "chat", USER)
     with pytest.raises(gateway.RateLimited) as caught:

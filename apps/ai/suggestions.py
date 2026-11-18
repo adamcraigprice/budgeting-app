@@ -3,9 +3,16 @@
 The queue is the rows themselves: import rows waiting for review that the AI hasn't looked at
 (`ImportRow.ai_checked`), and saved transactions with no `Suggestion` yet, when they're
 uncategorized or only have a low-confidence built-in or Plaid category (never a category the
-user picked or taught, never a transfer). `run` works through it in batches of BATCH_SIZE rows
-while the caller's TimeBudget lasts; anything left, or a batch the provider rate-limited, waits
-for the next import, page load or daily cron (there are no background workers).
+user picked or taught, never a transfer). `run` works through it while the caller's
+TimeBudget lasts; anything left, or a batch the provider rate-limited, waits for the next
+import, page load or daily cron (there are no background workers).
+
+Rows are asked about once per merchant: queued rows with the same cleaned merchant, direction
+(money in or out) and currency are one group (`group_rows`), the AI sees the group's first row,
+and its answer becomes a suggestion on every row of the group, each still accepted or dismissed
+on its own. A person-to-person processor's row, a transfer between people and an unknown
+merchant are never grouped (their merchant text doesn't say what the money was for). A batch
+is up to BATCH_SIZE groups from the next FETCH_ROWS queued rows.
 
 Each batch is one gateway call on the small model (`categorize`, low reasoning effort, output
 tokens sized to the batch) with a strict JSON answer giving each row a category and, where
@@ -44,7 +51,9 @@ from apps.transactions.rules import LOW_CONFIDENCE, Categorizer
 from . import gateway, prompt_data, scanner, services
 from .models import Suggestion, SuggestionStatus
 
-BATCH_SIZE = 20
+# Merchants (groups of rows) asked about in one call, from the next FETCH_ROWS queued rows.
+BATCH_SIZE = 40
+FETCH_ROWS = 1000
 # Output tokens for one batch: a little for low-effort reasoning and the JSON around the rows,
 # then each row's answer. Groq charges max_tokens against the per-minute limit up front, so
 # this is sized to the batch instead of the task's 2,000 cap (measured live, decisions.md).
@@ -202,14 +211,14 @@ def run(user, budget, *, group=None, saved=True):
         queues.append(lambda: queued_transactions(user))
     for queue in queues:
         while True:
-            rows = list(queue()[:BATCH_SIZE])
-            if not rows:
+            groups = group_rows(queue()[:FETCH_ROWS])[:BATCH_SIZE]
+            if not groups:
                 break
             if budget.remaining() < MIN_SECONDS_FOR_A_BATCH:
                 result.remaining = True
                 return result
             try:
-                _batch(context, rows, budget, result)
+                _batch(context, groups, budget, result)
             except gateway.GatewayError as error:
                 result.error = error.message
                 result.retry = isinstance(error, RETRY_LATER)
@@ -248,17 +257,43 @@ class _Context:
         return names
 
 
-def _batch(context, rows, budget, result):
-    """Asks about one batch and saves what came back. Raises the GatewayErrors worth stopping
-    for; rows the AI can't be asked about are marked looked at."""
+def group_key(row):
+    """Rows with the same key get one question: the cleaned merchant the AI would see, money in
+    or out, and currency. None for a row that's asked about on its own (`wants_name`'s rows
+    whose merchant text says nothing about the purchase)."""
+    if not wants_name(row):
+        return None
+    fields = prompt_data.transaction(row)
+    return merchant_key(fields["merchant"]), row.amount < 0, fields["currency"]
+
+
+def group_rows(rows):
+    """The rows as groups (lists, in queue order of their first row) by `group_key`."""
+    groups, by_key = [], {}
+    for row in rows:
+        key = group_key(row)
+        if key is None or not key[0]:
+            groups.append([row])
+            continue
+        if key not in by_key:
+            by_key[key] = []
+            groups.append(by_key[key])
+        by_key[key].append(row)
+    return groups
+
+
+def _batch(context, groups, budget, result):
+    """Asks about one batch of groups (one question each, about its first row) and saves what
+    came back on every row of each group. Raises the GatewayErrors worth stopping for; rows the
+    AI can't be asked about are marked looked at."""
     # A rule the user taught since the row was saved settles it, and a row whose fields the
     # redaction scanner flags (a merchant typed by hand can hold anything) would block the
     # whole batch: neither is asked about, and nothing is suggested for them.
     asked = [
-        row
-        for row in rows
-        if context.categorizer.exact(row.merchant_name) is None
-        and not scanner.kinds(prompt_data.transaction(row))
+        group[0]
+        for group in groups
+        if context.categorizer.exact(group[0].merchant_name) is None
+        and not scanner.kinds(prompt_data.transaction(group[0]))
     ]
     categories, names = {}, {}
     if asked:
@@ -269,11 +304,18 @@ def _batch(context, rows, budget, result):
         except GIVE_UP:
             pass
     with db_transaction.atomic():
-        for row in rows:
-            category, name = categories.get(row.pk), names.get(row.pk, "")
-            _save(context, row, category, name)
-            result.checked += 1
-            result.suggested += bool(category or name)
+        for group in groups:
+            first = group[0]
+            for row in group:
+                category = categories.get(first.pk)
+                if row is not first and category is not None:
+                    category = _category(context, row, category.name)
+                name = names.get(first.pk, "")
+                if row is not first and name:
+                    name = tidy_name(name, row.merchant_name)
+                _save(context, row, category, name)
+                result.checked += 1
+                result.suggested += bool(category or name)
 
 
 def _dumps(payload):

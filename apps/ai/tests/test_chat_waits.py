@@ -12,7 +12,14 @@ from django.core.cache import cache
 from django.utils import timezone
 
 from apps.ai import chat, ratelimits
-from apps.ai.models import AIProposal, ChatMessage, Conversation, PendingTurn, ProposalBundle
+from apps.ai.models import (
+    AIProposal,
+    AISettings,
+    ChatMessage,
+    Conversation,
+    PendingTurn,
+    ProposalBundle,
+)
 from apps.ai.providers import RateLimited as ProviderRateLimited
 from apps.ai.providers import RawToolCall
 from apps.core.timebudget import TimeBudget
@@ -152,6 +159,8 @@ def daily_limit():
 
 def test_a_daily_limit_mid_turn_carries_on_with_cloudflare(ai_user, fake_llm):
     make_key(ai_user, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)
+    # Picked on Groq: without a pick the chat would go to Cloudflare first.
+    AISettings.objects.filter(user=ai_user).update(task_models={"chat": "groq:openai/gpt-oss-120b"})
     fake_llm.replies = [propose_rent(), daily_limit(), reply("Proposed your rent.")]
     turn = ask(ai_user)
     assert isinstance(turn, chat.Turn) and turn.answer.content == "Proposed your rent."
@@ -164,6 +173,8 @@ def test_a_daily_limit_mid_turn_carries_on_with_cloudflare(ai_user, fake_llm):
 
 def test_a_kept_turn_resumes_on_cloudflare_after_groqs_daily_limit(ai_user, fake_llm):
     make_key(ai_user, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)
+    # Picked on Groq: without a pick the chat would go to Cloudflare first.
+    AISettings.objects.filter(user=ai_user).update(task_models={"chat": "groq:openai/gpt-oss-120b"})
     fake_llm.replies = [with_limits(propose_rent(), "600s")]
     assert isinstance(ask(ai_user), chat.Waiting)
     cache.clear()

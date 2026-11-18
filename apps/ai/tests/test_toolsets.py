@@ -146,7 +146,7 @@ def estimate(user, messages, keys):
 
 
 def test_the_budget_leaves_a_follow_up_room_in_a_free_minute():
-    assert routing.GROQ_CHAT_MAX_TOKENS == 2000
+    assert routing.GROQ_CHAT_MAX_TOKENS == 1200
     assert toolsets.PROMPT_BUDGET + 1500 <= 8000
 
 

@@ -47,7 +47,7 @@ def test_groq_models_are_in_its_live_list():
 
 def test_small_defaults():
     assert routing.DEFAULTS["groq"]["small"] == "openai/gpt-oss-20b"
-    assert routing.DEFAULTS["cloudflare"]["small"] == "@cf/meta/llama-3.1-8b-instruct-fast"
+    assert routing.DEFAULTS["cloudflare"]["small"] == "@cf/openai/gpt-oss-20b"
     assert routing.DEFAULTS["anthropic"]["small"] == "claude-haiku-5-5"
 
 
@@ -60,8 +60,8 @@ def test_every_task_caps_its_output():
 
 
 def test_a_task_can_cap_one_provider_lower():
-    assert routing.max_tokens("chat", provider="groq") == routing.GROQ_CHAT_MAX_TOKENS == 2000
-    assert routing.max_tokens("chat", 10**6, "groq") == 2000
+    assert routing.max_tokens("chat", provider="groq") == routing.GROQ_CHAT_MAX_TOKENS == 1200
+    assert routing.max_tokens("chat", 10**6, "groq") == 1200
     assert routing.max_tokens("chat", 500, "groq") == 500
     for provider in ("cloudflare", "anthropic", None):
         assert routing.max_tokens("chat", provider=provider) == 4000

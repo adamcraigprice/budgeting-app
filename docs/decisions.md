@@ -2420,3 +2420,37 @@ at the same quality.
 Alternatives: a switch on AI settings (default on or off; you chose none); Anthropic last in
 the chain (could start paid usage silently); falling back on any 429 (a minute's limit is
 better waited out); a fallback toggle per task.
+
+## 2026-11-18: Cloudflare's small default and its daily limit (refines "LLM gateway" and "Provider fallback on a daily limit")
+Decision: Your call ("whatever is best"): Cloudflare's small default becomes
+`@cf/openai/gpt-oss-20b` (Groq's small weights, in Cloudflare's live list) and
+`@cf/meta/llama-3.1-8b-instruct-fast` is no longer offered: `check_ai_models` found it gone from
+the live list on 2026-11-18. A saved pick of it falls back to the default (`parse_choice`).
+Cloudflare's daily free allocation ("you have used up your daily free allocation of 10,000
+neurons", code 4006) comes as a 429 with no retry-after or rate-limit headers, so the adapter
+turns it into a retry-after until 00:00 UTC, when the allocation resets; the gateway then counts
+it as daily and falls back to Groq, and later calls aren't sent to Cloudflare until then.
+Measured: the allocation ran out after about 147 gpt-oss-120b calls (about 370K tokens in, 2.3s
+a call on average, 6.8s at most).
+Why: Without the code check the fallback would only ever run Groq to Cloudflare; the 8B model
+would fail every small task for a Cloudflare-default user.
+Alternatives: keeping the 8B (gone); Llama 3.3 70B as the small default (slower and costlier in
+neurons); counting every header-less 429 as daily (a minute's limit would switch providers).
+
+## 2026-11-18: Labeling asks once per merchant; chat goes to Cloudflare first (refines "AI suggestions", "AI rate limits: pacing" and "Provider fallback on a daily limit")
+Decision: Your call ("whatever is best, as long as it's accurate and fast"). Suggestions group
+queued rows by cleaned merchant (as sent), money in or out and currency, ask about each group's
+first row once and save the answer as a suggestion on every row of the group, still accepted or
+dismissed one by one; 40 groups a call from the next 1,000 queued rows. Rows whose merchant
+text doesn't say what the money was for (processor rows, transfers between people, "Unknown")
+are never grouped. Chat and proposals without a per-task pick go to Cloudflare first when the
+default provider is Groq and a Cloudflare key works (`routing.FAST_FIRST`), same gpt-oss-120b
+weights; Groq takes over when Cloudflare's day is used up. Suggestions, check-ins and
+summaries stay on Groq so they don't spend Cloudflare's day. Groq's chat cap is 1,200 tokens
+(was 2,000; the longest live answer or propose call used 562).
+Why: Months of statements took about 40 minutes: every repeat of a merchant was sent again and
+Groq's free 8,000 tokens a minute allowed about 75 rows a minute. A chat turn on Groq free
+waited 30-110s for the minute's tokens; Cloudflare answered in about 2.3s a call (3-15s a turn).
+Alternatives: applying grouped answers without review (the AI only proposes); grouping across
+directions (refunds would get the purchase's category without being asked); Cloudflare for
+labeling too (it would spend the day chat needs); a paid Groq tier (each user's choice).

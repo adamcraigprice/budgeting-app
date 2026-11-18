@@ -236,6 +236,40 @@ def test_an_empty_key_never_falls_back_to_the_environment(wire, env_fallbacks):
     assert wire.requests == []
 
 
+def test_cloudflares_daily_allocation_is_a_limit_until_utc_midnight(wire):
+    # Seen live: a 429 with no headers, the reason only in the body.
+    wire.status = 429
+    wire.body = {
+        "errors": [
+            {
+                "message": "AiError: you have used up your daily free allocation of 10,000 neurons",
+                "code": 4006,
+            }
+        ],
+        "success": False,
+    }
+    with pytest.raises(providers.RateLimited) as caught:
+        openai_compatible.complete("cloudflare", CF_TOKEN, CF_ACCOUNT, request())
+    seconds = caught.value.retry_after
+    assert 0 < seconds <= 24 * 3600
+    assert caught.value.limits is not None and caught.value.limits.retry_at is not None
+
+
+def test_another_cloudflare_429_keeps_its_headers(wire):
+    wire.status = 429
+    wire.body = {"errors": [{"message": "Too many requests", "code": 3040}]}
+    with pytest.raises(providers.RateLimited) as caught:
+        openai_compatible.complete("cloudflare", CF_TOKEN, CF_ACCOUNT, request())
+    assert caught.value.retry_after is None
+
+
+def test_seconds_to_utc_midnight():
+    from datetime import UTC, datetime
+
+    at = datetime(2026, 11, 18, 23, 30, tzinfo=UTC)
+    assert openai_compatible.seconds_to_utc_midnight(at) == 1800
+
+
 def test_retry_after_parsing():
     assert providers.retry_after_seconds({"retry-after": "2.5"}) == 2.5
     assert providers.retry_after_seconds({"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"}) is None
