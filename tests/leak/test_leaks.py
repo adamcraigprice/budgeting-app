@@ -122,7 +122,8 @@ def sync_plaid(user, fake_plaid):
     return item
 
 
-# A trip's name is encrypted and never reaches the AI (it sees "1 trip", amounts and dates).
+# A trip's name reaches the AI only through get_trips (your decision); everywhere else it's
+# "1 trip", amounts and dates.
 TRIP_NAME = "Visiting Mateo Okafor at 88 Larkspur Cres"
 
 
@@ -191,7 +192,9 @@ def with_budgets(user):
 # Plan items' labels the AI may see (your decision): only `plan_items` sends them.
 PLAN_LABELS = ("Co-op at Jordan Quinlan's firm", "Rent to Priya Raman", "Jordan's PayPal plan")
 # Builders that may send some typed text, and which.
-ALLOWED_TEXT = {"plan_items": PLAN_LABELS}
+ALLOWED_TEXT = {"plan_items": PLAN_LABELS, "trips": (TRIP_NAME,)}
+# Typed text a chat turn may carry: the plan labels and trip names its tools send.
+TYPED_NAMES = (*PLAN_LABELS, TRIP_NAME)
 
 
 def with_plan(user):
@@ -986,6 +989,20 @@ def test_each_prompt_builder_is_prompt_safe(planted, name):
     assert_prompt_safe(payloads, ALLOWED_TEXT.get(name, ()))
 
 
+def test_trips_send_names_but_not_flagged_ones(planted):
+    day = transaction_days(planted)[-1]
+    flagged = planning_services.create_trip(
+        Actor.for_user(planted),
+        name="Call 416-555-0199",
+        start_date=day + timedelta(days=400),
+        end_date=day + timedelta(days=401),
+    )
+    data = prompt_data.trips(planted, day)
+    names = {trip["ref"]: trip["name"] for trip in data["trips"]}
+    assert TRIP_NAME in names.values() and names[refs.ref(flagged)] is None
+    assert "555" not in json.dumps(data)
+
+
 def test_plan_items_send_labels_but_not_flagged_ones(planted):
     data = prompt_data.plan_items(with_plan(planted), transaction_days(planted)[-1])
     labels = [item["label"] for item in data["income"] + data["recurring_expenses"]]
@@ -1045,14 +1062,14 @@ def test_what_reaches_each_provider_is_prompt_safe(planted, wire, provider):
     assert result.text == wire.text
     assert len(wire.requests) == 1
     body = wire.requests[0].content.decode()
-    assert_prompt_safe(wire.bodies, PLAN_LABELS)
+    assert_prompt_safe(wire.bodies, TYPED_NAMES)
     # The key travels in a header only; the Cloudflare account ID only in the URL.
     assert api_key not in body and api_key not in str(wire.requests[0].url)
     if account_id:
         assert account_id not in body
     log = LLMCallLog.objects.get(pk=result.log_id)
     assert log.status == CallStatus.OK
-    assert_prompt_safe([log.payload, log.response], PLAN_LABELS)
+    assert_prompt_safe([log.payload, log.response], TYPED_NAMES)
 
 
 def test_an_echoed_identifier_is_redacted_in_the_call_log(planted, wire):
@@ -1083,7 +1100,7 @@ def test_every_gateway_caller_case_sends_only_prompt_safe_text(planted, wire):
         before = len(wire.requests)
         case(planted, wire)
         assert len(wire.requests) > before, f"{name} sent nothing to check."
-        assert_prompt_safe(wire.bodies[before:], PLAN_LABELS)
+        assert_prompt_safe(wire.bodies[before:], TYPED_NAMES)
     assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()
 
 
@@ -1095,7 +1112,7 @@ def test_a_processor_handle_never_reaches_the_wire(planted, wire):
     for case in GATEWAY_CALLER_CASES.values():
         case(planted, wire)
     sent = json.dumps(wire.bodies).casefold()
-    for label in PLAN_LABELS:  # typed labels the AI may see, not handles
+    for label in TYPED_NAMES:  # typed names the AI may see, not handles
         sent = sent.replace(label.casefold(), "")
     for handle in ("jquinlan", "priyaraman", "okafor", "jordan quinlan"):
         assert handle not in sent
@@ -1133,7 +1150,7 @@ def test_a_chat_turn_with_every_tool_is_prompt_safe_on_each_provider(planted, wi
     use_provider(planted, provider)
     chat_with_every_tool(planted, wire)
     assert len(wire.requests) == 6
-    assert_prompt_safe(wire.bodies, PLAN_LABELS)
+    assert_prompt_safe(wire.bodies, TYPED_NAMES)
     last = json.dumps(wire.bodies[2])
     assert "get_spending" in last and "net_worth_cad" in last
     deletes = json.dumps(wire.bodies[5], ensure_ascii=False)

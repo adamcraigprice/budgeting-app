@@ -508,9 +508,10 @@ def _one_off(item):
 
 
 def trips(user, day):
-    """The user's trips, newest first: each one's `ref` (for update_trip and delete_item),
-    dates, days, status and the one-off spending its dates leave out of forecasts (never a
-    trip's name); then the last 12 months' one-off spending: its total, what it was made of
+    """The user's trips, newest first: each one's `ref` (for update_trip and delete_item), its
+    name (your decision: trip names may reach the AI; null when the scanner flags it), dates,
+    days, status and the one-off spending its dates leave out of forecasts; then the last 12
+    months' one-off spending: its total, what it was made of
     ("1 trip, 1 large purchase"), the newest one-offs with refs, and how many expenses the user
     said are never one-off."""
     saved = sorted(
@@ -533,6 +534,7 @@ def trips(user, day):
         listed.append(
             {
                 "ref": refs.ref(trip),
+                "name": _typed_label(trip.name),
                 "start": trip.start_date.isoformat(),
                 "end": trip.end_date.isoformat(),
                 "days": trip.days,
@@ -554,7 +556,7 @@ def trips(user, day):
             "never_one_off_by_your_choice": len(kept),
         },
         "note": (
-            "Trips' names aren't shown: tell trips apart by their dates, and ask when more than "
+            "Match a trip by its name or dates (a null name: by dates), and ask when more than "
             "one could match. Every expense in a trip's dates is one-off except recurring "
             "bills; forecasts and averages leave one-offs out."
         ),

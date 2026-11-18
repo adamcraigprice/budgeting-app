@@ -2382,3 +2382,17 @@ together); change any if you'd like.
 Alternatives: an LLM playing the user (not repeatable, costs calls); scoring only the last
 turn's drafts (hides duplicate proposals); a `today` argument on every kind's `parse` (30
 kinds changed for one that reads a day).
+
+## 2026-11-18: Trip names reach the AI through get_trips (supersedes "names never sent" in "Trip and one-off tools")
+Decision: Your decision: `get_trips` sends each trip's name, so "the Montreal trip" can be matched
+by name, as plan items' labels are. A name the redaction scanner flags (a card or account
+number, a phone, an email) is sent as null, since the gateway would otherwise block the whole
+call. Everywhere else stays as it was: averages, profiles, check-ins and insight figures say
+"1 trip", a one-off's reason is "trip", and the model's update and delete summaries name the
+trip by ref. The leak tests allow exactly the planted trip name for the trips builder and on the
+wire, and still check every other builder strictly.
+Why: You judged trip names fine to share for this purpose; telling trips apart by dates alone
+is clumsy when a user names the trip. Names the scanner can't recognise ("Visiting Mateo") can
+now reach the provider, only through this one tool.
+Alternatives: names kept out (the earlier call); names in every AI result (wider than asked).
+
