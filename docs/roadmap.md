@@ -142,6 +142,12 @@ on every page. Spec: docs/features/ui-overhaul.md. No URL or model changes.
 - [x] Assistant page: tabs Chat, Proposals, Suggestions, Activity; tidier chat list; header wording fixed (deletes are proposals now); AI-off state; browser check
 - [x] Page pass: every list and detail page on the one header pattern, cross-links the tabs replace removed, consistent empty states and actions; architecture.md and the project skills that name the sidebar groups updated; full browser check
 
+## Milestone 11: More AI capacity on free tiers
+Goal: when Groq's free daily limit for a model runs out, the AI carries on with the same model on
+Cloudflare Workers AI (also no training on prompts) instead of stopping, roughly doubling daily
+chat capacity at the same quality. Your choice (option A, 2026-11-18).
+- [ ] Provider fallback: when a call is refused for a daily limit (and the user has a working key for another provider), retry on the next provider's model of the same size (Groq gpt-oss-120b → Cloudflare `@cf/openai/gpt-oss-120b`), for chat, proposals and suggestions; resumable turns keep working; the AI settings and activity pages say which provider answered; a live check of Cloudflare tool calling (single-turn and setup eval cases) with the keys in CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; tests
+
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes
