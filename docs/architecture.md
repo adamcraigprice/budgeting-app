@@ -154,7 +154,9 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
                    transfers, counterparty extraction), legacy_cleaning (cleanup v1, frozen,
                    for the backfill), intelligence (category suggestions, duplicates, transfer
                    matches), services (create into a group, confirm group, discard, undo,
-                   purge, mappings), the `purge_stale_imports` cron job (cron.py), pages at
+                   purge, mappings), activity (brokerage activity files: ActivityRow,
+                   fingerprint, stage into PendingInvestmentRows, delete_imported for undo),
+                   the `purge_stale_imports` cron job (cron.py), pages at
                    /imports/ and /imports/mappings/
 apps/plaid_sync/   built: PlaidCredentials, PlaidItem, client (the plaid-python wrapper:
                    validate, remove_item, create_link_token, create_update_link_token,
@@ -335,7 +337,8 @@ out. Every amount carries a currency code (CAD or USD).
   user's security with the same ticker (any case), or the same name when there's no ticker,
   preferring a Plaid one, which it leaves as Plaid described it. `HoldingSnapshot` (built: account,
   date, security, quantity and price (24 digits, 8 places; price nullable), value (money), currency
-  of the holding, which can differ from the account's; source plaid|manual; unique per account,
+  of the holding, which can differ from the account's; source plaid|manual|derived; book_cost
+  (nullable money, average cost of the quantity held, for derived holdings); unique per account,
   date and security; a refresh the same day replaces that day's rows, whoever saved them, so
   Plaid's holdings win over a hand-entered day). Holdings by hand (`HoldingsEdit`,
   `HoldingRowFormSet`): allowed on an active investment account unless its Plaid item's
@@ -349,7 +352,11 @@ out. Every amount carries a currency code (CAD or USD).
   plaid_investment_transaction_id unique per account, date, security (nullable, set null), type
   buy|sell|cash|fee|transfer|cancel, Plaid's subtype, quantity, price, amount (cash effect,
   negative is cash out: a buy), fees, currency, description (enc, identifiers stripped),
-  is_contribution: a cash contribution or deposit into a registered account; never counted in
+  is_contribution: a cash contribution or deposit into a registered account; import_batch
+  (nullable FK to the activity ImportBatch that created it, set null; Plaid rows have none, and
+  an imported row's plaid_investment_transaction_id is `import:<sha256>` from
+  `imports.activity.fingerprint` over brokerage, date, settlement date, symbol, quantity, price,
+  amount, type and subtype); never counted in
   budgets or charts; `planning.contributions` counts it, and cash rows of subtype withdrawal, toward
   contribution room).
 - **transactions**: `Category` (built: name unique per user ignoring case, kind
@@ -387,8 +394,18 @@ out. Every amount carries a currency code (CAD or USD).
 - **imports**: `ImportGroup` (built: the files uploaded together and reviewed on one page; owner
   and timestamps only). `ImportBatch` (built: group, account, parser
   bmo_bank|bmo_credit_card|cibc_bank|cibc_credit_card|wealthsimple_cash|wealthsimple_investment|
-  bmo_pdf|cibc_pdf|wealthsimple_pdf|pdf_statement|column_mapping, mapping (nullable FK, set null), file SHA-256, status parsed|committed|undone|discarded, row/skipped/committed counts, first and
-  last date, committed_at, undone_at).
+  bmo_pdf|cibc_pdf|wealthsimple_pdf|pdf_statement|column_mapping|wealthsimple_activity|
+  qtrade_activity|disnat_activity, kind transactions|activity (default transactions), mapping
+  (nullable FK, set null), file SHA-256, status parsed|committed|undone|discarded,
+  row/skipped/committed counts, first and last date, committed_at, undone_at).
+  `PendingInvestmentRow` (built, Milestone 12: an activity batch's row waiting for review: batch,
+  position, date, settlement_date, type (InvestmentType), subtype, symbol and name (identifiers
+  stripped), quantity, price, amount (cash effect, negative is cash out), fees, currency,
+  description (enc, identifiers stripped), fingerprint, is_duplicate (the fingerprint is already in
+  the account's ledger or earlier in the file), is_contribution (a positive cash contribution or
+  deposit in a registered account); bulk-created by `activity.stage` (investment accounts only,
+  3,000 rows at most), deleted on discard and by the 7-day purge like ImportRow). Undo of an
+  activity batch deletes its investment transactions (`InvestmentTransaction.import_batch`).
   `ImportRow` (built: batch, position, date, amount, raw_description (enc, identifiers stripped),
   description_hash (same blind index as Transaction's), cleaned merchant, suggested category with
   its category_source and confidence, duplicate_of (Transaction) or duplicate_of_row (a pending

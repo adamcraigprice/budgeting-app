@@ -4,10 +4,10 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
 
-from apps.banking.models import Account
+from apps.banking.models import Account, InvestmentType, quantity_field
 from apps.core.fields import BlindIndexField, EncryptedTextField
 from apps.core.models import OwnedModel
-from apps.core.money import money_field
+from apps.core.money import currency_field, money_field
 from apps.core.validators import no_account_numbers
 from apps.transactions.models import Category, CategorySource, Transaction
 from apps.transactions.rules import LOW_CONFIDENCE
@@ -27,6 +27,10 @@ class Parser(models.TextChoices):
     WEALTHSIMPLE_PDF = "wealthsimple_pdf", "Wealthsimple PDF statement"
     PDF_STATEMENT = "pdf_statement", "PDF statement"
     COLUMN_MAPPING = "column_mapping", "Read with your column mapping"
+    # Brokerage activity exports (BatchKind.INVESTMENT_ACTIVITY), Milestone 12.
+    WEALTHSIMPLE_ACTIVITY = "wealthsimple_activity", "Wealthsimple activity export"
+    QTRADE_ACTIVITY = "qtrade_activity", "Qtrade activity export"
+    DISNAT_ACTIVITY = "disnat_activity", "Disnat activity export"
 
 
 class BatchStatus(models.TextChoices):
@@ -34,6 +38,11 @@ class BatchStatus(models.TextChoices):
     COMMITTED = "committed", "Imported"
     UNDONE = "undone", "Undone"
     DISCARDED = "discarded", "Discarded"
+
+
+class BatchKind(models.TextChoices):
+    TRANSACTIONS = "transactions", "Bank or card transactions"
+    INVESTMENT_ACTIVITY = "activity", "Brokerage activity"
 
 
 class AmountStyle(models.TextChoices):
@@ -176,6 +185,10 @@ class ImportBatch(OwnedModel):
     group = models.ForeignKey(ImportGroup, on_delete=models.CASCADE, related_name="batches")
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="import_batches")
     parser = models.CharField(max_length=30, choices=Parser.choices)
+    # Activity batches stage PendingInvestmentRows and confirm into the investment ledger.
+    kind = models.CharField(
+        max_length=12, choices=BatchKind.choices, default=BatchKind.TRANSACTIONS
+    )
     # The column mapping a `column_mapping` batch was read with (kept if it's deleted later).
     mapping = models.ForeignKey(
         ColumnMapping,
@@ -297,3 +310,43 @@ class ImportRow(OwnedModel):
     @property
     def is_low_confidence(self):
         return self.confidence is not None and self.confidence < LOW_CONFIDENCE
+
+
+class PendingInvestmentRow(OwnedModel):
+    """A parsed row of a brokerage activity file waiting for review (an activity batch). Rows
+    are deleted when the batch is confirmed or discarded, which purges their raw text (stale
+    ones go after 7 days, from the daily cron). Amounts follow `InvestmentTransaction`: the
+    cash effect on the account, negative is cash out (a buy)."""
+
+    batch = models.ForeignKey(ImportBatch, on_delete=models.CASCADE, related_name="investment_rows")
+    position = models.PositiveIntegerField()  # order in the file
+    date = models.DateField()
+    settlement_date = models.DateField(null=True, blank=True)
+    type = models.CharField(max_length=10, choices=InvestmentType.choices)
+    # The finer label: dividend, interest, contribution, deposit, withdrawal, tax, split, ...
+    subtype = models.CharField(max_length=40, blank=True)
+    # The brokerage's symbol and security name, identifiers stripped.
+    symbol = models.CharField(max_length=30, blank=True, validators=[no_account_numbers])
+    name = models.CharField(max_length=200, blank=True, validators=[no_account_numbers])
+    quantity = quantity_field(default=0)
+    price = quantity_field(null=True, blank=True)
+    amount = money_field()
+    fees = money_field(default=0)
+    currency = currency_field()
+    # The row's description with identifiers stripped.
+    description = EncryptedTextField(blank=True)
+    # `import:<sha256>` (activity.fingerprint): the key the row is saved under.
+    fingerprint = models.CharField(max_length=80)
+    # Already in the account's ledger, or repeated earlier in this file: starts unticked.
+    is_duplicate = models.BooleanField(default=False)
+    is_contribution = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["batch", "position"]
+
+    def __str__(self):
+        return f"{self.date} {self.type} {self.symbol} {self.amount} {self.currency}"
+
+    def clean(self):
+        if self.batch_id and self.batch.user_id != self.user_id:
+            raise ValidationError("A pending row belongs to its import's owner.")

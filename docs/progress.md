@@ -1882,3 +1882,22 @@ rows), value at last trade price, book cost with splits and the spinoff table. S
 plus an optional sample to-do in Milestone 12, decision logged. No application code.
 Files: docs/features/brokerage-activity-import.md, docs/{roadmap,decisions,progress}.md
 Next: /build Milestone 12 task 1 (activity ledger groundwork).
+
+## 2026-11-18: Activity ledger groundwork (Milestone 12)
+Changed: Data model for brokerage activity imports, no parser or page yet. `InvestmentTransaction`
+gained `import_batch` (set null); imported rows use `import:<sha256>` in the existing Plaid ID
+column, so the unique constraint does the dedup (fingerprint over brokerage, date, settlement date,
+symbol, quantity, price, amount, type, subtype). `HoldingSnapshot` gained `book_cost` and source
+`derived`. `ImportBatch.kind` (transactions|activity) and parser choices for the Wealthsimple,
+Qtrade and Disnat activity exports. New `PendingInvestmentRow` staging model and
+`imports/activity.py`: `ActivityRow`, `fingerprint`, `stage` (investment accounts only, 3,000-row
+cap, duplicates against the ledger and within the file flagged, identifiers stripped,
+registered contributions flagged) and `delete_imported`; discard and the 7-day purge delete
+pending activity rows, undo deletes a batch's investment transactions. Migrations banking 0005 and
+imports 0008 (no backfill: new fields are nullable or defaulted).
+Verified: 14 new tests (fingerprints, staging, duplicates, cross-user, discard, purge, undo, model
+checks, book cost), full suite, ruff, preflight.
+Files: apps/banking/models.py, apps/banking/migrations/0005_activity_import.py,
+apps/imports/{models,activity,services}.py, apps/imports/migrations/0008_activity_import.py,
+apps/imports/tests/test_activity.py, docs/{architecture,roadmap,progress}.md
+Next: Wealthsimple activity CSV parser, review and confirm (Milestone 12 task 2).

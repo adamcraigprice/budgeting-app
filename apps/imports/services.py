@@ -15,7 +15,7 @@ from apps.transactions.labels import LabelBook
 from apps.transactions.models import CategoryKind, CategorySource, RuleSource, Transaction
 from apps.transactions.rules import Categorizer
 
-from . import cleaning, intelligence, parsers
+from . import activity, cleaning, intelligence, parsers
 from .models import BatchStatus, ColumnMapping, ImportBatch, ImportGroup, ImportRow
 from .parsers.mapped import MappedLayout
 
@@ -288,15 +288,18 @@ def discard_batch(actor, batch):
     )
     intelligence.release_transfer_matches(batch)
     batch.rows.all().delete()
+    batch.investment_rows.all().delete()
     return services.update(actor, batch, status=BatchStatus.DISCARDED)
 
 
 @db_transaction.atomic
 def undo_batch(actor, batch):
-    """Deletes the transactions this import created, including any you've edited since."""
+    """Deletes the transactions this import created, including any you've edited since (for a
+    brokerage activity file, its investment transactions)."""
     batch = _locked(actor, batch, BatchStatus.COMMITTED, "Only an imported batch can be undone.")
     for transaction in batch.transactions.all():
         transactions.delete_imported_transaction(actor, transaction)
+    activity.delete_imported(actor, batch)
     return services.update(actor, batch, status=BatchStatus.UNDONE, undone_at=timezone.now())
 
 
