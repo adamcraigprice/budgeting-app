@@ -1801,5 +1801,16 @@ Files: apps/ai/{gateway,routing,models,views}.py, apps/ai/providers/openai_compa
 apps/ai/migrations/0012_call_log_fallback_from.py, apps/ai/tests/{test_fallback,test_chat_waits,
 test_gateway,test_providers}.py, templates/ai/{settings,activity}.html,
 docs/{architecture,decisions,roadmap}.md
-Next: Cloudflare's live list no longer has `@cf/meta/llama-3.1-8b-instruct-fast` (its small
-default): your call whether to switch it to `@cf/openai/gpt-oss-20b`. Milestone 11 is done.
+Next: Milestone 11 is done.
+
+## 2026-11-18: Cloudflare small default and daily-limit detection
+Changed: Your call: Cloudflare's small default is `@cf/openai/gpt-oss-20b` (Llama 3.1 8B fast
+was gone from its live list, so it's no longer offered). Cloudflare's daily allocation (a
+header-less 429 with code 4006, seen live) now counts as a daily limit until 00:00 UTC, so
+Cloudflare → Groq fallback works too (before, only Groq → Cloudflare could).
+Verified: provider, routing, gateway, fallback tests; full suite; ruff; preflight. Not live: the
+eval used up Cloudflare's free day (about 147 gpt-oss-120b calls), so gpt-oss-20b on Cloudflare
+wasn't tried yet.
+Files: apps/ai/{routing.py,providers/openai_compatible.py}, apps/ai/tests/{test_providers,
+test_routing,test_gateway}.py, docs/{architecture,decisions,progress}.md
+Next: you're choosing how to get chat turns near 10s (options given in chat).

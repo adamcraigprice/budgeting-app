@@ -47,7 +47,7 @@ def test_groq_models_are_in_its_live_list():
 
 def test_small_defaults():
     assert routing.DEFAULTS["groq"]["small"] == "openai/gpt-oss-20b"
-    assert routing.DEFAULTS["cloudflare"]["small"] == "@cf/meta/llama-3.1-8b-instruct-fast"
+    assert routing.DEFAULTS["cloudflare"]["small"] == "@cf/openai/gpt-oss-20b"
     assert routing.DEFAULTS["anthropic"]["small"] == "claude-haiku-5-5"
 
 

@@ -4,6 +4,7 @@ OpenAI-compatible base URL."""
 import dataclasses
 import json
 import urllib.parse
+from datetime import UTC, datetime, timedelta
 
 import openai
 
@@ -114,6 +115,36 @@ def parse(response):
     )
 
 
+# Cloudflare's code for "you have used up your daily free allocation of 10,000 neurons" (seen
+# live 2026-11-18). Its 429 has no retry-after or rate-limit headers; the allocation resets
+# at 00:00 UTC.
+CLOUDFLARE_DAILY_CODE = 4006
+
+
+def _cloudflare_daily(body):
+    errors = body.get("errors") if isinstance(body, dict) else None
+    return any(
+        isinstance(error, dict) and error.get("code") == CLOUDFLARE_DAILY_CODE
+        for error in errors or ()
+    )
+
+
+def seconds_to_utc_midnight(now=None):
+    now = now or datetime.now(UTC)
+    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return max(1, int((midnight - now).total_seconds()))
+
+
+def rate_limited(provider, error):
+    """A RateLimited for a 429. Cloudflare's daily allocation says when it frees up only in its
+    body, so it's given as a retry-after until 00:00 UTC: the gateway then counts it as a daily
+    limit (and falls back), and the next calls aren't sent until then."""
+    if provider == routing.CLOUDFLARE and _cloudflare_daily(error.body):
+        seconds = seconds_to_utc_midnight()
+        return providers.rate_limited({"retry-after": str(seconds)})
+    return providers.rate_limited(error.response.headers)
+
+
 def complete(provider, api_key, account_id, request):
     try:
         raw = client(provider, api_key, account_id).chat.completions.with_raw_response.create(
@@ -121,7 +152,7 @@ def complete(provider, api_key, account_id, request):
         )
         response = raw.parse()
     except openai.RateLimitError as error:
-        raise providers.rate_limited(error.response.headers) from None
+        raise rate_limited(provider, error) from None
     except (openai.AuthenticationError, openai.PermissionDeniedError):
         raise KeyRejected from None
     except (openai.APITimeoutError, openai.APIConnectionError):

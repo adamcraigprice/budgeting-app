@@ -2420,3 +2420,19 @@ at the same quality.
 Alternatives: a switch on AI settings (default on or off; you chose none); Anthropic last in
 the chain (could start paid usage silently); falling back on any 429 (a minute's limit is
 better waited out); a fallback toggle per task.
+
+## 2026-11-18: Cloudflare's small default and its daily limit (refines "LLM gateway" and "Provider fallback on a daily limit")
+Decision: Your call ("whatever is best"): Cloudflare's small default becomes
+`@cf/openai/gpt-oss-20b` (Groq's small weights, in Cloudflare's live list) and
+`@cf/meta/llama-3.1-8b-instruct-fast` is no longer offered: `check_ai_models` found it gone from
+the live list on 2026-11-18. A saved pick of it falls back to the default (`parse_choice`).
+Cloudflare's daily free allocation ("you have used up your daily free allocation of 10,000
+neurons", code 4006) comes as a 429 with no retry-after or rate-limit headers, so the adapter
+turns it into a retry-after until 00:00 UTC, when the allocation resets; the gateway then counts
+it as daily and falls back to Groq, and later calls aren't sent to Cloudflare until then.
+Measured: the allocation ran out after about 147 gpt-oss-120b calls (about 370K tokens in, 2.3s
+a call on average, 6.8s at most).
+Why: Without the code check the fallback would only ever run Groq to Cloudflare; the 8B model
+would fail every small task for a Cloudflare-default user.
+Alternatives: keeping the 8B (gone); Llama 3.3 70B as the small default (slower and costlier in
+neurons); counting every header-less 429 as daily (a minute's limit would switch providers).

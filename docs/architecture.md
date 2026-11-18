@@ -1493,7 +1493,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   patched in tests), then `RateLimited(provider, resets_at)`, whose message names the provider
   and the reset time ("Groq's rate limit is used up for this minute. Try again after 10:32
   a.m."). **Fallback:** a `RateLimited` whose reset is over `DAILY_WAIT` (15 minutes) away
-  (`gateway.is_daily`; an unknown reset doesn't count) is retried once on
+  (`gateway.is_daily`; an unknown reset doesn't count; Cloudflare's daily allocation, error
+  code 4006 in a header-less 429, is read as a retry-after until 00:00 UTC by the adapter) is
+  retried once on
   `routing.fallback(provider, model, task)` (Groq ↔ Cloudflare only, `routing.FALLBACKS`; the
   same weights per `SAME_WEIGHTS`, else the other's default for the model's size; Anthropic
   never) when the user holds a working key for it: its own cap check and `max_tokens`, the same

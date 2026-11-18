@@ -9,10 +9,10 @@ whole max_tokens against the minute's tokens up front, so the chat asks Groq for
 4,000 (decisions.md, "AI rate limits: pacing").
 
 The model IDs are the providers' own. Groq's were checked against its live model list
-(2026-10-24); Anthropic's against its models overview; Cloudflare's against its 2026-05-08
-deprecation notice, not yet against a live list (no Cloudflare key here). `manage.py
-check_ai_models --email <you>` compares these IDs with each provider's live list using your own
-saved keys (decisions.md, "LLM gateway").
+(2026-10-24); Anthropic's against its models overview; Cloudflare's against its live list
+(2026-11-18: Llama 3.1 8B fast was gone, so the small default is GPT-OSS 20B, Groq's
+weights). `manage.py check_ai_models --email <you>` compares these IDs with each provider's
+live list using your own saved keys (decisions.md, "LLM gateway").
 """
 
 from dataclasses import dataclass
@@ -67,7 +67,6 @@ MODELS = {
         Model("@cf/openai/gpt-oss-120b", "GPT-OSS 120B", LARGE),
         Model("@cf/meta/llama-3.3-70b-instruct-fp8-fast", "Llama 3.3 70B Instruct (fast)", LARGE),
         Model("@cf/openai/gpt-oss-20b", "GPT-OSS 20B", SMALL),
-        Model("@cf/meta/llama-3.1-8b-instruct-fast", "Llama 3.1 8B Instruct (fast)", SMALL),
     ),
     ANTHROPIC: (
         Model("claude-opus-5-5", "Claude Opus 5.5", LARGE),
@@ -78,7 +77,7 @@ MODELS = {
 
 DEFAULTS = {
     GROQ: {LARGE: "openai/gpt-oss-120b", SMALL: "openai/gpt-oss-20b"},
-    CLOUDFLARE: {LARGE: "@cf/openai/gpt-oss-120b", SMALL: "@cf/meta/llama-3.1-8b-instruct-fast"},
+    CLOUDFLARE: {LARGE: "@cf/openai/gpt-oss-120b", SMALL: "@cf/openai/gpt-oss-20b"},
     ANTHROPIC: {LARGE: "claude-opus-5-5", SMALL: "claude-haiku-5-5"},
 }
 
