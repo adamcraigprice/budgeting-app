@@ -29,6 +29,12 @@ def make_account(owner):
     return Account.objects.create(user=owner, name="Chequing", type="chequing")
 
 
+def make_tfsa(owner):
+    from apps.banking.models import Account
+
+    return Account.objects.create(user=owner, name="TFSA", type="tfsa")
+
+
 def make_balance(owner):
     from apps.banking.models import BalanceSnapshot
 
@@ -397,6 +403,19 @@ CASES: dict[str, Case] = {
     # apps/banking/tests/test_views.py also checks no balance was added.
     "balance_create": Case(make_account, post_data={"date": "2026-10-02", "balance": "1"}),
     "balance_delete": Case(make_balance),
+    # apps/banking/tests/test_manual_holdings.py also checks nothing was saved.
+    "holdings_edit": Case(
+        make_tfsa,
+        post_data={
+            "date": "2026-10-02",
+            "form-TOTAL_FORMS": "1",
+            "form-INITIAL_FORMS": "0",
+            "form-0-ticker": "XEQT",
+            "form-0-type": "etf",
+            "form-0-value": "1",
+            "form-0-currency": "CAD",
+        },
+    ),
     "category_update": Case(make_category, post_data={"name": "taken", "kind": "income"}),
     "category_archive": Case(make_category),
     "category_delete": Case(make_category),

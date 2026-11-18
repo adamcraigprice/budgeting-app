@@ -1852,3 +1852,24 @@ Files: apps/banking/views.py, templates/banking/account_detail.html,
 apps/plaid_sync/tests/test_registered_flows.py, apps/banking/tests/test_views.py,
 docs/{architecture,roadmap,progress}.md
 Next: your call on the income gap; then Manual holdings (Milestone 7).
+
+## 2026-11-18: Manual holdings (Milestone 7)
+Changed: Investment accounts without Plaid holdings (manual accounts, or a Plaid item whose
+holdings status isn't ok, like the CIBC TFSA) get "Add holdings by hand" / "Update holdings" at
+/banking/accounts/<pk>/holdings/: an "as of" date and rows of name, ticker, type, quantity, price,
+value and currency (value defaults to quantity × price, cash quantity to its value, blank rows are
+removed). Saving replaces that day's snapshot; the form starts from the newest snapshot on or
+before the chosen date. Key choices: manual securities use a synthetic `manual:<hex>` key and reuse
+a same-ticker security (a Plaid one unchanged); new `HoldingSnapshot.source` (plaid|manual,
+migration 0004) labels a hand-entered day; Plaid's same-day refresh wins and turns entry off once
+holdings arrive. The account page shows balance less holdings as "cash or holdings not listed".
+Allocation already uses the newest snapshot, so no change there (the difference isn't added as
+cash). Decision logged.
+Verified: 19 new tests (services, form checks, Plaid wins, allocation, USD conversion, cross-user),
+full suite, ruff, preflight; Chromium: form and account page 200, saved 2 rows, no CSP or console
+errors, no page overflow at 390 px (the table scrolls in its card).
+Files: apps/banking/{models,services,forms,views,urls}.py, apps/banking/migrations/0004_holding_source.py,
+templates/banking/{holdings_form,account_detail}.html, static/css/app.css,
+apps/banking/tests/test_manual_holdings.py, tests/test_cross_user_access.py,
+docs/{architecture,decisions,roadmap,progress}.md
+Next: CIBC holdings import needs your fake-data export header rows; your call on the TFSA income gap.

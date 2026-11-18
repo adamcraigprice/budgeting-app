@@ -10,5 +10,6 @@ urlpatterns = [
     path("accounts/<uuid:pk>/archive/", views.AccountArchive.as_view(), name="account_archive"),
     path("accounts/<uuid:pk>/merge/", views.AccountMerge.as_view(), name="account_merge"),
     path("accounts/<uuid:pk>/balance/", views.BalanceCreate.as_view(), name="balance_create"),
+    path("accounts/<uuid:pk>/holdings/", views.HoldingsEdit.as_view(), name="holdings_edit"),
     path("balances/<uuid:pk>/delete/", views.BalanceDelete.as_view(), name="balance_delete"),
 ]

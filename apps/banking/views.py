@@ -16,13 +16,21 @@ from apps.plaid_sync.models import HoldingsStatus
 from apps.planning import contributions as contributions_module
 
 from . import merge, services
-from .forms import AccountForm, BalanceForm, MergeForm, NewAccountForm
+from .forms import (
+    AccountForm,
+    BalanceForm,
+    HoldingRowFormSet,
+    HoldingsDateForm,
+    MergeForm,
+    NewAccountForm,
+)
 from .models import (
     INVESTMENT_GROUPS,
     Account,
     AccountGroup,
     BalanceSnapshot,
     HoldingSnapshot,
+    HoldingSource,
 )
 
 
@@ -85,6 +93,7 @@ class AccountDetail(OwnedObjectMixin, DetailView):
         context["is_investment"] = account.group in INVESTMENT_GROUPS
         context["can_merge"] = not account.archived and merge.merge_targets(account).exists()
         context.update(holdings_summary(account))
+        context["can_enter_holdings"] = services.can_enter_holdings(account)
         item = account.plaid_item
         context["holdings_unavailable"] = bool(
             item and item.holdings_status == HoldingsStatus.UNAVAILABLE
@@ -124,19 +133,41 @@ def holdings_summary(account):
     )
     totals = totals_by_currency(rows, "value")
     rates = fx.rates_for([latest] if any(c != Currency.CAD for c, _ in totals) else [])
+    holdings_totals = [
+        (
+            currency,
+            total,
+            None if currency == Currency.CAD else rates.to_cad(total, currency, latest),
+        )
+        for currency, total in totals
+    ]
     return {
         "holdings_date": latest,
         "holdings": rows,
+        "holdings_manual": bool(latest) and rows.filter(source=HoldingSource.MANUAL).exists(),
         # [(currency, total, CAD equivalent or None)]
-        "holdings_totals": [
-            (
-                currency,
-                total,
-                None if currency == Currency.CAD else rates.to_cad(total, currency, latest),
-            )
-            for currency, total in totals
-        ],
+        "holdings_totals": holdings_totals,
+        "unallocated": unallocated(account, holdings_totals) if latest else None,
     }
+
+
+def unallocated(account, holdings_totals):
+    """The account's newest balance less its holdings, in the account's currency: cash, or
+    holdings left out of a hand-entered snapshot. None without a balance, or when a holding
+    can't be converted (a CAD account converts at the snapshot's rate; a USD account only
+    when every holding is in USD)."""
+    balance = account.balances.order_by("-date").first()
+    if balance is None:
+        return None
+    held = Decimal(0)
+    for currency, total, cad in holdings_totals:
+        if currency == account.currency:
+            held += total
+        elif account.currency == Currency.CAD and cad is not None:
+            held += cad
+        else:
+            return None
+    return {"balance": balance, "held": held, "difference": balance.balance - held}
 
 
 def add_cad(objects, amount_attr, date_attr):
@@ -240,6 +271,82 @@ class BalanceCreate(OwnedObjectMixin, SingleObjectMixin, FormView):
             form.cleaned_data["balance"],
         )
         messages.success(self.request, "Balance saved.")
+        return redirect(self.object)
+
+
+class HoldingsEdit(OwnedObjectMixin, SingleObjectMixin, FormView):
+    """Enter or edit an investment account's holdings by hand for one date. The rows start as
+    the newest snapshot on or before that date; saving replaces the date's snapshot."""
+
+    model = Account
+    form_class = HoldingsDateForm
+    template_name = "banking/holdings_form.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        if not services.can_enter_holdings(self.object):
+            messages.error(request, "This account's holdings come from Plaid.")
+            return redirect(self.object)
+        return super().dispatch(request, *args, **kwargs)
+
+    def load_date(self):
+        form = HoldingsDateForm(self.request.GET)
+        if "date" in self.request.GET and form.is_valid():
+            return form.cleaned_data["date"]
+        return timezone.localdate()
+
+    def get_initial(self):
+        return {"date": self.load_date()}
+
+    def initial_rows(self, day):
+        latest = (
+            self.object.holdings.filter(date__lte=day)
+            .order_by("-date")
+            .values_list("date", flat=True)
+            .first()
+        )
+        rows = self.object.holdings.filter(date=latest).select_related("security")
+        return latest, [
+            {
+                "name": row.security.name,
+                "ticker": row.security.ticker,
+                "type": row.security.type,
+                "quantity": row.quantity.normalize(),
+                "price": row.price.normalize() if row.price is not None else None,
+                "value": row.value,
+                "currency": row.currency,
+            }
+            for row in rows
+        ]
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if "rows" not in context:
+            day = self.load_date()
+            loaded, initial = self.initial_rows(day)
+            context["rows"] = HoldingRowFormSet(initial=initial, currency=self.object.currency)
+            context["loaded_date"] = loaded
+        context["account"] = self.object
+        context["load_date"] = self.load_date()
+        return context
+
+    def post(self, request, *args, **kwargs):
+        form = self.get_form()
+        rows = HoldingRowFormSet(request.POST, currency=self.object.currency)
+        if not (form.is_valid() and rows.is_valid()):
+            return self.render_to_response(self.get_context_data(form=form, rows=rows))
+        day = form.cleaned_data["date"]
+        try:
+            saved = services.replace_manual_holdings(
+                Actor.for_user(request.user), self.object, day, rows.rows()
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.render_to_response(self.get_context_data(form=form, rows=rows))
+        if saved:
+            messages.success(request, f"Saved {len(saved)} holding{pluralize(len(saved))}.")
+        else:
+            messages.success(request, f"Removed the holdings for {day}.")
         return redirect(self.object)
 
 

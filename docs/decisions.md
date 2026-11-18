@@ -2454,3 +2454,18 @@ waited 30-110s for the minute's tokens; Cloudflare answered in about 2.3s a call
 Alternatives: applying grouped answers without review (the AI only proposes); grouping across
 directions (refunds would get the purchase's category without being asked); Cloudflare for
 labeling too (it would spend the day chat needs); a paid Groq tier (each user's choice).
+
+## 2026-11-18: Manual holdings: synthetic security keys and a snapshot source (refines "Holdings without Plaid")
+Decision: a hand-entered security keeps the existing `Security` table and unique
+(user, plaid_security_id) constraint, with a synthetic `manual:<random hex>` key; matching is by
+ticker (any case), else by name when there's no ticker, and a Plaid security with the same ticker
+is reused unchanged. `HoldingSnapshot.source` (plaid, default; manual) marks who saved a day's
+rows. Manual entry is off once the account's Plaid item reports holdings (`holdings_status` ok),
+and Plaid's same-day refresh replaces a manual day. The form is a plain Django formset with five
+blank rows (no add-row JavaScript). Allocation is unchanged (the difference from the balance is
+shown on the account page, not added to allocation as cash).
+Why: the spec left the key choice open; a synthetic key needs no constraint migration and keeps
+the sync's lookups as they are. A source marker lets the page say "entered by hand".
+Alternatives: blank plaid_security_id with a conditional unique constraint on (user, ticker,
+name); a `manual:<ticker>` key (collides for name-only rows); counting the balance difference as
+cash in allocation; an Alpine add-row control.

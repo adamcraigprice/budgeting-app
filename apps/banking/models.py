@@ -176,6 +176,9 @@ class Security(OwnedModel):
     type = models.CharField(max_length=15, choices=SecurityType.choices)
     is_cash_equivalent = models.BooleanField(default=False)
 
+    # Securities entered by hand have no Plaid ID; they get this prefix and a random suffix.
+    MANUAL_PREFIX = "manual:"
+
     class Meta:
         verbose_name_plural = "securities"
         constraints = [
@@ -187,11 +190,21 @@ class Security(OwnedModel):
     def __str__(self):
         return self.ticker or self.name or "Security"
 
+    @property
+    def is_manual(self):
+        return self.plaid_security_id.startswith(self.MANUAL_PREFIX)
+
+
+class HoldingSource(models.TextChoices):
+    PLAID = "plaid", "Plaid"
+    MANUAL = "manual", "Entered by hand"
+
 
 class HoldingSnapshot(OwnedModel):
     """What an investment account held on a date: one row per security, in the holding's own
     currency (a CAD account can hold USD securities). A later refresh on the same date
-    replaces that date's rows."""
+    replaces that date's rows, whoever saved them (Plaid's holdings win over a hand-entered
+    snapshot of the same day)."""
 
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="holdings")
     date = models.DateField()
@@ -200,6 +213,9 @@ class HoldingSnapshot(OwnedModel):
     price = quantity_field(null=True, blank=True)
     value = money_field()
     currency = currency_field()
+    source = models.CharField(
+        max_length=6, choices=HoldingSource.choices, default=HoldingSource.PLAID
+    )
 
     class Meta:
         ordering = ["-date", "-value"]
