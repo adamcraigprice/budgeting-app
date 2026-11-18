@@ -1813,4 +1813,24 @@ eval used up Cloudflare's free day (about 147 gpt-oss-120b calls), so gpt-oss-20
 wasn't tried yet.
 Files: apps/ai/{routing.py,providers/openai_compatible.py}, apps/ai/tests/{test_providers,
 test_routing,test_gateway}.py, docs/{architecture,decisions,progress}.md
-Next: you're choosing how to get chat turns near 10s (options given in chat).
+Next: faster labeling and chat (below).
+
+## 2026-11-18: Faster labeling and chat (Milestone 11)
+Changed: Your call ("whatever is best, accurate and fast"). Suggestions ask once per merchant
+(same cleaned merchant, direction, currency; processor rows, person-to-person transfers and
+"Unknown" never grouped), the answer on every row of the group as its own pending suggestion,
+40 merchants a call from the next 1,000 rows. Chat and proposals without a pick go to
+Cloudflare first when the default is Groq and a Cloudflare key works (`routing.pick`,
+`FAST_FIRST`); labeling, check-ins and summaries stay on Groq. Groq's chat cap 2,000 → 1,200.
+Renamed the code constant to `WORKERS_AI_DAILY_CODE` (the no-global-keys test refuses names
+like the dev variables).
+Verified: suggestions (+3 grouping tests), fallback (+9 routing tests), gateway, chat waits,
+toolsets budget (72), full suite, ruff, preflight. Live: 270 queued rows over 7 merchants took
+one call, 1.1s (was 14 calls); with Cloudflare's day used up (code 4006, live) the chat went to
+Groq with fallback_from cloudflare, 3 rounds in 22.7s incl. one 19s minute-limit wait, ~0.8s a
+Groq call. Cloudflare chat speed not re-checked today (its day was used up); the eval measured
+2.3s a call there.
+Files: apps/ai/{suggestions,routing,gateway,views}.py, apps/ai/providers/openai_compatible.py,
+apps/ai/tests/{test_suggestions,test_fallback,test_gateway,test_chat_waits,test_routing,
+test_toolsets}.py, docs/{architecture,decisions,roadmap,progress}.md
+Next: check a Cloudflare chat turn's time after 00:00 UTC.

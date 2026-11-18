@@ -5,7 +5,7 @@ size, and a user may pick any offered model of a provider they hold a key for, p
 Each task also caps the output tokens of one request (`max_tokens`); a caller may ask for
 less, never more. Reasoning models (GPT-OSS, Claude) spend part of it thinking, so the caps leave
 room for that. A task may cap one provider lower (`provider_max_tokens`): Groq charges a call its
-whole max_tokens against the minute's tokens up front, so the chat asks Groq for 2,000, not
+whole max_tokens against the minute's tokens up front, so the chat asks Groq for 1,200, not
 4,000 (decisions.md, "AI rate limits: pacing").
 
 The model IDs are the providers' own. Groq's were checked against its live model list
@@ -45,7 +45,7 @@ class Model:
     size: str
 
 
-GROQ_CHAT_MAX_TOKENS = 2000
+GROQ_CHAT_MAX_TOKENS = 1200
 
 TASKS = (
     Task("categorize", "Category suggestions", SMALL, 2000),
@@ -142,6 +142,29 @@ def reasoning_effort(provider, model_id, requested):
 
 def default_model(provider, task_key):
     return DEFAULTS[provider][TASKS_BY_KEY[task_key].size]
+
+
+# Interactive tasks go first to the faster provider when the user's default is Groq, they hold
+# a working key for it and didn't pick a model for the task: Groq's free tier allows 8,000
+# tokens a minute, so a chat turn of 2-4 calls waited 30-110s for it, while Cloudflare answered
+# in about 2.3s a call with no minute's limit (live, 2026-11-18). Same weights, and Groq takes
+# over when Cloudflare's day is used up (the fallback). Background tasks (suggestions,
+# summaries) stay on Groq so they don't use up Cloudflare's day.
+FAST_FIRST = {"chat": CLOUDFLARE, "proposals": CLOUDFLARE}
+
+
+def pick(provider, task_models, task_key, connected):
+    """(provider, model id) for a task given the providers the user holds a working key for:
+    `resolve`, except an interactive task without a pick goes to FAST_FIRST's provider when
+    the default is Groq and that key is connected."""
+    fast = FAST_FIRST.get(task_key)
+    if (
+        provider == GROQ
+        and fast in connected
+        and parse_choice(task_models.get(task_key, "")) is None
+    ):
+        return fast, default_model(fast, task_key)
+    return resolve(provider, task_models, task_key)
 
 
 def resolve(provider, task_models, task_key):

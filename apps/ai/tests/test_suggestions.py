@@ -273,6 +273,40 @@ def test_rows_go_in_batches(ai_user, account, llm, monkeypatch):
     assert [len(p["rows"]) for p in llm.prompts] == [2, 2, 1]
 
 
+def test_a_merchant_is_asked_about_once_for_all_its_rows(ai_user, account, llm):
+    coffee = [saved(account, "Tim Hortons", amount=f"-{2 + i}.10") for i in range(6)]
+    saved(account, "Loblaws")
+    llm.categories.update({"Tim Hortons": "Dining", "Loblaws": "Groceries"})
+    llm.names["Tim Hortons"] = "Tim Hortons Coffee"
+    result = run(ai_user)
+    assert [row["merchant"] for row in llm.sent("transactions")] == ["Tim Hortons", "Loblaws"]
+    assert len(llm.prompts) == 1
+    assert (result.checked, result.suggested) == (7, 7)
+    for row in coffee:
+        suggestion = Suggestion.objects.get(transaction=row)
+        assert suggestion.category == category(ai_user, "Dining")
+        assert suggestion.merchant_name == "Tim Hortons Coffee"
+        assert suggestion.status == SuggestionStatus.PENDING
+
+
+def test_money_in_and_out_from_one_merchant_are_asked_apart(ai_user, account, llm):
+    saved(account, "Costco", amount="-80.00")
+    refund = saved(account, "Costco", amount="25.00")
+    llm.categories["Costco"] = "Groceries"
+    run(ai_user)
+    assert sorted(row["amount"] for row in llm.sent("transactions")) == ["-80.00", "25.00"]
+    assert Suggestion.objects.get(transaction=refund).category == category(ai_user, "Groceries")
+
+
+def test_person_to_person_rows_are_never_grouped(ai_user, account, llm):
+    for name in ("JANE EXAMPLE", "JOHN SAMPLE"):
+        saved(account, "E-transfer (sent)", raw=f"INTERAC E-TRANSFER SENT {name}")
+    for handle in ("JQUINLAN", "MSMITH"):
+        saved(account, handle.title(), raw=f"PAYPAL *{handle}")
+    run(ai_user)
+    assert len(llm.sent("transactions")) == 4
+
+
 def test_a_short_budget_leaves_rows_queued(ai_user, account, llm):
     saved(account, "Amzn Mktp Ca")
     result = run(ai_user, seconds=suggestions.MIN_SECONDS_FOR_A_BATCH - 1)

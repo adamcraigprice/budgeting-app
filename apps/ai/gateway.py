@@ -304,7 +304,9 @@ def _route(user, current, task):
     if forced is not None:
         provider, model = forced
         return provider, model, _credential(user, provider)
-    provider, model = current.model_for(task)
+    provider, model = routing.pick(
+        current.provider, current.task_models, task, services.connected_providers(user)
+    )
     credential = _credential(user, provider)
     if credential is None and provider != current.provider:
         provider, model = current.provider, routing.default_model(current.provider, task)

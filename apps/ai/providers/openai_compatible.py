@@ -118,13 +118,13 @@ def parse(response):
 # Cloudflare's code for "you have used up your daily free allocation of 10,000 neurons" (seen
 # live 2026-11-18). Its 429 has no retry-after or rate-limit headers; the allocation resets
 # at 00:00 UTC.
-CLOUDFLARE_DAILY_CODE = 4006
+WORKERS_AI_DAILY_CODE = 4006
 
 
 def _cloudflare_daily(body):
     errors = body.get("errors") if isinstance(body, dict) else None
     return any(
-        isinstance(error, dict) and error.get("code") == CLOUDFLARE_DAILY_CODE
+        isinstance(error, dict) and error.get("code") == WORKERS_AI_DAILY_CODE
         for error in errors or ()
     )
 

@@ -90,7 +90,9 @@ class AISettingsPage(TemplateView):
                     "picked": task.key in current.task_models,
                 }
                 for task in routing.TASKS
-                for provider, model_id in [current.model_for(task.key)]
+                for provider, model_id in [
+                    routing.pick(current.provider, current.task_models, task.key, connected)
+                ]
             ],
         )
         return context

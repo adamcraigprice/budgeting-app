@@ -16,6 +16,7 @@ from .conftest import ANTHROPIC_KEY, CF_ACCOUNT, CF_TOKEN, make_key, make_settin
 pytestmark = pytest.mark.django_db
 
 USER = [{"role": "user", "content": "How much did I spend on food?"}]
+GROQ_CHAT = "groq:openai/gpt-oss-120b"
 MINUTE = {
     "x-ratelimit-limit-tokens": "8000",
     "x-ratelimit-remaining-tokens": "0",
@@ -30,10 +31,11 @@ def daily_429(seconds=18000):
 
 @pytest.fixture
 def both(alice):
-    """Alice with AI on, Groq the default, and working Groq and Cloudflare keys."""
+    """Alice with AI on, Groq the default, working Groq and Cloudflare keys, and the chat
+    picked on Groq (without a pick the chat goes to Cloudflare first: FAST_FIRST)."""
     make_key(alice)
     make_key(alice, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)
-    make_settings(alice, enabled=True)
+    make_settings(alice, enabled=True, task_models={"chat": GROQ_CHAT})
     return alice
 
 
@@ -306,3 +308,68 @@ def test_activity_names_the_fallback(client, both):
     fallback_log(both)
     text = page(client, both, "ai_activity")
     assert "(Cloudflare Workers AI, Groq's daily limit ran out)" in text
+
+
+# --- Chat goes to Cloudflare first ---
+
+
+@pytest.fixture
+def fast(alice):
+    """Alice with AI on, Groq the default, working Groq and Cloudflare keys and no picks."""
+    make_key(alice)
+    make_key(alice, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)
+    make_settings(alice, enabled=True)
+    return alice
+
+
+def test_chat_and_proposals_go_to_cloudflare_first(fast, fake_llm):
+    for task in ("chat", "proposals"):
+        result = gateway.call(fast, task, USER, deadline=TimeBudget(200))
+        assert (result.provider, result.model) == ("cloudflare", "@cf/openai/gpt-oss-120b")
+        assert result.fallback_from == ""
+    assert gateway.route(fast, "chat") == ("cloudflare", "@cf/openai/gpt-oss-120b")
+
+
+@pytest.mark.parametrize("task", ["categorize", "merchant_names", "summaries", "scenarios"])
+def test_background_tasks_stay_on_groq(fast, fake_llm, task):
+    assert gateway.call(fast, task, USER, deadline=TimeBudget(200)).provider == "groq"
+
+
+def test_a_pick_for_the_chat_wins(fast, fake_llm):
+    AISettings.objects.filter(user=fast).update(task_models={"chat": GROQ_CHAT})
+    assert gateway.call(fast, "chat", USER).provider == "groq"
+
+
+def test_without_a_cloudflare_key_the_chat_stays_on_groq(ai_user, fake_llm):
+    assert gateway.call(ai_user, "chat", USER).provider == "groq"
+
+
+def test_an_invalid_cloudflare_key_isnt_used(alice, fake_llm):
+    make_key(alice)
+    make_key(
+        alice, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT, status="invalid"
+    )
+    make_settings(alice, enabled=True)
+    assert gateway.call(alice, "chat", USER).provider == "groq"
+
+
+def test_anthropic_default_users_keep_anthropic(alice, fake_llm):
+    make_key(alice, provider="anthropic", api_key=ANTHROPIC_KEY)
+    make_key(alice, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)
+    make_settings(alice, enabled=True, provider="anthropic")
+    assert gateway.call(alice, "chat", USER).provider == "anthropic"
+
+
+def test_cloudflares_used_up_day_sends_the_chat_to_groq(fast, fake_llm):
+    fake_llm.replies = [daily_429(), reply("from groq"), reply("groq again")]
+    result = gateway.call(fast, "chat", USER, deadline=TimeBudget(200))
+    assert (result.provider, result.fallback_from) == ("groq", "cloudflare")
+    # Groq gets the chat's lower cap.
+    assert fake_llm.calls[1][3].max_tokens == 1200
+    gateway.call(fast, "chat", USER, deadline=TimeBudget(200))
+    assert [c[0] for c in fake_llm.calls] == ["cloudflare", "groq", "groq"]
+
+
+def test_settings_show_the_chat_on_cloudflare(client, fast):
+    text = page(client, fast, "ai_settings")
+    assert "Cloudflare Workers AI, default" in text

@@ -1468,7 +1468,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   OpenAI-compatible adapter sends them as function tool calls and "tool" messages, the Anthropic
   adapter as tool_use blocks and tool_result blocks in one user turn. The scanner checks every
   part except the providers' own tool call IDs (opaque tokens that look like API keys).
-  Steps: AI on (else `AIOff`), route (`AISettings.model_for`; a pick whose provider has no working
+  Steps: AI on (else `AIOff`), route (`routing.pick`: `AISettings.model_for`, except chat and
+  proposals without a pick go to Cloudflare first when the default is Groq and the user has a
+  working Cloudflare key (`FAST_FIRST`); a pick whose provider has no working
   key falls back to the default provider; no key: `NoKey`), `routing.max_tokens(task, asked)`
   (never above the task's cap), monthly cap (used + estimated input + max_tokens; `OverCap`),
   scanner on messages and tools (`Blocked(kinds)`: an `LLMCallLog` with the kinds only, no
@@ -1558,7 +1560,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `ai_checked` false and saved transactions with no `Suggestion`, when uncategorized or only
   holding a rule/Plaid category below `LOW_CONFIDENCE`; never duplicates, transfer matches,
   linked transfers, or user, learned or AI categories. `run(user, budget, group=, saved=)`
-  takes `BATCH_SIZE` (20) rows at a time while at least 10s of the budget are left: rows whose
+  takes up to `BATCH_SIZE` (40) merchant groups from the next `FETCH_ROWS` (1,000) queued rows
+  while at least 10s of the budget are left (`group_rows`: same cleaned merchant as sent, money
+  in or out and currency share one question about the group's first row, and the answer is
+  saved on every row of the group, each row's category re-checked by `_category` and name by
+  `tidy_name`; rows `wants_name` refuses, such as processor rows, transfers between people and
+  "Unknown", are a group of their own): groups whose first row's
   merchant now has an exact learned rule, or whose `prompt_data` the scanner flags, are marked
   looked at without asking; the rest go in one `categorize` call (`_suggest`: compact JSON with
   `categories` as `{"expense": [names], "income": [names]}`, `columns` and `rows` as arrays of
