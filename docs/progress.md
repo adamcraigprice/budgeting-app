@@ -1921,3 +1921,10 @@ import_confirm_undo}.html, templates/imports/partials/activity_review.html,
 apps/imports/tests/{test_wealthsimple_activity.py,conftest.py,fixtures/wealthsimple_activity.csv},
 docs/{architecture,decisions,roadmap,progress}.md
 Next: Derived holdings (Milestone 12 task 3).
+
+## 2026-11-19: Add project skill: add-activity-parser
+Changed: Your approval of the suggested skill. `.claude/skills/add-activity-parser/SKILL.md`
+captures adding a brokerage activity layout (reader, layout class and type map, fixture, tests,
+browser check), copying the Wealthsimple activity layout, for the Qtrade and Disnat tasks.
+Files: .claude/skills/add-activity-parser/SKILL.md, docs/{architecture,progress}.md
+Next: Derived holdings (Milestone 12 task 3).
