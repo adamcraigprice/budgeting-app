@@ -63,3 +63,8 @@ def wealthsimple_activity_csv():
 @pytest.fixture
 def qtrade_activity_xls():
     return fixture_bytes("qtrade_activity.xls")
+
+
+@pytest.fixture
+def disnat_activity_xlsx():
+    return fixture_bytes("disnat_activity.xlsx")
