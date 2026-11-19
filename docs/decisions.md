@@ -2576,7 +2576,9 @@ XIRR by Decimal bisection, shown only with 365 days of history; the total pools 
 flows. Plaid's `cost_basis` (summed over lots, None if any lot lacks one) fills
 `HoldingSnapshot.book_cost` for per-holding gains. A non-registered account with no ledger and
 no flows shows no return. Pages: a Returns card on the account page and an Accounts → Returns
-tab; the chat tool is its own task.
+tab. The chat's read-only `get_investment_returns` (accounts toolset) sends the pooled total
+first, then each account labelled by type ("TFSA", or "TFSA 1" and "TFSA 2" numbered by when they
+were added), with the module's generated notes (dates, no names) or why there's no return.
 Why: your choices (gain plus XIRR, Plaid cost basis, account page, tab and chat tool). A second
 value as the start avoids overstating gains when Plaid's 730 days or a partial import miss the
 account's early life; under a year, an annualized rate mostly magnifies noise; Decimal keeps the

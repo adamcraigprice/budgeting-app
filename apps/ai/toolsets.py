@@ -107,9 +107,11 @@ TOOLSETS = {
         ),
         Toolset(
             "accounts",
-            "investment holdings by security type",
-            ("get_holdings",),
-            r"holding|invest|stock|\betf|portfolio|\bfunds? i (?:own|hold)",
+            "investment holdings by security type and returns",
+            ("get_holdings", "get_investment_returns"),
+            r"holding|invest|stock|\betf|portfolio|\bfunds? i (?:own|hold)|\breturns?\b|"
+            r"\bgains?\b|\bxirr|\bperform|\b(?:tfsa|fhsa|rrsp)s? (?:make|made|lose|lost|earn\w*|"
+            r"grow\w*|grew|do|doing|done)\b",
         ),
         Toolset(
             "manual_accounts",
