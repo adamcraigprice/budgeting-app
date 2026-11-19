@@ -404,8 +404,12 @@ out. Every amount carries a currency code (CAD or USD).
   description (enc, identifiers stripped), fingerprint, is_duplicate (the fingerprint is already in
   the account's ledger or earlier in the file), is_contribution (a positive cash contribution or
   deposit in a registered account); bulk-created by `activity.stage` (investment accounts only,
-  3,000 rows at most), deleted on discard and by the 7-day purge like ImportRow). Undo of an
-  activity batch deletes its investment transactions (`InvestmentTransaction.import_batch`).
+  3,000 rows at most), deleted on confirm, discard and by the 7-day purge like ImportRow;
+  `is_withdrawal` (property) marks cash taken out of a registered account). `activity.confirm`
+  saves the rows as `InvestmentTransaction`s (Plaid ID column = fingerprint, `import_batch` set,
+  security from `activity.SecurityBook`), skipping unticked rows and any fingerprint already in
+  the account's ledger. Undo of an activity batch deletes its investment transactions
+  (`InvestmentTransaction.import_batch`).
   `ImportRow` (built: batch, position, date, amount, raw_description (enc, identifiers stripped),
   description_hash (same blind index as Transaction's), cleaned merchant, suggested category with
   its category_source and confidence, duplicate_of (Transaction) or duplicate_of_row (a pending
@@ -1242,6 +1246,25 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `transactions.services.create_imported_transaction`; discard and undo stay per file, and undo
   uses `delete_imported_transaction`. The review warns when a file's bank isn't the account's
   institution.
+  Brokerage activity exports (Milestone 12) are sniffed first in `create_batch` (any file that
+  isn't a PDF and isn't read with a new mapping): `parsers/activity.py` finds a layout by its
+  header (the required columns present, in any order, extra columns ignored), reads rows with
+  the standard library's csv module into `ActivityRow`s and skips rows whose date can't be read
+  (footers). Built so far: `WealthsimpleActivity` (wealth-sleuth's columns and type map as
+  (InvestmentType, subtype): Trade/BUY and SELL, Dividend and Interest (cash), Tax (fee/tax),
+  MoneyMovement EFT/EFT_IN/E_TRFIN (cash/deposit) and TRANSFER/TRANSFER_TF (transfer), any
+  negative MoneyMovement cash/withdrawal (the sign rule), a corporate action with no cash amount
+  transfer/split, anything else cash/other; buys' quantity positive and sells' negative, a cash
+  movement's quantity its size, commission as a positive fee, CAD when no currency). The rows go
+  to `activity.stage` (no currency check: rows keep their own currency) in the same group as
+  statement files; the 3,000-row group cap counts both kinds. The review shows an activity file
+  in its own table (`partials/activity_review.html`: type and subtype, contribution or
+  withdrawal badge, security, quantity, price, amount and currency); duplicates show "Already
+  imported" with no checkbox. `confirm_batch` hands an activity batch to `activity.confirm`.
+  Securities: `SecurityBook` matches the user's securities by `normalise_symbol` (`.TO`, `-U`,
+  `-C` dropped; Plaid's preferred over hand-entered), else `manual_security` with the normalised
+  ticker and `security_type(name)` (ETF/TRUST → ETF, else equity; Wealthsimple's `CASH` is an
+  ETF). An existing security is reused unchanged.
   Import intelligence (`apps/imports/intelligence.py`, run by `create_batch` before the rows are
   bulk-created): `transactions.rules.Categorizer(user)` suggests a category per row: an exact
   learned rule (source learned, confidence 1.00), else a learned rule whose key is a whole-word

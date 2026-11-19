@@ -2486,3 +2486,18 @@ the plan (ledger only, last trade price, book cost with splits). pandas and lxml
 MB to the Vercel bundle for three small formats.
 Alternatives: trades also as budget rows; valuing at book cost; a market-price feed (yfinance);
 quantities without cost; pandas as wealth-sleuth uses.
+
+## 2026-11-19: Wealthsimple activity mapping details (Milestone 12)
+Decision: Wealthsimple activity rows map to (InvestmentType, Plaid-style subtype): trades buy and
+sell, dividends and interest cash, tax fee/tax, MoneyMovement deposit or transfer and any negative
+MoneyMovement a withdrawal; a corporate action with no cash is transfer/split, and anything else
+(bonus payments, unknown types) cash/other, confirmable. Quantities follow Plaid's sign (buys
+positive, sells negative) whatever the file says; commission is a positive fee. Rows whose
+fingerprint is already in the account's ledger have no checkbox on the review and are always
+skipped (the unique constraint couldn't save them anyway). Imported symbols match existing
+securities after wealth-sleuth's normalisation and reuse them unchanged; new ones are named and
+typed from the file.
+Why: one sign convention for the ledger so the derived-holdings replay (next task) treats Plaid
+and imported rows alike; reusing a security unchanged keeps a hand-entered or Plaid description.
+Alternatives: keep the file's quantity sign; let a ticked duplicate overwrite the saved row;
+update a hand-entered security's name and type from the file.

@@ -53,3 +53,8 @@ def chequing(alice):
 @pytest.fixture
 def mastercard(alice):
     return banking.create_account(Actor.for_user(alice), name="Mastercard", type="credit_card")
+
+
+@pytest.fixture
+def wealthsimple_activity_csv():
+    return fixture_bytes("wealthsimple_activity.csv")

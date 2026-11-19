@@ -9,7 +9,7 @@
       <p class="crumb"><a href="{% url 'import_list' %}">← All imports</a> · <a href="{{ batch.group.get_absolute_url }}">Files uploaded with this one</a></p>
       <h1>{{ batch.get_parser_display }} into {{ batch.account }}</h1>
       <p class="muted">
-        {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} transaction{{ batch.row_count|pluralize }} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
+        {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} {% if batch.kind == "activity" %}activity row{{ batch.row_count|pluralize }}{% else %}transaction{{ batch.row_count|pluralize }}{% endif %} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
         · {% include "imports/partials/status_badge.html" %}
       </p>
     </div>
@@ -32,7 +32,7 @@
   {% endif %}
 
   {% if batch.status == "committed" %}
-    <p>{{ batch.committed_count }} transaction{{ batch.committed_count|pluralize }} imported {{ batch.committed_at|date:"Y-m-d H:i" }}.</p>
+    <p>{{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }} imported {{ batch.committed_at|date:"Y-m-d H:i" }}.</p>
     {% if transactions %}
       <div class="table-scroll">
         <table>
@@ -46,6 +46,28 @@
                 <td><a href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a></td>
                 <td class="num{% if transaction.amount > 0 %} positive{% endif %}">{{ transaction.amount|money }} {{ transaction.currency }}</td>
                 <td>{{ transaction.category|default:"Uncategorized" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+    {% if investment_transactions %}
+      <p>They're in {{ batch.account }}'s investment ledger, not in budgets or spending.</p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Type</th><th>Security</th><th class="num">Quantity</th><th class="num">Price</th><th class="num">Amount</th></tr>
+          </thead>
+          <tbody>
+            {% for row in investment_transactions %}
+              <tr>
+                <td>{{ row.date }}</td>
+                <td>{{ row.get_type_display|capfirst }}{% if row.subtype and row.subtype != row.type %}<small>{{ row.subtype|capfirst }}</small>{% endif %}{% if row.is_contribution %} <span class="badge">Contribution</span>{% endif %}</td>
+                <td>{{ row.security|default:"—" }}</td>
+                <td class="num">{% if row.quantity %}{{ row.quantity|quantity }}{% else %}—{% endif %}</td>
+                <td class="num">{% if row.price is not None %}{{ row.price|quantity }}{% else %}—{% endif %}</td>
+                <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ row.currency }}</td>
               </tr>
             {% endfor %}
           </tbody>
