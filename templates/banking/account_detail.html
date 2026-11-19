@@ -40,7 +40,7 @@
           Counts all your {{ room.label }}s together.
         </p>
         <p>
-          {% if activity_since %}This account's contributions come from the investment activity Plaid reports from {{ activity_since }}, and from its transactions before that.
+          {% if activity_since %}This account's contributions come from its investment activity (from Plaid or imported activity files) from {{ activity_since }}, and from its transactions before that.
           {% else %}Contributions and withdrawals here are counted from this account's transactions: money in is a contribution and money out a withdrawal, except interest, dividends and moves between your own {{ room.label }}s. <a href="{% url 'transaction_list' %}?account={{ account.pk }}">Check its transactions</a>; each one's page lets you change how it counts.{% endif %}
         </p>
         <p><a href="{% url 'contribution_room' %}">Contribution room</a></p>
@@ -86,10 +86,18 @@
     <section class="card">
       <h2>Holdings</h2>
       {% if holdings %}
-        <p>As of {{ holdings_date }}{% if holdings_manual %}, entered by hand{% endif %}.{% if can_enter_holdings %} <a href="{% url 'holdings_edit' account.pk %}">Update holdings</a>{% endif %}</p>
+        <p>As of {{ holdings_date }}{% if holdings_manual %}, entered by hand{% elif holdings_source == "derived" %}, derived from imported activity: each security at its last trade price in your files, with its book cost (average cost){% endif %}.{% if can_enter_holdings %} <a href="{% url 'holdings_edit' account.pk %}">Update holdings</a>{% endif %}</p>
+        {% if holdings_issues %}
+          <div class="message warning" role="status">
+            <p><strong>The imported history looks incomplete.</strong> Import older activity files, or enter holdings by hand for a later date (the newest date wins).</p>
+            <ul>
+              {% for security, message in holdings_issues %}<li>{% if security %}<strong>{{ security }}</strong>: {% endif %}{{ message }}</li>{% endfor %}
+            </ul>
+          </div>
+        {% endif %}
         <div class="table-scroll">
           <table>
-            <thead><tr><th>Security</th><th>Ticker</th><th class="num">Quantity</th><th class="num">Price</th><th class="num">Value</th></tr></thead>
+            <thead><tr><th>Security</th><th>Ticker</th><th class="num">Quantity</th><th class="num">Price</th>{% if holdings_book_cost %}<th class="num">Book cost</th>{% endif %}<th class="num">Value</th></tr></thead>
             <tbody>
               {% for holding in holdings %}
                 <tr>
@@ -97,13 +105,14 @@
                   <td>{{ holding.security.ticker|default:"—" }}</td>
                   <td class="num">{{ holding.quantity.normalize }}</td>
                   <td class="num">{% if holding.price is not None %}{{ holding.price.normalize }}{% else %}—{% endif %}</td>
+                  {% if holdings_book_cost %}<td class="num">{% if holding.book_cost is not None %}{{ holding.book_cost|money }} {{ holding.currency }}{% else %}—{% endif %}</td>{% endif %}
                   <td class="num">{{ holding.value|money }} {{ holding.currency }}</td>
                 </tr>
               {% endfor %}
             </tbody>
             <tfoot>
-              {% for currency, total, cad in holdings_totals %}
-                <tr><th scope="row" colspan="4">Total {{ currency }}</th><td class="num">{{ total|money }} {{ currency }}{% if cad is not None %} <small>≈ {{ cad|money }} CAD</small>{% endif %}</td></tr>
+              {% for currency, total, cad, book in holdings_footer %}
+                <tr><th scope="row" colspan="4">Total {{ currency }}</th>{% if holdings_book_cost %}<td class="num">{% if book is not None %}{{ book|money }} {{ currency }}{% else %}—{% endif %}</td>{% endif %}<td class="num">{{ total|money }} {{ currency }}{% if cad is not None %} <small>≈ {{ cad|money }} CAD</small>{% endif %}</td></tr>
               {% endfor %}
             </tfoot>
           </table>
@@ -121,7 +130,7 @@
     <section class="card">
       <h2>Investment activity</h2>
       {% if account.group == "registered" and investment_transactions %}
-        <p>Contributions Plaid reported for this account in {{ contribution_year }}:
+        <p>Contributions in this account's investment activity in {{ contribution_year }}:
           {% for currency, total in contributions %}{% if not forloop.first %}, {% endif %}<strong>{{ total|money }} {{ currency }}</strong>{% empty %}<strong>none yet</strong>{% endfor %}.
         </p>
       {% endif %}

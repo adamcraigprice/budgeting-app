@@ -348,7 +348,21 @@ out. Every amount carries a currency code (CAD or USD).
   The form starts from the newest snapshot on or before `?date=`. The account page labels a
   hand-entered snapshot and shows the newest balance less the holdings (`views.unallocated`, in
   the account's currency, USD holdings of a CAD account at the snapshot's rate) as cash or
-  holdings not listed. Allocation needs no change: it reads each account's newest snapshot. `InvestmentTransaction` (built: account,
+  holdings not listed. Allocation needs no change: it reads each account's newest snapshot.
+  Derived holdings (`banking/derive.py`, built): `replay` runs over an account's imported ledger
+  rows only (`import:` keys; Plaid's rows are left out so one trade never counts twice), per
+  security, by date with inflows first on a day: buys add shares and the cash paid, sells and
+  transfers out remove shares at average cost, transfers in add shares at no cost (reported),
+  splits (transfer with subtype split|spinoff and no cash) keep total cost and scale the last
+  trade price, the `SPINOFFS` table (TRP→SOBO) moves part of the parent's cost to the child;
+  cash is the sum of amounts per currency. It returns positions, cash and `issues` (oversells,
+  no-cost transfers in, positions below zero, no trade price, cash below zero). `rebuild`
+  (called by `activity.confirm` and `activity.delete_imported` on undo, skipped unless
+  `can_enter_holdings`) writes one snapshot dated the last activity, source derived, each
+  security at quantity × last trade price (book cost when there's no price) with `book_cost`, a
+  cash row per currency on a `manual:cash-<currency>` security, and deletes older derived days.
+  The account page labels a derived snapshot, shows a book cost column and re-runs `replay` to
+  list its issues. `InvestmentTransaction` (built: account,
   plaid_investment_transaction_id unique per account, date, security (nullable, set null), type
   buy|sell|cash|fee|transfer|cancel, Plaid's subtype, quantity, price, amount (cash effect,
   negative is cash out: a buy), fees, currency, description (enc, identifiers stripped),

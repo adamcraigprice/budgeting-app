@@ -1928,3 +1928,22 @@ captures adding a brokerage activity layout (reader, layout class and type map, 
 browser check), copying the Wealthsimple activity layout, for the Qtrade and Disnat tasks.
 Files: .claude/skills/add-activity-parser/SKILL.md, docs/{architecture,progress}.md
 Next: Derived holdings (Milestone 12 task 3).
+
+## 2026-11-19: Derived holdings (Milestone 12)
+Changed: New `banking/derive.py`: `replay` of an account's imported ledger rows (average cost,
+sells and transfers out at average cost, transfers in at no cost, splits keep total cost and
+scale the last price, the TRP→SOBO spinoff table, cash per currency, same-day inflows first) with
+incomplete-history issues; `rebuild` writes one derived snapshot dated the last activity (last
+trade prices, book cost, a cash row per currency) and deletes older derived days; called from
+`activity.confirm` and undo, skipped when Plaid provides holdings. The account page labels a
+derived snapshot, adds a book cost column and totals, and lists the issues; contribution wording
+no longer says only Plaid. Decision logged (imported rows only, oversells unclamped, no price →
+book cost, a derived day replaces the same day).
+Verified: 23 new tests (replay rules, spinoff, rebuild, confirm/undo with the fixture, allocation,
+contribution room without double counting, page, cross-user), full suite, ruff; Chromium: account
+page at 1280 and 390 px, no CSP, console or page errors, no overflow.
+Files: apps/banking/{derive,views}.py, apps/imports/activity.py,
+templates/banking/account_detail.html, apps/banking/tests/{test_derive,test_views}.py,
+apps/imports/tests/test_wealthsimple_activity.py, apps/plaid_sync/tests/test_registered_flows.py,
+docs/{architecture,decisions,roadmap,progress}.md
+Next: Qtrade activity export (Milestone 12 task 4).

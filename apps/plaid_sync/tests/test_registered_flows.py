@@ -161,5 +161,5 @@ def test_account_page_says_contributions_come_from_transactions(
     body = signed_in.get(tfsa.get_absolute_url()).content.decode()
     assert "counted from this account's transactions" in body
     assert f"?account={tfsa.pk}" in body
-    # No "Contributions Plaid reported: none yet" when Plaid reports no activity at all.
-    assert "Contributions Plaid reported" not in body
+    # No "Contributions in this account: none yet" when Plaid reports no activity at all.
+    assert "Contributions in this account" not in body

@@ -261,8 +261,16 @@ def test_confirm_saves_the_ledger(alice, tfsa, wealthsimple_activity_csv):
 def test_confirm_makes_one_security_per_normalised_symbol(alice, tfsa, wealthsimple_activity_csv):
     batch = upload(tfsa, wealthsimple_activity_csv)
     services.confirm_group(Actor.for_user(alice), batch.group)
-    securities = {security.ticker: security for security in Security.objects.filter(user=alice)}
+    securities = {
+        security.ticker: security
+        for security in Security.objects.filter(user=alice).exclude(ticker="")
+    }
     assert set(securities) == {"XEQT", "CASH", "AAPL"}
+    # The derived holdings' cash rows have their own securities, one per currency.
+    assert set(Security.objects.filter(ticker="").values_list("name", flat=True)) == {
+        "Cash (CAD)",
+        "Cash (USD)",
+    }
     # Wealthsimple's CASH is a high-interest savings ETF, not cash.
     assert securities["CASH"].type == SecurityType.ETF
     assert securities["AAPL"].type == SecurityType.EQUITY
