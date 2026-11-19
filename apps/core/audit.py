@@ -56,6 +56,26 @@ def diff(obj, before):
     return changes
 
 
+def record_many(actor, owner, action, objects):
+    """`record` for many objects in one insert: each gets its own event with its full diff
+    (a bulk import's rows, saved together)."""
+    return AuditEvent.objects.bulk_create(
+        [
+            AuditEvent(
+                user=owner,
+                actor_type=actor.type,
+                action=action,
+                object_type=obj._meta.label_lower,
+                object_id=str(obj.pk),
+                changes=diff(obj, {}) if action == "create" else {},
+                proposal=actor.proposal,
+            )
+            for obj in objects
+        ],
+        batch_size=500,
+    )
+
+
 def record(actor, owner, action, obj, changes=None):
     return AuditEvent.objects.create(
         user=owner,

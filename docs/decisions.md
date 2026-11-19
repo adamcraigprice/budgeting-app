@@ -2586,3 +2586,22 @@ no-float rule.
 Alternatives: time-weighted return from daily balances; showing an annual rate for any span;
 always starting from the first activity; returns for balance-only non-registered accounts
 (growth there can't be told apart from deposits).
+
+## 2026-11-19: Activity import guards from the v1.1 release review (refines "Wealthsimple activity mapping details" and "Brokerage activity import and derived holdings")
+Decision: (1) Identical rows in one file are all kept: the nth repeat's fingerprint adds `#n`,
+the first keeps the old hash, so re-importing a file still skips every row and an overlapping
+file adds only the extra repeats. This replaces the mapping decision's side effect of marking a
+repeat within the file a duplicate. (2) An activity file is refused for an account whose Plaid
+item provides holdings or that already has Plaid investment rows, and a manual account with
+ledger rows can't be merged into a Plaid one until its activity files are undone. (3) Rows must
+be CAD or USD, else the file is refused naming the row. (4) Confirm validates each row once and
+saves rows and audit events in bulk (`audit.record_many`, one event per row as before). (5) An
+`.xlsx` is read at most 10,000 rows by 64 columns; blank lines count towards the header search.
+Why: the release review: two equal fills or same-day deposits vanished silently (holdings short,
+cash off); Plaid rows plus a file, or a merged ledger beside Plaid's, counted every deposit twice
+in returns and contribution room; an odd currency broke the upload or the whole confirm; 3,000
+rows at about 7 queries each could near Vercel's 300 s; a 1.5 KB crafted workbook kept the
+parser busy about 300 s. You chose to keep repeats.
+Alternatives: keep marking repeats as duplicates (a brokerage-duplicated row then can't double);
+move the ledger on merge and rebuild both accounts (Plaid's own rows would then double it);
+skip rows in other currencies; keep one create per row.

@@ -231,7 +231,7 @@ class WealthsimpleActivity:
         elif subtype in ("deposit", "withdrawal") and not quantity:
             # wealth-sleuth's rule: a cash movement's quantity is its size.
             quantity = abs(amount)
-        currency = cell("currency").upper() or self.default_currency
+        currency = cell("currency").upper()[:3] or self.default_currency
         symbol = cell("symbol")
         return ActivityRow(
             date=day,
@@ -478,6 +478,11 @@ LEGACY_XLS_MAGIC = b"\xd0\xcf\x11\xe0"
 # expand into a huge one (a real 3,000-row export is a few MB of XML).
 XLSX_MAGIC = b"PK\x03\x04"
 MAX_XLSX_UNPACKED_BYTES = 32 * 1024 * 1024
+# The most rows and columns read from a sheet. openpyxl pads every row out to the size the
+# sheet's <dimension> tag claims and yields a blank row for every gap, so a tiny crafted file
+# could otherwise ask for a million rows of 16,384 cells.
+MAX_XLSX_ROWS = 10_000
+MAX_XLSX_COLUMNS = 64
 UNREADABLE_XLSX = "This Excel file can't be read. Download Disnat's activity export again."
 
 
@@ -517,7 +522,15 @@ def xlsx_rows(data):
         raise ValidationError(UNREADABLE_XLSX) from error
     try:
         sheet = workbook.active or workbook.worksheets[0]
-        for values in sheet.iter_rows(values_only=True):
+        columns = min(sheet.max_column or MAX_XLSX_COLUMNS, MAX_XLSX_COLUMNS)
+        for count, values in enumerate(
+            sheet.iter_rows(values_only=True, max_row=MAX_XLSX_ROWS + 1, max_col=columns)
+        ):
+            if count >= MAX_XLSX_ROWS:
+                raise ValidationError(
+                    f"This Excel file has more than {MAX_XLSX_ROWS:,} rows. "
+                    "Export a shorter date range and import it in parts."
+                )
             yield [_xlsx_cell(value) for value in values]
     except ValidationError:
         raise
@@ -631,11 +644,12 @@ def parse(data, max_rows):
     rows, skipped = [], 0
     try:
         for line_number, cells in enumerate(source):
+            # Blank lines count towards the header search too, so a file of blank rows ends it.
+            if layout is None and line_number >= HEADER_SEARCH_LINES:
+                break
             if not any(cell.strip() for cell in cells):
                 continue
             if layout is None:
-                if line_number >= HEADER_SEARCH_LINES:
-                    break
                 for candidate in LAYOUTS:
                     columns = candidate.columns(cells)
                     if columns is not None:

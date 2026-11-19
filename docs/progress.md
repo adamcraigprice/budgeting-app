@@ -2020,3 +2020,43 @@ Files: apps/ai/{prompt_data,chat,toolsets}.py, apps/ai/tests/{test_chat,test_too
 tests/leak/test_leaks.py, docs/{architecture,decisions,roadmap,progress}.md,
 docs/features/investment-returns.md
 Next: Milestone 7's remaining items are unplanned ideas (CIBC holdings import needs your sample).
+
+## 2026-11-19: /ship skill check: add-chat-tool and add-proposal-kind
+Changed: The release's skill check found both skills predate toolsets: neither said a new tool or
+kind must sit in exactly one `Toolset` in `apps/ai/toolsets.py` with words that pick it, and
+their gotchas still said every schema goes out on every call. Added the toolset step (with the
+checks in `test_toolsets.py`: grouping, `PROMPT_BUDGET` fit, eval questions pick their
+toolsets) and fixed the gotchas; the architecture lines match. Every other project skill's
+paths still exist.
+Files: .claude/skills/{add-chat-tool,add-proposal-kind}/SKILL.md, docs/{architecture,progress}.md
+Next: /ship continues with the release review.
+
+## 2026-11-19: /ship review fixes (v1.1)
+Changed: The release review (47 commits since `production`) found nothing critical; you chose
+the high, the mediums and keeping repeated rows. H1: `.xlsx` read at most 10,000 rows by 64
+columns and blank lines count towards the header search (a 1.5 KB crafted file now stops in
+0.03 s, not about 300 s). M1: no merge into Plaid while the manual account has ledger rows. M2:
+activity files refused for accounts Plaid gives holdings or investment rows for. M3: identical
+rows in one file are all kept (`#n` in the fingerprint, the first unchanged). M4: rows must be
+CAD or USD; Wealthsimple currency capped like the others. M5: confirm saves rows and audit events
+in bulk. Lows left (overlapping undo, Wealthsimple transfers into a TFSA, the Disnat ID pattern).
+Verified: imports, dedupe and merge tests (476), ruff; full suite running.
+Files: apps/imports/{activity,parsers/activity}.py, apps/banking/merge.py, apps/core/audit.py,
+apps/imports/tests/{test_activity,test_disnat_activity}.py, apps/plaid_sync/tests/test_dedupe.py,
+docs/{architecture,decisions,progress}.md
+Next: /ship continues: full suite and production build, tag v1.1, then deploy after you say so.
+
+## 2026-11-19: Release v1.1
+Changed: /ship of everything since `production` was last pushed (v1.0, PR 78): one-off expenses
+in forecasts, AI-first data entry and guided setup, the UI overhaul, more AI capacity on free
+tiers (toolsets, provider fallback), brokerage activity import (Wealthsimple, Qtrade, Disnat)
+with derived holdings, investment returns and its chat tool, manual holdings, holdings status,
+plus the review fixes above and the add-chat-tool and add-proposal-kind skill updates. Checks:
+3,691 tests pass, preflight OK, ruff clean, no missing migrations, `check --deploy` clean
+(stand-in production values), CRON_SECRET rejection tests pass with production settings,
+collectstatic and the Vercel build tests pass. No README to update. The v1.0 tag was never
+pushed, so it isn't on origin. Migrations that run in the build: ai 0009-0012, banking 0004 and
+0005, imports 0008, planning 0006, transactions 0007.
+Files: docs/progress.md
+Next: after the deploy, import one activity file into a manual TFSA and confirm it on Vercel.
+Your to-dos: the privacy note, the Plaid guide steps and its 4 screenshots.

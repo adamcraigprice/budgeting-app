@@ -182,6 +182,71 @@ def test_a_workbook_too_large_once_unpacked_is_refused(monkeypatch, disnat_activ
         parse(disnat_activity_xlsx)
 
 
+def crafted(header, last_row=1048576, dimension="A1:XFD1048576"):
+    """A tiny workbook whose <dimension> tag claims a million rows of 16,384 columns, with
+    `header` in row 1 and one cell in `last_row` (openpyxl pads to the claimed size)."""
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pkg = "http://schemas.openxmlformats.org/package/2006"
+    cells = "".join(
+        f'<c r="{chr(65 + i)}1" t="inlineStr"><is><t>{name}</t></is></c>'
+        for i, name in enumerate(header)
+    )
+    sheet = (
+        f'<worksheet xmlns="{ns}"><dimension ref="{dimension}"/><sheetData>'
+        f'<row r="1">{cells}</row><row r="{last_row}"><c r="A{last_row}" t="inlineStr">'
+        "<is><t>x</t></is></c></row></sheetData></worksheet>"
+    )
+    sheet_type = "application/vnd.openxmlformats-officedocument.spreadsheetml"
+    parts = {
+        "[Content_Types].xml": (
+            f'<Types xmlns="{pkg}/content-types"><Default Extension="rels" '
+            f'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            f'<Override PartName="/xl/workbook.xml" ContentType="{sheet_type}.sheet.main+xml"/>'
+            f'<Override PartName="/xl/worksheets/sheet1.xml" '
+            f'ContentType="{sheet_type}.worksheet+xml"/></Types>'
+        ),
+        "_rels/.rels": (
+            f'<Relationships xmlns="{pkg}/relationships"><Relationship Id="rId1" '
+            f'Type="{rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+        ),
+        "xl/workbook.xml": (
+            f'<workbook xmlns="{ns}" xmlns:r="{rel}"><sheets>'
+            '<sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        ),
+        "xl/_rels/workbook.xml.rels": (
+            f'<Relationships xmlns="{pkg}/relationships"><Relationship Id="rId1" '
+            f'Type="{rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'
+        ),
+        "xl/worksheets/sheet1.xml": sheet,
+    }
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, text in parts.items():
+            archive.writestr(name, text)
+    return out.getvalue()
+
+
+def test_a_sheet_claiming_a_million_rows_is_refused_quickly():
+    # The review's crafted file: about 1.5 KB, but openpyxl would pad out a million rows.
+    import time
+
+    data = crafted(COLUMNS)
+    assert len(data) < 3000
+    started = time.monotonic()
+    with pytest.raises(ValidationError, match="more than 10,000 rows"):
+        parse(data)
+    assert time.monotonic() - started < 5
+
+
+def test_blank_rows_end_the_header_search():
+    started = __import__("time").monotonic()
+    with pytest.raises(ValidationError, match="Excel file isn't an activity export"):
+        parse(crafted(("Nothing", "Here"), last_row=5000, dimension="A1:XFD5000"))
+    assert __import__("time").monotonic() - started < 5
+
+
 def test_other_workbooks_are_refused_not_read_as_a_statement():
     with pytest.raises(ValidationError, match="Excel file isn't an activity export"):
         parse(workbook(("2026-10-01", "12.00"), header=("Date", "Amount")))

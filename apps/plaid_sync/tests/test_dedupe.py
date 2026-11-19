@@ -282,6 +282,27 @@ def test_merge_moves_history_and_merges_repeats(fake_plaid, actor, item, chequin
     assert len(rows(chequing)) == len(OVERLAP) + 1
 
 
+def test_merge_is_refused_while_the_account_has_imported_activity(actor, item, manual):
+    from apps.banking.models import InvestmentTransaction
+
+    investments = banking.create_account(actor, name="TFSA", type="tfsa")
+    target = banking.create_account(actor, name="Plaid TFSA", type="tfsa")
+    target.source, target.plaid_item, target.plaid_account_id = "plaid", item, "acc-t"
+    target.save()
+    InvestmentTransaction.objects.create(
+        user=investments.user,
+        account=investments,
+        plaid_investment_transaction_id="import:x",
+        date=date(2026, 10, 1),
+        type="cash",
+        amount=Decimal("500"),
+    )
+    with pytest.raises(ValidationError, match="Undo those activity files first"):
+        merge.merge_into_plaid(actor, investments, target)
+    investments.refresh_from_db()
+    assert not investments.archived
+
+
 def test_merge_keeps_the_synced_row_when_only_it_has_the_users_input(
     fake_plaid, alice, actor, item, chequing, manual
 ):

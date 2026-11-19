@@ -12,7 +12,7 @@ from apps.transactions import dedupe
 from apps.transactions import services as transaction_services
 from apps.transactions.models import Transaction, TransactionSource
 
-from .models import Account, BalanceSnapshot
+from .models import Account, BalanceSnapshot, InvestmentTransaction
 
 
 @dataclass
@@ -36,7 +36,8 @@ def merge_into_plaid(actor, source, target):
     """Moves the manual account's transactions, imported files and balances into the Plaid
     account, merges imported rows Plaid also synced (dedupe.matches, then
     merge_duplicate), and archives the manual account. A balance on a date the Plaid account
-    already has is dropped. Refused while the account has files waiting for review."""
+    already has is dropped. Refused while the account has files waiting for review or an
+    investment ledger (imported brokerage activity)."""
     services.check_can_write(actor, source.user)
     services.check_can_write(actor, target.user)
     if not merge_targets(source).filter(pk=target.pk).exists():
@@ -44,6 +45,14 @@ def merge_into_plaid(actor, source, target):
     if ImportBatch.objects.filter(account=source, status=BatchStatus.PARSED).exists():
         raise ValidationError(
             "This account has statements waiting for review. Import or discard them first."
+        )
+    if InvestmentTransaction.objects.filter(account=source).exists():
+        # The ledger can't follow its files: the Plaid account's own activity would count every
+        # deposit twice in returns and contribution room (decisions.md, "Activity import guards
+        # from the v1.1 release review").
+        raise ValidationError(
+            "This account has imported brokerage activity. Undo those activity files first "
+            "(Imports), then merge: the Plaid account brings its own activity."
         )
     result = MergeResult()
     moved = transaction_services.move_transactions(actor, source, target)
