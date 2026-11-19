@@ -178,6 +178,7 @@ PAGES = {
     "trends": "forecasts",
     "trips": "trips",
     "net_worth": "accounts",
+    "returns": "accounts",
     "imports": "transactions",
     "connections": "manual_accounts",
 }
@@ -224,7 +225,7 @@ SECTIONS = {
         "room",
         "tuition",
     ),
-    "accounts": ("accounts", "holdings", "net_worth", "imports", "connections"),
+    "accounts": ("accounts", "holdings", "net_worth", "returns", "imports", "connections"),
 }
 SECTION_OF = {page: section for section, pages in SECTIONS.items() for page in pages}
 

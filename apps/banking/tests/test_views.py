@@ -206,7 +206,8 @@ def test_investment_account_shows_its_latest_holdings(client, alice, tfsa, usd_r
     page = response.content.decode()
     assert "150.15 CAD" in page and "2.5" in page and "10.125" in page
     assert "≈ 27.51 CAD" in page
-    assert "999" not in page
+    # The older snapshot isn't listed (the Returns card may use it as the opening value).
+    assert "999" not in page.split("<h2>Holdings</h2>", 1)[1]
 
 
 def test_contributions_this_year_and_recent_activity(client, alice, tfsa):

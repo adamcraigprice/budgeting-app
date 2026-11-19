@@ -1,0 +1,31 @@
+{% load money %}
+<section class="card" id="returns">
+  <h2>Returns</h2>
+  {% if r.missing %}
+    <div class="empty"><p>{{ r.missing }}</p></div>
+  {% else %}
+    <p>From {{ r.start }} to {{ r.end }}, in CAD. The value is this account's newest {% if r.value_is_balance %}balance{% else %}holdings{% endif %} (no market prices), so returns move when it's updated.</p>
+    <dl class="stats">
+      <div class="stat"><dt>Value</dt><dd>{{ r.value|signed_money }}</dd></div>
+      <div class="stat"><dt>Money put in, net</dt><dd>{{ r.net_invested|signed_money }}</dd></div>
+      <div class="stat"><dt>Gain</dt><dd{% if r.gain < 0 %} class="over"{% endif %}>{{ r.gain|signed_money }}{% if r.gain_percent is not None %} <small>({{ r.gain_percent }}%)</small>{% endif %}</dd></div>
+      <div class="stat"><dt>Annual return</dt><dd>{% if r.annual is not None %}{{ r.annual }}%{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+    </dl>
+    <div class="table-scroll">
+      <table>
+        <tbody>
+          {% if r.opening %}<tr><th scope="row">Opening value on {{ r.start }}</th><td class="num">{{ r.opening|signed_money }}</td></tr>{% endif %}
+          <tr><th scope="row">Deposits and contributions</th><td class="num">{{ r.deposits|signed_money }}</td></tr>
+          <tr><th scope="row">Withdrawals</th><td class="num">{{ r.withdrawals|signed_money }}</td></tr>
+          <tr><th scope="row">Dividends and interest <small class="muted">(part of the gain)</small></th><td class="num">{{ r.income|signed_money }}</td></tr>
+          <tr><th scope="row">Fees and tax withheld <small class="muted">(part of the gain)</small></th><td class="num">{{ r.costs|signed_money }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">The annual return is money-weighted (XIRR): it accounts for when money went in and out.{% if r.short_history %} It needs a year of history.{% endif %}</p>
+    {% if r.notes %}
+      <ul class="note">{% for note in r.notes %}<li>{{ note }}</li>{% endfor %}</ul>
+    {% endif %}
+  {% endif %}
+  <p><a href="{% url 'investment_returns' %}">All accounts' returns</a></p>
+</section>

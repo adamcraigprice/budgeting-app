@@ -209,7 +209,13 @@ class TestSidebar:
             "Trips",
             "Contribution room",
         ]
-        assert row("account_list") == ["Accounts", "Net worth", "Import", "Bank connections"]
+        assert row("account_list") == [
+            "Accounts",
+            "Net worth",
+            "Import",
+            "Bank connections",
+            "Returns",
+        ]
 
     def test_more_menu(self, signed_in):
         html = tabs_of(signed_in.get(reverse("plan")).content.decode())

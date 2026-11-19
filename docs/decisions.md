@@ -2563,3 +2563,24 @@ transfer direction is in the type's name, so a positive TRANSFER OUT can't add s
 IDs are identifiers and the descriptions are stored and shown.
 Alternatives: pandas.read_excel; skipping undated rows; keeping the file's sign on every
 transfer (wealth-sleuth); leaving account IDs in descriptions.
+
+## 2026-11-19: Investment returns (refines "Investments depth")
+Decision: Returns are computed per page view in `banking/returns.py`, in CAD, with no new model.
+The value is the newest balance or holdings snapshot (no market prices). Returns start at the
+earliest balance or snapshot (its amount the opening value) when an account has two or more
+values, otherwise at its first activity assuming an empty account, said in a note. Flows are
+ledger contributions, deposits, withdrawals and transfers (shares at their row price), plus a
+registered account's `registered_flow` transactions before its ledger starts. Dividends,
+interest and fees are inside the return and shown apart. The annual figure is a money-weighted
+XIRR by Decimal bisection, shown only with 365 days of history; the total pools all accounts'
+flows. Plaid's `cost_basis` (summed over lots, None if any lot lacks one) fills
+`HoldingSnapshot.book_cost` for per-holding gains. A non-registered account with no ledger and
+no flows shows no return. Pages: a Returns card on the account page and an Accounts → Returns
+tab; the chat tool is its own task.
+Why: your choices (gain plus XIRR, Plaid cost basis, account page, tab and chat tool). A second
+value as the start avoids overstating gains when Plaid's 730 days or a partial import miss the
+account's early life; under a year, an annualized rate mostly magnifies noise; Decimal keeps the
+no-float rule.
+Alternatives: time-weighted return from daily balances; showing an annual rate for any span;
+always starting from the first activity; returns for balance-only non-registered accounts
+(growth there can't be told apart from deposits).

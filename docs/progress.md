@@ -1981,3 +1981,23 @@ Files: apps/imports/parsers/{activity,__init__}.py, apps/imports/forms.py, requi
 pyproject.toml, apps/imports/tests/{test_disnat_activity.py,conftest.py,fixtures/disnat_activity.xlsx},
 docs/{architecture,decisions,roadmap,progress}.md
 Next: Milestone 12's build tasks are done; the remaining item is your optional sample to-do.
+
+## 2026-11-19: Investment returns (Milestone 7)
+Changed: `/build 1` matched no open task; you picked Investment returns and chose gain plus
+XIRR, Plaid cost basis, and the account page, a Returns tab and a chat tool. Split into two
+roadmap tasks; this one is the returns engine and pages. `banking/returns.py` (value vs net money
+put in, opening value from the first balance or an empty start at the first activity, ledger and
+registered-transaction flows, share transfers at price, income and fees shown apart, XIRR by
+Decimal bisection once there's a year, a pooled total, CAD at each date's rate), Plaid's
+`cost_basis` into `book_cost` (summed over lots), a Returns card and per-holding Gain column on
+the account page, Accounts → Returns tab under More (`/banking/accounts/returns/`, the row holds 4). Spec
+docs/features/investment-returns.md; decision logged.
+Verified: 25 returns tests (XIRR, both starts, FX, transfers, transactions before the ledger,
+missing cases, total, pages, cross-user, sign-in), Plaid cost-basis tests, full suite, ruff;
+Chromium: both pages at desktop and 390 px, no CSP, console or page errors, no overflow.
+Files: apps/banking/{returns,views,urls}.py, apps/plaid_sync/{client,investments}.py,
+apps/core/navigation.py, apps/ai/toolsets.py, templates/banking/{returns,account_detail}.html,
+templates/banking/partials/account_returns.html, apps/banking/tests/test_returns.py,
+apps/plaid_sync/tests/{test_client,test_investments}.py, docs/{architecture,decisions,roadmap,progress}.md,
+docs/features/investment-returns.md
+Next: Returns chat tool (Milestone 7).

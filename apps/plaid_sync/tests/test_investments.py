@@ -230,6 +230,34 @@ def test_lots_of_one_security_are_added_together(fake_plaid, item, tfsa):
     run(item)
     row = HoldingSnapshot.objects.get()
     assert (row.quantity, row.value) == (Decimal(12), Decimal("1803.00"))
+    assert row.book_cost is None
+
+
+def test_cost_basis_becomes_the_book_cost(fake_plaid, item, tfsa):
+    fake_plaid.holdings = holdings(
+        rows=[
+            plaid_holding(cost_basis=Decimal("1400.004")),
+            plaid_holding(quantity=Decimal("1.5"), value=Decimal(225), cost_basis=Decimal(200)),
+        ]
+    )
+    run(item)
+    assert HoldingSnapshot.objects.get().book_cost == Decimal("1600.00")
+
+
+def test_a_lot_without_cost_basis_leaves_the_book_cost_unknown(fake_plaid, item, tfsa):
+    fake_plaid.holdings = holdings(
+        rows=[plaid_holding(cost_basis=Decimal(1400)), plaid_holding(quantity=Decimal(1))]
+    )
+    run(item)
+    assert HoldingSnapshot.objects.get().book_cost is None
+
+
+def test_a_refresh_clears_a_book_cost_plaid_no_longer_gives(fake_plaid, item, tfsa):
+    fake_plaid.holdings = holdings(rows=[plaid_holding(cost_basis=Decimal(1400))])
+    run(item)
+    fake_plaid.holdings = holdings(rows=[plaid_holding()])
+    run(item)
+    assert HoldingSnapshot.objects.get().book_cost is None
 
 
 def test_holdings_skip_other_currencies_unknown_securities_and_unmapped_accounts(
