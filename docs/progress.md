@@ -1963,3 +1963,21 @@ Files: apps/imports/parsers/{activity,__init__}.py, apps/imports/forms.py,
 apps/imports/tests/{test_qtrade_activity.py,conftest.py,fixtures/qtrade_activity.xls},
 apps/ai/tests/test_suggestions.py, docs/{architecture,decisions,roadmap,progress}.md
 Next: Disnat activity export (Milestone 12 task 5); the binary `.xls` refusal it lists is done.
+
+## 2026-11-19: Disnat activity export (Milestone 12)
+Changed: `DisnatActivity` layout and `DISNAT_TYPES` in `parsers/activity.py`; `.xlsx` files
+(sniffed by `PK`) read by `xlsx_rows` with openpyxl 3.1.5 (new pin) from memory, read-only and
+data-only, unpacked size capped, numbers as exact text; damaged or unknown workbooks refused.
+Per-row currency (Price Currency, else Account Currency, else CAD), quantity ignored on non-trade
+rows, "-" trade dates take the settlement date, transfer direction from the type, `5MB...`
+account IDs stripped from names and descriptions. Upload accepts `.xlsx`; the binary `.xls`
+refusal (already there from Qtrade) now names `.xlsx` and Disnat. Decision logged.
+Verified: 43 Disnat tests (reader, read-only/BytesIO spy, parser, type map, quirks, staging,
+confirm, derived holdings with a USD position and USD cash, duplicates, undo, pages, cross-user),
+apps/imports, full suite (it caught pyproject.toml's dependency list, fixed), ruff, preflight;
+Chromium: upload and review of the fixture, 14 rows, no CSP,
+console or page errors, no overflow at 390 px.
+Files: apps/imports/parsers/{activity,__init__}.py, apps/imports/forms.py, requirements.txt,
+pyproject.toml, apps/imports/tests/{test_disnat_activity.py,conftest.py,fixtures/disnat_activity.xlsx},
+docs/{architecture,decisions,roadmap,progress}.md
+Next: Milestone 12's build tasks are done; the remaining item is your optional sample to-do.

@@ -2541,3 +2541,25 @@ no currency column, so USD rows in a Qtrade account would be booked as CAD until
 shows otherwise (flagged in the spec's "Layouts unverified").
 Alternatives: lxml or pandas.read_html; asking for the currency per file; treating US CASH
 DIVIDEND and IRS WHT rows as USD.
+
+## 2026-11-19: Disnat activity mapping details and the openpyxl pin (Milestone 12)
+Decision: openpyxl is pinned at 3.1.5 (June 2024, the latest release; pure Python, et-xmlfile
+comes with it) in requirements.txt and pyproject.toml (Vercel installs from it). A Disnat
+`.xlsx` is opened from `io.BytesIO`, read-only with formulas as cached values, active sheet
+only, its zip's unpacked size capped at 32 MB;
+numeric cells become text through `Decimal(repr(value))`, never float arithmetic. Rows map by
+wealth-sleuth's DISNAT_TYPE_MAP (CONTRIBUTION and DEPOSIT REC'D VIA CAISSE cash/deposit,
+dividends cash/dividend, WITHHOLDING TAX fee/tax, transfers transfer, CANCELLATION and unknown
+types cash/other). The Quantity column is read only on buys, sells and transfers (Disnat repeats
+the position size on other rows); buys positive, sells and TRANSFER OUT negative, TRANSFER IN
+positive whatever the file says, INTERNAL TRANSFER the file's sign. A row with a "-" or blank
+trade date (contributions, some dividends) is dated by its settlement date; an unreadable trade
+date is a footer and skipped. Currency per row: Price Currency, else Account Currency, else
+CAD. Disnat's `5MB...` account IDs are removed from descriptions as well as names. Symbols keep
+their `-C`/`-U` suffix on the row; the security's ticker is the normalised one.
+Why: the feature decision chose openpyxl; 3.1.5 is well past two weeks old. wealth-sleuth keeps
+blank-dated rows and dates them by settlement for returns, but our ledger needs a date; the
+transfer direction is in the type's name, so a positive TRANSFER OUT can't add shares; account
+IDs are identifiers and the descriptions are stored and shown.
+Alternatives: pandas.read_excel; skipping undated rows; keeping the file's sign on every
+transfer (wealth-sleuth); leaving account IDs in descriptions.

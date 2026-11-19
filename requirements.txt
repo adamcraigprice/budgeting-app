@@ -12,5 +12,6 @@ cryptography==50.0.2
 plaid-python==45.0.0
 PyJWT==2.15.1
 pdfplumber==0.11.10
+openpyxl==3.1.5
 openai==3.37.0
 anthropic==2.3.0

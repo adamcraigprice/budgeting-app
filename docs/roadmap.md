@@ -158,7 +158,7 @@ holdings for. Spec: docs/features/brokerage-activity-import.md.
 - [x] Wealthsimple activity CSV: parser (wealth-sleuth's columns and type map, MoneyMovement sign rule), review and confirm into the ledger, duplicate fingerprints skipped, registered contributions and withdrawals flagged, undo; tests against fake-data rows
 - [x] Derived holdings: `banking/derive.py` replays an account's ledger (average cost, sells at average cost, signed transfers, splits keep total cost, the TRP→SOBO spinoff table, cash per currency), snapshot dated the last activity at last trade prices with book cost, rebuilt on confirm and undo, off when Plaid provides holdings; account page label, book cost and incomplete-history warnings; allocation and contribution-room tests
 - [x] Qtrade activity export: the HTML-table `.xls` read with the standard library's html.parser (no lxml), its type map, garbage footer rows skipped; tests
-- [ ] Disnat activity export: `.xlsx` read from memory with openpyxl (new pin), per-row currency, quantity ignored on non-trade rows, Disnat name and account-ID cleanup, legacy binary `.xls` refused with a message; tests
+- [x] Disnat activity export: `.xlsx` read from memory with openpyxl (new pin), per-row currency, quantity ignored on non-trade rows, Disnat name and account-ID cleanup, legacy binary `.xls` refused with a message; tests
 - [ ] Yours (optional): fake-data header rows of a Wealthsimple activity CSV, a Qtrade `.xls` and a Disnat export, to check the layouts taken from wealth-sleuth
 
 ## Your to-dos

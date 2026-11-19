@@ -18,13 +18,16 @@ class UploadForm(forms.Form):
     file = forms.FileField(
         label="Statement file",
         help_text=(
-            "A CSV export, PDF statement or Qtrade activity .xls, up to 4 MB. It's read in "
-            "memory, never stored."
+            "A CSV export, PDF statement, Qtrade activity .xls or Disnat activity .xlsx, up to "
+            "4 MB. It's read in memory, never stored."
         ),
         # With JavaScript, the upload page lets this pick several files (static/js/imports.js).
         widget=forms.ClearableFileInput(
             attrs={
-                "accept": ".csv,text/csv,.pdf,application/pdf,.xls,application/vnd.ms-excel",
+                "accept": (
+                    ".csv,text/csv,.pdf,application/pdf,.xls,application/vnd.ms-excel,.xlsx,"
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                ),
                 "x-on:change": "pick",
             }
         ),

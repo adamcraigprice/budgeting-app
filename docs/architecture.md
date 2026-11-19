@@ -93,7 +93,8 @@ Update each section as roadmap tasks land.
 - Background work: none. Work runs in requests, the daily cron and Plaid webhooks.
 - Bank data: plaid-python 45.0 behind `apps/plaid_sync/client.py`, read-only products
   (Transactions, Balance, Investments). Sandbox first.
-- Statements: per-bank CSV parsers + a generic pdfplumber 0.11 PDF reader, in memory only
+- Statements: per-bank CSV parsers + a generic pdfplumber 0.11 PDF reader, in memory only;
+  brokerage activity exports as CSV, HTML tables (`html.parser`) or `.xlsx` (openpyxl 3.1.5)
 - AI: provider-agnostic gateway (`apps/ai/gateway.py`). Groq (default) and Cloudflare Workers AI
   through the `openai` 3.37 SDK's OpenAI-compatible API; Anthropic (optional, paid) through the
   official `anthropic` 2.3 SDK. Only `apps/ai/providers/` imports them.
@@ -1268,8 +1269,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   a BOM is HTML, read by `html_rows` (a standard-library `html.parser` table reader: every
   `<tr>`'s `td`/`th` cells, whitespace collapsed, entities decoded, `<br>` a space, colspan
   padded, head/script/style ignored, fed in 64 KB chunks); an HTML file no layout recognises is
-  refused (no statement layout is HTML); an OLE2 binary `.xls` (`D0 CF 11 E0`) is refused with
-  a message; anything else is CSV (utf-8, utf-16 with a BOM, or cp1252). Built so far: `WealthsimpleActivity` (wealth-sleuth's columns and type map as
+  refused (no statement layout is HTML); a zip (`PK\x03\x04`) is an `.xlsx`, read by
+  `xlsx_rows` (openpyxl `load_workbook(io.BytesIO(data), read_only=True, data_only=True)`, the
+  active sheet, cells as text: dates ISO, floats in their shortest exact form via
+  `Decimal(repr())`, so no float math; the zip's unpacked size capped at 32 MB; a damaged
+  workbook, and one no layout recognises, refused); an OLE2 binary `.xls` (`D0 CF 11 E0`) is
+  refused with a message; anything else is CSV (utf-8, utf-16 with a BOM, or cp1252). Built so far: `WealthsimpleActivity` (wealth-sleuth's columns and type map as
   (InvestmentType, subtype): Trade/BUY and SELL, Dividend and Interest (cash), Tax (fee/tax),
   MoneyMovement EFT/EFT_IN/E_TRFIN (cash/deposit) and TRANSFER/TRANSFER_TF (transfer), any
   negative MoneyMovement cash/withdrawal (the sign rule), a corporate action with no cash amount
@@ -1280,7 +1285,17 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   collapsed, upper case: BUY, SELL, CASH RECEIPT cash/deposit, US/CDN CASH DIVIDEND and DIVIDEND
   cash/dividend, IRS WHT and IRS WHT(TREATY)- POOL 2 fee/tax, anything else cash/other; the
   security name is the Description on rows with a symbol; every row CAD unless the file has a
-  Currency column; fingerprint brokerage `qtrade`). The rows go
+  Currency column; fingerprint brokerage `qtrade`) and `DisnatActivity` (the `.xlsx`: Trade
+  Date, Settlement Date, Transaction Type, Symbol, Description, Quantity, Price, Settlement
+  Amount required, Price Currency, Account Currency and Commission Paid optional;
+  `DISNAT_TYPES` keyed by the Transaction Type: BUY, SELL, DIVIDEND and TRUST DIVIDEND
+  cash/dividend, WITHHOLDING TAX fee/tax, CONTRIBUTION and DEPOSIT REC'D VIA CAISSE cash/deposit,
+  TRANSFER IN/OUT and INTERNAL TRANSFER transfer, CANCELLATION and anything else cash/other; the
+  quantity read only on buys, sells and transfers (TRANSFER IN positive, OUT negative, INTERNAL
+  the file's sign), else 0 (a deposit takes its size); a "-" or blank trade date takes the
+  settlement date; currency per row: Price Currency, else Account Currency, else CAD; names
+  through `clean_security_name` and descriptions through `strip_disnat_accounts` (the `5MB...`
+  account IDs); fingerprint brokerage `disnat`). The rows go
   to `activity.stage` (no currency check: rows keep their own currency) in the same group as
   statement files; the 3,000-row group cap counts both kinds. The review shows an activity file
   in its own table (`partials/activity_review.html`: type and subtype, contribution or

@@ -6,20 +6,23 @@ The layouts come from wealth-sleuth's parsers and type maps, not from real files
 recognised by its header row; a row whose date can't be read (an "As of ..." footer) is
 skipped and counted, as wealth-sleuth's garbage-row check does.
 
-A file is read as rows of cell strings by sniffing its bytes: an HTML table (Qtrade's `.xls`
-export, which is HTML, read with the standard library's html.parser) or CSV. Everything stays
-in memory.
+A file is read as rows of cell strings by sniffing its bytes: an Excel `.xlsx` workbook
+(Disnat's export, read with openpyxl from memory, read-only and with formulas as their cached
+values), an HTML table (Qtrade's `.xls` export, which is HTML, read with the standard library's
+html.parser) or CSV. Everything stays in memory; an old binary `.xls` is refused.
 """
 
 import csv
 import io
 import re
+import zipfile
 from dataclasses import dataclass
 from datetime import date as Date
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
 
+import openpyxl
 from django.core.exceptions import ValidationError
 
 from apps.banking.models import InvestmentType, SecurityType
@@ -56,7 +59,7 @@ class ActivityRow:
 
 @dataclass
 class ActivityResult:
-    layout: "WealthsimpleActivity | QtradeActivity"
+    layout: "WealthsimpleActivity | QtradeActivity | DisnatActivity"
     rows: list[ActivityRow]
     skipped: int  # lines after the header that weren't activity (footers, undated rows)
 
@@ -107,6 +110,15 @@ def is_security_symbol(symbol):
     return bool(symbol) and symbol != "-"
 
 
+# Disnat's account identifiers ("5MBWGB1", "5MBWGB1/5MBWGA3"), as wealth-sleuth matches them.
+DISNAT_ACCOUNT_ID = re.compile(r"\s*5MB[A-Z0-9/]+\s*")
+
+
+def strip_disnat_accounts(text):
+    """Text with Disnat's account identifiers removed (whitespace collapsed)."""
+    return " ".join(DISNAT_ACCOUNT_ID.sub(" ", text or "").split())
+
+
 def clean_security_name(name):
     """wealth-sleuth's name cleanup: Disnat's transfer notes ("- TRSF ...") and its account
     identifier fragments removed."""
@@ -115,7 +127,7 @@ def clean_security_name(name):
         index = name.upper().find(marker)
         if index > 0:
             name = name[:index]
-    return re.sub(r"\s*5MB[A-Z0-9/]+\s*", " ", name).strip()
+    return strip_disnat_accounts(name)
 
 
 def security_type(name):
@@ -327,11 +339,126 @@ class QtradeActivity:
         )
 
 
+# wealth-sleuth's DISNAT_TYPE_MAP, as (InvestmentType, subtype), keyed by the Transaction Type
+# column (upper case, spaces collapsed). Anything else is a confirmable "other" cash row.
+DISNAT_TYPES = {
+    "BUY": (InvestmentType.BUY, "buy"),
+    "SELL": (InvestmentType.SELL, "sell"),
+    "DIVIDEND": (InvestmentType.CASH, "dividend"),
+    "TRUST DIVIDEND": (InvestmentType.CASH, "dividend"),
+    "WITHHOLDING TAX": (InvestmentType.FEE, "tax"),
+    "CONTRIBUTION": (InvestmentType.CASH, "deposit"),
+    "DEPOSIT REC'D VIA CAISSE": (InvestmentType.CASH, "deposit"),
+    "TRANSFER IN": (InvestmentType.TRANSFER, "transfer"),
+    "TRANSFER OUT": (InvestmentType.TRANSFER, "transfer"),
+    "INTERNAL TRANSFER": (InvestmentType.TRANSFER, "transfer"),
+    "CANCELLATION": OTHER,
+}
+# The rows whose Quantity column is a real share count: on every other row Disnat repeats the
+# position's size there (wealth-sleuth's rule), so it's ignored.
+DISNAT_QUANTITY_TYPES = frozenset(
+    {InvestmentType.BUY, InvestmentType.SELL, InvestmentType.TRANSFER}
+)
+NO_VALUE = ("", "-")
+
+
+@dataclass(frozen=True)
+class DisnatActivity:
+    """Disnat's transaction history export (an Excel `.xlsx` workbook), with wealth-sleuth's
+    columns. One account holds CAD and USD rows: a row's currency is its Price Currency, else its
+    Account Currency, else CAD. Contributions and some dividends have no trade date ("-"); they
+    are dated by their settlement date."""
+
+    name: str = "disnat_activity"
+    bank: str = "Disnat"
+    brokerage: str = "disnat"
+    default_currency: str = "CAD"
+    required: tuple[str, ...] = (
+        "trade date",
+        "settlement date",
+        "transaction type",
+        "symbol",
+        "description",
+        "quantity",
+        "price",
+        "settlement amount",
+    )
+
+    def columns(self, cells):
+        """{column: index} when `cells` is this layout's header row, else None."""
+        names = [normalise_header(cell) for cell in cells]
+        if not set(self.required) <= set(names):
+            return None
+        return {name: index for index, name in reversed(list(enumerate(names))) if name}
+
+    def kind(self, transaction_type):
+        return DISNAT_TYPES.get(" ".join(transaction_type.split()).upper(), OTHER)
+
+    def currency(self, price_currency, account_currency):
+        for value in (price_currency, account_currency):
+            value = value.strip().upper()
+            if value not in NO_VALUE:
+                return value[:3]
+        return self.default_currency
+
+    def parse_row(self, cells, columns):
+        """An ActivityRow, or None for a line that isn't activity (a footer, an undated row)."""
+
+        def cell(column):
+            index = columns.get(column)
+            return cells[index].strip() if index is not None and index < len(cells) else ""
+
+        settlement_date = parse_date(cell("settlement date"))
+        if cell("trade date") in NO_VALUE:
+            day = settlement_date
+        else:
+            day = parse_date(cell("trade date"))
+        amount = parse_decimal(cell("settlement amount"), places=2, limit=MAX_AMOUNT)
+        if day is None:
+            return None
+        if amount is None:
+            if cell("settlement amount") not in NO_VALUE:
+                return None
+            amount = Decimal(0)
+        type_, subtype = self.kind(cell("transaction type"))
+        quantity = Decimal(0)
+        if type_ in DISNAT_QUANTITY_TYPES:
+            quantity = parse_decimal(cell("quantity")) or Decimal(0)
+        transaction_type = " ".join(cell("transaction type").split()).upper()
+        if type_ == InvestmentType.BUY or transaction_type == "TRANSFER IN":
+            quantity = abs(quantity)
+        elif type_ == InvestmentType.SELL or transaction_type == "TRANSFER OUT":
+            quantity = -abs(quantity)
+        elif subtype == "deposit":
+            # wealth-sleuth's rule: a cash movement's quantity is its size.
+            quantity = abs(amount)
+        commission = parse_decimal(cell("commission paid"), places=2, limit=MAX_AMOUNT)
+        symbol = cell("symbol") if is_security_symbol(cell("symbol")) else ""
+        return ActivityRow(
+            date=day,
+            settlement_date=settlement_date,
+            type=type_,
+            subtype=subtype,
+            symbol=symbol,
+            # The description names the security on a security's rows; a cash row has none.
+            name=clean_security_name(cell("description")) if symbol else "",
+            quantity=quantity,
+            price=parse_decimal(cell("price")),
+            amount=amount,
+            fees=abs(commission or Decimal(0)),
+            currency=self.currency(cell("price currency"), cell("account currency")),
+            # Disnat's account identifiers go here; card and account numbers go in staging.
+            description=strip_disnat_accounts(cell("description")),
+        )
+
+
 WEALTHSIMPLE_ACTIVITY = WealthsimpleActivity()
 QTRADE_ACTIVITY = QtradeActivity()
-LAYOUTS = [WEALTHSIMPLE_ACTIVITY, QTRADE_ACTIVITY]
+DISNAT_ACTIVITY = DisnatActivity()
+LAYOUTS = [WEALTHSIMPLE_ACTIVITY, QTRADE_ACTIVITY, DISNAT_ACTIVITY]
 BY_NAME = {layout.name: layout for layout in LAYOUTS}
 HTML_LAYOUTS = "Qtrade's activity export"
+XLSX_LAYOUTS = "Disnat's activity export"
 
 
 def decode(data):
@@ -345,6 +472,59 @@ def decode(data):
 
 # An old binary Excel workbook (an OLE2 compound file), not Qtrade's HTML-table `.xls`.
 LEGACY_XLS_MAGIC = b"\xd0\xcf\x11\xe0"
+
+
+# An `.xlsx` workbook is a zip archive. Its unpacked parts are capped so a small file can't
+# expand into a huge one (a real 3,000-row export is a few MB of XML).
+XLSX_MAGIC = b"PK\x03\x04"
+MAX_XLSX_UNPACKED_BYTES = 32 * 1024 * 1024
+UNREADABLE_XLSX = "This Excel file can't be read. Download Disnat's activity export again."
+
+
+def is_xlsx(data):
+    return data.startswith(XLSX_MAGIC)
+
+
+def _xlsx_cell(value):
+    """A cell's value as text: dates as ISO dates (with the time when there is one), numbers in
+    their shortest exact form (never through float arithmetic), text with whitespace collapsed."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.date().isoformat() if value.time() == time() else value.isoformat(" ")
+    if isinstance(value, Date):
+        return value.isoformat()
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, float):
+        return str(Decimal(repr(value)))
+    return " ".join(str(value).split())
+
+
+def xlsx_rows(data):
+    """The rows of an `.xlsx` workbook's active sheet as lists of cell strings, read from
+    memory (read-only, formulas as their cached values), so a caller can stop early."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            unpacked = sum(part.file_size for part in archive.infolist())
+    except zipfile.BadZipFile as error:
+        raise ValidationError(UNREADABLE_XLSX) from error
+    if unpacked > MAX_XLSX_UNPACKED_BYTES:
+        raise ValidationError("This Excel file is too large once unpacked to import.")
+    try:
+        workbook = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except Exception as error:  # openpyxl raises many kinds for a damaged or other zip file
+        raise ValidationError(UNREADABLE_XLSX) from error
+    try:
+        sheet = workbook.active or workbook.worksheets[0]
+        for values in sheet.iter_rows(values_only=True):
+            yield [_xlsx_cell(value) for value in values]
+    except ValidationError:
+        raise
+    except Exception as error:
+        raise ValidationError(UNREADABLE_XLSX) from error
+    finally:
+        workbook.close()
 
 
 def is_html(data):
@@ -431,18 +611,26 @@ def _lines(data):
 def parse(data, max_rows):
     """The file's activity rows when its header is an activity layout's, else None (it's then
     read as a statement). Raises ValidationError for an activity file that can't be imported,
-    for an HTML file that isn't an activity export (no statement layout is HTML) and for a
-    legacy binary `.xls`."""
+    for an HTML or Excel file that isn't an activity export (no statement layout is either) and
+    for a legacy binary `.xls`."""
     if data.startswith(LEGACY_XLS_MAGIC):
         raise ValidationError(
-            "This is an older binary Excel (.xls) workbook, which can't be read. Save it as CSV "
-            "and import that, or download Qtrade's activity export as it comes."
+            "This is an older binary Excel (.xls) workbook, which can't be read. Save it as an "
+            "Excel workbook (.xlsx) or CSV and import that, or download Qtrade's or Disnat's "
+            "activity export as it comes."
         )
-    html = is_html(data)
+    xlsx = is_xlsx(data)
+    html = not xlsx and is_html(data)
+    if xlsx:
+        source = xlsx_rows(data)
+    elif html:
+        source = html_rows(data)
+    else:
+        source = _lines(data)
     layout = columns = None
     rows, skipped = [], 0
     try:
-        for line_number, cells in enumerate(html_rows(data) if html else _lines(data)):
+        for line_number, cells in enumerate(source):
             if not any(cell.strip() for cell in cells):
                 continue
             if layout is None:
@@ -466,7 +654,15 @@ def parse(data, max_rows):
                 )
     except csv.Error:
         return None
+    finally:
+        if hasattr(source, "close"):  # an Excel reader's workbook is closed
+            source.close()
     if layout is None:
+        if xlsx:
+            raise ValidationError(
+                "This Excel file isn't an activity export we recognise. "
+                f"Supported Excel files: {XLSX_LAYOUTS}."
+            )
         if html:
             raise ValidationError(
                 "This web page or HTML file isn't an activity export we recognise. "
