@@ -2226,6 +2226,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - `write-migration`: migrate a change to an existing model (nullable field, RunPython backfill
   with historical models, a separate migration to make it required, drift check, backfill tried
   on a scratch SQLite DB), copying `apps/imports/migrations/0002-0003`.
+- `add-activity-parser`: add a brokerage activity export layout (layout class and type map in
+  `apps/imports/parsers/activity.py`, a reader for HTML or `.xlsx` files, fake-data fixture,
+  parser/staging/confirm/review tests, browser check), copying the Wealthsimple activity layout.
 - `merge-task`: after each task's commit, re-run the gate, merge main in, push, open a PR into
   main and merge it (merge commit), then fast-forward the branch to main and push. Merging
   never deploys: Vercel deploys only `production`.
