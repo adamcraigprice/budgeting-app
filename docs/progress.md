@@ -2030,3 +2030,18 @@ toolsets) and fixed the gotchas; the architecture lines match. Every other proje
 paths still exist.
 Files: .claude/skills/{add-chat-tool,add-proposal-kind}/SKILL.md, docs/{architecture,progress}.md
 Next: /ship continues with the release review.
+
+## 2026-11-19: /ship review fixes (v1.1)
+Changed: The release review (47 commits since `production`) found nothing critical; you chose
+the high, the mediums and keeping repeated rows. H1: `.xlsx` read at most 10,000 rows by 64
+columns and blank lines count towards the header search (a 1.5 KB crafted file now stops in
+0.03 s, not about 300 s). M1: no merge into Plaid while the manual account has ledger rows. M2:
+activity files refused for accounts Plaid gives holdings or investment rows for. M3: identical
+rows in one file are all kept (`#n` in the fingerprint, the first unchanged). M4: rows must be
+CAD or USD; Wealthsimple currency capped like the others. M5: confirm saves rows and audit events
+in bulk. Lows left (overlapping undo, Wealthsimple transfers into a TFSA, the Disnat ID pattern).
+Verified: imports, dedupe and merge tests (476), ruff; full suite running.
+Files: apps/imports/{activity,parsers/activity}.py, apps/banking/merge.py, apps/core/audit.py,
+apps/imports/tests/{test_activity,test_disnat_activity}.py, apps/plaid_sync/tests/test_dedupe.py,
+docs/{architecture,decisions,progress}.md
+Next: /ship continues: full suite and production build, tag v1.1, then deploy after you say so.

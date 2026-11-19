@@ -5,7 +5,8 @@ transactions.
 
 Each row is saved under a fingerprint of what identifies it in the file (wealth-sleuth's dedup
 hash: brokerage, date, settlement date, symbol, quantity, price, amount and type), so the same
-row imported again from an overlapping file is a duplicate.
+row imported again from an overlapping file is a duplicate. Identical rows within one file
+(two equal fills of an order) are told apart by their occurrence, so both are kept.
 """
 
 import hashlib
@@ -24,7 +25,8 @@ from apps.banking.models import (
     InvestmentType,
     Security,
 )
-from apps.core import services
+from apps.core import audit, services
+from apps.core.money import Currency
 
 from . import cleaning
 from .models import BatchKind, BatchStatus, ImportBatch, ImportGroup, PendingInvestmentRow
@@ -42,8 +44,11 @@ QUANTITY_PLACES = Decimal("0.000001")
 MAX_ROWS = 3000
 
 
-def fingerprint(brokerage, row):
-    """`import:<sha256>` of the fields that identify the row in its brokerage's files."""
+def fingerprint(brokerage, row, occurrence=0):
+    """`import:<sha256>` of the fields that identify the row in its brokerage's files, and
+    `occurrence`: 0 for the first row like it in the file, 1 for the next, and so on. The first
+    one's hash is unchanged from before occurrences were counted, so rows already saved still
+    match."""
     parts = [
         brokerage,
         row.date.isoformat(),
@@ -55,6 +60,8 @@ def fingerprint(brokerage, row):
         row.type,
         row.subtype,
     ]
+    if occurrence:
+        parts.append(f"#{occurrence}")
     digest = hashlib.sha256("|".join(parts).encode()).hexdigest()
     return f"{InvestmentTransaction.IMPORT_PREFIX}{digest}"
 
@@ -95,6 +102,22 @@ def stage(actor, account, brokerage, parser, rows, file_sha256, group=None, skip
         raise ValidationError("No activity rows were found in this file.")
     if len(rows) > MAX_ROWS:
         raise ValidationError(f"Activity files can have at most {MAX_ROWS:,} rows.")
+    if not banking_services.can_enter_holdings(account) or (
+        InvestmentTransaction.objects.filter(account=account)
+        .exclude(plaid_investment_transaction_id__startswith=InvestmentTransaction.IMPORT_PREFIX)
+        .exists()
+    ):
+        # Plaid's activity and the file's would both count in returns and contribution room.
+        raise ValidationError(
+            "This account's investment activity comes from Plaid, so an activity file would "
+            "count it twice. Import it into a manual investment account instead."
+        )
+    for number, row in enumerate(rows, start=1):
+        if row.currency not in Currency.values:
+            raise ValidationError(
+                f"Activity row {number} is in {row.currency[:3]!r}; only "
+                f"{' and '.join(Currency.values)} rows can be imported."
+            )
     if group is None:
         group = services.create(actor, ImportGroup, user=account.user)
     elif group.user_id != account.user_id:
@@ -114,7 +137,12 @@ def stage(actor, account, brokerage, parser, rows, file_sha256, group=None, skip
         first_date=min(dates),
         last_date=max(dates),
     )
-    keys = [fingerprint(brokerage, row) for row in rows]
+    counts = {}
+    keys = []
+    for row in rows:
+        first = fingerprint(brokerage, row)
+        keys.append(fingerprint(brokerage, row, counts.get(first, 0)))
+        counts[first] = counts.get(first, 0) + 1
     saved = set(
         InvestmentTransaction.objects.filter(
             account=account, plaid_investment_transaction_id__in=keys
@@ -211,13 +239,11 @@ def confirm(actor, batch, excluded=()):
         ).values_list("plaid_investment_transaction_id", flat=True)
     )
     book = SecurityBook(actor, batch.user)
-    created = 0
+    new = []
     for row in rows:
         if row.pk in excluded or row.is_duplicate or row.fingerprint in saved:
             continue
-        services.create(
-            actor,
-            InvestmentTransaction,
+        obj = InvestmentTransaction(
             user=batch.user,
             account=batch.account,
             plaid_investment_transaction_id=row.fingerprint,
@@ -234,8 +260,20 @@ def confirm(actor, batch, excluded=()):
             description=row.description,
             is_contribution=row.is_contribution,
         )
+        # The owner, account, batch and securities are already the user's (checked above and
+        # by SecurityBook), and the fingerprints are unique here, so the per-row foreign key and
+        # uniqueness queries are skipped: up to 3,000 rows save in a few queries, well inside
+        # a request (the unique constraint still guards the database).
+        obj.full_clean(
+            exclude=["user", "account", "import_batch", "security"],
+            validate_unique=False,
+            validate_constraints=False,
+        )
+        new.append(obj)
         saved.add(row.fingerprint)
-        created += 1
+    created_rows = InvestmentTransaction.objects.bulk_create(new, batch_size=500)
+    audit.record_many(actor, batch.user, "create", created_rows)
+    created = len(created_rows)
     batch.investment_rows.all().delete()
     batch = services.update(
         actor,

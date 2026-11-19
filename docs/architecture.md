@@ -388,7 +388,8 @@ out. Every amount carries a currency code (CAD or USD).
   (nullable FK to the activity ImportBatch that created it, set null; Plaid rows have none, and
   an imported row's plaid_investment_transaction_id is `import:<sha256>` from
   `imports.activity.fingerprint` over brokerage, date, settlement date, symbol, quantity, price,
-  amount, type and subtype); never counted in
+  amount, type and subtype, plus `#n` for the nth identical row in one file after the first, so
+  two equal fills are both kept); never counted in
   budgets or charts; `planning.contributions` counts it, and cash rows of subtype withdrawal, toward
   contribution room).
 - **transactions**: `Category` (built: name unique per user ignoring case, kind
@@ -434,13 +435,16 @@ out. Every amount carries a currency code (CAD or USD).
   position, date, settlement_date, type (InvestmentType), subtype, symbol and name (identifiers
   stripped), quantity, price, amount (cash effect, negative is cash out), fees, currency,
   description (enc, identifiers stripped), fingerprint, is_duplicate (the fingerprint is already in
-  the account's ledger or earlier in the file), is_contribution (a positive cash contribution or
+  the account's ledger), is_contribution (a positive cash contribution or
   deposit in a registered account); bulk-created by `activity.stage` (investment accounts only,
-  3,000 rows at most), deleted on confirm, discard and by the 7-day purge like ImportRow;
+  3,000 rows at most, CAD and USD rows only; refused for an account whose Plaid item provides
+  holdings or that already has Plaid investment rows, which would count twice), deleted on confirm, discard and by the 7-day purge like ImportRow;
   `is_withdrawal` (property) marks cash taken out of a registered account). `activity.confirm`
   saves the rows as `InvestmentTransaction`s (Plaid ID column = fingerprint, `import_batch` set,
   security from `activity.SecurityBook`), skipping unticked rows and any fingerprint already in
-  the account's ledger. Undo of an activity batch deletes its investment transactions
+  the account's ledger. Each row is `full_clean`ed without its foreign keys and uniqueness (all
+  already the user's), then the rows go in with `bulk_create` and their create events with
+  `audit.record_many`, so 3,000 rows take a few queries. Undo of an activity batch deletes its investment transactions
   (`InvestmentTransaction.import_batch`).
   `ImportRow` (built: batch, position, date, amount, raw_description (enc, identifiers stripped),
   description_hash (same blind index as Transaction's), cleaned merchant, suggested category with
@@ -1312,8 +1316,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   the file's sign), else 0 (a deposit takes its size); a "-" or blank trade date takes the
   settlement date; currency per row: Price Currency, else Account Currency, else CAD; names
   through `clean_security_name` and descriptions through `strip_disnat_accounts` (the `5MB...`
-  account IDs); fingerprint brokerage `disnat`). The rows go
-  to `activity.stage` (no currency check: rows keep their own currency) in the same group as
+  account IDs); fingerprint brokerage `disnat`). `xlsx_rows` reads at most `MAX_XLSX_ROWS`
+  (10,000, else refused) and `MAX_XLSX_COLUMNS` (64) cells wide, as openpyxl pads rows to the
+  sheet's claimed `<dimension>`; in `parse`, blank lines count towards the 20-line header search. The rows go
+  to `activity.stage` (rows keep their own currency, CAD or USD) in the same group as
   statement files; the 3,000-row group cap counts both kinds. The review shows an activity file
   in its own table (`partials/activity_review.html`: type and subtype, contribution or
   withdrawal badge, security, quantity, price, amount and currency); duplicates show "Already
@@ -1357,7 +1363,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   same-currency Plaid account): `merge_into_plaid` moves transactions
   (`move_transactions`, unlinking transfers between the two), import batches and balances
   (dropping one on a date the Plaid account has), merges matched imported rows, archives the
-  manual account, all in one transaction; refused while files wait for review.
+  manual account, all in one transaction; refused while files wait for review or while the
+  manual account has investment ledger rows (undo its activity files first; Plaid brings its
+  own activity).
   Tests: `apps/imports/tests/` (fake files for every layout in `fixtures/`). The pipeline is: detect bank and layout,
   keep only transaction rows (date, description, amount) and drop headers and summaries before
   anything else, strip identifiers, clean the merchant, categorize, dedupe, then save `ImportRow`s.

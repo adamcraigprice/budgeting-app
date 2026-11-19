@@ -106,10 +106,99 @@ def test_stage_creates_an_activity_batch_with_pending_rows(alice, tfsa):
     assert not InvestmentTransaction.objects.exists()  # nothing saved before confirm
 
 
-def test_rows_already_in_the_ledger_or_repeated_in_the_file_are_duplicates(alice, tfsa):
+def test_rows_already_in_the_ledger_are_duplicates(alice, tfsa):
     save(tfsa, buy())
-    batch = stage(tfsa, buy(), deposit(), deposit())
-    assert [row.is_duplicate for row in batch.investment_rows.all()] == [True, False, True]
+    batch = stage(tfsa, buy(), deposit())
+    assert [row.is_duplicate for row in batch.investment_rows.all()] == [True, False]
+
+
+def test_identical_rows_in_one_file_are_all_kept(alice, tfsa):
+    # Two equal fills of one order, or two equal deposits on a day, are real rows.
+    batch = stage(tfsa, buy(), buy(), deposit(), deposit())
+    rows = list(batch.investment_rows.all())
+    assert not any(row.is_duplicate for row in rows)
+    assert len({row.fingerprint for row in rows}) == 4
+    # The first of each keeps the hash rows saved before occurrences were counted.
+    assert rows[0].fingerprint == activity.fingerprint("wealthsimple", buy())
+    assert rows[1].fingerprint == activity.fingerprint("wealthsimple", buy(), 1)
+    confirmed = activity.confirm(Actor.for_user(alice), batch)
+    assert confirmed.committed_count == 4
+    # The same file again: every row, repeats included, is already in the ledger.
+    again = stage(tfsa, buy(), buy(), deposit(), deposit())
+    assert all(row.is_duplicate for row in again.investment_rows.all())
+    # An overlapping file with a third equal fill brings only that one.
+    third = stage(tfsa, buy(), buy(), buy())
+    assert [row.is_duplicate for row in third.investment_rows.all()] == [True, True, False]
+
+
+def test_confirm_audits_every_row_in_queries_that_dont_grow_with_the_file(alice, tfsa):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.core.audit import AuditEvent
+
+    def queries(account, count):
+        batch = stage(account, *[buy(amount=Decimal(f"-{n}")) for n in range(1, count + 1)])
+        with CaptureQueriesContext(connection) as context:
+            activity.confirm(Actor.for_user(alice), batch)
+        return len(context)
+
+    def account(name):
+        return banking_services.create_account(Actor.for_user(alice), name=name, type="rrsp")
+
+    queries(account("RRSP 1"), 1)  # makes the XEQT security, so the next two only find it
+    # One row at a time cost about 7 queries a row; now the rows and their events go in bulk.
+    assert queries(tfsa, 300) <= queries(account("RRSP 2"), 3) + 2
+    saved = InvestmentTransaction.objects.filter(account=tfsa)
+    assert saved.count() == 300
+    events = AuditEvent.objects.filter(
+        action="create",
+        object_type="banking.investmenttransaction",
+        object_id__in=[str(pk) for pk in saved.values_list("pk", flat=True)],
+    )
+    assert events.count() == 300
+    assert events.first().changes["amount"]
+
+
+def test_confirm_still_validates_each_row(alice, tfsa):
+    batch = stage(tfsa, buy())
+    batch.investment_rows.update(type="not-a-type")
+    with pytest.raises(ValidationError):
+        activity.confirm(Actor.for_user(alice), batch)
+    assert not InvestmentTransaction.objects.exists()
+
+
+def test_rows_in_another_currency_refuse_the_file(alice, tfsa):
+    with pytest.raises(ValidationError, match="row 2 is in 'EUR'; only CAD and USD"):
+        stage(tfsa, buy(), deposit(currency="EUR"))
+    assert not ImportBatch.objects.exists()
+
+
+def test_an_account_plaid_syncs_activity_for_is_refused(alice, tfsa):
+    from apps.plaid_sync.models import HoldingsStatus
+    from apps.plaid_sync.tests.conftest import make_credentials, make_item
+
+    item = make_item(make_credentials(alice))
+    item.holdings_status = HoldingsStatus.OK
+    item.save()
+    tfsa.plaid_item = item
+    tfsa.source = "plaid"
+    tfsa.save()
+    with pytest.raises(ValidationError, match="comes from Plaid"):
+        stage(tfsa, buy())
+    # Plaid rows without holdings (an item whose status isn't known yet) refuse it too.
+    item.holdings_status = HoldingsStatus.UNKNOWN
+    item.save()
+    InvestmentTransaction.objects.create(
+        user=alice,
+        account=tfsa,
+        plaid_investment_transaction_id="plaid-1",
+        date=DAY,
+        type="cash",
+        amount=Decimal("100"),
+    )
+    with pytest.raises(ValidationError, match="comes from Plaid"):
+        stage(tfsa, buy())
 
 
 def test_duplicates_are_per_account(alice, tfsa):
