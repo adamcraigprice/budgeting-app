@@ -30,7 +30,13 @@ from apps.ai.tests.conftest import (
     make_settings,
 )
 from apps.banking import services as banking
-from apps.banking.models import Account, HoldingSnapshot, Security
+from apps.banking.models import (
+    Account,
+    BalanceSnapshot,
+    HoldingSnapshot,
+    InvestmentTransaction,
+    Security,
+)
 from apps.budgets.models import Budget, FundAdjustment, FundKind, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
@@ -425,6 +431,57 @@ def with_holdings(user):
     return user
 
 
+def with_investment_activity(user):
+    """Investment accounts whose names carry canaries and digits, with balances, a ledger whose
+    descriptions and security carry them too (a deposit, a dividend, a fee and shares moved in
+    without a price, which adds a note), and a balance-only non-registered account (no
+    return): the returns builder sends types, amounts, dates and its own notes only."""
+    if InvestmentTransaction.objects.filter(user=user, plaid_investment_transaction_id="leak-1"):
+        return user
+    days = transaction_days(user)
+    first, last = days[0] - timedelta(days=400), days[-1]
+    tfsa = Account.objects.create(
+        user=user, name="Jordan Quinlan Wealthsimple TFSA 4519 0300 1234 5678", type="tfsa"
+    )
+    security, _ = Security.objects.get_or_create(
+        user=user,
+        plaid_security_id="sec-leak-returns",
+        defaults={"name": "Priya Raman Larkspur Trust", "ticker": "PR4519", "type": "equity"},
+    )
+    for day, amount in ((first, "2000.00"), (last, "2600.00")):
+        BalanceSnapshot.objects.create(
+            user=user, account=tfsa, date=day, balance=amount, currency="CAD"
+        )
+    for index, (kind, subtype, amount, extra) in enumerate(
+        (
+            ("cash", "deposit", "300.00", {}),
+            ("cash", "dividend", "12.34", {"security": security}),
+            ("fee", "account fee", "-4.99", {}),
+            ("transfer", "transfer", "0", {"security": security, "quantity": "3"}),
+        ),
+        start=1,
+    ):
+        InvestmentTransaction.objects.create(
+            user=user,
+            account=tfsa,
+            plaid_investment_transaction_id=f"leak-{index}",
+            date=last - timedelta(days=index),
+            type=kind,
+            subtype=subtype,
+            amount=amount,
+            currency="CAD",
+            description="Jordan Quinlan 88 Larkspur Cres 4519030012345678",
+            **extra,
+        )
+    taxable = Account.objects.create(
+        user=user, name="Priya Raman Questrade 4519 0300", type="non_registered"
+    )
+    BalanceSnapshot.objects.create(
+        user=user, account=taxable, date=last, balance="900.00", currency="CAD"
+    )
+    return user
+
+
 def search_payloads(user):
     days = transaction_days(user)
     payloads = [
@@ -533,6 +590,17 @@ def write_every_checkin(user, wire):
         summaries.ai_text(user, numbers, TimeBudget(60))
 
 
+def returns_payloads(user):
+    """Before and after the planted investment activity, which must give a return with notes
+    and an account without one, so every part of the result is checked."""
+    before = prompt_data.investment_returns(user)
+    after = prompt_data.investment_returns(with_investment_activity(with_holdings(user)))
+    assert after["total"] is not None, after
+    assert any("notes" in row for row in after["accounts"]), after
+    assert any("no_return_because" in row for row in after["accounts"]), after
+    return [before, after]
+
+
 BUILDER_CASES = {
     "transaction": transaction_payloads,
     "account": account_payloads,
@@ -551,6 +619,7 @@ BUILDER_CASES = {
         prompt_data.holdings(with_holdings(user), day) for day in transaction_days(user)[-1:]
     ],
     "transaction_search": search_payloads,
+    "investment_returns": returns_payloads,
     "week_tightening": lambda user: [
         prompt_data.week_tightening(with_plan(with_budgets(user)), day)
         for day in transaction_days(user)
@@ -633,7 +702,7 @@ def every_tool_call(user):
     """One round of chat tool calls that, together, read everything the tools can show for
     the planted user."""
     days = transaction_days(user)
-    calls = [("get_accounts", {}), ("get_holdings", {})]
+    calls = [("get_accounts", {}), ("get_holdings", {}), ("get_investment_returns", {})]
     for span in every_span(user):
         for name in ("get_spending", "get_budgets"):
             calls.append((name, {"period": span.period, "date": span.start.isoformat()}))
@@ -843,8 +912,10 @@ def chat_with_every_tool(user, wire):
     """A chat turn in which the model loads every toolset with `use_tools`, then calls every
     read-only tool over the planted data and a propose tool, then answers; the question,
     profile and every tool result are what reach the wire."""
-    with_contributions(
-        with_subscriptions(with_funds(with_terms(with_plan(with_holdings(with_budgets(user))))))
+    with_investment_activity(
+        with_contributions(
+            with_subscriptions(with_funds(with_terms(with_plan(with_holdings(with_budgets(user))))))
+        )
     )
     load_all = [("use_tools", {"toolset": key}) for key in toolsets.TOOLSETS]
     wire.script = [load_all, every_tool_call(user), "You spent $80.00 on dining."]

@@ -379,7 +379,8 @@ out. Every amount carries a currency code (CAD or USD).
   `missing` set. `for_user(user)` gives every active investment account (sorted by name in
   Python) and a `Total` pooling them into one XIRR. Shown on the account page (Returns card, a
   per-holding Gain column from `book_cost`, cash excluded) and the Returns tab (`InvestmentReturns`,
-  `/banking/accounts/returns/`, URL name `investment_returns`, page key `returns`). `InvestmentTransaction` (built: account,
+  `/banking/accounts/returns/`, URL name `investment_returns`, page key `returns`), and in the
+  chat through `get_investment_returns` (`prompt_data.investment_returns`). `InvestmentTransaction` (built: account,
   plaid_investment_transaction_id unique per account, date, security (nullable, set null), type
   buy|sell|cash|fee|transfer|cancel, Plaid's subtype, quantity, price, amount (cash effect,
   negative is cash out: a buy), fees, currency, description (enc, identifiers stripped),
@@ -1723,7 +1724,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   plan (adding income or a planned cost), plan_items (get_plan_items, update_plan_item,
   end_plan_item), subscriptions (get_subscriptions, add_detected_expense), forecasts, goals
   (get_goals_and_funds, add_goal, update_goal, add_fund), transactions (find_transactions,
-  set_transaction_category, set_merchant_label, delete_merchant_label), accounts (holdings),
+  set_transaction_category, set_merchant_label, delete_merchant_label), accounts (holdings, investment returns),
   manual_accounts
   (add_account, update_account, end_account, set_account_balance), categories (add_category,
   update_category, end_category), registered (room, FHSA details, tuition,
@@ -1747,6 +1748,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   estimated once, so the check stays fast as groups grow), and the leak tests check the
   richest planted profile is within it) out of `TOOLS` (get_accounts, get_spending, get_budgets, get_income_expenses, get_week_tightening, get_runway,
   get_goals_and_funds, get_plan_items, get_categories, get_subscriptions, get_contribution_room, get_scenario, get_holdings,
+  get_investment_returns,
   find_transactions, get_trips; strict schemas, none writes; the tools that return averages
   (get_income_expenses, get_week_tightening, get_runway, get_scenario, get_terms) take an
   optional boolean `include_one_offs` (default false, `_include_one_offs` refuses anything else)
@@ -1762,7 +1764,13 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   words (category names and amounts, never an item's label), both baselines' totals and each
   month's change. Its label is `{"label", "url"}`: the page link with the inputs, kept in
   `ChatMessage.tools_used` and shown under the answer ("Open this scenario"), never sent to
-  the model; `get_contribution_room` (optional `year`, 2009 to next year)
+  the model; `get_investment_returns` (no arguments) sends `prompt_data.investment_returns`
+  from `banking.returns.for_user`: the pooled `total` first (accounts counted, gain and %,
+  annual XIRR % or null, value, net money put in, dividends and interest, fees and tax, since,
+  value as of), then each active investment account labelled by type ("TFSA", or "TFSA 1"/"TFSA
+  2" by when added, sorted by type) with its currency, the same figures and the module's own
+  generated notes, or `no_return_because`; never a name, institution, number or security;
+  `get_contribution_room` (optional `year`, 2009 to next year)
   sends `prompt_data.contribution_room`: per type shown, left first, then room, its basis in
   words, contributed, the warning's text, TFSA withdrawals, the RRSP period and FHSA lifetime
   totals, never an account's name or the room's note; `get_subscriptions` sends `prompt_data.subscriptions`: the confirmed subscriptions'

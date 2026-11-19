@@ -10,6 +10,7 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from apps.banking import networth
+from apps.banking import returns as banking_returns
 from apps.banking.models import Account, AccountType, BalanceSnapshot
 from apps.budgets import funds as budget_funds
 from apps.budgets import summary as budget_summary
@@ -40,6 +41,7 @@ __all__ = [
     "goals_and_funds",
     "holdings",
     "income_expenses",
+    "investment_returns",
     "monthly_summary",
     "plan_items",
     "runway",
@@ -859,6 +861,78 @@ def holdings(user, day):
             for part in result.parts
         ],
         "values_without_exchange_rate": result.unconverted,
+    }
+
+
+def _percent_text(value):
+    return None if value is None else str(value)
+
+
+def _return_figures(result):
+    """An AccountReturn's or the Total's figures, the gain first."""
+    return {
+        "gain_cad": _money(result.gain),
+        "gain_percent": _percent_text(result.gain_percent),
+        "annual_return_percent": _percent_text(result.annual),
+        "value_cad": _money(result.value),
+        "net_money_put_in_cad": _money(result.net_invested),
+        "dividends_and_interest_cad": _money(result.income),
+        "fees_and_tax_cad": _money(result.costs),
+        "since": result.start.isoformat(),
+        "value_as_of": result.end.isoformat(),
+    }
+
+
+def _return_labels(results):
+    """Each AccountReturn's label by account type ("TFSA", or "TFSA 1" and "TFSA 2" when there
+    are several, numbered in the order they were added), in that order: never a name."""
+    types = dict(AccountType.choices)
+    ordered = sorted(results, key=lambda r: (types.get(r.account.type, ""), r.account.created_at))
+    counts = {}
+    for result in ordered:
+        counts[result.account.type] = counts.get(result.account.type, 0) + 1
+    seen, labelled = {}, []
+    for result in ordered:
+        kind = result.account.type
+        seen[kind] = seen.get(kind, 0) + 1
+        name = types.get(kind, kind)
+        labelled.append((f"{name} {seen[kind]}" if counts[kind] > 1 else name, result))
+    return labelled
+
+
+def investment_returns(user):
+    """What each active investment account earned on the money put into it (banking.returns),
+    in CAD: a pooled total first, then each account by type (gain and %, the annual
+    money-weighted return once there's a year, value, net money put in, dividends and interest,
+    fees and tax, since when) and the app's own notes on what was assumed, or why there's no
+    return. Never an account's name, institution, numbers or a security's name."""
+    total = banking_returns.for_user(user)
+    if not total.accounts:
+        return {"error": "No TFSA, FHSA, RRSP or non-registered investment accounts yet."}
+    accounts = []
+    for label, result in _return_labels(total.accounts):
+        row = {"account": label, "currency": result.account.currency}
+        if result.missing:
+            row["no_return_because"] = result.missing
+        else:
+            row.update(_return_figures(result))
+            if result.notes:
+                row["notes"] = list(dict.fromkeys(result.notes))
+        accounts.append(row)
+    return {
+        "total": (
+            {"accounts_counted": len(total.included), **_return_figures(total)}
+            if total.included
+            else None
+        ),
+        "accounts": accounts,
+        "note": (
+            "Gain is the value less the net money put in (deposits less withdrawals, plus the "
+            "opening value); dividends, interest, fees and tax are inside it, shown apart. The "
+            "value is the newest balance or holdings snapshot, not live prices. "
+            "annual_return_percent is a money-weighted (XIRR) rate, null under a year of "
+            "history. Accounts are labelled by type."
+        ),
     }
 
 

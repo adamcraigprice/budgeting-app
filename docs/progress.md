@@ -2001,3 +2001,22 @@ templates/banking/partials/account_returns.html, apps/banking/tests/test_returns
 apps/plaid_sync/tests/{test_client,test_investments}.py, docs/{architecture,decisions,roadmap,progress}.md,
 docs/features/investment-returns.md
 Next: Returns chat tool (Milestone 7).
+
+## 2026-11-19: Returns chat tool (Milestone 7)
+Changed: Read-only `get_investment_returns` in the accounts toolset: `prompt_data.investment_returns`
+from `banking.returns.for_user` sends the pooled total first (gain and %, annual XIRR or null,
+value, net money put in, dividends and interest, fees, dates), then each investment account by
+type ("TFSA 1", "TFSA 2" by when added; one of a type has no number) with the module's generated
+notes or `no_return_because`; no names, institutions, numbers or securities. Toolset words now
+pick it for returns, gains, performance and "did my RRSP make/lose". No prompt rule needed. The
+"Investment returns tracking" parent line is ticked too (both parts done).
+Verified: chat tests (exact values, key order, label, no names or digits, schema, no-account
+and no-return results), toolset words, leak case with canary-named accounts, ledger and security
+plus the every-tool chat, apps/ai + tests/leak, full suite (3,683), ruff, preflight. Live Groq
+(gpt-oss-120b): "How are my investments doing?", "Which account did best?" and "Did my RRSP make or
+lose money?" all called the tool and quoted its figures (unverified empty); 2,280-3,005 tokens in
+per call. The RRSP question first missed the toolset; the widened words fixed it.
+Files: apps/ai/{prompt_data,chat,toolsets}.py, apps/ai/tests/{test_chat,test_toolsets}.py,
+tests/leak/test_leaks.py, docs/{architecture,decisions,roadmap,progress}.md,
+docs/features/investment-returns.md
+Next: Milestone 7's remaining items are unplanned ideas (CIBC holdings import needs your sample).

@@ -14,7 +14,9 @@ basis stored for per-holding gains, shown on the account page, a Returns tab and
 2. An investment account's page has a Returns card (the same figures with the opening value,
    deposits, withdrawals, income and costs, and notes on what was assumed) and a Gain column on
    holdings that have a book cost.
-3. The chat can read the same figures with `get_investment_returns` (follow-up task).
+3. The chat can read the same figures with `get_investment_returns` (accounts toolset): a
+   pooled total, then each account by type ("TFSA 1", "TFSA 2"), amounts as strings, never a
+   name, institution, number or security.
 
 ## Data changes
 None. `HoldingSnapshot.book_cost` (from Milestone 12) now also holds Plaid's `cost_basis`.
@@ -42,7 +44,8 @@ None. `HoldingSnapshot.book_cost` (from Milestone 12) now also holds Plaid's `co
 ## Touches
 `apps/banking/returns.py` (new), `apps/banking/views.py` (`InvestmentReturns`, holding gains),
 `apps/banking/urls.py`, `apps/core/navigation.py` (Returns tab), `apps/ai/toolsets.py` (page key),
-`apps/plaid_sync/client.py` and `investments.py` (cost basis),
+`apps/plaid_sync/client.py` and `investments.py` (cost basis), `apps/ai/prompt_data.py`
+(`investment_returns`), `apps/ai/chat.py` and `toolsets.py` (the chat tool),
 `templates/banking/returns.html`, `templates/banking/partials/account_returns.html`,
 `templates/banking/account_detail.html`.
 

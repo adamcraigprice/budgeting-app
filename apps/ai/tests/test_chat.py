@@ -14,7 +14,7 @@ from apps.ai.providers import RawToolCall
 from apps.ai.schema import validate
 from apps.ai.templatetags.chat_text import chat_text
 from apps.banking import services as banking
-from apps.banking.models import HoldingSnapshot, Security
+from apps.banking.models import BalanceSnapshot, HoldingSnapshot, InvestmentTransaction, Security
 from apps.budgets.models import Budget
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
@@ -150,6 +150,137 @@ def test_holdings_by_type_only(money):
     data = prompt_data.holdings(money, TODAY)
     assert data["by_type"] == [{"type": "Equity", "value_cad": "500.00", "share_percent": "100.0"}]
     assert "BBC" not in json.dumps(data) and "Big Bank" not in json.dumps(data)
+
+
+def _returns_account(user, type, name):
+    return banking.create_account(Actor.for_user(user), user=user, name=name, type=type)
+
+
+def _balance(where, day, amount):
+    BalanceSnapshot.objects.create(
+        user=where.user, account=where, date=day, balance=Decimal(amount), currency="CAD"
+    )
+
+
+def _cash(where, day, amount, subtype, ref):
+    InvestmentTransaction.objects.create(
+        user=where.user,
+        account=where,
+        plaid_investment_transaction_id=f"ret-{ref}",
+        date=day,
+        type="cash",
+        subtype=subtype,
+        amount=Decimal(amount),
+        currency="CAD",
+        description="Jordan Quinlan 4519 0300",
+    )
+
+
+@pytest.fixture
+def invested(alice):
+    """Alice: TFSA 1 from $1,000 to $1,100 over 2025 (a $20 dividend, a $5 fee), TFSA 2
+    with $500 put in on 2026-03-01 and worth $520 on 2026-09-01 (from its first activity, so
+    no annual rate), an RRSP with one balance and a chequing account (not listed)."""
+    first = _returns_account(alice, "tfsa", "Jordan Quinlan TFSA 4519")
+    _balance(first, date(2025, 1, 1), "1000.00")
+    _cash(first, date(2025, 4, 1), "20.00", "dividend", 1)
+    InvestmentTransaction.objects.create(
+        user=alice,
+        account=first,
+        plaid_investment_transaction_id="ret-fee",
+        date=date(2025, 5, 1),
+        type="fee",
+        subtype="account fee",
+        amount=Decimal("-5.00"),
+        currency="CAD",
+    )
+    _balance(first, date(2026, 1, 1), "1100.00")
+    second = _returns_account(alice, "tfsa", "Quinlan Wealthsimple TFSA 7788")
+    _cash(second, date(2026, 3, 1), "500.00", "deposit", 2)
+    HoldingSnapshot.objects.create(
+        user=alice,
+        account=second,
+        date=date(2026, 9, 1),
+        security=Security.objects.create(
+            user=alice, plaid_security_id="r1", name="Big Bank Corp", ticker="BBC", type="etf"
+        ),
+        quantity=2,
+        value="520.00",
+    )
+    rrsp = _returns_account(alice, "rrsp", "Jordan's RRSP 9911")
+    _balance(rrsp, date(2026, 1, 1), "300.00")
+    _returns_account(alice, "chequing", "Jordan's chequing")
+    return alice
+
+
+def test_investment_returns_tool(invested):
+    data, label = chat.run_tool(invested, "get_investment_returns", {}, TODAY)
+    assert label == "Investment returns"
+    assert list(data) == ["total", "accounts", "note"]
+    assert data["total"] == {
+        "accounts_counted": 2,
+        "gain_cad": "120.00",
+        "gain_percent": "8.0",
+        "annual_return_percent": data["total"]["annual_return_percent"],
+        "value_cad": "1620.00",
+        "net_money_put_in_cad": "1500.00",
+        "dividends_and_interest_cad": "20.00",
+        "fees_and_tax_cad": "5.00",
+        "since": "2025-01-01",
+        "value_as_of": "2026-09-01",
+    }
+    assert data["total"]["annual_return_percent"] is not None
+    rrsp, first, second = data["accounts"]
+    assert first == {
+        "account": "TFSA 1",
+        "currency": "CAD",
+        "gain_cad": "100.00",
+        "gain_percent": "10.0",
+        "annual_return_percent": "10.0",
+        "value_cad": "1100.00",
+        "net_money_put_in_cad": "1000.00",
+        "dividends_and_interest_cad": "20.00",
+        "fees_and_tax_cad": "5.00",
+        "since": "2025-01-01",
+        "value_as_of": "2026-01-01",
+    }
+    assert list(first)[:3] == ["account", "currency", "gain_cad"]
+    assert second["account"] == "TFSA 2"
+    assert (second["gain_cad"], second["gain_percent"]) == ("20.00", "4.0")
+    assert second["annual_return_percent"] is None
+    assert second["notes"] == [
+        "Counted from the first activity on record (1 Mar 2026), assuming the account was "
+        "empty before it. Import older activity if it wasn't."
+    ]
+    assert rrsp == {
+        "account": "RRSP",
+        "currency": "CAD",
+        "no_return_because": "Returns need a second balance or some activity to compare with.",
+    }
+    text = json.dumps(data)
+    for secret in ("Jordan", "Quinlan", "Wealthsimple", "4519", "7788", "9911", "BBC", "Big Bank"):
+        assert secret not in text
+
+
+def test_investment_returns_tool_schema_and_toolset():
+    tool = chat.ALL_TOOLS["get_investment_returns"]
+    validate(tool["parameters"], {})
+    assert "get_investment_returns" in toolsets.TOOLSETS["accounts"].tools
+
+
+def test_investment_returns_tool_without_accounts(alice, bob):
+    _returns_account(alice, "chequing", "Jordan's chequing")
+    other = _returns_account(bob, "tfsa", "Bob's TFSA")
+    _balance(other, date(2025, 1, 1), "10.00")
+    _balance(other, date(2026, 1, 1), "20.00")
+    data, _ = chat.run_tool(alice, "get_investment_returns", {}, TODAY)
+    assert data == {"error": "No TFSA, FHSA, RRSP or non-registered investment accounts yet."}
+    _returns_account(alice, "tfsa", "Jordan's TFSA")
+    data, _ = chat.run_tool(alice, "get_investment_returns", {}, TODAY)
+    assert data["total"] is None
+    assert data["accounts"] == [
+        {"account": "TFSA", "currency": "CAD", "no_return_because": "No balance or holdings yet."}
+    ]
 
 
 def test_transaction_search(money):

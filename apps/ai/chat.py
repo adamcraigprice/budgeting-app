@@ -324,6 +324,12 @@ READ_TOOLS = [
         "tickers). No arguments.",
     ),
     _tool(
+        "get_investment_returns",
+        "Investment returns in CAD: a total, then each investment account by type with its "
+        "gain and %, annual return (a year of history needed), value, net money put in, "
+        "dividends and interest, fees and notes. No arguments.",
+    ),
+    _tool(
         "get_trips",
         "Trips (ref, name, dates, days, status, one-off spending they leave out) and the last "
         "12 months' one-off spending with the newest one-offs' refs. No arguments.",
@@ -372,6 +378,7 @@ TOOL_LABELS = {
     "get_contribution_room": "Contribution room",
     "get_scenario": "Scenario",
     "get_holdings": "Holdings",
+    "get_investment_returns": "Investment returns",
     "find_transactions": "Transactions",
     "get_trips": "Trips and one-off spending",
     **{name: PROPOSAL_LABEL for name in proposals.KINDS},
@@ -739,6 +746,8 @@ def run_tool(user, name, arguments, today):
         return _scenario(user, arguments, today)
     if name == "get_holdings":
         return prompt_data.holdings(user, today), TOOL_LABELS[name]
+    if name == "get_investment_returns":
+        return prompt_data.investment_returns(user), TOOL_LABELS[name]
     if name == "get_trips":
         return prompt_data.trips(user, today), TOOL_LABELS[name]
     if name == "find_transactions":
