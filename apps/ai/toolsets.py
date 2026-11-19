@@ -178,6 +178,7 @@ PAGES = {
     "trends": "forecasts",
     "trips": "trips",
     "net_worth": "accounts",
+    "returns": "accounts",
     "imports": "transactions",
     "connections": "manual_accounts",
 }

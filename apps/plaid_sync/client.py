@@ -101,6 +101,8 @@ class PlaidHolding:
     price: Decimal | None
     value: Decimal
     currency: str
+    # What the holding cost in total, when the institution says (Plaid's `cost_basis`).
+    cost_basis: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -439,6 +441,7 @@ def get_holdings(credentials, access_token):
                 price=_decimal(holding.get("institution_price")),
                 value=_decimal(holding.get("institution_value")) or Decimal(0),
                 currency=holding.get("iso_currency_code") or "",
+                cost_basis=_decimal(holding.get("cost_basis")),
             )
             for holding in response.get("holdings") or []
         ],

@@ -5,7 +5,14 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 from django.utils import timezone
-from django.views.generic import DeleteView, DetailView, FormView, ListView, UpdateView
+from django.views.generic import (
+    DeleteView,
+    DetailView,
+    FormView,
+    ListView,
+    TemplateView,
+    UpdateView,
+)
 from django.views.generic.detail import SingleObjectMixin
 
 from apps.core import fx
@@ -15,7 +22,7 @@ from apps.core.views import OwnedObjectMixin
 from apps.plaid_sync.models import HoldingsStatus
 from apps.planning import contributions as contributions_module
 
-from . import derive, merge, services
+from . import derive, merge, returns, services
 from .forms import (
     AccountForm,
     BalanceForm,
@@ -31,6 +38,7 @@ from .models import (
     BalanceSnapshot,
     HoldingSnapshot,
     HoldingSource,
+    SecurityType,
 )
 
 
@@ -93,6 +101,7 @@ class AccountDetail(OwnedObjectMixin, DetailView):
         context["is_investment"] = account.group in INVESTMENT_GROUPS
         context["can_merge"] = not account.archived and merge.merge_targets(account).exists()
         context.update(holdings_summary(account))
+        context["returns"] = returns.account_return(account) if context["is_investment"] else None
         context["can_enter_holdings"] = services.can_enter_holdings(account)
         # What a derived snapshot may get wrong: replayed again here, as it isn't stored.
         context["holdings_issues"] = (
@@ -129,6 +138,17 @@ class AccountDetail(OwnedObjectMixin, DetailView):
 RECENT_INVESTMENT_TRANSACTIONS = 20
 
 
+class InvestmentReturns(TemplateView):
+    """What each investment account earned on the money put into it, and in total (CAD)."""
+
+    template_name = "banking/returns.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["total"] = returns.for_user(self.request.user)
+        return context
+
+
 def holdings_summary(account):
     """The account's newest holdings snapshot (largest first) and its totals per currency."""
     latest = account.holdings.order_by("-date").values_list("date", flat=True).first()
@@ -137,6 +157,14 @@ def holdings_summary(account):
         if latest
         else HoldingSnapshot.objects.none()
     )
+    listed = list(rows)
+    for row in listed:
+        # Unrealized gain on what's held now, in the holding's currency (cash has none).
+        row.gain = (
+            None
+            if row.book_cost is None or row.security.type == SecurityType.CASH
+            else row.value - row.book_cost
+        )
     totals = totals_by_currency(rows, "value")
     book_costs = dict(totals_by_currency(rows.exclude(book_cost=None), "book_cost"))
     rates = fx.rates_for([latest] if any(c != Currency.CAD for c, _ in totals) else [])
@@ -152,7 +180,8 @@ def holdings_summary(account):
     source = rows.values_list("source", flat=True).first() if latest else None
     return {
         "holdings_date": latest,
-        "holdings": rows,
+        "holdings": listed,
+        "holdings_gain": any(row.gain is not None for row in listed),
         "holdings_source": source,
         "holdings_manual": source == HoldingSource.MANUAL,
         "holdings_book_cost": bool(book_costs),

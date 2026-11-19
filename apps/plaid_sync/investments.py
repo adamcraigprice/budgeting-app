@@ -185,6 +185,11 @@ class _Run:
             elif row:
                 row["quantity"] += holding.quantity
                 row["value"] += holding.value
+                # A lot without a cost basis leaves the security's total unknown.
+                if row["book_cost"] is not None and holding.cost_basis is not None:
+                    row["book_cost"] += holding.cost_basis
+                else:
+                    row["book_cost"] = None
             else:
                 rows[security.pk] = {
                     "security": security,
@@ -192,10 +197,13 @@ class _Run:
                     "price": holding.price,
                     "value": holding.value,
                     "currency": holding.currency,
+                    "book_cost": holding.cost_basis,
                 }
         for row in rows.values():
             row["quantity"] = row["quantity"].quantize(EIGHT_PLACES)
             row["value"] = row["value"].quantize(CENT)
+            if row["book_cost"] is not None:
+                row["book_cost"] = row["book_cost"].quantize(CENT)
             if row["price"] is not None:
                 row["price"] = row["price"].quantize(EIGHT_PLACES)
         return list(rows.values())

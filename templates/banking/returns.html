@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% load money %}
+
+{% block title %}Returns · Budget{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <h1>Returns</h1>
+      <p class="muted">What each investment account earned on the money you put in, in CAD (USD at the Bank of Canada rate for the day). There are no market prices: each account is valued at its newest balance or holdings, so update them for fresher numbers. Archived accounts are left out.</p>
+    </div>
+  </header>
+
+  {% if total.included %}
+    <dl class="stats">
+      <div class="stat"><dt>Value</dt><dd>{{ total.value|signed_money }}</dd></div>
+      <div class="stat"><dt>Money put in, net</dt><dd>{{ total.net_invested|signed_money }}</dd></div>
+      <div class="stat"><dt>Gain</dt><dd{% if total.gain < 0 %} class="over"{% endif %}>{{ total.gain|signed_money }}{% if total.gain_percent is not None %} <small>({{ total.gain_percent }}%)</small>{% endif %}</dd></div>
+      <div class="stat"><dt>Annual return</dt><dd>{% if total.annual is not None %}{{ total.annual }}%{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+    </dl>
+  {% endif %}
+
+  <section class="card">
+    <h2>By account</h2>
+    {% if total.accounts %}
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Account</th><th>Since</th><th class="num">Value</th><th class="num">Put in, net</th><th class="num">Gain</th><th class="num">Dividends and interest</th><th class="num">Annual return</th></tr></thead>
+          <tbody>
+            {% for r in total.accounts %}
+              <tr>
+                <td><a href="{% url 'account_detail' r.account.pk %}#returns">{{ r.account.name }}</a></td>
+                {% if r.missing %}
+                  <td colspan="6" class="muted">{{ r.missing }}</td>
+                {% else %}
+                  <td>{{ r.start }}</td>
+                  <td class="num">{{ r.value|signed_money }}</td>
+                  <td class="num">{{ r.net_invested|signed_money }}</td>
+                  <td class="num"><span{% if r.gain < 0 %} class="over"{% endif %}>{{ r.gain|signed_money }}</span>{% if r.gain_percent is not None %} <small>({{ r.gain_percent }}%)</small>{% endif %}</td>
+                  <td class="num">{{ r.income|signed_money }}</td>
+                  <td class="num">{% if r.annual is not None %}{{ r.annual }}%{% else %}<span class="muted" title="Needs a year of history">—</span>{% endif %}</td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+          {% if total.included|length > 1 %}
+            <tfoot>
+              <tr><th scope="row" colspan="2">Total</th><td class="num">{{ total.value|signed_money }}</td><td class="num">{{ total.net_invested|signed_money }}</td><td class="num">{{ total.gain|signed_money }}</td><td class="num">{{ total.income|signed_money }}</td><td class="num">{% if total.annual is not None %}{{ total.annual }}%{% else %}—{% endif %}</td></tr>
+            </tfoot>
+          {% endif %}
+        </table>
+      </div>
+      <p class="note">The gain is the value less the money put in (deposits and contributions less withdrawals, plus the opening value when returns start from a balance). Dividends and interest are part of it. The annual return is money-weighted (XIRR) and needs a year of history. Each account's page explains its numbers.</p>
+    {% else %}
+      <div class="empty"><p>No investment accounts yet. <a href="{% url 'account_create' %}">Add an account</a> or <a href="{% url 'import_list' %}">import brokerage activity</a>.</p></div>
+    {% endif %}
+  </section>
+{% endblock %}

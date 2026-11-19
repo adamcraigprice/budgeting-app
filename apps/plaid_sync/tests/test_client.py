@@ -478,7 +478,9 @@ def test_get_holdings_keeps_only_what_the_app_needs_with_decimals(api):
         price=Decimal("150.25"),
         value=Decimal("1577.625"),
         currency="CAD",
+        cost_basis=Decimal("1400"),
     )
+    assert answer.holdings[1].cost_basis is None
     assert isinstance(answer.holdings[1].price, Decimal)
     # ISIN, CUSIP and SEDOL never leave the client.
     kept = repr(answer)

@@ -339,7 +339,8 @@ out. Every amount carries a currency code (CAD or USD).
   preferring a Plaid one, which it leaves as Plaid described it. `HoldingSnapshot` (built: account,
   date, security, quantity and price (24 digits, 8 places; price nullable), value (money), currency
   of the holding, which can differ from the account's; source plaid|manual|derived; book_cost
-  (nullable money, average cost of the quantity held, for derived holdings); unique per account,
+  (nullable money, what the quantity held cost: average cost for derived holdings, Plaid's
+  `cost_basis` summed over lots for Plaid's, None when any lot lacks one); unique per account,
   date and security; a refresh the same day replaces that day's rows, whoever saved them, so
   Plaid's holdings win over a hand-entered day). Holdings by hand (`HoldingsEdit`,
   `HoldingRowFormSet`): allowed on an active investment account unless its Plaid item's
@@ -363,7 +364,22 @@ out. Every amount carries a currency code (CAD or USD).
   security at quantity × last trade price (book cost when there's no price) with `book_cost`, a
   cash row per currency on a `manual:cash-<currency>` security, and deletes older derived days.
   The account page labels a derived snapshot, shows a book cost column and re-runs `replay` to
-  list its issues. `InvestmentTransaction` (built: account,
+  list its issues. Investment returns (`banking/returns.py`, built, computed per page view, no
+  model; docs/features/investment-returns.md): `account_return(account)` values the account at
+  its newest balance or holdings date (a balance wins a tie) in CAD, starts at its earliest
+  balance or snapshot (the opening value; activity up to that day is inside it) or, with only one
+  value, at its first activity assuming it was empty (noted), and counts flows after the start
+  up to the value date: ledger cash rows with subtype contribution|deposit (or
+  `is_contribution`) in, withdrawal out, transfers by their cash amount or shares × price (no
+  price: noted, left out; splits skipped), and for a TFSA, FHSA or RRSP its transactions'
+  `registered_flow` before the ledger's first row. Dividends and interest (`income`) and fee rows
+  (`costs`) are shown, not flows. Gain = value − (opening + deposits − withdrawals); `annual` is
+  `xirr()` (Decimal bisection, −99% to 1,000%, same-day flows summed) once the span is 365 days.
+  A non-registered account with neither flows nor a ledger, or one value and no activity, has
+  `missing` set. `for_user(user)` gives every active investment account (sorted by name in
+  Python) and a `Total` pooling them into one XIRR. Shown on the account page (Returns card, a
+  per-holding Gain column from `book_cost`, cash excluded) and the Returns tab (`InvestmentReturns`,
+  `/banking/accounts/returns/`, URL name `investment_returns`, page key `returns`). `InvestmentTransaction` (built: account,
   plaid_investment_transaction_id unique per account, date, security (nullable, set null), type
   buy|sell|cash|fee|transfer|cancel, Plaid's subtype, quantity, price, amount (cash effect,
   negative is cash out: a buy), fees, currency, description (enc, identifiers stripped),
@@ -1136,7 +1152,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `core.navigation.NAV`, each a `Section` of `Tab`s: Home (one page, no row); Assistant (Chat,
   Proposals, Suggestions, Activity); Spending (Transactions, Budgets, Insights, Trends); Plan
   (Monthly plan, Goals & funds, Bills, Runway; More: Scenarios, Trips, Terms (term mode),
-  Contribution room); Accounts (Accounts, Net worth, Import, Bank connections). A section's
+  Contribution room); Accounts (Accounts, Net worth, Returns, Import, Bank connections). A section's
   link goes to its first tab. `navigation.layout_for(path, flags)`, passed in as `nav` by the
   `core.context_processors.layout` context processor, gives `sections` for the sidebar and
   `section` for the current section's tab row, which base.html draws at the top of `<main>`
