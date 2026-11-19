@@ -2501,3 +2501,26 @@ Why: one sign convention for the ledger so the derived-holdings replay (next tas
 and imported rows alike; reusing a security unchanged keeps a hand-entered or Plaid description.
 Alternatives: keep the file's quantity sign; let a ticked duplicate overwrite the saved row;
 update a hand-entered security's name and type from the file.
+
+## 2026-11-19: Derived holdings replay details (Milestone 12)
+Decision: (1) The replay uses only an account's imported ledger rows (`import:` keys), never
+Plaid's own investment rows, so a trade from both sources can't count twice. (2) It runs only
+where `can_enter_holdings` is true, on confirm and undo of an activity file (not on Plaid syncs).
+(3) Per security, oldest first, inflows before outflows on the same day; a buy costs the cash
+paid (commission included; price × quantity + fees when there's no amount); sells and transfers
+out remove shares at average cost; a transfer in adds shares at no cost and is reported; a split
+keeps total cost and scales the last trade price so the value stays right; a known spinoff
+receipt within 60 days of the event and within 5% of the ratio moves `child_share` of the
+parent's cost just before the receipt (otherwise it's reported and moves nothing). (4) Running
+quantities aren't clamped: a sell larger than the shares held is reported, and a position that
+ends below zero is left out of the snapshot and listed. (5) Each security is valued at its last
+buy or sell price in the account's own ledger; with no price, at its book cost, reported. Cash is
+one row per currency (negative cash kept and reported) on a `manual:cash-<currency>` security.
+(6) One snapshot, dated the last activity, replaces whatever that day held (a manual day too, as
+the spec's "later save replaces the day"); older derived days are deleted, manual and Plaid days
+kept, so a later manual snapshot wins by date. Undo that empties the ledger leaves no derived
+snapshot. (7) Issues aren't stored: the account page replays again to list them.
+Why: the spec left these open; Plaid rows plus an imported file of the same account would double
+every trade; scaling the price on a split avoids doubling the value until the next trade.
+Alternatives: every ledger row; transfers in at the average cost (wealth-sleuth's spinoffs.py);
+clamping oversells at zero; storing issues on the snapshot; keeping old derived days as history.

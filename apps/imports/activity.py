@@ -15,6 +15,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 from django.utils import timezone
 
+from apps.banking import derive
 from apps.banking import services as banking_services
 from apps.banking.models import (
     INVESTMENT_GROUPS,
@@ -151,9 +152,13 @@ def stage(actor, account, brokerage, parser, rows, file_sha256, group=None, skip
 
 
 def delete_imported(actor, batch):
-    """Deletes the investment transactions an activity batch created (its undo)."""
+    """Deletes the investment transactions an activity batch created (its undo) and rebuilds
+    the account's derived holdings."""
+    if batch.kind != BatchKind.INVESTMENT_ACTIVITY:
+        return
     for row in batch.investment_transactions.all():
         services.delete(actor, row)
+    derive.rebuild(actor, batch.account)
 
 
 class SecurityBook:
@@ -190,7 +195,8 @@ def confirm(actor, batch, excluded=()):
     """Saves an activity batch's pending rows as investment transactions on its account, except
     the `excluded` row IDs and rows whose fingerprint is already in the account's ledger (a
     duplicate, or saved since the file was read). The rows (and their raw text) are deleted
-    afterwards. `batch` must be locked and waiting for review (services.confirm_batch)."""
+    afterwards, and the account's derived holdings are rebuilt. `batch` must be locked and
+    waiting for review (services.confirm_batch)."""
     services.check_can_write(actor, batch.user)
     if batch.kind != BatchKind.INVESTMENT_ACTIVITY:
         raise ValidationError("Only a brokerage activity file is confirmed into the ledger.")
@@ -231,10 +237,12 @@ def confirm(actor, batch, excluded=()):
         saved.add(row.fingerprint)
         created += 1
     batch.investment_rows.all().delete()
-    return services.update(
+    batch = services.update(
         actor,
         batch,
         status=BatchStatus.COMMITTED,
         committed_count=created,
         committed_at=timezone.now(),
     )
+    derive.rebuild(actor, batch.account)
+    return batch

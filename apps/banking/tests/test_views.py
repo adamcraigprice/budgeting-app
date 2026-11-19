@@ -248,11 +248,11 @@ def test_contributions_this_year_and_recent_activity(client, alice, tfsa):
     assert response.context["contributions"] == [("CAD", Decimal(500))]
     assert len(response.context["investment_transactions"]) == 3
     page = response.content.decode()
-    assert f"Contributions Plaid reported for this account in {today.year}" in page
+    assert f"Contributions in this account's investment activity in {today.year}" in page
     assert "Contribution</span>" in page and "VFV.TO" in page
     earliest = today.replace(year=today.year - 1)
     assert response.context["activity_since"] == earliest
-    assert "investment activity Plaid reports from" in page
+    assert "from Plaid or imported activity files) from" in page
     assert "counted from this account's transactions" not in page
 
 

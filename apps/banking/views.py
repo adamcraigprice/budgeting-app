@@ -15,7 +15,7 @@ from apps.core.views import OwnedObjectMixin
 from apps.plaid_sync.models import HoldingsStatus
 from apps.planning import contributions as contributions_module
 
-from . import merge, services
+from . import derive, merge, services
 from .forms import (
     AccountForm,
     BalanceForm,
@@ -94,6 +94,12 @@ class AccountDetail(OwnedObjectMixin, DetailView):
         context["can_merge"] = not account.archived and merge.merge_targets(account).exists()
         context.update(holdings_summary(account))
         context["can_enter_holdings"] = services.can_enter_holdings(account)
+        # What a derived snapshot may get wrong: replayed again here, as it isn't stored.
+        context["holdings_issues"] = (
+            derive.replay(derive.ledger(account)).issues
+            if context["holdings_source"] == HoldingSource.DERIVED
+            else []
+        )
         item = account.plaid_item
         context["holdings_unavailable"] = bool(
             item and item.holdings_status == HoldingsStatus.UNAVAILABLE
@@ -132,6 +138,7 @@ def holdings_summary(account):
         else HoldingSnapshot.objects.none()
     )
     totals = totals_by_currency(rows, "value")
+    book_costs = dict(totals_by_currency(rows.exclude(book_cost=None), "book_cost"))
     rates = fx.rates_for([latest] if any(c != Currency.CAD for c, _ in totals) else [])
     holdings_totals = [
         (
@@ -141,12 +148,21 @@ def holdings_summary(account):
         )
         for currency, total in totals
     ]
+    # A day's rows are all from one source (each save replaces the day).
+    source = rows.values_list("source", flat=True).first() if latest else None
     return {
         "holdings_date": latest,
         "holdings": rows,
-        "holdings_manual": bool(latest) and rows.filter(source=HoldingSource.MANUAL).exists(),
+        "holdings_source": source,
+        "holdings_manual": source == HoldingSource.MANUAL,
+        "holdings_book_cost": bool(book_costs),
         # [(currency, total, CAD equivalent or None)]
         "holdings_totals": holdings_totals,
+        # [(currency, total, CAD equivalent or None, book cost total or None)]
+        "holdings_footer": [
+            (currency, total, cad, book_costs.get(currency))
+            for currency, total, cad in holdings_totals
+        ],
         "unallocated": unallocated(account, holdings_totals) if latest else None,
     }
 
