@@ -2045,3 +2045,18 @@ Files: apps/imports/{activity,parsers/activity}.py, apps/banking/merge.py, apps/
 apps/imports/tests/{test_activity,test_disnat_activity}.py, apps/plaid_sync/tests/test_dedupe.py,
 docs/{architecture,decisions,progress}.md
 Next: /ship continues: full suite and production build, tag v1.1, then deploy after you say so.
+
+## 2026-11-19: Release v1.1
+Changed: /ship of everything since `production` was last pushed (v1.0, PR 78): one-off expenses
+in forecasts, AI-first data entry and guided setup, the UI overhaul, more AI capacity on free
+tiers (toolsets, provider fallback), brokerage activity import (Wealthsimple, Qtrade, Disnat)
+with derived holdings, investment returns and its chat tool, manual holdings, holdings status,
+plus the review fixes above and the add-chat-tool and add-proposal-kind skill updates. Checks:
+3,691 tests pass, preflight OK, ruff clean, no missing migrations, `check --deploy` clean
+(stand-in production values), CRON_SECRET rejection tests pass with production settings,
+collectstatic and the Vercel build tests pass. No README to update. The v1.0 tag was never
+pushed, so it isn't on origin. Migrations that run in the build: ai 0009-0012, banking 0004 and
+0005, imports 0008, planning 0006, transactions 0007.
+Files: docs/progress.md
+Next: after the deploy, import one activity file into a manual TFSA and confirm it on Vercel.
+Your to-dos: the privacy note, the Plaid guide steps and its 4 screenshots.
