@@ -5,6 +5,10 @@ the investment ledger (apps/imports/activity.py), never into budget transactions
 The layouts come from wealth-sleuth's parsers and type maps, not from real files yet. Each is
 recognised by its header row; a row whose date can't be read (an "As of ..." footer) is
 skipped and counted, as wealth-sleuth's garbage-row check does.
+
+A file is read as rows of cell strings by sniffing its bytes: an HTML table (Qtrade's `.xls`
+export, which is HTML, read with the standard library's html.parser) or CSV. Everything stays
+in memory.
 """
 
 import csv
@@ -14,6 +18,7 @@ from dataclasses import dataclass
 from datetime import date as Date
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from html.parser import HTMLParser
 
 from django.core.exceptions import ValidationError
 
@@ -51,7 +56,7 @@ class ActivityRow:
 
 @dataclass
 class ActivityResult:
-    layout: "WealthsimpleActivity"
+    layout: "WealthsimpleActivity | QtradeActivity"
     rows: list[ActivityRow]
     skipped: int  # lines after the header that weren't activity (footers, undated rows)
 
@@ -232,31 +237,217 @@ class WealthsimpleActivity:
         )
 
 
+# wealth-sleuth's QTRADE_TYPE_MAP, as (InvestmentType, subtype), keyed by the Action column
+# (upper case, spaces collapsed). Anything else is a confirmable "other" cash row.
+QTRADE_TYPES = {
+    "BUY": (InvestmentType.BUY, "buy"),
+    "SELL": (InvestmentType.SELL, "sell"),
+    "CASH RECEIPT": (InvestmentType.CASH, "deposit"),
+    "US CASH DIVIDEND": (InvestmentType.CASH, "dividend"),
+    "CDN CASH DIVIDEND": (InvestmentType.CASH, "dividend"),
+    "DIVIDEND": (InvestmentType.CASH, "dividend"),
+    "IRS WHT(TREATY)- POOL 2": (InvestmentType.FEE, "tax"),
+    "IRS WHT": (InvestmentType.FEE, "tax"),
+}
+
+
+@dataclass(frozen=True)
+class QtradeActivity:
+    """Qtrade's account activity export: an HTML table saved as `.xls`, with wealth-sleuth's
+    columns. The file has no currency column in wealth-sleuth's parser, so every row is CAD
+    unless the file has a Currency column (then that row's currency is used)."""
+
+    name: str = "qtrade_activity"
+    bank: str = "Qtrade"
+    brokerage: str = "qtrade"
+    default_currency: str = "CAD"
+    required: tuple[str, ...] = (
+        "entry date",
+        "settlement date",
+        "action",
+        "symbol",
+        "description",
+        "qty",
+        "price",
+        "comm.",
+        "net amount",
+    )
+
+    def columns(self, cells):
+        """{column: index} when `cells` is this layout's header row, else None."""
+        names = [normalise_header(cell) for cell in cells]
+        if not set(self.required) <= set(names):
+            return None
+        return {name: index for index, name in reversed(list(enumerate(names))) if name}
+
+    def kind(self, action):
+        return QTRADE_TYPES.get(" ".join(action.split()).upper(), OTHER)
+
+    def parse_row(self, cells, columns):
+        """An ActivityRow, or None for a line that isn't activity (a footer, an undated row)."""
+
+        def cell(column):
+            index = columns.get(column)
+            return cells[index].strip() if index is not None and index < len(cells) else ""
+
+        day = parse_date(cell("entry date"))
+        amount = parse_decimal(cell("net amount"), places=2, limit=MAX_AMOUNT)
+        if day is None:
+            return None
+        if amount is None:
+            if cell("net amount") not in ("", "-"):
+                return None
+            amount = Decimal(0)
+        quantity = parse_decimal(cell("qty")) or Decimal(0)
+        commission = parse_decimal(cell("comm."), places=2, limit=MAX_AMOUNT)
+        type_, subtype = self.kind(cell("action"))
+        if type_ == InvestmentType.BUY:
+            quantity = abs(quantity)
+        elif type_ == InvestmentType.SELL:
+            quantity = -abs(quantity)
+        elif subtype == "deposit" and not quantity:
+            # wealth-sleuth's rule: a cash movement's quantity is its size.
+            quantity = abs(amount)
+        symbol = cell("symbol") if is_security_symbol(cell("symbol")) else ""
+        description = cell("description")
+        return ActivityRow(
+            date=day,
+            settlement_date=parse_date(cell("settlement date")),
+            type=type_,
+            subtype=subtype,
+            symbol=symbol,
+            # The description names the security on a security's rows; a cash row has none.
+            name=clean_security_name(description) if symbol else "",
+            quantity=quantity,
+            price=parse_decimal(cell("price")),
+            amount=amount,
+            fees=abs(commission or Decimal(0)),
+            currency=cell("currency").upper()[:3] or self.default_currency,
+            description=description,
+        )
+
+
 WEALTHSIMPLE_ACTIVITY = WealthsimpleActivity()
-LAYOUTS = [WEALTHSIMPLE_ACTIVITY]
+QTRADE_ACTIVITY = QtradeActivity()
+LAYOUTS = [WEALTHSIMPLE_ACTIVITY, QTRADE_ACTIVITY]
 BY_NAME = {layout.name: layout for layout in LAYOUTS}
+HTML_LAYOUTS = "Qtrade's activity export"
+
+
+def decode(data):
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")
+
+
+# An old binary Excel workbook (an OLE2 compound file), not Qtrade's HTML-table `.xls`.
+LEGACY_XLS_MAGIC = b"\xd0\xcf\x11\xe0"
+
+
+def is_html(data):
+    """True when the file is markup (it starts with `<` after whitespace or a BOM), as Qtrade's
+    `.xls` export is."""
+    return decode(data[:1024]).lstrip("\ufeff \t\r\n").startswith("<")
+
+
+class _TableReader(HTMLParser):
+    """Collects the rows of every table in a document as lists of cell strings (whitespace
+    collapsed, entities decoded, a cell spanning columns padded with empty cells)."""
+
+    SKIPPED = frozenset({"script", "style", "head", "title"})
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows = []
+        self.row = None
+        self.cell = None
+        self.span = 1
+        self.skipping = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIPPED:
+            self.skipping += 1
+        elif tag == "tr":
+            self._end_row()
+            self.row = []
+        elif tag in ("td", "th"):
+            self._end_cell()
+            if self.row is None:
+                self.row = []
+            self.cell = []
+            span = dict(attrs).get("colspan") or "1"
+            self.span = min(int(span), 50) if span.isdigit() and int(span) > 0 else 1
+        elif tag == "br" and self.cell is not None:
+            self.cell.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIPPED:
+            self.skipping = max(0, self.skipping - 1)
+        elif tag in ("td", "th"):
+            self._end_cell()
+        elif tag in ("tr", "table"):
+            self._end_row()
+
+    def handle_data(self, data):
+        if self.cell is not None and not self.skipping:
+            self.cell.append(data)
+
+    def _end_cell(self):
+        if self.cell is not None:
+            self.row.append(" ".join("".join(self.cell).split()))
+            self.row.extend([""] * (self.span - 1))
+            self.cell = None
+
+    def _end_row(self):
+        self._end_cell()
+        if self.row is not None:
+            self.rows.append(self.row)
+            self.row = None
+
+    def close(self):
+        super().close()
+        self._end_row()
+
+
+def html_rows(data, chunk=64 * 1024):
+    """The table rows of an HTML file, read incrementally so a caller can stop early."""
+    text = decode(data)
+    reader = _TableReader()
+    for start in range(0, len(text), chunk):
+        reader.feed(text[start : start + chunk])
+        yield from reader.rows
+        reader.rows = []
+    reader.close()
+    yield from reader.rows
 
 
 def _lines(data):
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = data.decode("cp1252", errors="replace")
-    return csv.reader(io.StringIO(text))
+    return csv.reader(io.StringIO(decode(data)))
 
 
 def parse(data, max_rows):
     """The file's activity rows when its header is an activity layout's, else None (it's then
-    read as a statement). Raises ValidationError for an activity file that can't be imported."""
+    read as a statement). Raises ValidationError for an activity file that can't be imported,
+    for an HTML file that isn't an activity export (no statement layout is HTML) and for a
+    legacy binary `.xls`."""
+    if data.startswith(LEGACY_XLS_MAGIC):
+        raise ValidationError(
+            "This is an older binary Excel (.xls) workbook, which can't be read. Save it as CSV "
+            "and import that, or download Qtrade's activity export as it comes."
+        )
+    html = is_html(data)
     layout = columns = None
     rows, skipped = [], 0
     try:
-        for line_number, cells in enumerate(_lines(data)):
+        for line_number, cells in enumerate(html_rows(data) if html else _lines(data)):
             if not any(cell.strip() for cell in cells):
                 continue
             if layout is None:
                 if line_number >= HEADER_SEARCH_LINES:
-                    return None
+                    break
                 for candidate in LAYOUTS:
                     columns = candidate.columns(cells)
                     if columns is not None:
@@ -276,6 +467,11 @@ def parse(data, max_rows):
     except csv.Error:
         return None
     if layout is None:
+        if html:
+            raise ValidationError(
+                "This web page or HTML file isn't an activity export we recognise. "
+                f"Supported HTML files: {HTML_LAYOUTS}."
+            )
         return None
     if not rows:
         raise ValidationError("This file has no activity rows in it.")

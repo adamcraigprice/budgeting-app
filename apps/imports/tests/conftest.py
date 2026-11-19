@@ -58,3 +58,8 @@ def mastercard(alice):
 @pytest.fixture
 def wealthsimple_activity_csv():
     return fixture_bytes("wealthsimple_activity.csv")
+
+
+@pytest.fixture
+def qtrade_activity_xls():
+    return fixture_bytes("qtrade_activity.xls")

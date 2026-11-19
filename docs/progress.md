@@ -1947,3 +1947,19 @@ templates/banking/account_detail.html, apps/banking/tests/{test_derive,test_view
 apps/imports/tests/test_wealthsimple_activity.py, apps/plaid_sync/tests/test_registered_flows.py,
 docs/{architecture,decisions,roadmap,progress}.md
 Next: Qtrade activity export (Milestone 12 task 4).
+
+## 2026-11-19: Qtrade activity export (Milestone 12)
+Changed: `QtradeActivity` layout and `QTRADE_TYPES` in `parsers/activity.py`; files sniffed as
+HTML (after whitespace or a BOM, utf-16 too) are read by a standard-library `html.parser` table
+reader; Total/"As of" footers skipped; unknown HTML and legacy binary `.xls` refused; upload
+accepts `.xls`. Every row CAD (wealth-sleuth's assumption) unless a Currency column exists;
+decision logged. Resumed an interrupted run's uncommitted work (kept; fixed a test, ruff, added
+the binary `.xls` refusal). Also made the flaky `test_a_merchant_is_asked_about_once_for_all_its_rows`
+order-insensitive (same-date rows queue by random UUID pk).
+Verified: 35 Qtrade tests (reader, parser, type map, quirks, staging, confirm, derived holdings,
+duplicates, undo, pages, cross-user), full suite, ruff; Chromium: upload and review of the
+fixture, 11 rows, no CSP, console or page errors.
+Files: apps/imports/parsers/{activity,__init__}.py, apps/imports/forms.py,
+apps/imports/tests/{test_qtrade_activity.py,conftest.py,fixtures/qtrade_activity.xls},
+apps/ai/tests/test_suggestions.py, docs/{architecture,decisions,roadmap,progress}.md
+Next: Disnat activity export (Milestone 12 task 5); the binary `.xls` refusal it lists is done.

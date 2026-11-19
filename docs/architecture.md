@@ -1262,14 +1262,25 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   institution.
   Brokerage activity exports (Milestone 12) are sniffed first in `create_batch` (any file that
   isn't a PDF and isn't read with a new mapping): `parsers/activity.py` finds a layout by its
-  header (the required columns present, in any order, extra columns ignored), reads rows with
-  the standard library's csv module into `ActivityRow`s and skips rows whose date can't be read
-  (footers). Built so far: `WealthsimpleActivity` (wealth-sleuth's columns and type map as
+  header (the required columns present, in any order, extra columns ignored, within the first
+  20 non-blank rows), reads rows into `ActivityRow`s and skips rows whose date can't be read
+  (footers, a "Total" row). The bytes are sniffed: a file starting with `<` after whitespace or
+  a BOM is HTML, read by `html_rows` (a standard-library `html.parser` table reader: every
+  `<tr>`'s `td`/`th` cells, whitespace collapsed, entities decoded, `<br>` a space, colspan
+  padded, head/script/style ignored, fed in 64 KB chunks); an HTML file no layout recognises is
+  refused (no statement layout is HTML); an OLE2 binary `.xls` (`D0 CF 11 E0`) is refused with
+  a message; anything else is CSV (utf-8, utf-16 with a BOM, or cp1252). Built so far: `WealthsimpleActivity` (wealth-sleuth's columns and type map as
   (InvestmentType, subtype): Trade/BUY and SELL, Dividend and Interest (cash), Tax (fee/tax),
   MoneyMovement EFT/EFT_IN/E_TRFIN (cash/deposit) and TRANSFER/TRANSFER_TF (transfer), any
   negative MoneyMovement cash/withdrawal (the sign rule), a corporate action with no cash amount
   transfer/split, anything else cash/other; buys' quantity positive and sells' negative, a cash
-  movement's quantity its size, commission as a positive fee, CAD when no currency). The rows go
+  movement's quantity its size, commission as a positive fee, CAD when no currency) and
+  `QtradeActivity` (the HTML-table `.xls`: Entry Date, Settlement Date, Action, Symbol,
+  Description, Qty, Price, Comm., Net Amount; `QTRADE_TYPES` keyed by the Action, spaces
+  collapsed, upper case: BUY, SELL, CASH RECEIPT cash/deposit, US/CDN CASH DIVIDEND and DIVIDEND
+  cash/dividend, IRS WHT and IRS WHT(TREATY)- POOL 2 fee/tax, anything else cash/other; the
+  security name is the Description on rows with a symbol; every row CAD unless the file has a
+  Currency column; fingerprint brokerage `qtrade`). The rows go
   to `activity.stage` (no currency check: rows keep their own currency) in the same group as
   statement files; the 3,000-row group cap counts both kinds. The review shows an activity file
   in its own table (`partials/activity_review.html`: type and subtype, contribution or

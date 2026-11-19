@@ -1,0 +1,30 @@
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>Account Activity</title>
+<style>td { mso-number-format: "\@"; }</style>
+</head>
+<body>
+<table border="1">
+<tr><td colspan="9"><b>Account Activity</b></td></tr>
+<tr><td colspan="9">Fake data for tests</td></tr>
+<tr>
+<th>Entry Date</th><th>Settlement Date</th><th>Action</th><th>Symbol</th><th>Description</th><th>Qty</th><th>Price</th><th>Comm.</th><th>Net Amount</th>
+</tr>
+<tr><td>02-Sep-26</td><td>02-Sep-26</td><td>CASH RECEIPT</td><td></td><td>CASH RECEIPT FROM EXAMPLE BANK 4520123456789012</td><td></td><td></td><td>0.00</td><td>1,000.00</td></tr>
+<tr><td>03-Sep-26</td><td>04-Sep-26</td><td>BUY</td><td>XEQT</td><td>ISHARES CORE EQUITY ETF PORTFOLIO<br>COMMON</td><td>10</td><td>30.50</td><td>8.75</td><td>-313.75</td></tr>
+<tr><td>03-Sep-26</td><td>04-Sep-26</td><td>BUY</td><td>VFV</td><td><font>VANGUARD S&amp;P 500 INDEX ETF</font></td><td>2</td><td>100.00</td><td>0.00</td><td>(200.00)</td></tr>
+<tr><td>10-Sep-26</td><td>11-Sep-26</td><td>BUY</td><td>AAPL</td><td>APPLE INC</td><td>1</td><td>250.00</td><td>0.00</td><td>-250.00</td></tr>
+<tr><td>30-Sep-26</td><td>30-Sep-26</td><td>CDN CASH DIVIDEND</td><td>XEQT</td><td>ISHARES CORE EQUITY ETF PORTFOLIO</td><td>10</td><td></td><td></td><td>4.12</td></tr>
+<tr><td>30-Sep-26</td><td>30-Sep-26</td><td>DIVIDEND</td><td>VFV</td><td>VANGUARD S&amp;P 500 INDEX ETF</td><td></td><td></td><td></td><td>1.05</td></tr>
+<tr><td>01-Oct-26</td><td>01-Oct-26</td><td>US CASH DIVIDEND</td><td>AAPL</td><td>APPLE INC</td><td>1</td><td></td><td></td><td>2.00</td></tr>
+<tr><td>01-Oct-26</td><td>01-Oct-26</td><td>IRS WHT(TREATY)- POOL 2</td><td>AAPL</td><td>APPLE INC</td><td></td><td></td><td></td><td>-0.30</td></tr>
+<tr><td>01-Oct-26</td><td>01-Oct-26</td><td>IRS  wht</td><td>AAPL</td><td>APPLE INC</td><td></td><td></td><td></td><td>-0.10</td></tr>
+<tr><td>05-Oct-26</td><td>06-Oct-26</td><td>SELL</td><td>XEQT</td><td>ISHARES CORE EQUITY ETF PORTFOLIO</td><td>-2</td><td>31.00</td><td>0.00</td><td>62.00</td></tr>
+<tr><td>14-Oct-26</td><td>14-Oct-26</td><td>INTEREST ADJUSTMENT</td><td>-</td><td>INTEREST ADJUSTMENT</td><td></td><td></td><td></td><td>0.25</td></tr>
+<tr><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>Total</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>305.27</td></tr>
+<tr><td colspan="9">As of 2026-10-31 22:21 GMT-04:00</td></tr>
+</table>
+</body>
+</html>
