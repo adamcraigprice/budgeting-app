@@ -2298,8 +2298,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   never deploys: Vercel deploys only `production`.
 - `add-proposal-kind`: add a propose tool (a Kind in `apps/ai/kinds/`: parse with refs and
   money as text, Python summary and preview, apply through the audited service, `writes`, Tweak
-  form, chat-turn checks), with guard, leak and eval coverage and a live check, copying
-  `apps/ai/kinds/goals.py`.
+  form, chat-turn checks, a place in one toolset), with guard, leak and eval coverage and a live
+  check, copying `apps/ai/kinds/goals.py`.
 - `add-chart`: add a chart (Decimal aggregation in `apps/insights/charts.py`, string-amount
   serializer, read-only `ChartView`, table fallback, `charts.js` component, cross-user exemption,
   tests, browser check), copying the dashboard's three charts.
@@ -2310,5 +2310,6 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   with `seed_dev_credentials`, turn AI on, run `chat.dry_run`, suggestions or `ai_eval`, read
   LLMCallLog (status, tokens, waits) and report.
 - `add-chat-tool`: add a read-only chat tool (Decimal module in its app, `prompt_data` builder
-  with string amounts and no names, `READ_TOOLS`/`TOOL_LABELS`/`run_tool` entries, leak-test
+  with string amounts and no names, `READ_TOOLS`/`TOOL_LABELS`/`run_tool` entries, one toolset
+  in `apps/ai/toolsets.py` with words that pick it, leak-test
   case and call, chat tests, live check), copying `get_runway`.

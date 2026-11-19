@@ -2020,3 +2020,13 @@ Files: apps/ai/{prompt_data,chat,toolsets}.py, apps/ai/tests/{test_chat,test_too
 tests/leak/test_leaks.py, docs/{architecture,decisions,roadmap,progress}.md,
 docs/features/investment-returns.md
 Next: Milestone 7's remaining items are unplanned ideas (CIBC holdings import needs your sample).
+
+## 2026-11-19: /ship skill check: add-chat-tool and add-proposal-kind
+Changed: The release's skill check found both skills predate toolsets: neither said a new tool or
+kind must sit in exactly one `Toolset` in `apps/ai/toolsets.py` with words that pick it, and
+their gotchas still said every schema goes out on every call. Added the toolset step (with the
+checks in `test_toolsets.py`: grouping, `PROMPT_BUDGET` fit, eval questions pick their
+toolsets) and fixed the gotchas; the architecture lines match. Every other project skill's
+paths still exist.
+Files: .claude/skills/{add-chat-tool,add-proposal-kind}/SKILL.md, docs/{architecture,progress}.md
+Next: /ship continues with the release review.
