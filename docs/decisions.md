@@ -2524,3 +2524,20 @@ Why: the spec left these open; Plaid rows plus an imported file of the same acco
 every trade; scaling the price on a split avoids doubling the value until the next trade.
 Alternatives: every ledger row; transfers in at the average cost (wealth-sleuth's spinoffs.py);
 clamping oversells at zero; storing issues on the snapshot; keeping old derived days as history.
+
+## 2026-11-19: Qtrade activity mapping details (Milestone 12)
+Decision: Qtrade's `.xls` is read as HTML with a standard-library `html.parser` table reader (no
+lxml, no new dependency). Every row is CAD, as wealth-sleuth's parse_qtrade assumes, even a US
+dividend or withholding row, unless a file turns out to have a Currency column (then that row's
+currency is used). Actions map by wealth-sleuth's QTRADE_TYPE_MAP (spaces collapsed, any case);
+unknown actions are cash/other, confirmable. Buys positive and sells negative whatever the file
+says; parentheses are negative; commission a positive fee; a deposit with no quantity takes its
+size. Dividend rows keep the file's quantity, which the replay ignores for cash rows. Rows with
+an unreadable date or amount (Total, "As of ..." footers) are skipped and counted. An HTML file
+that isn't a known export, and a legacy binary (OLE2) `.xls`, are refused with a message rather
+than read as a statement.
+Why: the spec rules out lxml and pandas; wealth-sleuth's files are the only reference and have
+no currency column, so USD rows in a Qtrade account would be booked as CAD until a real file
+shows otherwise (flagged in the spec's "Layouts unverified").
+Alternatives: lxml or pandas.read_html; asking for the currency per file; treating US CASH
+DIVIDEND and IRS WHT rows as USD.

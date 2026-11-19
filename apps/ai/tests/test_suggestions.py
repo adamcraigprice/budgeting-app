@@ -279,7 +279,11 @@ def test_a_merchant_is_asked_about_once_for_all_its_rows(ai_user, account, llm):
     llm.categories.update({"Tim Hortons": "Dining", "Loblaws": "Groceries"})
     llm.names["Tim Hortons"] = "Tim Hortons Coffee"
     result = run(ai_user)
-    assert [row["merchant"] for row in llm.sent("transactions")] == ["Tim Hortons", "Loblaws"]
+    # Same-date rows are queued by primary key (a random UUID), so the order isn't fixed.
+    assert sorted(row["merchant"] for row in llm.sent("transactions")) == [
+        "Loblaws",
+        "Tim Hortons",
+    ]
     assert len(llm.prompts) == 1
     assert (result.checked, result.suggested) == (7, 7)
     for row in coffee:

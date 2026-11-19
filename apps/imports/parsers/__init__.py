@@ -34,7 +34,8 @@ LAYOUTS = [
 BY_NAME = {layout.name: layout for layout in LAYOUTS}
 
 SUPPORTED = (
-    "BMO, CIBC and Wealthsimple CSV exports, Wealthsimple activity exports, and PDF statements"
+    "BMO, CIBC and Wealthsimple CSV exports, Wealthsimple and Qtrade activity exports, and PDF "
+    "statements"
 )
 UNRECOGNISED = (
     f"This file isn't a statement layout we recognise yet. Supported so far: {SUPPORTED}."
