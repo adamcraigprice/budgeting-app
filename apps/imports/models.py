@@ -350,3 +350,10 @@ class PendingInvestmentRow(OwnedModel):
     def clean(self):
         if self.batch_id and self.batch.user_id != self.user_id:
             raise ValidationError("A pending row belongs to its import's owner.")
+
+    @property
+    def is_withdrawal(self):
+        """Cash taken out of a registered account, flagged on the review like contributions."""
+        from .activity import is_withdrawal
+
+        return is_withdrawal(self.batch.account, self)

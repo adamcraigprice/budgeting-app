@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from django.core.exceptions import ValidationError
 
-from . import pdf
+from . import activity, pdf
 from .base import CSVLayout, DebitCreditLayout, ParsedRow
 from .bmo import BMO_BANK, BMO_CREDIT_CARD
 from .cibc import CIBC_BANK, CIBC_CREDIT_CARD
@@ -33,7 +33,9 @@ LAYOUTS = [
 ]
 BY_NAME = {layout.name: layout for layout in LAYOUTS}
 
-SUPPORTED = "BMO, CIBC and Wealthsimple CSV exports, and PDF statements"
+SUPPORTED = (
+    "BMO, CIBC and Wealthsimple CSV exports, Wealthsimple activity exports, and PDF statements"
+)
 UNRECOGNISED = (
     f"This file isn't a statement layout we recognise yet. Supported so far: {SUPPORTED}."
 )
@@ -82,6 +84,8 @@ def bank_for(parser):
     """The bank an ImportBatch.parser value names, or ""."""
     if parser in pdf.PARSER_BANKS:
         return pdf.PARSER_BANKS[parser]
+    if parser in activity.BY_NAME:
+        return activity.BY_NAME[parser].bank
     layout = BY_NAME.get(parser)
     return layout.bank if layout else ""
 

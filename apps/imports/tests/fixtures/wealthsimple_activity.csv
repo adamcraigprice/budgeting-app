@@ -1,0 +1,15 @@
+transaction_date,settlement_date,account_id,account_type,activity_type,activity_sub_type,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount,description,effective_date
+2026-09-02,2026-09-02,FAKE00001,TFSA,MoneyMovement,EFT,,,,CAD,,,0,1000.00,Deposit from Example Bank account 000123456789,2026-09-02
+2026-09-03,2026-09-04,FAKE00001,TFSA,Trade,BUY,LONG,XEQT.TO,iShares Core Equity ETF Portfolio,CAD,10.0000,30.50,0.00,-305.00,Bought 10 XEQT,2026-09-03
+2026-09-03,2026-09-04,FAKE00001,TFSA,Trade,BUY,LONG,CASH.TO,Global X High Interest Savings ETF,CAD,4,50.0125,0.00,-200.05,Bought 4 CASH,2026-09-03
+2026-09-10,2026-09-11,FAKE00001,TFSA,Trade,BUY,LONG,AAPL,Apple Inc,USD,1.5,200.00,0.00,-300.00,Bought 1.5 AAPL,2026-09-10
+2026-09-30,2026-09-30,FAKE00001,TFSA,Dividend,,,XEQT.TO,iShares Core Equity ETF Portfolio,CAD,,,0,4.12,Dividend,2026-09-30
+2026-09-30,2026-09-30,FAKE00001,TFSA,Interest,,,,,CAD,,,0,0.37,Interest,2026-09-30
+2026-10-01,2026-10-01,FAKE00001,TFSA,Tax,,,AAPL,Apple Inc,USD,,,0,-0.15,Withholding tax,2026-10-01
+2026-10-05,2026-10-06,FAKE00001,TFSA,Trade,SELL,LONG,XEQT.TO,iShares Core Equity ETF Portfolio,CAD,-2,31.00,0.00,62.00,Sold 2 XEQT,2026-10-05
+2026-10-08,2026-10-08,FAKE00001,TFSA,MoneyMovement,EFT,,,,CAD,,,0,-150.00,Withdrawal to Example Bank,2026-10-08
+2026-10-09,2026-10-09,FAKE00001,TFSA,MoneyMovement,TRANSFER,,,,CAD,,,0,250.00,Transfer in,2026-10-09
+2026-10-12,2026-10-12,FAKE00001,TFSA,CorporateAction,,,XEQT.TO,iShares Core Equity ETF Portfolio,CAD,8,,0,0,Split 2 for 1,2026-10-12
+2026-10-14,2026-10-14,FAKE00001,TFSA,BonusPayment,,,,,CAD,,,0,5.00,Promotion,2026-10-14
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,"As of 2026-10-31 22:21 GMT-04:00"

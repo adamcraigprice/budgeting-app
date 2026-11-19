@@ -42,11 +42,19 @@ class UploadForm(forms.Form):
 
 class ReviewForm(forms.Form):
     """An include checkbox and a category picker per row, for every file in the review. Choices
-    are built once, not per row, so a long statement doesn't run a query for every dropdown."""
+    are built once, not per row, so a long statement doesn't run a query for every dropdown.
+    A brokerage activity file's rows (`activity_rows`) get an include checkbox only, and none
+    when they're already in the ledger: those are always skipped."""
 
-    def __init__(self, *args, user, rows, **kwargs):
+    def __init__(self, *args, user, rows, activity_rows=(), **kwargs):
         super().__init__(*args, **kwargs)
         self.rows = rows
+        self.activity_rows = list(activity_rows)
+        for row in self.activity_rows:
+            if not row.is_duplicate:
+                self.fields[f"activity_{row.pk}"] = forms.BooleanField(
+                    required=False, initial=True, label="Import"
+                )
         suggested = {c for row in rows for c in (row.category_id, row.ai_category_id) if c}
         categories = (
             Category.objects.for_user(user)
@@ -74,16 +82,24 @@ class ReviewForm(forms.Form):
 
     def batches(self):
         """(batch, [(row, include, category, rename field or None), ...]) per file, in row
-        order."""
+        order; for an activity file, (batch, [(row, include or None, None, None), ...])."""
         by_batch = {}
         for row in self.rows:
             rename = self[f"rename_{row.pk}"] if row.ai_merchant_name else None
             fields = (row, self[f"include_{row.pk}"], self[f"category_{row.pk}"], rename)
             by_batch.setdefault(row.batch, []).append(fields)
-        return list(by_batch.items())
+        for row in self.activity_rows:
+            include = None if row.is_duplicate else self[f"activity_{row.pk}"]
+            by_batch.setdefault(row.batch, []).append((row, include, None, None))
+        return sorted(by_batch.items(), key=lambda item: item[0].created_at)
 
     def excluded(self):
-        return [row.pk for row in self.rows if not self.cleaned_data[f"include_{row.pk}"]]
+        """Unticked rows of both kinds (duplicate activity rows are skipped anyway)."""
+        return [row.pk for row in self.rows if not self.cleaned_data[f"include_{row.pk}"]] + [
+            row.pk
+            for row in self.activity_rows
+            if not row.is_duplicate and not self.cleaned_data[f"activity_{row.pk}"]
+        ]
 
     def renames(self):
         """Rows whose AI merchant name stayed ticked."""

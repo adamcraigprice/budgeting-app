@@ -16,7 +16,15 @@ from apps.transactions.models import CategoryKind, CategorySource, RuleSource, T
 from apps.transactions.rules import Categorizer
 
 from . import activity, cleaning, intelligence, parsers
-from .models import BatchStatus, ColumnMapping, ImportBatch, ImportGroup, ImportRow
+from .models import (
+    BatchKind,
+    BatchStatus,
+    ColumnMapping,
+    ImportBatch,
+    ImportGroup,
+    ImportRow,
+    PendingInvestmentRow,
+)
 from .parsers.mapped import MappedLayout
 
 # Vercel caps request bodies at 4.5 MB.
@@ -32,12 +40,30 @@ def create_batch(actor, account, data, group=None, mapping=None):
 
     The file is read by a built-in layout or one of the user's column mappings; an unknown one
     raises parsers.UnknownLayout. `mapping` (ColumnMapping field values, plus `names` for a file
-    with no header row) reads it with a new mapping instead, saved for the next file like it."""
+    with no header row) reads it with a new mapping instead, saved for the next file like it.
+
+    A brokerage activity export (recognised by its header) is staged for the investment ledger
+    instead (activity.stage): its rows keep their own currencies."""
     services.check_can_write(actor, account.user)
     if group is not None and group.user_id != account.user_id:
         raise ValidationError("Add files to your own imports only.")
     if len(data) > MAX_FILE_BYTES:
         raise ValidationError("Statement files can be at most 4 MB.")
+    if mapping is None and not parsers.pdf.is_pdf(data):
+        found = parsers.activity.parse(data, parsers.MAX_ROWS)
+        if found is not None:
+            if group is not None:
+                group = _with_room(group, len(found.rows))
+            return activity.stage(
+                actor,
+                account,
+                found.layout.brokerage,
+                found.layout.name,
+                found.rows,
+                hashlib.sha256(data).hexdigest(),
+                group=group,
+                skipped=found.skipped,
+            )
     column_mapping = None
     if mapping is None:
         result = parsers.parse(
@@ -51,13 +77,7 @@ def create_batch(actor, account, data, group=None, mapping=None):
     if group is None:
         group = services.create(actor, ImportGroup, user=account.user)
     else:
-        group = ImportGroup.objects.select_for_update().get(pk=group.pk)
-        pending = ImportRow.objects.filter(batch__in=group.pending_batches()).count()
-        if pending + len(result.rows) > parsers.MAX_ROWS:
-            raise ValidationError(
-                f"This review already has {pending:,} rows, and one review can hold at most "
-                f"{parsers.MAX_ROWS:,}. Import it first, then upload this file on its own."
-            )
+        group = _with_room(group, len(result.rows))
     dates = [row.date for row in result.rows]
     batch = services.create(
         actor,
@@ -100,6 +120,22 @@ def create_batch(actor, account, data, group=None, mapping=None):
     ImportRow.objects.bulk_create(rows)
     ImportRow.objects.bulk_update(matched, [*intelligence.SUGGESTION_FIELDS, "transfer_match_row"])
     return batch
+
+
+def _with_room(group, count):
+    """The group, locked, after checking it can take `count` more rows (both kinds count)."""
+    group = ImportGroup.objects.select_for_update().get(pk=group.pk)
+    batches = group.pending_batches()
+    pending = (
+        ImportRow.objects.filter(batch__in=batches).count()
+        + PendingInvestmentRow.objects.filter(batch__in=batches).count()
+    )
+    if pending + count > parsers.MAX_ROWS:
+        raise ValidationError(
+            f"This review already has {pending:,} rows, and one review can hold at most "
+            f"{parsers.MAX_ROWS:,}. Import it first, then upload this file on its own."
+        )
+    return group
 
 
 def parse_with_new_mapping(actor, user, data, values):
@@ -163,8 +199,9 @@ def check_currency(rows, account):
 @db_transaction.atomic
 def confirm_group(actor, group, excluded=(), categories=None, renames=()):
     """Confirms every batch in the group still waiting for review, all or nothing (see
-    confirm_batch for `excluded`, `categories` and `renames`), then links the transfers whose
-    rows kept a transfer category. Returns the confirmed batches."""
+    confirm_batch for `excluded`, `categories` and `renames`; `excluded` holds pending
+    activity row IDs too), then links the transfers whose rows kept a transfer category.
+    Returns the confirmed batches."""
     services.check_can_write(actor, group.user)
     batches = list(group.pending_batches())
     if not batches:
@@ -196,6 +233,8 @@ def confirm_batch(actor, batch, excluded=(), categories=None, transfers=None, re
     batch = _locked(
         actor, batch, BatchStatus.PARSED, "Only a batch waiting for review can be confirmed."
     )
+    if batch.kind == BatchKind.INVESTMENT_ACTIVITY:
+        return activity.confirm(actor, batch, excluded)
     categories = categories or {}
     excluded = set(excluded)
     to_link = {} if transfers is None else transfers

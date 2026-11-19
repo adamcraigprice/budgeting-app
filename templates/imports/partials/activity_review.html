@@ -1,0 +1,24 @@
+{% load money %}
+<div class="table-scroll">
+  <table>
+    <thead>
+      <tr><th>Import</th><th>Date</th><th>Type</th><th>Security</th><th class="num">Quantity</th><th class="num">Price</th><th class="num">Amount</th></tr>
+    </thead>
+    <tbody>
+      {% for row, include, category, rename in rows %}
+        <tr>
+          <td>{% if include %}{{ include }}{% else %}<span class="badge warning">Already imported</span>{% endif %}</td>
+          <td>{{ row.date }}</td>
+          <td>
+            {{ row.get_type_display|capfirst }}{% if row.subtype and row.subtype != row.type %}<small>{{ row.subtype|capfirst }}</small>{% endif %}
+            {% if row.is_contribution %}<span class="badge">Contribution</span>{% elif row.is_withdrawal %}<span class="badge">Withdrawal</span>{% endif %}
+          </td>
+          <td>{% if row.symbol %}<strong>{{ row.symbol }}</strong>{% if row.name %}<small>{{ row.name }}</small>{% endif %}{% else %}{{ row.name|default:"—" }}{% endif %}</td>
+          <td class="num">{% if row.quantity %}{{ row.quantity|quantity }}{% else %}—{% endif %}</td>
+          <td class="num">{% if row.price is not None %}{{ row.price|quantity }}{% else %}—{% endif %}</td>
+          <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ row.currency }}{% if row.fees %}<small>Fees {{ row.fees|money }}</small>{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

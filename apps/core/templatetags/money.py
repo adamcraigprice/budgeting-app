@@ -21,3 +21,13 @@ def signed_money(value):
     value = Decimal(value)
     sign = "−" if value < 0 else ""
     return f"{sign}${abs(value).quantize(Decimal('0.01')):,}"
+
+
+@register.filter
+def quantity(value):
+    """A share count or price without trailing zeros or an exponent: 10, 0.5, 30.125. None
+    stays empty."""
+    if value is None or value == "":
+        return ""
+    value = Decimal(value).normalize()
+    return f"{value:,f}"

@@ -1901,3 +1901,23 @@ Files: apps/banking/models.py, apps/banking/migrations/0005_activity_import.py,
 apps/imports/{models,activity,services}.py, apps/imports/migrations/0008_activity_import.py,
 apps/imports/tests/test_activity.py, docs/{architecture,roadmap,progress}.md
 Next: Wealthsimple activity CSV parser, review and confirm (Milestone 12 task 2).
+
+## 2026-11-19: Wealthsimple activity CSV (Milestone 12)
+Changed: `parsers/activity.py` reads Wealthsimple's activity export with the csv module
+(wealth-sleuth's columns in any order, its type map, the MoneyMovement sign rule, footer rows
+skipped, sells negative, CAD default). `create_batch` sniffs it before statement layouts and stages
+it (`activity.stage`, no currency check) into the same review; the group cap counts both kinds.
+The review shows activity files in their own table with contribution/withdrawal badges;
+duplicates have no checkbox. `activity.confirm` writes `InvestmentTransaction`s (fingerprint,
+batch, securities matched by normalised symbol or made through `manual_security`), skipping
+unticked rows and fingerprints already saved; the detail and undo pages say investment
+transactions. New `quantity` template filter. Decision logged. Derived holdings are task 3.
+Verified: 29 new tests (parser, staging, confirm, securities, duplicates, mixed review, undo,
+pages, cross-user) against a fake-data fixture, full suite, ruff; Chromium: upload, review,
+confirm, detail, undo and a re-import review, no CSP, console or page errors, no overflow at 390 px.
+Files: apps/imports/{parsers/activity,parsers/__init__,activity,services,forms,views,models}.py,
+apps/core/templatetags/money.py, templates/imports/{import_group,import_detail,
+import_confirm_undo}.html, templates/imports/partials/activity_review.html,
+apps/imports/tests/{test_wealthsimple_activity.py,conftest.py,fixtures/wealthsimple_activity.csv},
+docs/{architecture,decisions,roadmap,progress}.md
+Next: Derived holdings (Milestone 12 task 3).

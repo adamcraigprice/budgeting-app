@@ -13,9 +13,10 @@
   </header>
 
   {% if form %}
-    <p>Untick rows you don't want, and change categories if you like. A category you pick here, or a suggestion marked "check" that you keep, is remembered for that merchant.</p>
-    {% if ai_on %}<p>With AI on, rows your rules couldn't settle start on the AI's suggested category, marked AI, and a tidier merchant name is offered ticked. They apply only if you import with them; a category you keep is remembered for that merchant.</p>{% endif %}
-    <p>Rows that look already imported start unticked. Rows that look like a transfer between your accounts start in the transfer category and are linked to their other half when you import them; pick another category to leave them unlinked.</p>
+    {% if form.rows %}<p>Untick rows you don't want, and change categories if you like. A category you pick here, or a suggestion marked "check" that you keep, is remembered for that merchant.</p>{% endif %}
+    {% if ai_on and form.rows %}<p>With AI on, rows your rules couldn't settle start on the AI's suggested category, marked AI, and a tidier merchant name is offered ticked. They apply only if you import with them; a category you keep is remembered for that merchant.</p>{% endif %}
+    {% if has_activity %}<p>Brokerage activity goes into the account's investment ledger, never into budgets or spending. Rows already in the ledger are skipped. Contributions to and withdrawals from a registered account are marked: they count towards its contribution room.</p>{% endif %}
+    {% if form.rows %}<p>Rows that look already imported start unticked. Rows that look like a transfer between your accounts start in the transfer category and are linked to their other half when you import them; pick another category to leave them unlinked.</p>{% endif %}
     {% if ai_queued %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML" hx-vals='{"group": "{{ group.pk }}"}'><p class="muted" role="status">Asking the AI to suggest categories for {{ ai_queued }} row{{ ai_queued|pluralize }}…</p></div>{% endif %}
     <form method="post">
       {% csrf_token %}
@@ -27,7 +28,7 @@
             <a class="button small" href="{% url 'import_discard' batch.pk %}">Discard this file</a>
           </header>
           <p class="muted">
-            {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} transaction{{ batch.row_count|pluralize }} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
+            {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} {% if batch.kind == "activity" %}activity row{{ batch.row_count|pluralize }}{% else %}transaction{{ batch.row_count|pluralize }}{% endif %} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
           </p>
           {% if batch.mapping %}
             <p>Read with <a href="{{ batch.mapping.get_absolute_url }}">your column mapping</a>. If the dates or amounts look wrong, discard this file, fix the mapping and upload it again.</p>
@@ -43,9 +44,12 @@
                   <li><a href="{{ each.get_absolute_url }}">{{ each.created_at|date:"Y-m-d H:i" }} into {{ each.account }}</a> ({{ each.get_status_display|lower }})</li>
                 {% endfor %}
               </ul>
-              <p>Importing it again would add the same transactions twice.</p>
+              <p>{% if batch.kind == "activity" %}Rows already in the ledger are skipped.{% else %}Importing it again would add the same transactions twice.{% endif %}</p>
             </div>
           {% endif %}
+          {% if batch.kind == "activity" %}
+            {% include "imports/partials/activity_review.html" %}
+          {% else %}
           <div class="table-scroll">
             <table>
               <thead>
@@ -83,6 +87,7 @@
               </tbody>
             </table>
           </div>
+          {% endif %}
         </section>
       {% endfor %}
       <div class="form-actions"><button type="submit" class="primary">Import ticked rows</button></div>
@@ -96,7 +101,7 @@
       <h2>Files in this import</h2>
       <ul>
         {% for batch in batches %}
-          <li><a href="{{ batch.get_absolute_url }}">{{ batch.get_parser_display }} into {{ batch.account }}</a>, {{ batch.first_date }} to {{ batch.last_date }}: {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} transaction{{ batch.committed_count|pluralize }}){% endif %}</li>
+          <li><a href="{{ batch.get_absolute_url }}">{{ batch.get_parser_display }} into {{ batch.account }}</a>, {{ batch.first_date }} to {{ batch.last_date }}: {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }}){% endif %}</li>
         {% endfor %}
       </ul>
     </section>

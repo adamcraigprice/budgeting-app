@@ -15,7 +15,15 @@ from apps.core.views import OwnedObjectMixin
 
 from . import parsers, services
 from .forms import MappingForm, ReviewForm, UploadForm
-from .models import BatchStatus, ColumnMapping, ImportBatch, ImportGroup, ImportRow
+from .models import (
+    BatchKind,
+    BatchStatus,
+    ColumnMapping,
+    ImportBatch,
+    ImportGroup,
+    ImportRow,
+    PendingInvestmentRow,
+)
 
 TOO_MANY_UPLOADS = "That's a lot of files at once. Wait a minute, then upload the rest."
 
@@ -174,18 +182,25 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             )
             .order_by("batch__created_at", "position")
         )
+        activity_rows = list(
+            PendingInvestmentRow.objects.filter(batch__in=self.object.pending_batches())
+            .select_related("batch__account")
+            .order_by("batch__created_at", "position")
+        )
         earlier = {}
-        for row in rows:
+        for row in [*rows, *activity_rows]:
             if row.batch_id not in earlier:
                 earlier[row.batch_id] = list(row.batch.earlier_imports_of_same_file())
             row.batch.earlier_imports = earlier[row.batch_id]
-        return ReviewForm(data, user=self.object.user, rows=rows)
+        return ReviewForm(data, user=self.object.user, rows=rows, activity_rows=activity_rows)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["batches"] = self.object.batches.select_related("account").order_by("created_at")
         if "form" not in context and self.object.pending_batches().exists():
             context["form"] = self.review_form()
+        if "form" in context:
+            context["has_activity"] = bool(context["form"].activity_rows)
         context["ai_on"] = suggestions.is_ready(self.object.user)
         if context["ai_on"] and "form" in context:
             context["ai_queued"] = suggestions.queued_import_rows(
@@ -196,7 +211,7 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
         form = self.review_form(request.POST)
-        if not form.rows:
+        if not form.rows and not form.activity_rows:
             messages.error(request, "Nothing in this import is waiting for review.")
             return redirect(self.object)
         if not form.is_valid():
@@ -238,7 +253,12 @@ class ImportDetail(OwnedObjectMixin, DetailView):
         batch = self.object
         context["earlier_imports"] = batch.earlier_imports_of_same_file()
         if batch.status == BatchStatus.COMMITTED:
-            context["transactions"] = batch.transactions.select_related("category")
+            if batch.kind == BatchKind.INVESTMENT_ACTIVITY:
+                context["investment_transactions"] = batch.investment_transactions.select_related(
+                    "security"
+                ).order_by("date", "created_at")
+            else:
+                context["transactions"] = batch.transactions.select_related("category")
         return context
 
 
