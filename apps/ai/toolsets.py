@@ -225,7 +225,7 @@ SECTIONS = {
         "room",
         "tuition",
     ),
-    "accounts": ("accounts", "holdings", "net_worth", "imports", "connections"),
+    "accounts": ("accounts", "holdings", "net_worth", "returns", "imports", "connections"),
 }
 SECTION_OF = {page: section for section, pages in SECTIONS.items() for page in pages}
 

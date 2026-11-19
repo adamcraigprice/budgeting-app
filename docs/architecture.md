@@ -1152,7 +1152,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `core.navigation.NAV`, each a `Section` of `Tab`s: Home (one page, no row); Assistant (Chat,
   Proposals, Suggestions, Activity); Spending (Transactions, Budgets, Insights, Trends); Plan
   (Monthly plan, Goals & funds, Bills, Runway; More: Scenarios, Trips, Terms (term mode),
-  Contribution room); Accounts (Accounts, Net worth, Returns, Import, Bank connections). A section's
+  Contribution room); Accounts (Accounts, Net worth, Import, Bank connections; Returns under More). A section's
   link goes to its first tab. `navigation.layout_for(path, flags)`, passed in as `nav` by the
   `core.context_processors.layout` context processor, gives `sections` for the sidebar and
   `section` for the current section's tab row, which base.html draws at the top of `<main>`

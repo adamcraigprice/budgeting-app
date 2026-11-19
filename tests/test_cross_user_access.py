@@ -545,6 +545,7 @@ EXEMPT_ROUTES = {
     "chart_top_merchants": "request.user's numbers only (insights/tests/test_trends_views.py)",
     "chart_projection": "request.user's numbers only (insights/tests/test_trends_views.py)",
     "net_worth": "request.user's accounts only (apps/insights/tests/test_net_worth.py)",
+    "investment_returns": "request.user's accounts only (banking/tests/test_returns.py)",
     "chart_net_worth": "request.user's numbers only (insights/tests/test_net_worth.py)",
     "chart_allocation": "request.user's numbers only (insights/tests/test_net_worth.py)",
     "accept_invite": "public; takes an invite code, not an owned object",

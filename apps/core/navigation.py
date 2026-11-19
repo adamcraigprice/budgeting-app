@@ -75,9 +75,9 @@ NAV = (
         (
             Tab("Accounts", "account_list", prefixes=("/banking/",), page="accounts"),
             Tab("Net worth", "net_worth", page="net_worth"),
-            Tab("Returns", "investment_returns", page="returns"),
             Tab("Import", "import_list", page="imports"),
             Tab("Bank connections", "plaid_connections", page="connections"),
+            Tab("Returns", "investment_returns", more=True, page="returns"),
         ),
     ),
 )

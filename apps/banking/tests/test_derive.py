@@ -383,7 +383,9 @@ def test_imported_activity_takes_over_contribution_room_without_double_counting(
 # The account page
 
 
-def test_account_page_shows_derived_holdings_book_cost_and_issues(client, alice, tfsa, usd_rates):
+def test_account_page_shows_derived_holdings_book_cost_and_issues(
+    client, alice, tfsa, usd_rates, valet_down
+):
     usd_rates({date(2026, 10, 14): "1.40"})
     import_fixture(tfsa)
     client.force_login(alice)

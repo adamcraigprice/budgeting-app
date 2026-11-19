@@ -101,7 +101,7 @@ Goal: not planned yet. Promote an item with /add-feature when it's wanted.
 - [ ] Local categorization model, so even descriptions stay on the server
 - [ ] Shared login across my other apps (one account for the platform)
 - [ ] Investment returns tracking, including holdings derived from Wealthsimple CSV activity
-- [x] Investment returns: `banking/returns.py` (value vs net money put in, dividends and interest, fees, XIRR once there's a year, a pooled total, in CAD), Plaid's `cost_basis` into `book_cost`, a Returns card and per-holding gains on the account page, an Accounts → Returns tab; tests; browser check (see docs/features/investment-returns.md)
+- [x] Investment returns: `banking/returns.py` (value vs net money put in, dividends and interest, fees, XIRR once there's a year, a pooled total, in CAD), Plaid's `cost_basis` into `book_cost`, a Returns card and per-holding gains on the account page, an Accounts → Returns tab (under More); tests; browser check (see docs/features/investment-returns.md)
 - [ ] Returns chat tool: a read-only `get_investment_returns` (per account by type and a total, amounts as strings, no names or identifiers) in the accounts toolset, leak-test case and chat tests; live check
 - [x] Holdings status: record when Plaid can't provide holdings (`PRODUCTS_NOT_SUPPORTED`, as for the CIBC TFSA) and say so on the account page instead of an empty state (see docs/features/investment-holdings-without-plaid.md)
 - [x] TFSA contribution room check for accounts without Plaid investment activity: test that CIBC deposits count through `registered_flow`, fix the rule if not, note on the account page

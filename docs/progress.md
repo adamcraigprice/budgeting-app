@@ -1990,7 +1990,7 @@ put in, opening value from the first balance or an empty start at the first acti
 registered-transaction flows, share transfers at price, income and fees shown apart, XIRR by
 Decimal bisection once there's a year, a pooled total, CAD at each date's rate), Plaid's
 `cost_basis` into `book_cost` (summed over lots), a Returns card and per-holding Gain column on
-the account page, Accounts → Returns tab (`/banking/accounts/returns/`). Spec
+the account page, Accounts → Returns tab under More (`/banking/accounts/returns/`, the row holds 4). Spec
 docs/features/investment-returns.md; decision logged.
 Verified: 25 returns tests (XIRR, both starts, FX, transfers, transactions before the ledger,
 missing cases, total, pages, cross-user, sign-in), Plaid cost-basis tests, full suite, ruff;
