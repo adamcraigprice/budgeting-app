@@ -2605,3 +2605,27 @@ parser busy about 300 s. You chose to keep repeats.
 Alternatives: keep marking repeats as duplicates (a brokerage-duplicated row then can't double);
 move the ledger on merge and rebuild both accounts (Plaid's own rows would then double it);
 skip rows in other currencies; keep one create per row.
+
+## 2026-11-25: Approved sign-up (supersedes invite-only in "Auth: allauth, TOTP, axes, invite-only" and "Auth details")
+Decision: sign-up is open to anyone. After the new address is confirmed, the account stays
+pending and inactive until an admin approves it. Every active superuser gets an email with a
+signed, 7-day, single-use link to a review page that needs no sign-in, where Approve or Decline
+(a POST) decides. Decline deletes the account. Invite links still work and count as approval in
+advance. Pending accounts are purged by the daily cron after 14 days. `User.approval`
+(approved|pending, default approved) records it; no token is stored.
+Why: Your request and answers to the plan (link alone, invites kept pre-approved). Friends no
+longer need you to make a link first, and nobody reaches the app without your yes. Admin emails
+go only after confirmation, so a fake address costs one confirmation email, not a mail to you.
+Alternatives: approval only after admin sign-in and 2FA; retiring invites; approving inside the
+admin panel; keeping invite-only.
+
+## 2026-11-25: 2FA for the admin panel only, for staff (refines "Auth: allauth, TOTP, axes, invite-only")
+Decision: staff and superuser accounts are not asked for a 2FA code at sign-in. Every `/admin/`
+page requires an authenticator set up and a code entered in the current session through allauth's
+`mfa_reauthenticate`; without an authenticator it sends you to set one up. Non-staff accounts
+with 2FA on are still asked at sign-in.
+Why: Your request and answer (admins only). The admin is the one place with other people's
+emails and invites; your own financial data is treated like any user's. Accepted risk: a leaked
+admin password opens that account's own data, but not the admin.
+Alternatives: no 2FA at sign-in for everyone; a fresh code for every admin visit (allauth's
+5-minute reauthentication window); keeping 2FA at sign-in for admins.

@@ -2060,3 +2060,12 @@ pushed, so it isn't on origin. Migrations that run in the build: ai 0009-0012, b
 Files: docs/progress.md
 Next: after the deploy, import one activity file into a manual TFSA and confirm it on Vercel.
 Your to-dos: the privacy note, the Plaid guide steps and its 4 screenshots.
+
+## 2026-11-25: Plan feature: approved sign-up and admin-only 2FA
+Changed: planned open sign-up with admin approval by email (signed review link, Approve or
+Decline, invites stay pre-approved, pending accounts purged after 14 days) and 2FA moved from
+staff sign-in to the admin panel. Two decisions logged; they supersede the invite-only rule, and
+vision.md's invite-only lines change in the last task. No application code yet.
+Files: docs/features/approved-signup-and-admin-2fa.md, docs/roadmap.md, docs/decisions.md,
+docs/progress.md
+Next: /build Milestone 13 task 1 (open sign-up with pending accounts).
