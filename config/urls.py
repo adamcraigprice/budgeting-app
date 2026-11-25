@@ -13,6 +13,7 @@ urlpatterns = [
     path("theme/", core_views.set_theme, name="set_theme"),
     path("invite/<str:code>/", user_views.accept_invite, name="accept_invite"),
     path("signup/pending/", user_views.SignupPending.as_view(), name="signup_pending"),
+    path("signup/review/<str:token>/", user_views.SignupReview.as_view(), name="signup_review"),
     path("privacy/", user_views.PrivacyNote.as_view(), name="privacy"),
     path("settings/", user_views.SettingsPage.as_view(), name="settings"),
     path("settings/checklist/", user_views.ChecklistToggle.as_view(), name="checklist_toggle"),

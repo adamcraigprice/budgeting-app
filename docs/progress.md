@@ -2090,3 +2090,25 @@ apps/users/tests/{test_signup_approval,test_invites}.py, tests/test_cross_user_a
 docs/{architecture,roadmap,progress}.md
 Next: Milestone 13 task 2 (approval emails and the review page). Nobody is told about pending
 sign-ups until then, so don't deploy between the two.
+
+## 2026-11-25: Approval emails and the review page
+Changed: Confirming a pending sign-up's email (allauth's `email_confirmed`) emails every active
+superuser a branded "New sign-up waiting for approval" with their own `/signup/review/<token>/`
+link: a `TimestampSigner` token (7 days) over the user id, the approval value it was signed for
+and the recipient admin, so nothing is stored, a decided link stops working and the decider is
+known (`approval_decided_by` is that admin while still an active superuser). The page needs no
+sign-in, is rate limited per IP (`signup_review` 20/m, 100/h), never cached, and shows email and
+sign-up time; only the Approve/Decline POST decides. `approve_signup` is a conditional update
+plus an audit event and a "Your account is ready" email; `decline_signup` locks the pending row,
+deletes it through `deletion.delete_unapproved` (shared `erase`, AccountDeletion trace, default
+categories cascade) and sends "wasn't approved". Bad/expired links are the plain 404; decided
+ones say only "already approved" or "no longer waiting". A global cron job purges accounts
+pending 14 days and warns when nobody can review. Long values now wrap in `dl.details`.
+Verified: 31 new tests, users/cross-user/cron/hardening suites, full suite, preflight, ruff;
+browser check of sign-up, confirm, review, approve, decline, decided and bad links and the
+approved sign-in, no CSP or page errors.
+Files: apps/users/{services,deletion,views,signals,cron,apps}.py, config/{urls.py,settings/base.py},
+templates/users/{signup_review.html,email/}, static/css/app.css,
+apps/users/tests/test_signup_review.py, apps/core/tests/test_fx.py, tests/test_cross_user_access.py,
+docs/{architecture,roadmap,progress}.md
+Next: Milestone 13 task 3 (admin-only 2FA). Safe to deploy now: pending sign-ups reach an admin.

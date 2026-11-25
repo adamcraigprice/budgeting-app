@@ -660,7 +660,26 @@ Planned patterns get an example file path once they're built.
   its email: the adapter's `pre_login` lets an unconfirmed one through to allauth's verification
   stage (which sends the email) and sends a confirmed one to `/signup/pending/` (`SignupPending`,
   public and static). The adapter's `login` never starts a session for an inactive account, so
-  the login allauth resumes after confirmation lands there too. Django's backend refuses
+  the login allauth resumes after confirmation lands there too. Approval (`users/services.py`,
+  `users/signals.py`): allauth's `email_confirmed` signal for a pending user calls
+  `notify_admins_of_signup`, which emails every active superuser with an email
+  (`review_admins`) a branded "New sign-up waiting for approval" (`templates/users/email/`)
+  with their own link to `/signup/review/<token>/` (`SignupReview`: `@login_not_required`,
+  `never_cache`, the `signup_review` rate per IP before the token is read). The token is a
+  `TimestampSigner` (salt `users.signup_review`, 7 days) over the user id, their approval
+  value when signed and the recipient admin's id, so nothing is stored and every link stops
+  working once anyone decides; a bad or expired token is the plain 404, a decided one says only
+  "already approved" or "no longer waiting". GET only shows the email and sign-up time; the
+  Approve/Decline POST calls `approve_signup` (a conditional `UPDATE ... WHERE approval =
+  pending`: active, approved, `approval_decided_at`, `approval_decided_by` = the link's admin
+  if still an active superuser, an `approve_signup` AuditEvent as system, then "Your account
+  is ready" with a sign-in link) or `decline_signup` (locks the row while pending, then
+  `deletion.delete_unapproved`, the same `erase` as an account delete minus Plaid and keys,
+  leaving an `AccountDeletion` trace; then "Your sign-up wasn't approved"). Mail failures are
+  logged by template name and never undo a decision. Each confirmed sign-up costs one email
+  per superuser against Brevo's free 300 a day. The daily cron's `purge_stale_pending` deletes
+  accounts still pending 14 days after `date_joined` (see Daily cron). Tests:
+  `apps/users/tests/test_signup_review.py`. Django's backend refuses
   inactive users, so a pending user's correct password still counts as an axes failure. Login is email +
   password, then TOTP or a recovery code when 2FA is on. Axes (`AxesStandaloneBackend` first in
   `AUTHENTICATION_BACKENDS`) locks an email + IP pair after 5 failures for 15 minutes; it takes the
@@ -1126,7 +1145,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `data_export` 10 an hour per user (a message on Your data; a refused export isn't audited),
   `plaid_webhook` 120 a minute per sending IP (a bare 429 before the body is read) and
   `cron_run` 6 an hour for the whole app, counted only after the secret checks out (a bare 429;
-  requests without the secret stay a bare 401 that touches no cache or database).
+  requests without the secret stay a bare 401 that touches no cache or database), and
+  `signup_review` 20 a minute and 100 an hour per IP (the 429 page, before the link is read).
   `delete_account` is in `users/forms.py`. A view adds a limit by naming a rate in the setting
   and calling `ratelimit.allow`; `ratelimit.too_many(request)` is the 429 page.
 - **Error pages:** `templates/404.html`, `403.html`, `400.html`, `403_csrf.html` (Django's own
@@ -1263,7 +1283,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   its own steps, like the Plaid sync's pages); a job that raises is rolled back (or keeps what it
   committed) and logged by job name and user ID only (never the exception text), and the rest go on.
   Jobs: `fx_rates` (global, `apps/core/fx.py`: from a week before the newest stored rate to
-  today, two years back on the first run; Valet down counts as a failure), `purge_stale_imports` (`apps/imports/cron.py`) and `plaid_sync` (`apps/plaid_sync/cron.py`,
+  today, two years back on the first run; Valet down counts as a failure), `purge_stale_pending`
+  (global, `apps/users/cron.py`, `atomic=False`: deletes accounts still pending 14 days after
+  sign-up, one transaction each, stopping when the budget runs out, and logs a warning when
+  sign-ups are pending and no active superuser has an email; pending accounts are inactive, so
+  the per-user jobs never see them), `purge_stale_imports` (`apps/imports/cron.py`) and `plaid_sync` (`apps/plaid_sync/cron.py`,
   `atomic=False`: `sync_stale` with a 12-hour threshold, since Vercel's cron drifts within its
   hour, then purges webhook events older than 90 days), `ai_suggestions` (`apps/ai/cron.py`,
   `atomic=False`, at most 60s per user) and `settle_rollovers` (`apps/budgets/cron.py`: settles

@@ -1,0 +1,4 @@
+{% extends "account/email/base_message.txt" %}
+{% block content %}{% autoescape off %}Your sign-up for {{ app_name }} was approved. Sign in with the email address and password you chose:
+
+{{ login_url }}{% endautoescape %}{% endblock content %}

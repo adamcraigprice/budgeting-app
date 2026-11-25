@@ -2,10 +2,11 @@ from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_not_required
 from django.core.exceptions import ValidationError
-from django.http import StreamingHttpResponse
+from django.http import Http404, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.cache import never_cache
 from django.views.generic import FormView, TemplateView
 
 from apps.ai import data_rules
@@ -48,6 +49,56 @@ class SignupPending(TemplateView):
     superuser approves it. Static, so it says nothing about any address."""
 
     template_name = "users/signup_pending.html"
+
+
+@method_decorator([login_not_required, never_cache], name="dispatch")
+class SignupReview(View):
+    """`/signup/review/<signed token>/`, from the email every active superuser gets once a
+    pending sign-up confirms its address. No sign-in: the signed link (7 days, single-use
+    because it carries the approval value it was made for) is the permission. GET only
+    shows the address and sign-up time; only the Approve or Decline POST decides, so a mail
+    client's link preview can't. Rate limited per IP and never cached. A bad or expired link
+    gets the plain 404; a decided one says so, and only "approved" or "no longer waiting"."""
+
+    template_name = "users/signup_review.html"
+
+    def dispatch(self, request, token):
+        if not ratelimit.allow(request, "signup_review"):
+            return ratelimit.too_many(request)
+        read = services.read_review_token(token)
+        if read is None:
+            raise Http404
+        self.user_id, signed_approval, self.admin_id = read
+        self.user = services.signup_by_id(self.user_id)
+        if self.user is None or self.user.approval != signed_approval:
+            return self.decided()
+        return super().dispatch(request, token)
+
+    def decided(self):
+        """The link's sign-up was decided already: approved, or gone (declined, purged)."""
+        approved = self.user is not None and self.user.approval == "approved"
+        state = "already_approved" if approved else "gone"
+        return render(self.request, self.template_name, {"state": state})
+
+    def get(self, request, token):
+        return render(request, self.template_name, {"state": "pending", "signup": self.user})
+
+    def post(self, request, token):
+        decision = request.POST.get("decision")
+        email = self.user.email
+        if decision == "approve":
+            done = services.approve_signup(request, self.user_id, admin_id=self.admin_id)
+        elif decision == "decline":
+            done = services.decline_signup(request, self.user_id)
+        else:
+            context = {"state": "pending", "signup": self.user}
+            return render(request, self.template_name, context, status=400)
+        if done is None:
+            # Another reviewer decided between this page loading and the button.
+            self.user = services.signup_by_id(self.user_id)
+            return self.decided()
+        state = "approved" if decision == "approve" else "declined"
+        return render(request, self.template_name, {"state": state, "signup_email": email})
 
 
 @method_decorator(login_not_required, name="dispatch")

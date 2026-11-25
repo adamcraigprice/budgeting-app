@@ -244,7 +244,7 @@ def test_the_fx_job_is_registered_globally():
 def test_the_daily_run_stores_rates_once_for_all_users(valet, alice, bob):
     result = cron.run_daily(TimeBudget(60), registered={}, registered_global=cron.global_jobs())
     assert result.failures == []
-    assert result.jobs == ["fx_rates"]
+    assert "fx_rates" in result.jobs
     assert len(valet) == 1
     assert ExchangeRate.objects.count() > 0
 

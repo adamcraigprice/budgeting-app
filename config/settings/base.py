@@ -147,7 +147,8 @@ ACCOUNT_EMAIL_SUBJECT_PREFIX = ""
 # the same 5 per 15 minutes as a lockout.
 # The rest are ours too, counted through core/ratelimit.py (decisions.md, "Hardening pass"):
 # statement uploads and data exports per user, Plaid webhooks per sending IP (before anything is
-# verified), and cron runs that carried the right secret ("key": one count for the whole app).
+# verified), cron runs that carried the right secret ("key": one count for the whole app), and
+# the public sign-up review page per IP (GET and POST, before the signed link is checked).
 ACCOUNT_RATE_LIMITS = {
     "login_failed": "10/m/ip",
     "delete_account": "5/15m/user",
@@ -155,6 +156,7 @@ ACCOUNT_RATE_LIMITS = {
     "data_export": "10/h/user",
     "plaid_webhook": "120/m/ip",
     "cron_run": "6/h/key",
+    "signup_review": "20/m/ip,100/h/ip",
 }
 
 # --- 2FA: TOTP + recovery codes, secrets encrypted by the adapter ---
