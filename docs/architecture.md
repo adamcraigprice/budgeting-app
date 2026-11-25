@@ -2342,7 +2342,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 <!-- Procedures saved as skills in .claude/skills/. Name and one line each. -->
 - `browser-check`: run the dev server, sign in a test user, drive changed pages in Chromium and
   report CSP violations, console errors and page errors (for UI changes in /build step 4);
-  error pages are checked on scratch DEBUG-off settings with routes that raise each error.
+  error pages are checked on scratch DEBUG-off settings with routes that raise each error;
+  covers invite and approval sign-ups and the admin's 2FA code step.
 - `add-owned-feature`: build a user-owned data feature (OwnedModel, audited services,
   OwnedModelForm, scoped views with GET confirm pages, cross-user cases, tests, browser check),
   copying `apps/banking/`.
