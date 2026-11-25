@@ -2156,3 +2156,16 @@ Files: apps/users/{mfa,adapters,admin,services,views}.py, config/settings/base.p
 apps/users/tests/{test_admin_mfa,test_signup_review,test_signup_approval,test_invites}.py,
 docs/{architecture,decisions,progress}.md, docs/features/approved-signup-and-admin-2fa.md
 Next: full suite and production build, then tag v1.2 and deploy after you say so.
+
+## 2026-11-25: Release v1.2
+Changed: /ship of Milestone 13 (approved sign-up and admin-only 2FA: open sign-up with pending
+accounts, approval emails and the review page, staff 2FA moved to the admin and the
+account-security pages) plus the release review fixes above and the browser-check skill update
+(approval sign-ups, the admin 2FA step). Checks: 3,774 tests pass, preflight OK, ruff clean, no
+missing migrations, `check --deploy` clean (stand-in production values), CRON_SECRET rejection
+tests pass with production settings (the test client needs `X-Forwarded-Proto: https`, since
+production redirects plain HTTP), collectstatic and the Vercel build tests pass. No README.
+Migration that runs in the build: users 0009.
+Files: docs/progress.md
+Next: after the deploy, sign up on the live site with a spare address and check the approval
+email reaches you, then approve it; open /admin/ and enter a code.
