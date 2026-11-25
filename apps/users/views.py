@@ -55,7 +55,8 @@ class SignupPending(TemplateView):
 class SignupReview(View):
     """`/signup/review/<signed token>/`, from the email every active superuser gets once a
     pending sign-up confirms its address. No sign-in: the signed link (7 days, single-use
-    because it carries the approval value it was made for) is the permission. GET only
+    because it carries the approval value it was made for, and only while the admin it was
+    sent to is still a reviewer) is the permission. GET only
     shows the address and sign-up time; only the Approve or Decline POST decides, so a mail
     client's link preview can't. Rate limited per IP and never cached. A bad or expired link
     gets the plain 404; a decided one says so, and only "approved" or "no longer waiting"."""
@@ -69,6 +70,9 @@ class SignupReview(View):
         if read is None:
             raise Http404
         self.user_id, signed_approval, self.admin_id = read
+        if services.reviewer_by_id(self.admin_id) is None:
+            # Sent to someone who is no longer a reviewer (demoted or deactivated): dead.
+            raise Http404
         self.user = services.signup_by_id(self.user_id)
         if self.user is None or self.user.approval != signed_approval:
             return self.decided()

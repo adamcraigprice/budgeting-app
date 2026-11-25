@@ -127,3 +127,29 @@ def test_user_admin_shows_approval_read_only():
     assert {"approval", "approval_decided_at", "approval_decided_by"} <= set(
         user_admin.readonly_fields
     )
+
+
+def test_a_pending_account_ticked_active_still_gets_no_session(client):
+    # The review found this: "active" ticked by hand, then the email confirmed.
+    signup(client)
+    User.objects.update(is_active=True)
+    client.logout()
+    cache.clear()
+    login(client)
+    path = confirm_link().group(0).split("/", 3)[3]
+    response = client.post("/" + path)
+    assert response.status_code == 302 and response.url == "/signup/pending/"
+    assert "_auth_user_id" not in client.session
+    assert client.get("/").status_code == 302
+    EmailAddress.objects.update(verified=True)
+    assert login(client).url == "/signup/pending/"
+    assert "_auth_user_id" not in client.session
+
+
+def test_active_is_read_only_in_the_admin_while_pending(rf):
+    user_admin = admin.site._registry[User]
+    request = rf.get("/")
+    pending = User.objects.create_user(EMAIL, PASSWORD, approval="pending", is_active=False)
+    approved = User.objects.create_user("ok@example.com", PASSWORD)
+    assert "is_active" in user_admin.get_readonly_fields(request, pending)
+    assert "is_active" not in user_admin.get_readonly_fields(request, approved)

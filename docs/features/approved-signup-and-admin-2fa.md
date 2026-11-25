@@ -35,8 +35,9 @@ Admin-only 2FA:
    to allauth's code page (`mfa_reauthenticate`) and back to the admin page afterwards.
 3. Once the code is entered, the admin works for the rest of the session (sessions end after 30
    idle minutes, as now). Signing in again asks again on the next admin visit.
-4. Removing your last authenticator still needs a code (allauth's own rule), so the admin can't be
-   left reachable without 2FA by accident.
+4. Recovery codes, turning 2FA off or on, and changing the email or password also need a code
+   this session for anyone with 2FA on (`users/mfa.py`): allauth alone would accept a password
+   re-entry there, which a stolen password passes (found in the release review).
 
 ## Data changes
 - `users.User`: new `approval` field, choices `approved | pending` (default `approved`, so
@@ -57,7 +58,8 @@ Admin-only 2FA:
   approved (as now, redeeming the invite) and the rest as pending and inactive; `get_login_stages`
   swaps allauth's `AuthenticateStage` for a subclass that skips staff; inactive-pending accounts
   go to the waiting page (allauth's `account_inactive` template overridden or a respond hook).
-- `apps/users/services.py`: `approve_signup`, `decline_signup` (audited, atomic, conditional
+- `apps/users/services.py`: `approve_signup`, `decline_signup` (atomic; a decline leaves only the anonymous AccountDeletion trace and a log
+  line, since an audit row would name the person; conditional
   update so two admins clicking at once can't both decide), `notify_admins_of_signup`,
   `purge_stale_pending`.
 - `apps/users/signals.py` or the adapter: on allauth's `email_confirmed`, email the superusers.

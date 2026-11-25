@@ -8,12 +8,14 @@ from allauth.account.adapter import DefaultAccountAdapter
 from allauth.account.authentication import get_authentication_records
 from allauth.account.internal.flows.login import AUTHENTICATION_METHODS_SESSION_KEY
 from allauth.account.models import EmailAddress
+from allauth.mfa.models import Authenticator
 from allauth.mfa.stages import AuthenticateStage
 from allauth.mfa.totp.internal.auth import TOTP, format_hotp_value, hotp_value
 from django.contrib.messages import get_messages
 from django.utils import timezone
 
 from apps.users import admin as users_admin
+from apps.users import mfa as users_mfa
 from apps.users.adapters import (
     ALLAUTH_MFA_STAGE,
     STAFF_SKIP_MFA_STAGE,
@@ -71,7 +73,7 @@ def test_the_code_page_records_an_mfa_method_in_the_session(client):
     client.post(CODE_PAGE, {"code": current_code()})
     records = client.session[AUTHENTICATION_METHODS_SESSION_KEY]
     assert AUTHENTICATION_METHODS_SESSION_KEY == "account_authentication_methods"
-    assert records[-1]["method"] == users_admin.MFA_METHOD == "mfa"
+    assert records[-1]["method"] == users_mfa.MFA_METHOD == "mfa"
     assert records[-1]["reauthenticated"] is True
     assert [r["method"] for r in records[:-1]] == ["password"]
 
@@ -187,3 +189,100 @@ def test_non_staff_are_kept_out_of_the_admin_as_before(client):
 def test_anonymous_visitors_go_to_the_sign_in_page(client):
     response = client.get("/admin/users/user/")
     assert response.status_code == 302 and response.url.startswith("/accounts/login/")
+
+
+# Step-up: the account-security pages (users/mfa.py). A stolen staff password must not reach
+# them, or it could read a recovery code, swap the TOTP or move the email, then open the admin.
+
+STEP_UP_PAGES = [
+    "/accounts/2fa/recovery-codes/",
+    "/accounts/2fa/recovery-codes/generate/",
+    "/accounts/2fa/recovery-codes/download/",
+    "/accounts/2fa/totp/deactivate/",
+    "/accounts/email/",
+    "/accounts/password/change/",
+]
+
+
+def password_reauthenticate(client):
+    client.post("/accounts/reauthenticate/", {"password": PASSWORD})
+
+
+@pytest.mark.parametrize("path", STEP_UP_PAGES)
+def test_a_password_alone_doesnt_reach_the_security_pages(client, path):
+    make_user()
+    login(client)
+    password_reauthenticate(client)
+    for response in (client.get(path), client.post(path, {})):
+        assert response.status_code == 302, path
+        assert response.url.startswith(CODE_PAGE + "?next="), path
+
+
+def test_the_step_up_list_names_real_allauth_pages():
+    from django.urls import reverse
+
+    for name in users_mfa.STEP_UP_URL_NAMES:
+        reverse(name)  # an allauth upgrade that renames one fails here
+
+
+def test_the_reviewers_attack_path_is_closed(client):
+    # Password -> password reauth -> recovery codes -> code page -> admin (found in review).
+    from allauth.mfa.recovery_codes.internal.auth import RecoveryCodes
+
+    user = make_user()
+    codes = RecoveryCodes.activate(user).get_unused_codes()
+    login(client)
+    password_reauthenticate(client)
+    page = client.get("/accounts/2fa/recovery-codes/")
+    assert page.status_code == 302 and codes[0] not in page.content.decode()
+    assert client.post("/accounts/2fa/totp/deactivate/", {}).status_code == 302
+    assert Authenticator.objects.filter(user=user, type="totp").exists()
+    assert client.get("/admin/").url.startswith(CODE_PAGE)
+
+
+def test_after_a_code_the_security_pages_open(client):
+    make_user()
+    login(client)
+    client.post(CODE_PAGE + "?next=/accounts/2fa/totp/deactivate/", {"code": current_code()})
+    assert client.get("/accounts/2fa/totp/deactivate/").status_code == 200
+    assert client.get("/accounts/email/").status_code == 200
+
+
+def test_without_2fa_the_security_pages_work_as_before(client):
+    make_user(totp=False)
+    login(client)
+    assert client.get("/accounts/email/").status_code == 200
+
+
+def test_non_staff_with_2fa_reach_the_security_pages_with_their_sign_in_code(client):
+    make_user("alice@example.com", staff=False)
+    login(client, "alice@example.com")
+    client.post("/accounts/2fa/authenticate/", {"code": current_code()})
+    assert client.get("/accounts/email/").status_code == 200
+
+
+def test_a_code_record_from_someone_elses_authenticator_doesnt_count(client):
+    other = make_user("other@example.com", staff=False)
+    make_user()
+    login(client)
+    session = client.session
+    session[AUTHENTICATION_METHODS_SESSION_KEY] = session.get(
+        AUTHENTICATION_METHODS_SESSION_KEY, []
+    ) + [{"method": "mfa", "at": 0, "id": Authenticator.objects.get(user=other).pk}]
+    session.save()
+    assert client.get("/admin/").url.startswith(CODE_PAGE)
+    assert client.get("/accounts/email/").url.startswith(CODE_PAGE)
+
+
+def test_a_superuser_who_isnt_staff_is_asked_at_sign_in(client):
+    user = make_user("root@example.com", staff=False)
+    User.objects.filter(pk=user.pk).update(is_superuser=True)
+    assert login(client, "root@example.com").url == "/accounts/2fa/authenticate/"
+
+
+def test_the_setup_warning_isnt_added_on_background_admin_requests(client):
+    make_user(totp=False)
+    login(client)
+    response = client.get("/admin/jsi18n/")
+    assert response.status_code == 302
+    assert users_admin.SETUP_MESSAGE not in [str(m) for m in get_messages(response.wsgi_request)]

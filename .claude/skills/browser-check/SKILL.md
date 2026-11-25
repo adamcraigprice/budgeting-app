@@ -11,9 +11,21 @@ Pages or flow to check: $ARGUMENTS (if empty, every page the current task added 
 3. Get a signed-in user:
    - Usual case: seed one with `manage.py shell -c` (a `User` plus an allauth `EmailAddress` with
      `verified=True, primary=True`; see the `user` fixture in `apps/users/tests/test_auth.py`) and sign in at `/accounts/login/`.
-   - Signup or invite changes: `manage.py create_invite | tail -1 > <scratchpad>/invite.txt` (never
-     print the code), sign up, then take the confirm link from the console email in server.log.
-   - Admin pages: set `is_staff`/`is_superuser` on the seeded user.
+   - Invite changes: `manage.py create_invite | tail -1 > <scratchpad>/invite.txt` (never
+     print the code), open it, sign up, then take the confirm link from the console email in
+     server.log. An invite sign-up is approved, so confirming signs it in.
+   - Sign-up without an invite: sign up and confirm the same way; the account is pending and
+     lands on `/signup/pending/`. To approve it, seed a reviewer (an active staff superuser with
+     an email) before confirming, take the `/signup/review/<token>/` link from the "New sign-up
+     waiting for approval" console email and press Approve (or Decline) on that page.
+   - Admin pages: set `is_staff=True, is_superuser=True` and give the user a TOTP authenticator
+     (`TOTP.activate(user, "JBSWY3DPEHPK3PXP")` from `allauth.mfa.totp.internal.auth`). Staff sign
+     in with the password alone; the first admin page then redirects to
+     `/accounts/2fa/reauthenticate/?next=...`: post a current code there (compute it in the script,
+     or in Python with `format_hotp_value(hotp_value(secret, int(time.time()) // 30))`, as
+     `apps/users/tests/test_admin_mfa.py` does). Without an authenticator every admin page
+     redirects to `/accounts/2fa/`. The same code page guards recovery codes, 2FA on/off, email
+     and password pages for anyone with 2FA on (`apps/users/mfa.py`).
 4. Write a Node script in the scratchpad and run it with `NODE_PATH=$(npm root -g) node script.js`.
    Launch with `executablePath` set to the output of `ls /opt/pw-browsers/chromium-*/chrome-linux*/chrome`
    (now `chromium-1243/chrome-linux64/chrome`; the version changes, so look it up, never
@@ -36,7 +48,7 @@ Pages or flow to check: $ARGUMENTS (if empty, every page the current task added 
      `/no-such-page/` and each `/bc/` route signed out and signed in, and print each response's
      status, `cache-control` and whether `content-security-policy` is set. Put "secret" in the
      raised messages and check no page shows it. Never add these routes to the repo.
-6. Clean up: delete the test users and invites with `manage.py shell -c`.
+6. Clean up: delete the test users (pending ones too) and invites with `manage.py shell -c`.
 
 Checks that prove it worked:
 - Every page gives the expected status and lands on the expected path (signed-out pages redirect to `/accounts/login/`).

@@ -660,20 +660,21 @@ Planned patterns get an example file path once they're built.
   "Create your account" link to signup (see Friend onboarding). A pending account still confirms
   its email: the adapter's `pre_login` lets an unconfirmed one through to allauth's verification
   stage (which sends the email) and sends a confirmed one to `/signup/pending/` (`SignupPending`,
-  public and static). The adapter's `login` never starts a session for an inactive account, so
-  the login allauth resumes after confirmation lands there too. Approval (`users/services.py`,
+  public and static). The adapter's `login` never starts a session for a pending (checked first, so
+  ticking "active" by hand doesn't open it; the admin makes `is_active` read-only while pending)
+  or inactive account, so the login allauth resumes after confirmation lands there too. Approval (`users/services.py`,
   `users/signals.py`): allauth's `email_confirmed` signal for a pending user calls
-  `notify_admins_of_signup`, which emails every active superuser with an email
+  `notify_admins_of_signup`, which emails every active staff superuser with an email
   (`review_admins`) a branded "New sign-up waiting for approval" (`templates/users/email/`)
   with their own link to `/signup/review/<token>/` (`SignupReview`: `@login_not_required`,
   `never_cache`, the `signup_review` rate per IP before the token is read). The token is a
   `TimestampSigner` (salt `users.signup_review`, 7 days) over the user id, their approval
   value when signed and the recipient admin's id, so nothing is stored and every link stops
-  working once anyone decides; a bad or expired token is the plain 404, a decided one says only
+  working once anyone decides; a bad or expired token, or one sent to an admin who is no longer
+  an active staff superuser (`reviewer_by_id`), is the plain 404, a decided one says only
   "already approved" or "no longer waiting". GET only shows the email and sign-up time; the
   Approve/Decline POST calls `approve_signup` (a conditional `UPDATE ... WHERE approval =
-  pending`: active, approved, `approval_decided_at`, `approval_decided_by` = the link's admin
-  if still an active superuser, an `approve_signup` AuditEvent as system, then "Your account
+  pending`: active, approved, `approval_decided_at`, `approval_decided_by` = the link's admin, an `approve_signup` AuditEvent as system, then "Your account
   is ready" with a sign-in link) or `decline_signup` (locks the row while pending, then
   `deletion.delete_unapproved`, the same `erase` as an account delete minus Plaid and keys,
   leaving an `AccountDeletion` trace; then "Your sign-up wasn't approved"). Mail failures are
@@ -684,7 +685,12 @@ Planned patterns get an example file path once they're built.
   inactive users, so a pending user's correct password still counts as an axes failure. Login is email +
   password, then TOTP or a recovery code when 2FA is on, for non-staff only: the adapter's
   `get_login_stages` swaps allauth's `AuthenticateStage` for `StaffSkipAuthenticateStage`, which
-  skips staff and superusers. They are asked when they open the admin instead (below). Axes (`AxesStandaloneBackend` first in
+  skips staff (a superuser who isn't staff is asked). They are asked when they open the admin
+  instead (below), and before the account-security pages: `users/mfa.py`'s `StepUpMiddleware`
+  sends anyone with 2FA on to `mfa_reauthenticate?next=` before `STEP_UP_URL_NAMES` (recovery
+  codes view/generate/download, TOTP activate/deactivate, email, password change and set) unless
+  they entered a code this session, because allauth's own reauthentication there accepts a
+  password re-entry. Axes (`AxesStandaloneBackend` first in
   `AUTHENTICATION_BACKENDS`) locks an email + IP pair after 5 failures for 15 minutes; it takes the
   username from allauth's `email` credential and the IP from allauth's resolver, so both honour
   `ALLAUTH_TRUSTED_CLIENT_IP_HEADER` (`X-Real-IP` in production). allauth's failed-login limit is
@@ -695,8 +701,9 @@ Planned patterns get an example file path once they're built.
   `admin.site.admin_view`, which `apps/users/admin.py` wraps with `mfa_gate` (after Django's staff
   check, logout exempt): no authenticator redirects to `mfa_index` with "Set up two-factor
   authentication to use the admin"; no `mfa` record in the session's allauth authentication
-  records (`get_authentication_records`) redirects to `mfa_reauthenticate?next=<the page>`. A code
-  there lasts the session (30 idle minutes; a new sign-in clears the records); a password
+  records (`get_authentication_records`) whose `id` is one of the user's own authenticators
+  (`mfa.entered_mfa_code`) redirects to `mfa_reauthenticate?next=<the page>`. A code
+  there lasts the session (30 idle minutes; sign-out clears the records); a password
   reauthentication doesn't count. Tests pin allauth 65.20.1's stage path and session records
   (`apps/users/tests/test_admin_mfa.py`). Superusers add invites in the
   admin (Invites, Add invite): `InviteAdmin.add_view` calls `services.create_invite` and shows the
@@ -1295,7 +1302,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   Jobs: `fx_rates` (global, `apps/core/fx.py`: from a week before the newest stored rate to
   today, two years back on the first run; Valet down counts as a failure), `purge_stale_pending`
   (global, `apps/users/cron.py`, `atomic=False`: deletes accounts still pending 14 days after
-  sign-up, one transaction each, stopping when the budget runs out, and logs a warning when
+  sign-up, one transaction each, at most 50 a run (`PENDING_PURGE_PER_RUN`), stopping when the
+  budget runs out; pending rows that are active, staff or own Plaid keys or items are logged
+  and left, since `delete_unapproved` revokes nothing, and logs a warning when
   sign-ups are pending and no active superuser has an email; pending accounts are inactive, so
   the per-user jobs never see them), `purge_stale_imports` (`apps/imports/cron.py`) and `plaid_sync` (`apps/plaid_sync/cron.py`,
   `atomic=False`: `sync_stale` with a 12-hour threshold, since Vercel's cron drifts within its
@@ -2333,7 +2342,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 <!-- Procedures saved as skills in .claude/skills/. Name and one line each. -->
 - `browser-check`: run the dev server, sign in a test user, drive changed pages in Chromium and
   report CSP violations, console errors and page errors (for UI changes in /build step 4);
-  error pages are checked on scratch DEBUG-off settings with routes that raise each error.
+  error pages are checked on scratch DEBUG-off settings with routes that raise each error;
+  covers invite and approval sign-ups and the admin's 2FA code step.
 - `add-owned-feature`: build a user-owned data feature (OwnedModel, audited services,
   OwnedModelForm, scoped views with GET confirm pages, cross-user cases, tests, browser check),
   copying `apps/banking/`.

@@ -2620,7 +2620,8 @@ Alternatives: approval only after admin sign-in and 2FA; retiring invites; appro
 admin panel; keeping invite-only.
 
 ## 2026-11-25: 2FA for the admin panel only, for staff (refines "Auth: allauth, TOTP, axes, invite-only")
-Decision: staff and superuser accounts are not asked for a 2FA code at sign-in. Every `/admin/`
+Decision: staff accounts are not asked for a 2FA code at sign-in (a superuser who isn't staff
+is, and doesn't review sign-ups). Every `/admin/`
 page requires an authenticator set up and a code entered in the current session through allauth's
 `mfa_reauthenticate`; without an authenticator it sends you to set one up. Non-staff accounts
 with 2FA on are still asked at sign-in. Built as a subclass of allauth's `AuthenticateStage` in
@@ -2630,6 +2631,12 @@ in allauth's session authentication records; chosen over an `AdminSite` subclass
 admin app config) and a path-matching middleware (repeats the staff check).
 Why: Your request and answer (admins only). The admin is the one place with other people's
 emails and invites; your own financial data is treated like any user's. Accepted risk: a leaked
-admin password opens that account's own data, but not the admin.
+admin password opens that account's own data, but not the admin. Release review (2026-11-25):
+allauth's reauthentication accepts a password re-entry, so with no code at sign-in a password
+alone reached recovery codes, turning TOTP off and on, and the email and password pages, and
+through them the admin. Fixed by `users/mfa.py`: `StepUpMiddleware` asks anyone with 2FA on for
+a code this session before those pages (non-staff entered one at sign-in, so only staff see it),
+and the admin and those pages count only a code record from one of the user's own
+authenticators. Review links work only while their admin is still an active staff superuser.
 Alternatives: no 2FA at sign-in for everyone; a fresh code for every admin visit (allauth's
 5-minute reauthentication window); keeping 2FA at sign-in for admins.

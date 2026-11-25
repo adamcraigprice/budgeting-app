@@ -3,7 +3,6 @@ that register their own models (auth groups, allauth, axes) are unregistered her
 page needs 2FA: an authenticator set up and a code entered this session."""
 
 from functools import update_wrapper
-from urllib.parse import urlencode
 
 from allauth.account.decorators import secure_admin_login
 from allauth.mfa.utils import is_mfa_enabled
@@ -16,7 +15,7 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers
 
-from . import services
+from . import mfa, services
 from .models import Invite, User
 
 MAX_INVITE_DAYS = 30
@@ -24,31 +23,24 @@ MAX_INVITE_DAYS = 30
 # Admin sign-in goes through allauth, so 2FA and lockouts apply there too.
 admin.site.login = secure_admin_login(admin.site.login)
 
-# allauth 65.20's method name for a 2FA code in the session's authentication records (pinned by
-# a test). Staff skip the code at sign-in (adapters.StaffSkipAuthenticateStage), so the record
-# comes from allauth's `mfa_reauthenticate` page; a password reauthentication never counts.
-MFA_METHOD = "mfa"
 SETUP_MESSAGE = "Set up two-factor authentication to use the admin."
 
 
-def entered_mfa_code(request):
-    # Imported here: allauth.account.authentication at module load is a circular import.
-    from allauth.account.authentication import get_authentication_records
-
-    return any(r.get("method") == MFA_METHOD for r in get_authentication_records(request))
-
-
 def mfa_gate(request):
-    """The redirect an admin page needs before it opens, or None. Records are cleared when a new
-    sign-in starts and the session ends after 30 idle minutes, so each sign-in asks again."""
+    """The redirect an admin page needs before it opens, or None: an authenticator set up, and a
+    code entered this session with one of the user's own authenticators (users/mfa.py; a
+    password reauthentication never counts). Sign-out clears the records and the session ends
+    after 30 idle minutes, so each sign-in asks again."""
     if request.path == reverse("admin:logout"):
         return None
     if not is_mfa_enabled(request.user):
-        messages.warning(request, SETUP_MESSAGE)
+        # Once per page, not on the admin's background requests (jsi18n, autocomplete).
+        match = request.resolver_match
+        if match is None or match.url_name not in ("jsi18n", "autocomplete"):
+            messages.warning(request, SETUP_MESSAGE)
         return redirect("mfa_index")
-    if not entered_mfa_code(request):
-        query = urlencode({"next": request.get_full_path()})
-        return redirect(f"{reverse('mfa_reauthenticate')}?{query}")
+    if not mfa.entered_mfa_code(request):
+        return mfa.ask_for_code(request)
     return None
 
 
@@ -90,6 +82,13 @@ class UserAdmin(BaseUserAdmin):
     ]
     add_fieldsets = [(None, {"classes": ["wide"], "fields": ["email", "password1", "password2"]})]
     filter_horizontal = ["user_permissions"]
+
+    def get_readonly_fields(self, request, obj=None):
+        # A pending account is approved from the email link, not by ticking "active" here.
+        fields = list(super().get_readonly_fields(request, obj))
+        if obj is not None and obj.is_pending_approval:
+            fields.append("is_active")
+        return fields
 
 
 @admin.register(Invite)

@@ -127,9 +127,11 @@ def staff_login(client, superuser=True):
     User.objects.filter(pk=user.pk).update(is_staff=True, is_superuser=superuser)
     client.force_login(user)
     # The admin's 2FA gate (test_admin_mfa.py): an authenticator and a code entered this session.
-    TOTP.activate(user, "JBSWY3DPEHPK3PXP")
+    totp = TOTP.activate(user, "JBSWY3DPEHPK3PXP")
     session = client.session
-    session[AUTHENTICATION_METHODS_SESSION_KEY] = [{"method": "mfa", "at": 0, "type": "totp"}]
+    session[AUTHENTICATION_METHODS_SESSION_KEY] = [
+        {"method": "mfa", "at": 0, "id": totp.instance.pk, "type": "totp"}
+    ]
     session.save()
     return user
 
