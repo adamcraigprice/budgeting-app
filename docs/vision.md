@@ -51,7 +51,8 @@ spend on purpose day to day, and has an optional AI assistant that suggests chan
   rules couldn't, and turns plain-language updates into proposed changes. Nothing it suggests
   applies until the user previews and confirms it. Every call goes through one gateway, it never
   sees banking identifiers or statements, and what was sent is logged for the user to check.
-- Security first: invite-only signup, per-user data scoping, field encryption, 2FA, an audit log,
+- Security first: sign-ups approved by hand (or by invite), per-user data scoping, field encryption,
+  2FA (it always guards the admin panel), an audit log,
   and one-click export and delete.
 
 ## Out of scope
@@ -63,7 +64,8 @@ spend on purpose day to day, and has an optional AI assistant that suggests chan
 - Sending statement files, statement headers or banking identifiers to any LLM.
 - Paid hosting, always-on background workers, or paying for anyone else's AI or Plaid usage.
 - LLM providers or tiers whose terms allow training on prompts.
-- Public signups (invite-only), and commercial use (Vercel Hobby is for personal use).
+- Unreviewed public signups (anyone can sign up, but each account waits for my approval), and
+  commercial use (Vercel Hobby is for personal use).
 - In v1: native mobile apps, tax filing, and everything under "Later ideas" in the roadmap
   (including a mobile PWA, shared budgets, a tax season helper and investment returns tracking)
   until it's promoted with /add-feature.

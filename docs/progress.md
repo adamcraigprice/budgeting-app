@@ -2112,3 +2112,25 @@ templates/users/{signup_review.html,email/}, static/css/app.css,
 apps/users/tests/test_signup_review.py, apps/core/tests/test_fx.py, tests/test_cross_user_access.py,
 docs/{architecture,roadmap,progress}.md
 Next: Milestone 13 task 3 (admin-only 2FA). Safe to deploy now: pending sign-ups reach an admin.
+
+## 2026-11-25: Admin-only 2FA
+Changed: Staff and superusers sign in with a password alone: `ApprovalAccountAdapter.get_login_stages`
+swaps allauth's `AuthenticateStage` for `StaffSkipAuthenticateStage` (same key, skips staff);
+non-staff with 2FA on are still asked at sign-in. Every admin URL but login goes through
+`admin.site.admin_view`, now wrapped with `mfa_gate` after Django's staff check (logout exempt):
+no authenticator sends you to `/accounts/2fa/` with "Set up two-factor authentication to use the
+admin"; no `mfa` record in allauth's session authentication records sends you to
+`mfa_reauthenticate?next=<page>`, and back after the code. The code lasts the session; a new
+sign-in asks again; a password reauthentication doesn't count. Choice (wrap `admin_view` over an
+`AdminSite` subclass or middleware) logged in decisions.md. Privacy note's admin bullet now says
+pending sign-ups show there and opening it needs a 2FA code; vision and architecture drop
+invite-only; signup copy checked, still accurate.
+Verified: 15 new tests in test_admin_mfa.py (pinned to allauth 65.20.1: version, stage path, session
+key, `mfa` record), updated test_auth/test_invites admin tests, full suite (3752 passed), preflight, ruff; browser check:
+staff with TOTP signs in with no code, /admin/users/user/ goes to the code page, a wrong code is
+refused, the right one lands back on the page; no CSP or page errors (admin favicon 404 only).
+Files: apps/users/{adapters,admin}.py, apps/users/tests/{test_admin_mfa,test_auth,test_invites}.py,
+templates/users/partials/privacy_note.html, tests/test_cross_user_access.py,
+docs/{architecture,decisions,vision,roadmap,progress}.md
+Next: Milestone 13 is done; no planned task is left (Milestone 7 is "Later ideas", promoted with
+/add-feature), plus your to-dos.

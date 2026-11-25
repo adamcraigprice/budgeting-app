@@ -79,8 +79,8 @@ Update each section as roadmap tasks land.
   for graphs, all vendored into `static/vendor/` at pinned versions (no CDNs) by
   `scripts/vendor_assets.sh`. Our own stylesheet `static/css/app.css` (no CSS framework, system
   fonts). Django's built-in CSP.
-- Auth: django-allauth 65.20 (email login, mandatory verification, invite-only signup) + allauth
-  MFA (TOTP + recovery codes), django-axes 8.3 for lockouts (works on Django 6.1)
+- Auth: django-allauth 65.20 (email login, mandatory verification, open signup with admin approval)
+  + allauth MFA (TOTP + recovery codes), django-axes 8.3 for lockouts (works on Django 6.1)
 - Database: SQLite locally and in cloud sessions. Neon Postgres (free) in production, selected by
   `DATABASE_URL` through dj-database-url, with psycopg 3.
 - Config: django-environ reads environment variables (`.env` locally). `.env.example` is committed.
@@ -120,8 +120,9 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
                    processor and the /theme/ view, fx (Bank of Canada USD/CAD rates from
                    Valet: ensure_rates on demand, RateTable, to_cad, the global `fx_rates`
                    cron job), ExchangeRate.
-apps/users/        custom User, Invite + services, allauth adapters (invite-only signup, encrypted
-                   MFA, axes username/IP), create_invite command, admin, UserSettings
+apps/users/        custom User, Invite + services, allauth adapters (approved signup, no 2FA step
+                   at sign-in for staff, encrypted MFA, axes username/IP), create_invite
+                   command, admin (2FA gate on every page), UserSettings
                    (settings_for, term_mode_on, set_term_mode) and the Settings page at
                    /settings/ (term mode on/off; FHSA details at /settings/fhsa/:
                    set_fhsa_settings), export (the streamed zip of CSVs), deletion
@@ -681,14 +682,23 @@ Planned patterns get an example file path once they're built.
   accounts still pending 14 days after `date_joined` (see Daily cron). Tests:
   `apps/users/tests/test_signup_review.py`. Django's backend refuses
   inactive users, so a pending user's correct password still counts as an axes failure. Login is email +
-  password, then TOTP or a recovery code when 2FA is on. Axes (`AxesStandaloneBackend` first in
+  password, then TOTP or a recovery code when 2FA is on, for non-staff only: the adapter's
+  `get_login_stages` swaps allauth's `AuthenticateStage` for `StaffSkipAuthenticateStage`, which
+  skips staff and superusers. They are asked when they open the admin instead (below). Axes (`AxesStandaloneBackend` first in
   `AUTHENTICATION_BACKENDS`) locks an email + IP pair after 5 failures for 15 minutes; it takes the
   username from allauth's `email` credential and the IP from allauth's resolver, so both honour
   `ALLAUTH_TRUSTED_CLIENT_IP_HEADER` (`X-Real-IP` in production). allauth's failed-login limit is
   per IP only. `authenticate()` needs the request (axes). Sessions expire after 30 idle minutes
   (`SESSION_COOKIE_AGE` + `SESSION_SAVE_EVERY_REQUEST`), with no "remember me". The admin registers
   User (with approval shown and filterable) and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
-  through allauth (`secure_admin_login`), so 2FA and lockouts apply. Superusers add invites in the
+  through allauth (`secure_admin_login`), so lockouts apply. Every other admin URL goes through
+  `admin.site.admin_view`, which `apps/users/admin.py` wraps with `mfa_gate` (after Django's staff
+  check, logout exempt): no authenticator redirects to `mfa_index` with "Set up two-factor
+  authentication to use the admin"; no `mfa` record in the session's allauth authentication
+  records (`get_authentication_records`) redirects to `mfa_reauthenticate?next=<the page>`. A code
+  there lasts the session (30 idle minutes; a new sign-in clears the records); a password
+  reauthentication doesn't count. Tests pin allauth 65.20.1's stage path and session records
+  (`apps/users/tests/test_admin_mfa.py`). Superusers add invites in the
   admin (Invites, Add invite): `InviteAdmin.add_view` calls `services.create_invite` and shows the
   link once on a no-cache page (the list can't show it again, only a hash is stored); `create_invite`
   is the shell equivalent. Account emails (confirmation, reset, security notices) are branded: HTML

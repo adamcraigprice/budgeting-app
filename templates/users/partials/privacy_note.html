@@ -28,7 +28,7 @@
   <ul>
     <li>The person who runs the app has access to the server, the database and that key. They could technically decrypt and read everything you keep here.</li>
     <li>That includes your Plaid keys, bank access tokens and AI keys, which they could technically use. Plaid access here is read-only, so nothing can move money. Use keys you can revoke at Plaid or your AI provider, and set a monthly spend limit on a paid AI key.</li>
-    <li>The app's admin pages list only users (email addresses) and invites, never accounts, transactions or anything else financial. Reading your data would take deliberately going around the app.</li>
+    <li>The app's admin pages list only users (email addresses, including sign-ups waiting for approval) and invites, never accounts, transactions or anything else financial. Opening them takes the admin's password and a two-factor code. Reading your data would take deliberately going around the app.</li>
   </ul>
   <p>The app runs on Vercel with a Neon database, and account emails go out through Brevo. Those services hold or carry the data in the form described above.</p>
 </section>

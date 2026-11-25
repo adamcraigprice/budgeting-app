@@ -1,10 +1,12 @@
-"""allauth adapters: open signup with approval (invites pre-approve), encrypted MFA secrets,
-and the client IP and username that django-axes locks out on."""
+"""allauth adapters: open signup with approval (invites pre-approve), no 2FA step at sign-in for
+staff (they enter a code when opening the admin, see admin.py), encrypted MFA secrets, and the
+client IP and username that django-axes locks out on."""
 
 from allauth.account.adapter import DefaultAccountAdapter, get_adapter
 from allauth.account.utils import has_verified_email
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.mfa.adapter import DefaultMFAAdapter
+from allauth.mfa.stages import AuthenticateStage
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -15,6 +17,21 @@ from apps.core import crypto
 from . import services
 
 INVITE_SESSION_KEY = "invite_id"
+
+# allauth 65.20's stage path in DefaultAccountAdapter.get_login_stages (pinned by a test).
+ALLAUTH_MFA_STAGE = "allauth.mfa.stages.AuthenticateStage"
+STAFF_SKIP_MFA_STAGE = "apps.users.adapters.StaffSkipAuthenticateStage"
+
+
+class StaffSkipAuthenticateStage(AuthenticateStage):
+    """allauth's 2FA step at sign-in, skipped for staff and superusers: the admin asks them for
+    a code instead. Same stage key, so allauth's trust stage still finds it."""
+
+    def _should_handle(self, request):
+        user = self.login.user
+        if user is not None and (user.is_staff or user.is_superuser):
+            return False
+        return super()._should_handle(request)
 
 
 class ApprovalAccountAdapter(DefaultAccountAdapter):
@@ -46,6 +63,12 @@ class ApprovalAccountAdapter(DefaultAccountAdapter):
                     user.save(update_fields=["approval", "is_active"])
         request.session.pop(INVITE_SESSION_KEY, None)
         return user
+
+    def get_login_stages(self):
+        return [
+            STAFF_SKIP_MFA_STAGE if stage == ALLAUTH_MFA_STAGE else stage
+            for stage in super().get_login_stages()
+        ]
 
     def pre_login(self, request, user, **kwargs):
         # A pending account whose address isn't confirmed yet goes on to allauth's

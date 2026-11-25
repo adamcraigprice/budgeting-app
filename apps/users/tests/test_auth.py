@@ -166,8 +166,13 @@ def test_admin_rejects_signed_in_non_staff(client, user):
     assert client.get("/admin/login/").status_code == 403
 
 
-def test_staff_can_open_the_admin(client, user):
+def test_staff_can_open_the_admin_after_a_2fa_code(client, user):
+    # The full flow is in test_admin_mfa.py; here: staff get past the staff check to the 2FA gate.
     User.objects.filter(pk=user.pk).update(is_staff=True, is_superuser=True)
-    login(client)
+    secret = "JBSWY3DPEHPK3PXP"
+    TOTP.activate(user, secret)
+    assert login(client).url == "/"
+    assert client.get("/admin/").url.startswith("/accounts/2fa/reauthenticate/")
+    client.post("/accounts/2fa/reauthenticate/", {"code": current_totp(secret)})
     assert client.get("/admin/").status_code == 200
     assert client.get("/admin/users/invite/").status_code == 200

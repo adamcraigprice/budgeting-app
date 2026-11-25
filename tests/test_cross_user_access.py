@@ -627,7 +627,8 @@ EXEMPT_ROUTES = {
 # Whole includes, by urlconf module (or app_name), and why.
 EXEMPT_INCLUDES = {
     "allauth.urls": "allauth acts only on request.user's own login, email and MFA data",
-    "admin": "staff only, registers users and invites only (apps/users/tests/test_auth.py)",
+    "admin": "staff only, with a 2FA code each session, registers users and invites only "
+    "(apps/users/tests/test_auth.py, test_admin_mfa.py)",
 }
 
 
