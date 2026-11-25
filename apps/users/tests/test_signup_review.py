@@ -277,11 +277,37 @@ def test_an_approved_user_cannot_be_declined(alice):
     assert User.objects.filter(pk=alice.pk).exists()
 
 
-def test_a_link_from_an_admin_who_lost_superuser_records_no_decider(admin_user):
+@pytest.mark.parametrize(
+    "demotion", [{"is_superuser": False}, {"is_staff": False}, {"is_active": False}]
+)
+def test_a_link_sent_to_someone_no_longer_a_reviewer_is_dead(client, admin_user, demotion):
     user = pending_user()
-    User.objects.filter(pk=admin_user.pk).update(is_superuser=False)
-    approved = in_request(services.approve_signup, user.pk, admin_id=admin_user.pk)
-    assert approved.approval_decided_by is None and approved.is_active
+    path = path_for(user, admin_user)
+    User.objects.filter(pk=admin_user.pk).update(**demotion)
+    assert client.get(path).status_code == 404
+    assert client.post(path, {"decision": "approve"}).status_code == 404
+    assert client.post(path, {"decision": "decline"}).status_code == 404
+    user.refresh_from_db()
+    assert user.approval == "pending" and not user.is_active
+
+
+def test_a_superuser_who_isnt_staff_is_not_a_reviewer(admin_user):
+    other = User.objects.create_superuser("root2@example.com", PASSWORD)
+    User.objects.filter(pk=other.pk).update(is_staff=False)
+    assert list(services.review_admins()) == [admin_user]
+
+
+def test_the_decisions_need_a_csrf_token(admin_user):
+    from django.test import Client
+
+    user = pending_user()
+    strict = Client(enforce_csrf_checks=True)
+    path = path_for(user, admin_user)
+    assert strict.get(path).status_code == 200
+    assert strict.post(path, {"decision": "approve"}).status_code == 403
+    assert strict.post(path, {"decision": "decline"}).status_code == 403
+    user.refresh_from_db()
+    assert user.approval == "pending"
 
 
 def test_a_failing_mail_server_doesnt_undo_the_approval(admin_user, monkeypatch, caplog):
@@ -322,6 +348,34 @@ def test_the_cron_purges_pending_accounts_after_14_days(admin_user):
     assert User.objects.filter(pk__in=[recent.pk, approved_old.pk, admin_user.pk]).count() == 3
     assert AccountDeletion.objects.count() == 1
     assert len(mail.outbox) == 0
+
+
+def test_the_purge_leaves_pending_rows_that_are_active_staff_or_own_plaid_data(admin_user, caplog):
+    from tests.test_cross_user_access import make_plaid_credentials
+
+    old = timezone.now() - timedelta(days=20)
+    active = pending_user("active@example.com", date_joined=old)
+    User.objects.filter(pk=active.pk).update(is_active=True)
+    staff = pending_user("staff@example.com", date_joined=old, is_staff=True)
+    plaid = pending_user("plaid@example.com", date_joined=old)
+    make_plaid_credentials(plaid)
+    plain = pending_user("plain@example.com", date_joined=old)
+    with caplog.at_level(logging.WARNING, logger="apps.users.services"):
+        assert services.purge_stale_pending(TimeBudget(60)) == 1
+    assert not User.objects.filter(pk=plain.pk).exists()
+    assert User.objects.filter(pk__in=[active.pk, staff.pk, plaid.pk]).count() == 3
+    assert "Left 3 stale pending sign-ups" in caplog.text
+    assert "@example.com" not in caplog.text
+
+
+def test_the_purge_deletes_at_most_50_a_run(admin_user, monkeypatch):
+    assert services.PENDING_PURGE_PER_RUN == 50
+    monkeypatch.setattr(services, "PENDING_PURGE_PER_RUN", 2)
+    old = timezone.now() - timedelta(days=20)
+    for n in range(3):
+        pending_user(f"p{n}@example.com", date_joined=old)
+    assert services.purge_stale_pending(TimeBudget(60)) == 2
+    assert services.purge_stale_pending(TimeBudget(60)) == 1
 
 
 def test_the_purge_stops_when_the_time_budget_runs_out(admin_user):

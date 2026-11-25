@@ -24,12 +24,13 @@ STAFF_SKIP_MFA_STAGE = "apps.users.adapters.StaffSkipAuthenticateStage"
 
 
 class StaffSkipAuthenticateStage(AuthenticateStage):
-    """allauth's 2FA step at sign-in, skipped for staff and superusers: the admin asks them for
-    a code instead. Same stage key, so allauth's trust stage still finds it."""
+    """allauth's 2FA step at sign-in, skipped for staff: the admin and the account-security
+    pages ask them for a code instead (users/mfa.py). Same stage key, so allauth's trust stage
+    still finds it. A superuser who isn't staff can't open the admin and is asked as usual."""
 
     def _should_handle(self, request):
         user = self.login.user
-        if user is not None and (user.is_staff or user.is_superuser):
+        if user is not None and user.is_staff:
             return False
         return super()._should_handle(request)
 
@@ -80,11 +81,12 @@ class ApprovalAccountAdapter(DefaultAccountAdapter):
         return super().pre_login(request, user, **kwargs)
 
     def login(self, request, user):
-        # The one place a session is started: never for an inactive account, including the
-        # login allauth resumes after a pending account confirms its email.
+        # The one place a session is started: never for a pending or inactive account,
+        # including the login allauth resumes after a pending account confirms its email.
+        # Pending first: an account ticked active by hand is still not approved.
+        if user.is_pending_approval:
+            raise ImmediateHttpResponse(redirect("signup_pending"))
         if not user.is_active:
-            if user.is_pending_approval:
-                raise ImmediateHttpResponse(redirect("signup_pending"))
             raise ImmediateHttpResponse(self.respond_user_inactive(request, user))
         super().login(request, user)
 

@@ -2134,3 +2134,25 @@ templates/users/partials/privacy_note.html, tests/test_cross_user_access.py,
 docs/{architecture,decisions,vision,roadmap,progress}.md
 Next: Milestone 13 is done; no planned task is left (Milestone 7 is "Later ideas", promoted with
 /add-feature), plus your to-dos.
+
+## 2026-11-25: Release review fixes (approved sign-up and admin 2FA)
+Changed: /ship's code review of Milestone 13, fixes you approved.
+- C1 (critical): a staff password alone could reach recovery codes, turn TOTP off and on, or
+  change the email or password (allauth's reauthentication accepts a password), and through
+  them the admin. New `users/mfa.py`: `StepUpMiddleware` asks anyone with 2FA on for a code this
+  session before those pages; the admin and those pages count only a code record from one of
+  the user's own authenticators (also L1).
+- H1: a review link works only while its admin is still an active staff superuser.
+- M1: a pending account ticked "active" by hand still gets no session; `is_active` is read-only
+  in the admin while pending; the purge leaves pending rows that are active, staff or own Plaid
+  data (logged).
+- L2: purge capped at 50 a run. L3: CSRF test on the review POST. L5: only staff skip 2FA at
+  sign-in and review sign-ups. L6: no setup warning on background admin requests. L7: spec says
+  a decline leaves only the AccountDeletion trace. L4 accepted: a declined address can sign up
+  again (each confirmed sign-up emails the admins; per-IP signup limit and Brevo's cap apply).
+Verified: the reviewer's three exploit probes now fail at the blocked step; users, cross-user
+and core tests (570) and ruff pass.
+Files: apps/users/{mfa,adapters,admin,services,views}.py, config/settings/base.py,
+apps/users/tests/{test_admin_mfa,test_signup_review,test_signup_approval,test_invites}.py,
+docs/{architecture,decisions,progress}.md, docs/features/approved-signup-and-admin-2fa.md
+Next: full suite and production build, then tag v1.2 and deploy after you say so.

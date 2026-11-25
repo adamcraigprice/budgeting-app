@@ -11,6 +11,7 @@ from allauth.account.adapter import get_adapter
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -130,6 +131,8 @@ def set_last_summary_date(actor, day, *, user=None):
 REVIEW_SALT = "users.signup_review"
 REVIEW_MAX_AGE = timedelta(days=7)
 PENDING_PURGE_AFTER = timedelta(days=14)
+# At most this many a run, so a backlog can't use up the cron's time before the per-user jobs.
+PENDING_PURGE_PER_RUN = 50
 
 
 def review_token(user, admin):
@@ -157,8 +160,8 @@ def signup_by_id(user_id):
 
 
 def review_admins():
-    """Who reviews sign-ups: every active superuser with an email address."""
-    return User.objects.filter(is_superuser=True, is_active=True).exclude(email="")
+    """Who reviews sign-ups: every active staff superuser with an email address."""
+    return User.objects.filter(is_superuser=True, is_staff=True, is_active=True).exclude(email="")
 
 
 def _absolute(path):
@@ -192,16 +195,18 @@ def _send_quietly(request, template_prefix, email, context):
     return 1
 
 
-def _decider(admin_id):
+def reviewer_by_id(admin_id):
+    """The reviewer a link was sent to, while they're still one (an active staff superuser);
+    a link sent to anyone who has since lost that is dead."""
     return review_admins().filter(pk=admin_id).first() if admin_id else None
 
 
 def approve_signup(request, user_id, *, admin_id=None):
     """Approves a pending sign-up: active, approved, decided now by the reviewer whose link it
-    was (when they're still an active superuser), audited, and emailed a sign-in link. A
+    was, audited, and emailed a sign-in link. A
     conditional update, so of two reviewers clicking at once only one decides. Returns the
     user, or None when it was no longer pending."""
-    decided_by = _decider(admin_id)
+    decided_by = reviewer_by_id(admin_id)
     now = timezone.now()
     with transaction.atomic():
         updated = User.objects.filter(pk=user_id, approval="pending").update(
@@ -242,21 +247,41 @@ def decline_signup(request, user_id):
 
 def purge_stale_pending(budget, now=None):
     """Deletes accounts still pending (unconfirmed or undecided) 14 days after sign-up, one
-    transaction each, until the cron's time budget runs out (the rest go next run). Logs a
-    warning when sign-ups are waiting and nobody can be emailed to review them. Returns how
-    many were deleted."""
+    transaction each, at most PENDING_PURGE_PER_RUN a run and until the cron's time budget runs
+    out (the rest go next run). Only inactive, non-staff accounts that own no Plaid keys or
+    items are deleted (delete_unapproved revokes nothing); any other pending row is logged and
+    left for a person. Logs a warning when sign-ups are waiting and nobody can be emailed to
+    review them. Returns how many were deleted."""
+    from apps.plaid_sync.models import PlaidCredentials, PlaidItem
+
     now = now or timezone.now()
     pending = User.objects.filter(approval="pending")
     if pending.exists() and not review_admins().exists():
         logger.warning("Sign-ups are waiting for approval and no active superuser has an email.")
+    stale = pending.filter(date_joined__lt=now - PENDING_PURGE_AFTER)
+    odd = stale.filter(
+        Q(is_active=True)
+        | Q(is_staff=True)
+        | Q(is_superuser=True)
+        | Exists(PlaidCredentials.objects.filter(user=OuterRef("pk")))
+        | Exists(PlaidItem.objects.filter(user=OuterRef("pk")))
+    )
+    skipped = odd.count()
+    if skipped:
+        logger.warning(
+            "Left %s stale pending sign-ups that are active, staff or own Plaid data.", skipped
+        )
     deleted = 0
-    for user_id in pending.filter(date_joined__lt=now - PENDING_PURGE_AFTER).values_list(
-        "pk", flat=True
-    ):
+    ids = stale.exclude(pk__in=odd.values("pk")).values_list("pk", flat=True)
+    for user_id in ids[:PENDING_PURGE_PER_RUN]:
         if budget.expired():
             break
         with transaction.atomic():
-            user = User.objects.select_for_update().filter(pk=user_id, approval="pending").first()
+            user = (
+                User.objects.select_for_update()
+                .filter(pk=user_id, approval="pending", is_active=False)
+                .first()
+            )
             if user is not None:
                 deletion.delete_unapproved(user)
                 deleted += 1
