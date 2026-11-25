@@ -2069,3 +2069,24 @@ vision.md's invite-only lines change in the last task. No application code yet.
 Files: docs/features/approved-signup-and-admin-2fa.md, docs/roadmap.md, docs/decisions.md,
 docs/progress.md
 Next: /build Milestone 13 task 1 (open sign-up with pending accounts).
+
+## 2026-11-25: Open sign-up with pending accounts (Milestone 13 task 1)
+Changed: anyone can sign up from /accounts/signup/ (linked from sign-in). `User.approval`
+(approved|pending) with decided-at/by (migration 0009, existing users approved); the adapter
+(now `ApprovalAccountAdapter`) saves a sign-up pending and inactive unless its session's invite
+redeems, which approves it. A pending account still gets and uses its confirmation email, then
+lands on the static `/signup/pending/` page on confirmation and on every sign-in; the adapter's
+`login` never starts a session for an inactive account. User admin shows and filters approval
+(read-only). Copy: privacy note ("approves every new account by hand"), signup page, the
+unknown-account email; long emails wrap in messages. Known: a pending user's correct password
+counts as an axes failure (Django refuses inactive users). Verified: users, cross-user and leak
+tests, full suite, preflight, ruff; browser check of sign-up, confirm, waiting page and sign-in
+at 390px with no CSP or console errors.
+Files: apps/users/{models,adapters,views,admin}.py, apps/users/migrations/0009_user_approval.py,
+config/{urls.py,settings/base.py}, templates/users/signup_pending.html,
+templates/account/{signup.html,email/unknown_account_message.html},
+templates/users/partials/privacy_note.html, static/css/app.css,
+apps/users/tests/{test_signup_approval,test_invites}.py, tests/test_cross_user_access.py,
+docs/{architecture,roadmap,progress}.md
+Next: Milestone 13 task 2 (approval emails and the review page). Nobody is told about pending
+sign-ups until then, so don't deploy between the two.

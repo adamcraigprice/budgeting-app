@@ -1,4 +1,5 @@
-"""Signup is invite-only: an invite link opens signup for one account, once, before it expires."""
+"""Invites: a link pre-approves one sign-up, once, before it expires. Sign-up without one is
+open but waits for approval (test_signup_approval.py)."""
 
 from datetime import timedelta
 from io import StringIO
@@ -22,13 +23,14 @@ def signup(client, email="new@example.com"):
     )
 
 
-def test_signup_is_closed_without_an_invite(client):
+def test_signup_without_an_invite_is_saved_pending(client):
     response = client.get("/accounts/signup/")
     assert response.status_code == 200
-    assert "account/signup_closed.html" in [t.name for t in response.templates]
+    assert "account/signup.html" in [t.name for t in response.templates]
 
     signup(client)
-    assert not User.objects.exists()
+    user = User.objects.get()
+    assert user.approval == "pending" and not user.is_active
 
 
 def test_valid_invite_opens_signup_once(client):
@@ -47,14 +49,16 @@ def test_valid_invite_opens_signup_once(client):
     assert user.email == "new.person@example.com"
     invite.refresh_from_db()
     assert invite.used_by == user and invite.used_at is not None
+    assert user.approval == "approved" and user.is_active
 
     # Email verification is mandatory: a confirmation goes out, and the user isn't signed in yet.
     assert len(mail.outbox) == 1
     assert client.get("/").status_code == 302
 
-    # The same session can't sign up a second account, and the link no longer works.
+    # A second sign-up from the same session isn't pre-approved, and the link no longer works.
     signup(client, email="second@example.com")
-    assert User.objects.count() == 1
+    second = User.objects.get(email="second@example.com")
+    assert second.approval == "pending" and not second.is_active
     assert client.get(f"/invite/{code}/").status_code == 404
 
 
@@ -71,12 +75,15 @@ def test_expired_invite_is_rejected(client):
     assert client.get(f"/invite/{code}/").status_code == 404
 
 
-def test_invite_expiring_after_the_link_was_opened_blocks_signup(client):
+def test_invite_expiring_after_the_link_was_opened_leaves_signup_pending(client):
     invite, code = services.create_invite()
     client.get(f"/invite/{code}/")
     Invite.objects.filter(pk=invite.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
     signup(client)
-    assert not User.objects.exists()
+    user = User.objects.get()
+    assert user.approval == "pending" and not user.is_active
+    invite.refresh_from_db()
+    assert invite.used_by is None
 
 
 def test_redeem_is_single_use():

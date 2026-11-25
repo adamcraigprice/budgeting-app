@@ -1,7 +1,8 @@
 {% extends "account/signup.html" %}
-{# allauth's sign-up page, plus a link to the privacy note the invite page showed. #}
+{# allauth's sign-up page, plus a link to the privacy note and a word on approval. #}
 
 {% block content %}
   {{ block.super }}
   <p class="muted">Before you sign up, read the <a href="{% url 'privacy' %}">privacy note</a>: it says what's encrypted and what the person who runs this app could technically see.</p>
+  <p class="muted">New accounts are approved by hand: after you confirm your email, you'll get another email once yours is open. An invite link skips the wait.</p>
 {% endblock %}

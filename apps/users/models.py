@@ -20,6 +20,24 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
+    # Sign-up approval: a sign-up without an invite is saved pending and inactive until a
+    # superuser approves it (a declined one is deleted, so there's no "declined"). Everyone
+    # else (invite sign-ups, createsuperuser, accounts made before approval existed) is approved.
+    approval = models.CharField(
+        max_length=8,
+        choices=[("approved", "Approved"), ("pending", "Pending")],
+        default="approved",
+        editable=False,
+    )
+    approval_decided_at = models.DateTimeField(null=True, blank=True, editable=False)
+    approval_decided_by = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        editable=False,
+        on_delete=models.SET_NULL,
+        related_name="approvals_decided",
+    )
 
     objects = UserManager()
 
@@ -29,6 +47,10 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.email
+
+    @property
+    def is_pending_approval(self):
+        return self.approval == "pending"
 
     def save(self, *args, **kwargs):
         self.email = UserManager.normalize_email(self.email)

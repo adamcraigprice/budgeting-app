@@ -22,13 +22,21 @@ admin.site.login = secure_admin_login(admin.site.login)
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     ordering = ["email"]
-    list_display = ["email", "is_active", "is_staff", "date_joined", "last_login"]
-    list_filter = ["is_active", "is_staff", "is_superuser"]
+    list_display = ["email", "approval", "is_active", "is_staff", "date_joined", "last_login"]
+    list_filter = ["approval", "is_active", "is_staff", "is_superuser"]
     search_fields = ["email"]
-    readonly_fields = ["date_joined", "last_login"]
+    # Approval is decided from the email link (users.services), not edited here.
+    readonly_fields = [
+        "date_joined",
+        "last_login",
+        "approval",
+        "approval_decided_at",
+        "approval_decided_by",
+    ]
     fieldsets = [
         (None, {"fields": ["email", "password"]}),
         ("Permissions", {"fields": ["is_active", "is_staff", "is_superuser", "user_permissions"]}),
+        ("Approval", {"fields": ["approval", "approval_decided_at", "approval_decided_by"]}),
         ("Dates", {"fields": ["date_joined", "last_login"]}),
     ]
     add_fieldsets = [(None, {"classes": ["wide"], "fields": ["email", "password1", "password2"]})]

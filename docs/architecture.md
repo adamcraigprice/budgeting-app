@@ -309,7 +309,9 @@ out. Every amount carries a currency code (CAD or USD).
   (6 places), source "boc", created/updated; global, not user-owned, written only by `core.fx`
   with no audit trail; business days only).
 - **users**: `User` (built: custom, UUID primary key, unique email stored lowercase, no username;
-  `apps/users/models.py`). `UserSettings` (built: an `OwnedModel`, one per user, created on the
+  approval approved|pending (default approved; a sign-up without an invite is saved pending and
+  inactive), approval_decided_at and approval_decided_by (self FK, set null), all read-only in
+  the admin; `apps/users/models.py`). `UserSettings` (built: an `OwnedModel`, one per user, created on the
   first save; without a row the defaults apply. term_mode (default off), fhsa_opened_year
   (2023-2100, optional) and fhsa_contributed_before (CAD, optional: FHSA contributions before
   the app's records) and last_checkin_date (not editable: the Sunday ending the latest week the
@@ -650,17 +652,23 @@ Planned patterns get an example file path once they're built.
     `migrate --check`.
 - **Auth:** `LoginRequiredMiddleware` makes every view private; a public view needs
   `@login_not_required` (allauth's own views have it; example: `apps/users/views.py`). Signup is
-  open only when `request.session["invite_id"]` points at a usable invite
-  (`InviteOnlyAccountAdapter` in `apps/users/adapters.py`); `/invite/<code>/` sets it and shows
-  the privacy note with a "Create your account" link to signup (see Friend onboarding), and
-  `services.redeem_invite` marks it used in the same transaction as the new user. Login is email +
+  open to anyone (`ApprovalAccountAdapter` in `apps/users/adapters.py`). `save_user` saves the
+  account pending and inactive unless `request.session["invite_id"]` names an invite that
+  `services.redeem_invite` redeems in the same transaction, which makes it approved and active
+  (an invite is approval in advance); `/invite/<code>/` sets it and shows the privacy note with a
+  "Create your account" link to signup (see Friend onboarding). A pending account still confirms
+  its email: the adapter's `pre_login` lets an unconfirmed one through to allauth's verification
+  stage (which sends the email) and sends a confirmed one to `/signup/pending/` (`SignupPending`,
+  public and static). The adapter's `login` never starts a session for an inactive account, so
+  the login allauth resumes after confirmation lands there too. Django's backend refuses
+  inactive users, so a pending user's correct password still counts as an axes failure. Login is email +
   password, then TOTP or a recovery code when 2FA is on. Axes (`AxesStandaloneBackend` first in
   `AUTHENTICATION_BACKENDS`) locks an email + IP pair after 5 failures for 15 minutes; it takes the
   username from allauth's `email` credential and the IP from allauth's resolver, so both honour
   `ALLAUTH_TRUSTED_CLIENT_IP_HEADER` (`X-Real-IP` in production). allauth's failed-login limit is
   per IP only. `authenticate()` needs the request (axes). Sessions expire after 30 idle minutes
   (`SESSION_COOKIE_AGE` + `SESSION_SAVE_EVERY_REQUEST`), with no "remember me". The admin registers
-  User and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
+  User (with approval shown and filterable) and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
   through allauth (`secure_admin_login`), so 2FA and lockouts apply. Superusers add invites in the
   admin (Invites, Add invite): `InviteAdmin.add_view` calls `services.create_invite` and shows the
   link once on a no-cache page (the list can't show it again, only a hash is stored); `create_invite`
