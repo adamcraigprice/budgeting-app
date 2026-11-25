@@ -43,6 +43,14 @@ def accept_invite(request, code):
 
 
 @method_decorator(login_not_required, name="dispatch")
+class SignupPending(TemplateView):
+    """Where a pending sign-up lands after confirming its email, and on any sign-in before a
+    superuser approves it. Static, so it says nothing about any address."""
+
+    template_name = "users/signup_pending.html"
+
+
+@method_decorator(login_not_required, name="dispatch")
 class PrivacyNote(TemplateView):
     """What's encrypted, what the person running the app could read, what the AI sees, and
     how to export or delete. Public, so it can be read before signing up; it shows nothing

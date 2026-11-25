@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{# After a sign-up without an invite confirms its email, and on any sign-in before approval. Says the same for everyone, so it reveals nothing about an address. #}
+
+{% block title %}Waiting for approval · Budget{% endblock %}
+
+{% block main_class %}page entrance{% endblock %}
+
+{% block content %}
+  <h1>Waiting for approval</h1>
+  <p>Thanks for signing up. The person who runs this app approves each new account by hand, so yours isn't open yet.</p>
+  <p>You'll get an email when it's ready. Until then there's nothing to sign in to.</p>
+  <p><a class="button" href="{% url 'privacy' %}">Read the privacy note</a></p>
+{% endblock %}

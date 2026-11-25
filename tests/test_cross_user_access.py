@@ -585,6 +585,7 @@ EXEMPT_ROUTES = {
     "trip_create": "creates a trip for request.user (planning/tests/test_trips.py)",
     "term_create": "creates a term and its items for request.user; the URL names a kind only",
     "settings": "shows request.user's own settings only (users/tests/test_settings.py)",
+    "signup_pending": "public and static: the waiting page says the same to everyone",
     "privacy": "public and static: the privacy note shows nothing about any user",
     "checklist_toggle": "hides or shows request.user's own checklist; no owned object in the URL",
     "plaid_guide": "static setup guide; shows nothing about any user",

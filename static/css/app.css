@@ -1497,6 +1497,7 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
   padding: var(--space-3) var(--space-4);
   background: var(--accent-soft);
   border-radius: var(--radius);
+  overflow-wrap: anywhere; /* a long email address in "You have confirmed ..." */
 }
 
 .message.success {

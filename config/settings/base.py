@@ -125,10 +125,10 @@ STORAGES = {
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
 }
 
-# --- Auth: allauth email login, invite-only signup (apps/users/adapters.py) ---
+# --- Auth: allauth email login, approved signup, invites pre-approve (apps/users/adapters.py) ---
 LOGIN_URL = "account_login"
 LOGIN_REDIRECT_URL = "home"
-ACCOUNT_ADAPTER = "apps.users.adapters.InviteOnlyAccountAdapter"
+ACCOUNT_ADAPTER = "apps.users.adapters.ApprovalAccountAdapter"
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]

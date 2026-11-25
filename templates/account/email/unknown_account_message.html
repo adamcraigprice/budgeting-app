@@ -3,5 +3,5 @@
 {% block heading %}We couldn't find an account{% endblock %}
 {% block content %}
 <p style="margin:0 0 12px;">Someone, hopefully you, tried to sign in to {{ app_name }} with <strong>{{ email }}</strong>, but we have no account with that address.</p>
-<p style="margin:0;">{{ app_name }} is invite-only. If you have an invite link, use it to sign up. If this wasn't you, you can ignore this email.</p>
+<p style="margin:0;">If you'd like an account, sign up at <a href="{{ app_url }}/accounts/signup/">{{ app_url }}/accounts/signup/</a>. New accounts are approved by hand before they open. If this wasn't you, you can ignore this email.</p>
 {% endblock %}
