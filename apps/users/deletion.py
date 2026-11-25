@@ -56,13 +56,30 @@ def delete_account(actor):
     for credentials in PlaidCredentials.objects.filter(user=user):
         plaid_services.revoke_items(actor, credentials)
 
-    email = user.email
-    user_id = str(user.pk)
     with transaction.atomic():
         for credentials in PlaidCredentials.objects.filter(user=user):
             core_services.delete(actor, credentials)
         for key in LLMCredential.objects.filter(user=user):
             core_services.delete(actor, key)
+        record = erase(user, plaid_items=plaid_items)
+    logger.info("Account deleted: %s rows, %s Plaid items.", record.rows_deleted, plaid_items)
+    return record
+
+
+def delete_unapproved(user):
+    """Deletes a sign-up that was declined or left pending too long (users/services.py). It
+    has no keys or linked banks yet (a pending account can't sign in), so it's the same
+    delete minus Plaid; the default categories made at sign-up cascade with the user row."""
+    return erase(user)
+
+
+def erase(user, plaid_items=0):
+    """The user row (every owned row cascades from it), the lockout records carrying the
+    email, the admin's history of staff edits to the user and the user's sessions, then the
+    anonymous AccountDeletion trace, all in one transaction (the caller's, when it has one)."""
+    email = user.email
+    user_id = str(user.pk)
+    with transaction.atomic():
         rows, _ = user.delete()
         # Staff edits of this user in the admin: the entry belongs to the staff member, so it
         # doesn't cascade, but it names the user (object_repr is their email).
@@ -74,9 +91,7 @@ def delete_account(actor):
             deleted, _ = model.objects.filter(username__iexact=email).delete()
             rows += deleted
         rows += _delete_sessions(user_id)
-        record = AccountDeletion.objects.create(rows_deleted=rows, plaid_items=plaid_items)
-    logger.info("Account deleted: %s rows, %s Plaid items.", rows, plaid_items)
-    return record
+        return AccountDeletion.objects.create(rows_deleted=rows, plaid_items=plaid_items)
 
 
 def _delete_sessions(user_id):

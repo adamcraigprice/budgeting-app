@@ -1,0 +1,7 @@
+{% extends "account/email/base_message.html" %}
+{% block preheader %}Your {{ app_name }} account is open. Sign in to get started.{% endblock %}
+{% block heading %}Your account is ready{% endblock %}
+{% block content %}
+<p style="margin:0;">Your sign-up for {{ app_name }} was approved. Sign in with the email address and password you chose.</p>
+{% endblock %}
+{% block action %}{% include "account/email/_button.html" with url=login_url label="Sign in" %}{% endblock %}

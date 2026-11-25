@@ -1391,6 +1391,8 @@ dl.details dt {
 
 dl.details dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 599px) {

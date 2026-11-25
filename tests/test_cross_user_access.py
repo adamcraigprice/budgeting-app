@@ -586,6 +586,8 @@ EXEMPT_ROUTES = {
     "term_create": "creates a term and its items for request.user; the URL names a kind only",
     "settings": "shows request.user's own settings only (users/tests/test_settings.py)",
     "signup_pending": "public and static: the waiting page says the same to everyone",
+    "signup_review": "public; the signed admin link is the permission, not an owned object "
+    "(apps/users/tests/test_signup_review.py)",
     "privacy": "public and static: the privacy note shows nothing about any user",
     "checklist_toggle": "hides or shows request.user's own checklist; no owned object in the URL",
     "plaid_guide": "static setup guide; shows nothing about any user",

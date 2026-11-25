@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{# The review link from an admin's "New sign-up waiting for approval" email (no sign-in). Once decided it says only "approved" or "no longer waiting", nothing else about the account. #}
+
+{% block title %}Review sign-up · Budget{% endblock %}
+
+{% block main_class %}page{% if not user.is_authenticated %} entrance{% endif %}{% endblock %}
+
+{% block content %}
+  {% if state == "pending" %}
+    <h1>Review sign-up</h1>
+    <p>This account confirmed its email address and is waiting for approval.</p>
+    <dl class="details">
+      <dt>Email</dt><dd>{{ signup.email }}</dd>
+      <dt>Signed up</dt><dd>{{ signup.date_joined|date:"M j, Y, g:i a" }}</dd>
+    </dl>
+    <p class="muted">Approve opens the account and emails them a sign-in link. Decline deletes the account and its email address, and tells them it wasn't approved.</p>
+    <form method="post" class="actions">
+      {% csrf_token %}
+      <button type="submit" class="primary" name="decision" value="approve">Approve</button>
+      <button type="submit" class="danger" name="decision" value="decline">Decline</button>
+    </form>
+  {% elif state == "approved" %}
+    <h1>Sign-up approved</h1>
+    <p>{{ signup_email }} can sign in now. They've been emailed a sign-in link.</p>
+  {% elif state == "declined" %}
+    <h1>Sign-up declined</h1>
+    <p>The account for {{ signup_email }} and its email address were deleted. They've been emailed that it wasn't approved.</p>
+  {% elif state == "already_approved" %}
+    <h1>Already decided</h1>
+    <p>This sign-up was already approved.</p>
+  {% else %}
+    <h1>Already decided</h1>
+    <p>This sign-up is no longer waiting for approval.</p>
+  {% endif %}
+{% endblock %}

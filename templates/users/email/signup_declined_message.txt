@@ -1,0 +1,4 @@
+{% extends "account/email/base_message.txt" %}
+{% block content %}{% autoescape off %}The person who runs {{ app_name }} didn't approve your sign-up, so the account was deleted along with your email address.
+
+If you think this was a mistake, ask them for an invite link.{% endautoescape %}{% endblock content %}

@@ -1,0 +1,11 @@
+{% extends "account/email/base_message.txt" %}
+{% block content %}{% autoescape off %}Someone signed up for {{ app_name }} and confirmed their email address. Their account stays closed until you approve it.
+
+Email: {{ signup_email }}
+Signed up: {{ signed_up_at|date:"M j, Y, g:i a T" }}
+
+Review the sign-up (Approve or Decline; nothing changes until you press one):
+
+{{ review_url }}
+
+The link works for 7 days, and stops working once anyone has decided. Anyone with it can approve or decline, so don't forward it.{% endautoescape %}{% endblock content %}
