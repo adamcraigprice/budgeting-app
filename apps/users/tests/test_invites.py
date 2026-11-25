@@ -5,6 +5,8 @@ from datetime import timedelta
 from io import StringIO
 
 import pytest
+from allauth.account.internal.flows.login import AUTHENTICATION_METHODS_SESSION_KEY
+from allauth.mfa.totp.internal.auth import TOTP
 from django.core import mail
 from django.core.management import CommandError, call_command
 from django.utils import timezone
@@ -124,6 +126,11 @@ def staff_login(client, superuser=True):
     user = User.objects.create_user("boss@example.com", PASSWORD)
     User.objects.filter(pk=user.pk).update(is_staff=True, is_superuser=superuser)
     client.force_login(user)
+    # The admin's 2FA gate (test_admin_mfa.py): an authenticator and a code entered this session.
+    TOTP.activate(user, "JBSWY3DPEHPK3PXP")
+    session = client.session
+    session[AUTHENTICATION_METHODS_SESSION_KEY] = [{"method": "mfa", "at": 0, "type": "totp"}]
+    session.save()
     return user
 
 

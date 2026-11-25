@@ -2623,7 +2623,11 @@ admin panel; keeping invite-only.
 Decision: staff and superuser accounts are not asked for a 2FA code at sign-in. Every `/admin/`
 page requires an authenticator set up and a code entered in the current session through allauth's
 `mfa_reauthenticate`; without an authenticator it sends you to set one up. Non-staff accounts
-with 2FA on are still asked at sign-in.
+with 2FA on are still asked at sign-in. Built as a subclass of allauth's `AuthenticateStage` in
+the adapter's `get_login_stages`, and a wrapper around the default site's `admin_view` (every
+admin URL but login goes through it, after Django's staff check) that looks for an `mfa` record
+in allauth's session authentication records; chosen over an `AdminSite` subclass (needs a custom
+admin app config) and a path-matching middleware (repeats the staff check).
 Why: Your request and answer (admins only). The admin is the one place with other people's
 emails and invites; your own financial data is treated like any user's. Accepted risk: a leaked
 admin password opens that account's own data, but not the admin.
