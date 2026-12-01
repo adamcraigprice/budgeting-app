@@ -2169,3 +2169,24 @@ Migration that runs in the build: users 0009.
 Files: docs/progress.md
 Next: after the deploy, sign up on the live site with a spare address and check the approval
 email reaches you, then approve it; open /admin/ and enter a code.
+
+## 2026-12-01: Sign-in lockout fixes after the v1.2 deploy
+Changed: you were locked out of a just-approved spare account (its sign-ins while pending
+counted as failures). Now: a pending account's right password never counts toward the lockout
+(new `ApprovalAuthenticationBackend`, sessions still load active accounts only; its wrong
+passwords still count, or a waiting account's password could be guessed before approval);
+approving clears the address's lockout; repeated Sign in presses within 3 seconds are refused
+unchecked and not counted, for any address, account or not, and the button is disabled for 3
+seconds on submit; the page warns at 2 and 1 tries left; the lockout page says it's a 15-minute
+pause, what caused it and that approval lifts it; the waiting page says signing in doesn't
+count. Verified: 14 new tests (`apps/users/tests/test_signin_guard.py`), users, cross-user,
+leak and core tests (641), ruff; browser check at 390px (7 pending sign-ins never counted, a
+triple click counted once, the warning, the lockout page; only console error the lockout
+page's own 429). Full suite: 3,787 passed; two scenario tests failed on main too, from
+budgets defaulting to today's date (December now falls outside their simulated November), fixed
+by pinning `start_date` in `apps/planning/tests/test_scenarios.py`. Not deployed.
+Files: apps/users/{backends,login,services}.py, config/{urls.py,settings/base.py,settings/test.py},
+templates/account/login.html, templates/users/{locked_out,signup_pending}.html, static/js/layout.js,
+apps/users/tests/{test_signin_guard,test_auth,test_signup_approval}.py, tests/test_cross_user_access.py,
+docs/{architecture,decisions,progress}.md
+Next: deploy when you say so (no migration).

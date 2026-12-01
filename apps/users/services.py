@@ -8,6 +8,7 @@ import secrets
 from datetime import timedelta
 
 from allauth.account.adapter import get_adapter
+from axes.utils import reset as reset_lockouts
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
@@ -204,7 +205,8 @@ def reviewer_by_id(admin_id):
 def approve_signup(request, user_id, *, admin_id=None):
     """Approves a pending sign-up: active, approved, decided now by the reviewer whose link it
     was, audited, and emailed a sign-in link. A
-    conditional update, so of two reviewers clicking at once only one decides. Returns the
+    conditional update, so of two reviewers clicking at once only one decides. Clears any
+    sign-in lockout on the address. Returns the
     user, or None when it was no longer pending."""
     decided_by = reviewer_by_id(admin_id)
     now = timezone.now()
@@ -224,6 +226,9 @@ def approve_signup(request, user_id, *, admin_id=None):
             "approval_decided_by": {"old": None, "new": str(decided_by.pk) if decided_by else None},
         }
         audit.record(audit.Actor.system(), user, "approve_signup", user, changes)
+    # Failed sign-ins from before approval (wrong passwords while waiting) never lock out a
+    # newly opened account: its lockout records go, from every address.
+    reset_lockouts(username=user.email)
     context = {"login_url": _absolute(reverse("account_login"))}
     _send_quietly(request, "users/email/signup_approved", user.email, context)
     return user

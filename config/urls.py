@@ -3,6 +3,7 @@ from django.urls import include, path
 
 from apps.core import views as core_views
 from apps.insights import views as insight_views
+from apps.users import login as user_login
 from apps.users import views as user_views
 
 urlpatterns = [
@@ -23,6 +24,8 @@ urlpatterns = [
     path("settings/data/delete/", user_views.AccountDelete.as_view(), name="account_delete"),
     path("settings/changes/", core_views.AuditLog.as_view(), name="audit_log"),
     path("settings/term-mode/", user_views.TermModeToggle.as_view(), name="term_mode_toggle"),
+    # Before allauth's own: the sign-in page with the repeat-press guard (apps/users/login.py).
+    path("accounts/login/", user_login.login, name="account_login"),
     path("accounts/", include("allauth.urls")),
     path("banking/", include("apps.banking.urls")),
     path("", include("apps.transactions.urls")),

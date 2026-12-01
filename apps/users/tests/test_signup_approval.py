@@ -81,7 +81,7 @@ def test_a_pending_user_reaches_no_app_page_or_api(client):
     signup(client)
     user = User.objects.get()
     # Even a session that somehow names the user: inactive users are never request.user.
-    client.force_login(user, backend="allauth.account.auth_backends.AuthenticationBackend")
+    client.force_login(user, backend="apps.users.backends.ApprovalAuthenticationBackend")
     for path in ["/", "/settings/", "/banking/", "/transactions/", "/ai/", "/admin/"]:
         response = client.get(path)
         assert response.status_code in (302, 403, 404), path
