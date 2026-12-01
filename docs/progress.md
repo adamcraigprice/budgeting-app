@@ -2182,7 +2182,9 @@ pause, what caused it and that approval lifts it; the waiting page says signing 
 count. Verified: 14 new tests (`apps/users/tests/test_signin_guard.py`), users, cross-user,
 leak and core tests (641), ruff; browser check at 390px (7 pending sign-ins never counted, a
 triple click counted once, the warning, the lockout page; only console error the lockout
-page's own 429). Not deployed.
+page's own 429). Full suite: 3,787 passed; two scenario tests failed on main too, from
+budgets defaulting to today's date (December now falls outside their simulated November), fixed
+by pinning `start_date` in `apps/planning/tests/test_scenarios.py`. Not deployed.
 Files: apps/users/{backends,login,services}.py, config/{urls.py,settings/base.py,settings/test.py},
 templates/account/login.html, templates/users/{locked_out,signup_pending}.html, static/js/layout.js,
 apps/users/tests/{test_signin_guard,test_auth,test_signup_approval}.py, tests/test_cross_user_access.py,
