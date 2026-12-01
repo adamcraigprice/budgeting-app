@@ -1,0 +1,9 @@
+{% extends "account/login.html" %}
+{# allauth's sign-in page, plus how many tries are left before sign-in pauses (apps/users/login.py). #}
+
+{% block content %}
+  {% if attempts_left is not None and attempts_left <= 2 and attempts_left > 0 %}
+    <p class="message warning" role="alert">{% if attempts_left == 1 %}1 try left{% else %}{{ attempts_left }} tries left{% endif %} before sign-in for this email is paused for {{ lockout_minutes }} minutes from your network. If you've forgotten your password, <a href="{% url 'account_reset_password' %}">reset it</a> instead.</p>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}

@@ -585,6 +585,10 @@ EXEMPT_ROUTES = {
     "trip_create": "creates a trip for request.user (planning/tests/test_trips.py)",
     "term_create": "creates a term and its items for request.user; the URL names a kind only",
     "settings": "shows request.user's own settings only (users/tests/test_settings.py)",
+    "account_login": (
+        "public: allauth's sign-in page with the repeat-press guard (users/login.py); "
+        "shows only the visitor's own tries left"
+    ),
     "signup_pending": "public and static: the waiting page says the same to everyone",
     "signup_review": "public; the signed admin link is the permission, not an owned object "
     "(apps/users/tests/test_signup_review.py)",

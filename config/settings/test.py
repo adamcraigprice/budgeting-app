@@ -23,3 +23,6 @@ INSTALLED_APPS = [*INSTALLED_APPS, "tests.testapp"]  # noqa: F405
 # Tests that need a secret set one with override_settings; a CRON_SECRET in the environment
 # must not make the cron open by default.
 CRON_SECRET = ""
+
+# Tests sign in many times a second; test_signin_guard.py turns the repeat-press guard back on.
+SIGNIN_REPEAT_WINDOW_SECONDS = 0
