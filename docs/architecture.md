@@ -681,8 +681,11 @@ Planned patterns get an example file path once they're built.
   logged by template name and never undo a decision. Each confirmed sign-up costs one email
   per superuser against Brevo's free 300 a day. The daily cron's `purge_stale_pending` deletes
   accounts still pending 14 days after `date_joined` (see Daily cron). Tests:
-  `apps/users/tests/test_signup_review.py`. Django's backend refuses
-  inactive users, so a pending user's correct password still counts as an axes failure. Login is email +
+  `apps/users/tests/test_signup_review.py`. The sign-in backend
+  (`apps/users/backends.py`, `ApprovalAuthenticationBackend`, allauth's with two overrides)
+  accepts a pending account's right password, so it never counts as an axes failure (its wrong
+  passwords still do), while `get_user` loads only active accounts into a session; approving
+  clears the address's lockout records (`axes.utils.reset`). Login is email +
   password, then TOTP or a recovery code when 2FA is on, for non-staff only: the adapter's
   `get_login_stages` swaps allauth's `AuthenticateStage` for `StaffSkipAuthenticateStage`, which
   skips staff (a superuser who isn't staff is asked). They are asked when they open the admin
@@ -694,7 +697,14 @@ Planned patterns get an example file path once they're built.
   `AUTHENTICATION_BACKENDS`) locks an email + IP pair after 5 failures for 15 minutes; it takes the
   username from allauth's `email` credential and the IP from allauth's resolver, so both honour
   `ALLAUTH_TRUSTED_CLIENT_IP_HEADER` (`X-Real-IP` in production). allauth's failed-login limit is
-  per IP only. `authenticate()` needs the request (axes). Sessions expire after 30 idle minutes
+  per IP only. `authenticate()` needs the request (axes). The sign-in page is
+  `users/login.py`'s wrapper around allauth's (routed before `allauth.urls`, same name): a second
+  Sign in press for the same email from the same address within `SIGNIN_REPEAT_WINDOW_SECONDS`
+  (3; 0 in test settings) is refused with a message before the password is checked, so it
+  never counts (a cache key HMACed with SECRET_KEY, no address stored), `layout.js` disables
+  the button for 3 seconds on submit, and after a failed attempt `templates/account/login.html`
+  warns at 2 and 1 tries left. The lockout page (`users/locked_out.html`) says what happened,
+  for how long, and that approval lifts it. Sessions expire after 30 idle minutes
   (`SESSION_COOKIE_AGE` + `SESSION_SAVE_EVERY_REQUEST`), with no "remember me". The admin registers
   User (with approval shown and filterable) and Invite only (`apps/users/admin.py` unregisters everything else) and its login goes
   through allauth (`secure_admin_login`), so lockouts apply. Every other admin URL goes through

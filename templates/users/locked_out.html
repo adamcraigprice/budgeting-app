@@ -1,12 +1,15 @@
 {% extends "base.html" %}
+{# django-axes's lockout page (AXES_LOCKOUT_TEMPLATE): 5 failed sign-ins for one email from one network. #}
 
-{% block title %}Too many attempts · Budget{% endblock %}
+{% block title %}Sign-in paused · Budget{% endblock %}
 
 {% block main_class %}page entrance{% endblock %}
 
 {% block content %}
-  <h1>Too many failed sign-in attempts</h1>
-  <p>Sign-in for this account is paused from your network. Try again in 15 minutes, or reset your
-    password.</p>
+  <h1>Sign-in is paused for 15 minutes</h1>
+  <p class="message warning" role="alert">There were 5 failed sign-in attempts for this email from your network, so signing in is locked for 15 minutes as a safety measure.</p>
+  <p>The lock lifts on its own 15 minutes after the last attempt; trying again before then doesn't help. It only covers this email from this network, so other accounts and other networks aren't affected.</p>
+  <p>If your account was waiting for approval and has just been approved, the lock was lifted when it was approved: try once more.</p>
+  <p>Forgotten your password? You can reset it now and sign in with the new one once the 15 minutes are up.</p>
   <p><a class="button primary" href="{% url 'account_reset_password' %}">Reset password</a></p>
 {% endblock %}

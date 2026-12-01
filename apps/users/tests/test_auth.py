@@ -92,7 +92,7 @@ def test_axes_locks_out_after_five_failures(client, user):
         assert login(client, password="wrong-password").status_code == 200
     response = login(client, password="wrong-password")
     assert response.status_code == 429
-    assert "Too many failed sign-in attempts" in response.content.decode()
+    assert "Sign-in is paused for 15 minutes" in response.content.decode()
 
     response = login(client)  # the right password, but locked out
     assert response.status_code == 429

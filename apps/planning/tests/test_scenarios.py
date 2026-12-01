@@ -124,7 +124,9 @@ def test_habit_with_a_cost_and_no_history_needs_the_cost(alice):
 
 def test_set_a_category_edits_its_budget(saver):
     dining = category(saver, "Dining")
-    Budget.objects.create(user=saver, category=dining, amount=D("150.00"), period="monthly")
+    Budget.objects.create(
+        user=saver, category=dining, amount=D("150.00"), period="monthly", start_date=TODAY
+    )
     lever = Lever(Kind.SET, category=dining, amount=D("50.00"), per="month")
     result = simulate(saver, [lever], TODAY)
     assert result.rows[0].plan.before == D("1850.00")
@@ -152,7 +154,9 @@ def test_cut_without_a_budget_changes_only_recent_spending(saver):
 
 def test_cut_with_a_budget_cuts_the_budget(saver):
     groceries = category(saver, "Groceries")
-    Budget.objects.create(user=saver, category=groceries, amount=D("400.00"), period="monthly")
+    Budget.objects.create(
+        user=saver, category=groceries, amount=D("400.00"), period="monthly", start_date=TODAY
+    )
     lever = Lever(Kind.CUT, category=groceries, percent=D("25"))
     result = simulate(saver, [lever], TODAY, months=3)
     assert changes(result, "plan") == [D("100.00")] * 3

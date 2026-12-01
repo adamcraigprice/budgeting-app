@@ -2649,3 +2649,17 @@ and the admin and those pages count only a code record from one of the user's ow
 authenticators. Review links work only while their admin is still an active staff superuser.
 Alternatives: no 2FA at sign-in for everyone; a fresh code for every admin visit (allauth's
 5-minute reauthentication window); keeping 2FA at sign-in for admins.
+
+## 2026-12-01: Lockouts never stop a pending account; repeat presses don't count (refines "Auth details" and "Approved sign-up")
+Decision: the sign-in backend is allauth's with a pending account's right password accepted
+(no axes failure) and sessions limited to active accounts; approving clears the address's
+axes records. A second Sign in press for the same email from the same address within 3
+seconds is refused before the password is checked, and the page warns at 2 and 1 tries left.
+A pending account's wrong passwords still count.
+Why: Your request after a spare account was locked out right after approval. Refusing a quick
+repeat unchecked (rather than checking it and not counting it) keeps it from being a faster way
+to guess. Exempting a pending account's wrong passwords too would let anyone guess its password
+before you approve it.
+Alternatives: an axes whitelist callable (it runs before the lock check, so it would test
+passwords while locked); remembering hashed passwords to ignore exact repeats (keeps
+password-derived data); exempting pending accounts from lockout entirely.

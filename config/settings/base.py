@@ -106,7 +106,8 @@ AUTH_USER_MODEL = "users.User"
 AUTHENTICATION_BACKENDS = [
     # Axes first: it refuses locked-out credentials before any other backend checks them.
     "axes.backends.AxesStandaloneBackend",
-    "allauth.account.auth_backends.AuthenticationBackend",
+    # allauth's, except a pending account's right password isn't a failure (apps/users/backends.py).
+    "apps.users.backends.ApprovalAuthenticationBackend",
 ]
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -170,6 +171,9 @@ MFA_TOTP_ISSUER = "Budget"
 # --- Login lockout: django-axes, per email + IP so a stranger can't lock you out everywhere ---
 AXES_FAILURE_LIMIT = 5
 AXES_COOLOFF_TIME = timedelta(minutes=15)
+# A second Sign in press for the same email from the same address within this many seconds is
+# refused unchecked, so it never counts toward the lockout (apps/users/login.py).
+SIGNIN_REPEAT_WINDOW_SECONDS = 3
 AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
 AXES_RESET_ON_SUCCESS = True
 AXES_USERNAME_CALLABLE = "apps.users.adapters.lockout_username"
