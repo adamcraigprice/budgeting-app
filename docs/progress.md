@@ -2169,3 +2169,18 @@ Migration that runs in the build: users 0009.
 Files: docs/progress.md
 Next: after the deploy, sign up on the live site with a spare address and check the approval
 email reaches you, then approve it; open /admin/ and enter a code.
+
+## 2026-12-01: Plan feature: Plaid Link on phones
+Changed: Reproduced your report in Chromium device profiles (iPhone SE, 13, 15 Pro Max, Pixel 7,
+Galaxy S9+, iPad Mini, iPhone 13 landscape): on every one, Link's iframe is a 304×154 static box
+below the viewport and the page keeps scrolling. Cause: Plaid's mobile path injects a `<style>`
+block that the CSP's `style-src 'self'` blocks (desktop uses inline styles through the DOM and
+works). A prototype serving the same rules same-origin (injected in the test browser only) made
+the iframe fixed and viewport-sized on all 7. Spec docs/features/plaid-link-mobile.md, Milestone
+14 (one task plus your phone check), decision logged. Your choices: own stylesheet, test OAuth and
+plan if broken, automated checks plus your phone as sign-off. `cdn.plaid.com` added to the cloud
+environment's allowed hosts. Automated taps can't get past Link's first screen in this
+environment (desktop too), so a full sandbox link wasn't finished here.
+Files: docs/features/plaid-link-mobile.md, docs/{roadmap,decisions,progress}.md
+Next: Milestone 14: Plaid Link phone layout fix (`/build`).
+

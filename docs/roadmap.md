@@ -171,6 +171,12 @@ Spec: docs/features/approved-signup-and-admin-2fa.md.
 - [x] Approval emails: on email confirmation every active superuser gets a branded "Review sign-up" email; `/signup/review/<signed token>/` (no sign-in, 7-day signed link, rate limited, no-store) with Approve and Decline buttons; audited `approve_signup`/`decline_signup` with a conditional update; approved and declined emails to the person; decline deletes the account; daily cron purges pending accounts after 14 days; tests and a browser check
 - [x] Admin-only 2FA: staff skip the 2FA step at sign-in (an `AuthenticateStage` subclass in the adapter's login stages); every `/admin/` page needs 2FA set up (else redirect to setup with a message) and a code entered this session (allauth's `mfa_reauthenticate`, back to the page after); non-staff keep 2FA at sign-in; tests pinned to allauth 65.20.1 behaviour; browser check; privacy note, signup copy, vision and architecture updated
 
+## Milestone 14: Plaid Link on phones
+Goal: linking or reconnecting a bank on a phone works like on desktop: Plaid Link fills the
+screen, scrolls inside itself and the page behind stays still. Spec: docs/features/plaid-link-mobile.md.
+- [ ] Phone layout fix: `static/css/plaid_link.css` with Plaid's own full-screen rules (keyed to `html#plaid-link-temporary-id` and `.plaid-link-iframe`), loaded only by the Link and Reconnect pages; tests (stylesheet only on those pages, CSP unchanged with no `'unsafe-inline'` or hashes, the selectors pinned); browser check on iPhone SE, 13, 15 Pro Max, Pixel 7, Galaxy S9+, iPad Mini, landscape and desktop (iframe fixed at the viewport, body doesn't scroll, the bank list scrolls inside Link, X closes and restores scrolling); try an OAuth sandbox bank on a phone profile and add a follow-up task if its return trip fails
+- [ ] Yours: once deployed, link a Sandbox bank on your real phone (Bank connections, Link an institution) and say whether it works end to end
+
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes

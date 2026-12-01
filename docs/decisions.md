@@ -2640,3 +2640,20 @@ and the admin and those pages count only a code record from one of the user's ow
 authenticators. Review links work only while their admin is still an active staff superuser.
 Alternatives: no 2FA at sign-in for everyone; a fresh code for every admin visit (allauth's
 5-minute reauthentication window); keeping 2FA at sign-in for admins.
+
+## 2026-12-01: Plaid Link on phones: Plaid's own rules from a same-origin stylesheet (refines "Plaid Link's CSP on its own page only")
+Decision: Your choice. On touch devices Plaid's `link-initialize.js` positions Link's iframe with
+an injected `<style>` block, which `style-src 'self'` blocks, so the iframe falls to the bottom
+of the page unstyled (reproduced on 7 phone and tablet profiles; desktop sets inline styles
+through the DOM and works). The fix serves the same rules (`html#plaid-link-temporary-id`, `.plaid-link-iframe`:
+fixed, inset 0, full size, top z-index, html and body not scrolling) from
+`static/css/plaid_link.css`, loaded only on the Link and Reconnect pages. The CSP stays as it
+is. OAuth banks on phones are tested in the fix task and get their own task if the return trip
+fails. Sign-off is the automated layout checks on 7+ profiles plus your own Sandbox link on a
+real phone, since automated taps can't finish Link in the cloud test environment.
+Why: Keeps the CSP strict and doesn't break when Plaid edits its style text; the prototype made
+the iframe exactly viewport-sized on every profile.
+Alternatives: a CSP hash of Plaid's style block (breaks whenever Plaid changes it);
+`'unsafe-inline'` styles on the Link pages (loosens the CSP where bank linking happens); Plaid's
+hosted Link (a bigger change).
+
