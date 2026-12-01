@@ -123,17 +123,24 @@ Alternatives: a schema or database per user (overkill); Postgres row-level secur
 Decision: Each user stores their own Plaid client_id and secret per environment, encrypted, with
 only the last 4 shown. Every call uses the owner's credentials. Production code has no global key;
 the `.env` Sandbox keys are only for preflight and the dev seeding command. Products are
-Transactions, Balance and Investments. Link asks for 730 days of history, country CA.
+Transactions and Investments (balances come from `/accounts/get`, which Plaid doesn't bill; the
+Balance product's `/accounts/balance/get` isn't used). Link asks for 730 days of history, country CA.
 Why: Your requirements, so my keys are never shared. Plaid's default history is 90 days, and it
 can't be extended without re-linking.
 Alternatives: one shared Plaid account (I'd pay for, and could see, friends' connections).
 
 ## 2026-10-22: Plaid Trial plan limits
 Decision: Reconnect with Link update mode, never remove-and-relink. The setup guide explains the
-10-Item cap, and manual import is the fallback.
-Why: Plaid's free Trial plan (US/CA developer teams created on or after 2026-04-15) gives real data
-for up to 10 Items, and removing an Item doesn't free a slot. Production access for personal
-developer accounts isn't guaranteed.
+10-Item cap, sends users to the Trial plan form (dashboard.plaid.com/trial-plan, not the paid
+Production request), gives the website and use-case text to enter, and keeps manual import as the
+fallback (Pay-as-you-go is the paid alternative).
+Why: Plaid's free Trial plan (US/CA teams created on or after 2026-04-15) gives real data for up to
+10 Items, and removing an Item doesn't free a slot (Plaid docs, account/billing, checked
+2026-12-01). It uses a questionnaire meant for non-business users and needs no company profile,
+security questionnaire or use-case selection; the dashboard shows a review of 2-3 business days,
+during which the Production secret isn't available. Older teams get Limited Production instead.
+Upgrading starts monthly billing for Items linked during the trial. Whether two teams may list the
+same website isn't covered by Plaid's docs.
 Alternatives: none needed; Sandbox and manual import stay fully supported.
 
 ## 2026-10-22: Plaid webhook verification
@@ -690,7 +697,9 @@ and other investment accounts as non-registered; HSA as savings), with identifie
 names and only an exact 4-digit mask kept; other currencies are skipped and counted. Users can
 rename an account or change its type, never its currency. Disconnecting an item (a new per-item
 button, or deleting or rotating keys) keeps its accounts and history, unlinked (`SET_NULL`).
-No `redirect_uri` yet: desktop Link opens OAuth banks in a popup.
+No `redirect_uri` yet: desktop Link opens OAuth banks in a popup. Plaid's docs (link/oauth,
+checked 2026-12-01) say Canadian institutions don't use OAuth, and that without a redirect URI only
+mobile webview browsers fail on OAuth banks; adding one later means every team registers it.
 Why: Your approval of the plan. Saving the item first means a later failure can't lose a token
 Plaid already counts against the Trial plan's 10 Items. Keeping history on disconnect means
 rotating keys or revoking never deletes transactions.
@@ -789,7 +798,7 @@ Why: Your approval of the plan. Update mode keeps the item, its history and its 
 Checking `/accounts/get` means a closed or failed Link can't mark a broken item healthy. The
 7-day window matches Plaid's PENDING_EXPIRATION notice and covers items linked over http, which
 get no webhooks. Revoked covers both USER_ACCOUNT_REVOKED (fixable in update mode) and
-USER_PERMISSION_REVOKED (needs a new item, per Plaid's docs as remembered; unverified here),
+USER_PERMISSION_REVOKED (may need a new item, confirmed in Plaid's docs on 2026-12-01),
 so trying update mode first and explaining a refusal costs nothing.
 Alternatives: banner only on the dashboard; trusting Link's onSuccess alone; automatic
 remove-and-relink for revoked items; account selection on in update mode.

@@ -19,10 +19,14 @@ def test_guide_covers_the_trial_plan_and_has_screenshot_placeholders(client, ali
     # Trial plan notes (decisions.md, "Plaid Trial plan limits").
     for text in (
         "Trial plan",
-        "10 linked institutions",
+        "10 bank links",
         "doesn't give the place back",
         "Reconnect, don't relink",
-        "isn't guaranteed",
+        "https://dashboard.plaid.com/trial-plan",
+        "Don't use the paid Production request",
+        "https://copiamoney.vercel.app",
+        "Limited Production",
+        "Pay-as-you-go",
         "user_good",
     ):
         assert text in page, text

@@ -41,19 +41,27 @@
 
   <section class="card" aria-labelledby="guide-3">
     <h2 id="guide-3">3. Get real data: the Trial plan</h2>
-    <p>Real banks need Production access. Plaid's free Trial plan gives it to new developer teams in Canada and the US (teams created on or after April 15, 2026), with real data for up to 10 linked institutions.</p>
+    <p>Real banks need Production access. Plaid's free Trial plan gives it to Plaid teams in Canada and the US created on or after April 15, 2026, with real data for up to 10 bank links.</p>
     <ol>
-      <li>In the Plaid dashboard, ask for Production access and choose the Trial plan if you're offered a choice.</li>
-      <li>When asked what you'll use: the products are Transactions and Investments, and the country is Canada.</li>
-      <li>Wait for Plaid's answer. Approval isn't guaranteed for personal accounts and can take a while. Until then, everything else in this app works with accounts added by hand and imported statements.</li>
+      <li>On the Plaid dashboard's home page, choose the Trial plan's button (Get access), or open <a href="https://dashboard.plaid.com/trial-plan" rel="noopener noreferrer" target="_blank">dashboard.plaid.com/trial-plan</a>. Don't use the paid Production request: that's for Plaid's paid plans. The Trial plan doesn't need Plaid's company profile or security questionnaire.</li>
+      <li>Fill in the form. When it asks about your app:
+        <ul>
+          <li>Company or team name: your own name.</li>
+          <li>Website, if asked: <code>https://copiamoney.vercel.app</code></li>
+          <li>Use case: <em>Personal use. I connect my own bank accounts to a personal budgeting app (copiamoney.vercel.app) with my own Plaid keys. Read-only Transactions and Investments, in Canada. No money movement and no other users.</em></li>
+          <li>Country: Canada. Products: Transactions and Investments.</li>
+        </ul>
+      </li>
+      <li>Wait for Plaid's review. The dashboard says "Free Trial" with a review time, often 2 to 3 business days. Until then, Get access beside the Production keys only reopens the form you sent, and there's no Production secret to copy yet. Everything else in this app works meanwhile with accounts added by hand and imported statements.</li>
     </ol>
-    <p class="screenshot-placeholder">Screenshot to come: the Production access request in the Plaid dashboard.</p>
+    <p class="muted">Plaid team created before April 15, 2026? You'll be offered Limited Production instead: also free, with capped calls and links. It asks you to pick a use case in the Plaid dashboard (Link → Data Transparency).</p>
+    <p class="screenshot-placeholder">Screenshot to come: the Trial plan request in the Plaid dashboard.</p>
   </section>
 
   <section class="card" aria-labelledby="guide-4">
     <h2 id="guide-4">4. Connect your Production keys and link your banks</h2>
     <ol>
-      <li>Back on the Keys page, copy the Production secret. The client ID is the same one.</li>
+      <li>Once Plaid approves, the Production secret appears on the Keys page. Copy it. The client ID is the same one.</li>
       <li>Here, open <a href="{% url 'plaid_credentials_create' 'production' %}">Connect Production keys</a> and paste both.</li>
       <li>If the status says <span class="badge warning">Sandbox only</span>, Plaid hasn't approved Production yet. Use Check again once it has.</li>
       <li>When it says <span class="badge success">Connected</span>, choose Link an institution for each bank. Plaid Link opens over the page: pick your bank, sign in there and choose the accounts to share.</li>
@@ -65,18 +73,18 @@
   <section class="card" aria-labelledby="guide-trial">
     <h2 id="guide-trial">Trial plan limits worth knowing</h2>
     <ul>
-      <li><strong>10 linked institutions, counted for good.</strong> Each bank you link uses one of the 10, and disconnecting it doesn't give the place back. One link covers every account you share at that bank, so most people need only a few.</li>
+      <li><strong>10 bank links, counted for good.</strong> Each bank you link uses one of the 10 (Plaid calls them Items), and disconnecting it doesn't give the place back. One link covers every account you share at that bank, so most people need only a few, but linking the same bank twice uses two.</li>
       <li><strong>Reconnect, don't relink.</strong> Banks ask you to sign in again from time to time. When one does, a banner appears with a Reconnect button, which repairs the same link and keeps its history. Disconnecting and linking again would use another of your 10.</li>
       <li><strong>Don't link a bank just to try it.</strong> Use Sandbox for trying things out.</li>
       <li><strong>Not every bank offers everything.</strong> If Plaid can't provide investments for a bank, the account page says so and you can enter holdings by hand.</li>
-      <li><strong>If you run out, or Plaid says no:</strong> add those accounts by hand and <a href="{% url 'import_upload' %}">import their statements</a>. Budgets, net worth and everything else work the same either way.</li>
+      <li><strong>If you run out, or Plaid says no:</strong> add those accounts by hand and <a href="{% url 'import_upload' %}">import their statements</a>. Budgets, net worth and everything else work the same either way. You can also upgrade to Plaid's Pay-as-you-go plan, but then Plaid bills you monthly for each linked bank, including the ones linked during the trial.</li>
     </ul>
   </section>
 
   <section class="card" aria-labelledby="guide-5">
     <h2 id="guide-5">5. Rotating or removing your keys</h2>
     <ul>
-      <li>To rotate: on Plaid's Keys page, create a new secret, then use Replace keys on <a href="{% url 'plaid_connections' %}">Bank connections</a>. A new secret for the same client ID keeps your linked banks. Then remove the old secret at Plaid.</li>
+      <li>To rotate: on Plaid's Keys page, choose Rotate to make a new secret, then use Replace keys on <a href="{% url 'plaid_connections' %}">Bank connections</a>. A new secret for the same client ID keeps your linked banks. The old secret keeps working until you choose Delete beside it at Plaid, so do that last.</li>
       <li>To stop using Plaid: Disconnect each bank, then delete your keys. Deleting keys disconnects every bank linked with them. Accounts and their history stay until you archive or delete them.</li>
       <li>Deleting your whole account (Settings, Your data) disconnects your banks at Plaid first.</li>
     </ul>

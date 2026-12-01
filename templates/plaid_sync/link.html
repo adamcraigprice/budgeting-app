@@ -25,7 +25,7 @@
         <ul>
           <li>Transactions from up to the last 2 years, and investments where your bank offers them.</li>
           <li>Each account appears under Accounts. You can rename it or change its type afterwards.</li>
-          {% if object.environment == "sandbox" %}<li>Sandbox banks take the username <code>user_good</code> and password <code>pass_good</code>.</li>{% else %}<li>Plaid's Trial plan allows 10 linked institutions, and disconnecting one doesn't free its place.</li>{% endif %}
+          {% if object.environment == "sandbox" %}<li>Sandbox banks take the username <code>user_good</code> and password <code>pass_good</code>.</li>{% else %}<li>Plaid's Trial plan allows 10 bank links, and disconnecting one doesn't free its place.</li>{% endif %}
         </ul>
         <form method="post" x-ref="form" class="form-actions">
           {% csrf_token %}
