@@ -2190,3 +2190,17 @@ templates/account/login.html, templates/users/{locked_out,signup_pending}.html, 
 apps/users/tests/{test_signin_guard,test_auth,test_signup_approval}.py, tests/test_cross_user_access.py,
 docs/{architecture,decisions,progress}.md
 Next: deploy when you say so (no migration).
+
+## 2026-12-01: Plaid guide checked against Plaid's docs
+Changed: Verified the setup guide against plaid.com/docs (billing, sandbox, launch checklist,
+OAuth, glossary, CLI, changelog). Step 3 now sends users to the Trial plan form
+(dashboard.plaid.com/trial-plan), not the paid Production request, gives the website and use-case
+text, says the review takes 2-3 business days with no Production secret until then, and covers
+Limited Production for teams created before 2026-04-15. "10 linked institutions" became "10 bank
+links (Items)"; added the Pay-as-you-go upgrade and its billing; rotation follows Plaid's
+Rotate/Delete buttons. Decisions updated in place (products, Trial limits, Link flow, Reconnecting
+items). Unverified: the Trial form's fields, two teams sharing a website, support.plaid.com
+(blocked here). Plaid tests (381) and ruff pass.
+Files: templates/plaid_sync/{guide,link,item_confirm_disconnect}.html,
+apps/plaid_sync/tests/test_guide.py, docs/{decisions,roadmap,progress}.md
+Next: your friend waits for Plaid's Trial review; your walk-through and screenshots stay open.

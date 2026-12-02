@@ -175,5 +175,5 @@ Spec: docs/features/approved-signup-and-admin-2fa.md.
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes
 - [ ] Yours: walk the Plaid setup guide at /plaid/guide/ against your real Plaid dashboard (sign-up form, Production access and the Trial plan, rotating a secret) and send what differs
-- [ ] Yours: take the guide's 4 screenshots (Plaid sign-up form, the Keys page, the Production access request, Bank connections with Production keys and one bank linked), with client ID and secrets cropped out
+- [ ] Yours: take the guide's 4 screenshots (Plaid sign-up form, the Keys page, the Trial plan request, Bank connections with Production keys and one bank linked), with client ID and secrets cropped out
 

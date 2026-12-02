@@ -6,7 +6,7 @@
   <section class="card confirm">
     <h1>Disconnect {{ object }}?</h1>
     <p>Plaid will revoke this connection, so no new transactions arrive from it. Its {{ object.accounts.count }} account{{ object.accounts.count|pluralize }} and their history stay here, marked disconnected.</p>
-    <p>On Plaid's Trial plan, disconnecting doesn't free one of your 10 linked institutions.</p>
+    <p>On Plaid's Trial plan, disconnecting doesn't free one of your 10 bank links.</p>
     <form method="post" class="form-actions">
       {% csrf_token %}
       <button type="submit" class="danger">Disconnect</button>
