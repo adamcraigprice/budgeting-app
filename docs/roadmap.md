@@ -171,6 +171,14 @@ Spec: docs/features/approved-signup-and-admin-2fa.md.
 - [x] Approval emails: on email confirmation every active superuser gets a branded "Review sign-up" email; `/signup/review/<signed token>/` (no sign-in, 7-day signed link, rate limited, no-store) with Approve and Decline buttons; audited `approve_signup`/`decline_signup` with a conditional update; approved and declined emails to the person; decline deletes the account; daily cron purges pending accounts after 14 days; tests and a browser check
 - [x] Admin-only 2FA: staff skip the 2FA step at sign-in (an `AuthenticateStage` subclass in the adapter's login stages); every `/admin/` page needs 2FA set up (else redirect to setup with a message) and a code entered this session (allauth's `mfa_reauthenticate`, back to the page after); non-staff keep 2FA at sign-in; tests pinned to allauth 65.20.1 behaviour; browser check; privacy note, signup copy, vision and architecture updated
 
+## Milestone 14: Plaid data freshness
+Goal: the app knows when Plaid last heard from each bank, warns when an Item is failing behind
+200 OK answers, and never shows an old Plaid balance as today's. Fixes ISSUE-2 in docs/issues.md.
+- [ ] Detect silently failing Items: during sync call `/item/get` (free) and save `status.transactions` and `status.investments` `last_successful_update` and `last_failed_update` on PlaidItem (migration). Plaid answers 200 with cached data while an Item fails, so flag an Item as "not updating" when its last failed update is newer than its last successful one, or the last success is more than 3 days old; show "Plaid last updated this bank on ..." on Bank connections and on its accounts, a warning banner while it's not updating (with a link to Plaid's Item Debugger and the guide's "out of date" section), and keep it out of the reconnect banner unless Plaid also returns an error
+- [ ] Bank-wide outages: for a not-updating Item, call `/institutions/get_by_id` with `include_status` (free) at most once a day per institution and say in the banner when Plaid reports a low success rate for that bank's transaction updates, so the user knows it's Plaid's side and not their login
+- [ ] Stop recording stale balances: save `/accounts/get` balances under the last update's date instead of today, skip a balance that's older than the account's newest snapshot, and never overwrite a hand-entered balance with an older Plaid one; tests with a failing Item
+- [ ] Optional, ask first: an "Ask the bank now" button using `/transactions/refresh` (included in the Trial plan, billed per call on paid plans); needs a decision on cost and rate limits
+
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes
