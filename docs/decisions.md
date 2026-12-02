@@ -2663,3 +2663,16 @@ before you approve it.
 Alternatives: an axes whitelist callable (it runs before the lock check, so it would test
 passwords while locked); remembering hashed passwords to ignore exact repeats (keeps
 password-derived data); exempting pending accounts from lockout entirely.
+
+## 2026-12-02: Issues log in docs/issues.md
+Decision: Problems users report or hit (bugs, provider outages, confusing behaviour, setup
+trouble) are logged in docs/issues.md as numbered ISSUE-N entries with Reported, Status, Area,
+Symptom, Cause, Workaround, Fix and Resolution, under Open or Resolved, never deleted. The
+SessionStart hook prints each open issue's title and status; CLAUDE.md says to log issues when
+they come up and update them when a task fixes one; the code reviewer reads the open issues for
+its area and merge-task names the issue a PR fixes.
+Why: Your request, so user problems can be referenced later. A provider outage (ISSUE-1) and
+the app bug it exposed (ISSUE-2) fit neither progress.md (what was done) nor roadmap.md (what to
+build).
+Alternatives: GitHub issues (outside the docs agents read at session start); notes in
+progress.md entries (hard to find and no status).

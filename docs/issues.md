@@ -1,0 +1,70 @@
+# Issues
+
+<!-- Problems users report or hit: bugs, outages at a provider, confusing behaviour,
+     setup trouble. Log each one when it comes up, even if it's fixed the same day, so
+     we can look it up later. Keep entries short. Number issues in order and never
+     reuse a number. When one is resolved, update its Status and Resolution lines and
+     move it to Resolved; never delete an entry.
+
+Entry format:
+
+### ISSUE-N: short title
+Reported: YYYY-MM-DD, by whom (you, a friend, a test user).
+Status: open | waiting on <someone or something> | resolved YYYY-MM-DD
+Area: the app area or provider (Plaid, imports, AI, sign-up...).
+Symptom: what the user saw.
+Cause: what's actually wrong, or "unknown" with what was checked.
+Workaround: what the user can do meanwhile.
+Fix: the roadmap task, decision or PR that fixes it, or "none needed / external".
+Resolution: (when resolved) what fixed it and how it was checked.
+-->
+
+## Open
+
+### ISSUE-1: BMO accounts stopped updating from Plaid
+Reported: 2026-12-01, by you.
+Status: waiting on Plaid and BMO
+Area: Plaid (BMO Bank of Montreal)
+Symptom: after syncing, BMO transactions and balances are 1 to 2 months old.
+Cause: external. Plaid's Item Debugger shows the BMO Item failing: last successful Transactions
+update 2026-11-02, last failed update 2026-12-01. Across Plaid, BMO Transactions updates
+succeed 33% of the time and new BMO links 58%, and Plaid's banner says new BMO connections hit
+INTERNAL_SERVER_ERROR. Nothing in our setup causes it.
+Workaround: follow the issue in Plaid's dashboard. Try Reconnect once if Bank connections offers
+it (it keeps the same Item). Don't disconnect and relink: new BMO links are the ones failing,
+and a relink uses another of the Trial plan's 10 Items. Meanwhile, import BMO statements into
+the same Plaid-linked accounts; when Plaid catches up, sync merges each Plaid row into its
+matching imported row (decision "Plaid vs imported duplicates and merging accounts"). Afterwards,
+check November for doubles: ties and very different merchant names are kept as two rows.
+Fix: external. ISSUE-2 covers the app's side (the stale balance shown as current).
+
+### ISSUE-2: Stale Plaid balances are recorded as today's balance
+Reported: 2026-12-01, by you (found while looking into ISSUE-1).
+Status: open
+Area: Plaid sync, balances
+Symptom: an account's balance history shows the same amount every day (19,724.64 CAD from
+14 Nov to 1 Dec), although the real balance changed.
+Cause: `apps/plaid_sync/balances.py` saves `/accounts/get`'s balance under today's date on
+every sync. That endpoint returns Plaid's cached balance as of the Item's last successful
+update, which for a failing Item can be weeks old. The app never reads that update time, so it
+can't warn the user, and a balance typed in by hand for today is overwritten by the next sync.
+Workaround: none inside the app; net worth for the affected accounts is wrong until Plaid
+recovers.
+Fix: roadmap Milestone 14, "Plaid data freshness".
+
+### ISSUE-3: A friend's Plaid account only has Sandbox keys
+Reported: 2026-12-01, by you.
+Status: waiting on Plaid (Trial plan review, 2 to 3 business days)
+Area: Plaid setup
+Symptom: a new individual Plaid account showed only Sandbox keys; "Get access" beside the
+Production keys reopened an already submitted form.
+Cause: the free Trial plan needs Plaid's review before the Production secret appears. The
+dashboard showed "Free Trial, we'll review your request in 2-3 business days". The setup guide
+also sent users to the paid Production request instead of the Trial plan form. Signing up with
+Google sends no verification email; that's expected and not the cause.
+Workaround: wait for the review. Joining your Plaid team would work but shares your 10 Items and
+lets each of you see the other's Plaid activity.
+Fix: setup guide corrected in adamcraigprice/budgeting-app#127 (Trial plan form, the review
+wait, what to enter). Close this once the friend has Production keys connected.
+
+## Resolved

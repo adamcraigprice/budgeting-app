@@ -2,8 +2,8 @@
 
 ## Memory
 This project keeps its memory in docs/. Before planning or coding, read
-docs/progress.md and docs/roadmap.md (the session start already shows the latest progress and the
-open roadmap tasks). docs/architecture.md and docs/decisions.md are too big to read whole: run
+docs/progress.md, docs/roadmap.md and the open issues in docs/issues.md (the session start already
+shows the latest progress, the open roadmap tasks and the open issues). docs/architecture.md and docs/decisions.md are too big to read whole: run
 `bash scripts/docs_index.sh [architecture|decisions] [keyword]` for a line-numbered index, then Read
 only the sections the task touches (offset and limit). Always check docs/decisions.md for the area
 you are changing before anything architectural. Never contradict a logged decision without
@@ -16,11 +16,17 @@ place rather than appending notes at the bottom.
 - Tick the task in docs/roadmap.md
 - Add a dated entry to docs/progress.md using the entry format at the top of that file
 - If you made an architectural or library choice, log it in docs/decisions.md
+- If the task fixes or changes an issue in docs/issues.md, update that entry's Status, Fix and
+  Resolution (move it to Resolved when it's fixed)
 - Update docs/architecture.md if structure, data model or services changed
 - After committing, run the merge-task skill: push, open a PR into main and merge it
 
 ## Where knowledge goes
 - A fact about the app (stack, data model, a service we use) goes in docs/architecture.md
+- A problem a user reports or hits (bug, provider outage, confusing behaviour, setup trouble)
+  goes in docs/issues.md as soon as it comes up, using the entry format at the top of that file,
+  even when it's fixed in the same session; link it to the roadmap task, decision or PR that
+  fixes it
 - A one-line rule that always applies goes in the Rules section below
 - A multi-step procedure we repeat (add a route, write a migration, deploy)
   becomes a project skill in .claude/skills/, only with my approval

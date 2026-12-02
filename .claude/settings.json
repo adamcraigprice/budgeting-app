@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f docs/progress.md ] || [ -f docs/roadmap.md ]; then echo '=== PROJECT MEMORY: latest progress (docs/progress.md, last 25 lines) ==='; tail -n 25 docs/progress.md 2>/dev/null; echo; echo '=== OPEN ROADMAP TASKS (docs/roadmap.md: milestone headings and unchecked tasks, cut to 170 chars) ==='; grep -E '^## |^- \\[ \\]' docs/roadmap.md 2>/dev/null | cut -c1-170; fi"
+            "command": "if [ -f docs/progress.md ] || [ -f docs/roadmap.md ]; then echo '=== PROJECT MEMORY: latest progress (docs/progress.md, last 25 lines) ==='; tail -n 25 docs/progress.md 2>/dev/null; echo; echo '=== OPEN ROADMAP TASKS (docs/roadmap.md: milestone headings and unchecked tasks, cut to 170 chars) ==='; grep -E '^## |^- \\[ \\]' docs/roadmap.md 2>/dev/null | cut -c1-170; fi; if [ -f docs/issues.md ]; then echo; echo '=== OPEN ISSUES (docs/issues.md: title and status) ==='; awk '/^## Open/{f=1} /^## Resolved/{exit} f&&/^### ISSUE-/{print} f&&/^Status:/{print \"  \" $0}' docs/issues.md; fi"
           },
           {
             "type": "command",

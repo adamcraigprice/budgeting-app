@@ -2204,3 +2204,14 @@ items). Unverified: the Trial form's fields, two teams sharing a website, suppor
 Files: templates/plaid_sync/{guide,link,item_confirm_disconnect}.html,
 apps/plaid_sync/tests/test_guide.py, docs/{decisions,roadmap,progress}.md
 Next: your friend waits for Plaid's Trial review; your walk-through and screenshots stay open.
+
+## 2026-12-02: Issues log and the Plaid data freshness milestone
+Changed: Added docs/issues.md (entry format, Open and Resolved) with ISSUE-1 (BMO Item failing
+at Plaid since 2026-11-02), ISSUE-2 (stale Plaid balances recorded as today's) and ISSUE-3 (a
+friend's Trial plan waiting on Plaid's review). The SessionStart hook now lists open issues;
+CLAUDE.md (Memory, After every task, Where knowledge goes), the code-reviewer agent and the
+merge-task skill refer to it. Roadmap: Milestone 14, Plaid data freshness (last update time from
+/item/get, no stale balances as today's, optional refresh button after asking).
+Files: docs/{issues,roadmap,decisions,progress}.md, CLAUDE.md, .claude/settings.json,
+.claude/agents/code-reviewer.md, .claude/skills/merge-task/SKILL.md
+Next: Milestone 14 task 1 when you want it built.
