@@ -2253,3 +2253,19 @@ Files: apps/plaid_sync/{client,models,sync}.py, migrations/0008_institution_stat
 templates/base.html, templates/plaid_sync/{connections,guide}.html, tests
 (test_institution_status.py, test_client.py, conftest.py), docs
 Next: Milestone 14 task 3: stop recording stale balances.
+
+## 2026-12-02: Stop recording stale Plaid balances (fixes ISSUE-2)
+Changed: `balances.record_balances` dates each `/accounts/get` balance by
+`balances_as_of(item)`: the local date of Plaid's last successful update (transactions, else
+investments), the link date when Plaid reports only failures, today when it has reported
+nothing. It skips a balance older than the account's newest snapshot and never replaces a
+hand-entered one saved after Plaid's update (or when Plaid's time is unknown); a same-day Plaid
+snapshot is still replaced. When `/item/get` fails, the sync re-reads the stored update times
+instead of the cron's preloaded copy. Holdings are still dated today (task covers balances;
+noted in the decision). Rows saved as today's before the fix stay. No migration, no UI change.
+Tests: new test_stale_balances.py (a failing Item, recovery, manual entries, no times, failures
+only, investments-only, /item/get failing); plaid_sync, banking and cross-user tests (662 pass),
+ruff, preflight. The full suite was skipped at the user's request.
+Files: apps/plaid_sync/{balances,sync}.py, apps/plaid_sync/tests/test_stale_balances.py,
+docs/{architecture,decisions,issues,roadmap,progress}.md
+Next: Milestone 14 task 4 (optional "Ask the bank now", ask first).

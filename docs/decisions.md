@@ -2716,3 +2716,27 @@ no times, then a last successful transactions update seconds later.
 Alternatives: marking the Item `error` (would push users to reconnect or relink, which ISSUE-1
 says not to do); watching transactions only (misses investments failing); failing the sync when
 `/item/get` fails (balances and transactions would stop for a free status call).
+
+## 2026-12-02: Plaid balances dated by Plaid's last update (Milestone 14; refines "Balances and investments")
+Decision: `/accounts/get` balances are saved under the local date (`timezone.localdate`) of the
+item's last successful update from `/item/get` (`plaid_updated_at`: transactions, else
+investments, as in "Detecting Items Plaid isn't updating"; never after today), not today. With
+only failures reported (no success at all) the item's link date is used, since nothing newer
+than Link reached Plaid; with no times at all (a new item, which Sandbox shows answering a
+success seconds later, or `/item/get` never answering) today, as before. A balance is skipped
+when the account's newest snapshot is for a later date, or is a hand-entered one for the same
+date saved after Plaid's update (or when Plaid's time is unknown); a Plaid snapshot for the
+same date is replaced, as the one-per-day rule already did. Load accounts uses the same rule.
+Snapshots already saved as today's before this change are left for the user to fix. Holdings
+from `/investments/holdings/get` are still snapshotted as today's: the task covers balances
+only, and dating holdings would touch "Plaid's same-day refresh replaces a manual day".
+Why: The roadmap task and ISSUE-2. Plaid's balances are cached as of its last update, so a
+failing Item kept writing an old balance as each new day's and overwrote hand-entered ones.
+One date per item (the decision's `plaid_updated_at`) keeps cash and investment accounts on
+one rule; the hand-entered check compares the entry's save time with Plaid's update time, so
+"older" means older, not just the same day.
+Alternatives: skipping balances entirely while an Item isn't updating (loses a balance that's
+still the best known for its date); per-account dates by product (investment accounts by the
+investments update; Plaid doesn't say which update refreshed a balance); `balances.
+last_updated_datetime` (Plaid returns it only from the billed real-time endpoint, for one bank);
+deleting the stale rows saved before the fix automatically (they may have been edited by hand).

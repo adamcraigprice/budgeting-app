@@ -1631,10 +1631,18 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   while its keys are connected. Account selection in update mode is off.
   Balances and investments: `sync_item` first reads `/accounts/get` (Plaid's cached balances,
   not the billed `/accounts/balance/get`; the client reads it as Decimal JSON), updates the
-  item's products and consent expiry, and `balances.record_balances` saves the day's
-  `BalanceSnapshot` (source plaid) for each mapped account in its currency: `current` (the
-  amount owed for debt, the total value for investments), or `available` for a cash account
-  without one. Sync never adds accounts (Load accounts does, and records balances too). If that
+  item's products and consent expiry and its update times (`/item/get`, below), and
+  `balances.record_balances` saves a `BalanceSnapshot` (source plaid) for each mapped account
+  in its currency: `current` (the amount owed for debt, the total value for investments), or
+  `available` for a cash account without one. These are cached, so the snapshot is dated by
+  `balances.balances_as_of(item)` (Milestone 14 task 3, ISSUE-2): the local date of Plaid's last
+  successful update (`plaid_updated_at`: transactions, else investments; never after today);
+  with only failures reported, the item's link date; with no times at all (a new item, or
+  `/item/get` never answered), today. A balance is skipped when the account's newest snapshot
+  is for a later date, or is a hand-entered one for the same date saved after Plaid's update
+  (or Plaid's time is unknown); a Plaid snapshot for the same date is replaced. If `/item/get`
+  fails, the sync re-reads the stored times rather than the cron's preloaded copy. Sync never
+  adds accounts (Load accounts does, and records balances too, by the same rule). If that
   call fails the sync stops there. After transactions catch up, items with the `investments`
   product run `investments.sync_investments`: `/investments/holdings/get` becomes today's
   `HoldingSnapshot` for each investment account (and any other account Plaid says holds

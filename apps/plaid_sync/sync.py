@@ -36,7 +36,7 @@ from apps.transactions.models import (
 from apps.transactions.rules import Categorizer
 
 from . import balances, categories, client, investments
-from .models import INSTITUTION_CHECK_EVERY, ItemStatus, PlaidItem, Status
+from .models import INSTITUTION_CHECK_EVERY, UPDATE_FIELDS, ItemStatus, PlaidItem, Status
 
 # Seconds each trigger may spend; well inside Vercel's 300.
 SYNC_NOW_SECONDS = 120
@@ -121,9 +121,9 @@ class SyncResult:
 
 
 def sync_item(actor, item, budget):
-    """Records today's balances, applies transaction pages until Plaid has nothing more, then
-    reads investments, stopping when the budget runs out or Plaid fails. Returns a
-    SyncResult; Plaid's failures are in `error`, never raised."""
+    """Records Plaid's balances (under its last update's date), applies transaction pages
+    until Plaid has nothing more, then reads investments, stopping when the budget runs out or
+    Plaid fails. Returns a SyncResult; Plaid's failures are in `error`, never raised."""
     services.check_can_write(actor, item.user)
     started = timezone.now()
     result = SyncResult(item)
@@ -148,8 +148,8 @@ def _clear_request(actor, item, started):
 
 
 def _sync_balances(actor, item, result):
-    """Today's balances from /accounts/get, the item's products and consent expiry, and when
-    Plaid last updated it from the bank (/item/get).
+    """Balances from /accounts/get, the item's products and consent expiry, and when Plaid
+    last updated it from the bank (/item/get), which dates those balances.
     Returns False when Plaid failed (the error is in `result`)."""
     try:
         info, accounts = client.get_accounts(item.credentials, item.access_token)
@@ -160,10 +160,13 @@ def _sync_balances(actor, item, result):
         result.error = _record_error(actor, item, error)
         return False
     fields = {"products": info.products, "consent_expires_at": info.consent_expires_at}
-    fields.update(_update_status_fields(item))
+    update_status = _update_status_fields(item)
+    fields.update(update_status)
     # Another item at the same bank may have saved Plaid's report on this one since it was
-    # loaded (the cron loads every item first); saving this copy mustn't undo that.
-    item.refresh_from_db(fields=INSTITUTION_FIELDS)
+    # loaded (the cron loads every item first); saving this copy mustn't undo that. Without
+    # /item/get's answer, the balances are dated by the stored update times, not this copy's.
+    refresh = INSTITUTION_FIELDS if update_status else INSTITUTION_FIELDS + STATUS_FIELDS
+    item.refresh_from_db(fields=refresh)
     with transaction.atomic():
         services.update(actor, item, **fields)
         result.balances = balances.record_balances(actor, item, accounts)
@@ -194,6 +197,7 @@ INSTITUTION_FIELDS = [
     "institution_update_status",
     "institution_refresh_interval",
 ]
+STATUS_FIELDS = [name for pair in UPDATE_FIELDS for name in pair]
 
 
 def _check_institution(actor, item):
