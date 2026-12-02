@@ -2235,3 +2235,21 @@ templates/{base,plaid_sync/connections,banking/account_detail}.html,
 apps/plaid_sync/tests/{conftest,test_client,test_update_status}.py,
 docs/{architecture,decisions,issues,roadmap,progress}.md
 Next: Milestone 14 task 2 (bank-wide outages from /institutions/get_by_id).
+
+## 2026-12-02: Bank-wide outages from Plaid's institution status
+Changed: `client.get_institution_status` calls /institutions/get_by_id with include_status
+(free). When a sync leaves an Item not updating, `sync._check_institution` looks its bank up at
+most once a day per user and institution and saves the transaction-update success rate, status
+and refresh interval on all the user's Items at that bank (migration 0008). The not-updating
+banner and Bank connections say "Plaid reports that only N% of its updates from this bank are
+succeeding for everyone ... not your login" when the rate is under 80%, Plaid says
+DEGRADED/DOWN or the interval is DELAYED/STOPPED (report at most 2 days old). Unreachable
+retries next sync; a refusal counts as the day's check. Fixed on the way: a sync now refreshes
+those fields before saving, so the cron's preloaded copy can't undo a sibling's save. Real
+Sandbox checked (First Platypus 0.862 HEALTHY NORMAL, not flagged). Tests: plaid_sync and
+banking (557 pass), ruff, preflight; the full suite was skipped at the user's request. No
+browser check: text-only change in existing banners, covered by rendered-page tests.
+Files: apps/plaid_sync/{client,models,sync}.py, migrations/0008_institution_status.py,
+templates/base.html, templates/plaid_sync/{connections,guide}.html, tests
+(test_institution_status.py, test_client.py, conftest.py), docs
+Next: Milestone 14 task 3: stop recording stale balances.

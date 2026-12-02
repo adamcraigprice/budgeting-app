@@ -2677,6 +2677,28 @@ build).
 Alternatives: GitHub issues (outside the docs agents read at session start); notes in
 progress.md entries (hard to find and no status).
 
+## 2026-12-02: Bank-wide outages from Plaid's institution status (Milestone 14)
+Decision: When a sync leaves an Item not updating, it calls `/institutions/get_by_id` with
+`include_status` at most once a day per user and institution, and saves
+`status.transactions_updates` (success rate to 3 places, Plaid's HEALTHY/DEGRADED/DOWN, the
+refresh interval) on every one of the user's Items at that bank, so the banner's context
+processor stays one query and never calls Plaid. The bank counts as failing for everyone when
+the success rate is below 80%, or Plaid says DEGRADED or DOWN, or the refresh interval is
+DELAYED or STOPPED, and the report is at most 2 days old; the banner then gives the rate and
+says it's Plaid's or the bank's side, not the user's login. Unreachable isn't counted (the next
+sync tries again); a Plaid refusal counts as the day's check with an empty report. Only
+transaction updates are read, as the roadmap says; investments-only Items get no bank-wide line.
+Why: The roadmap task and ISSUE-1 (BMO at 33% across Plaid). Fields on PlaidItem keep the
+banner to the existing query; a separate per-institution table would need a join or subquery
+for little gain, since users rarely have two Items at one bank. Each user's own keys make the
+call (no global key), so the once-a-day limit is per user. Checked against real Sandbox: First
+Platypus Bank answers 0.862 HEALTHY NORMAL, so a cut-off at 80% leaves a normal bank alone;
+Sandbox's Canadian banks return no transactions_updates at all.
+Alternatives: a shared per-institution table across users (one query scoped to no user, against
+the "every query is scoped to request.user" rule); calling Plaid from the context processor
+(slow pages, a call per page); showing Plaid's open health_incidents (TD's sandbox entry is a
+years-old scheduled note, so it would always show); relying on Plaid's deprecated `status` alone.
+
 ## 2026-12-02: Detecting Items Plaid isn't updating (Milestone 14)
 Decision: Each sync calls `/item/get` right after `/accounts/get` and saves the last successful
 and failed update for transactions and investments on `PlaidItem`. An Item is "not updating"

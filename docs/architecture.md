@@ -476,7 +476,10 @@ out. Every amount carries a currency code (CAD or USD).
   webhook, so the item is due; a sync that catches up clears it), transactions_updated_at,
   transactions_update_failed_at, investments_updated_at, investments_update_failed_at (Plaid's
   last successful and failed update from the bank per product, from /item/get on each sync;
-  migration 0007); its accounts are
+  migration 0007), institution_checked_at, institution_update_success (Decimal 0-1, 3 places),
+  institution_update_status (HEALTHY|DEGRADED|DOWN), institution_refresh_interval
+  (NORMAL|DELAYED|STOPPED) (Plaid's bank-wide transaction-update health from
+  /institutions/get_by_id, saved on all of the user's items at that bank; migration 0008); its accounts are
   `banking.Account`s with `plaid_item` set). `WebhookEvent` (built: item (cascade), webhook_type,
   webhook_code, error_code (Plaid's code only), processed_at; verified webhooks only, never the
   body; purged after 90 days by the daily cron).
@@ -1602,6 +1605,18 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   "Not updating" badge and "Plaid last updated this bank on ..." (`plaid_updated_at`: the
   transactions time, else investments), and an account page a badge and a "Plaid last
   updated" row.
+  Bank-wide outages (Milestone 14): when a sync leaves an item not updating, `_check_institution`
+  calls `/institutions/get_by_id` with `include_status` (`client.get_institution_status`, free)
+  unless one of the user's items at that `institution_id` was checked within
+  `INSTITUTION_CHECK_EVERY` (1 day), and saves `status.transactions_updates` (success rate,
+  status, refresh interval) on all of them. Unreachable leaves nothing (the next sync retries);
+  a PlaidError still counts as the day's check with an empty report. `sync_item` refreshes
+  these four fields before saving the item, so a copy loaded earlier (the cron) can't undo a
+  sibling's save. `PlaidItem.institution_failing` is true when the report is under
+  `INSTITUTION_STATUS_SHOWN_FOR` (2 days) old and the success rate is below `LOW_SUCCESS` (0.8),
+  or the status is DEGRADED/DOWN, or the refresh interval DELAYED/STOPPED; the not-updating
+  banner and Bank connections then say Plaid reports the bank failing for everyone (the rate as
+  a whole percent), so it isn't the user's login. The context processor stays one query.
   `PlaidReconnect` (`/plaid/items/<pk>/reconnect/`, Link CSP, GET never calls Plaid) reuses
   `plaid_link.js` (its root's `data-finishing` sets the last step's text): `step=token` calls
   `services.reconnect_token` (`client.create_update_link_token`: the item's access token, no

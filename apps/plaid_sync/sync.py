@@ -36,7 +36,7 @@ from apps.transactions.models import (
 from apps.transactions.rules import Categorizer
 
 from . import balances, categories, client, investments
-from .models import ItemStatus, PlaidItem, Status
+from .models import INSTITUTION_CHECK_EVERY, ItemStatus, PlaidItem, Status
 
 # Seconds each trigger may spend; well inside Vercel's 300.
 SYNC_NOW_SECONDS = 120
@@ -161,9 +161,14 @@ def _sync_balances(actor, item, result):
         return False
     fields = {"products": info.products, "consent_expires_at": info.consent_expires_at}
     fields.update(_update_status_fields(item))
+    # Another item at the same bank may have saved Plaid's report on this one since it was
+    # loaded (the cron loads every item first); saving this copy mustn't undo that.
+    item.refresh_from_db(fields=INSTITUTION_FIELDS)
     with transaction.atomic():
         services.update(actor, item, **fields)
         result.balances = balances.record_balances(actor, item, accounts)
+    if item.is_not_updating:
+        _check_institution(actor, item)
     return True
 
 
@@ -181,6 +186,43 @@ def _update_status_fields(item):
         "investments_updated_at": status.investments_succeeded_at,
         "investments_update_failed_at": status.investments_failed_at,
     }
+
+
+INSTITUTION_FIELDS = [
+    "institution_checked_at",
+    "institution_update_success",
+    "institution_update_status",
+    "institution_refresh_interval",
+]
+
+
+def _check_institution(actor, item):
+    """For an item Plaid isn't updating: how Plaid's updates from its bank are going for
+    everyone, from /institutions/get_by_id, at most once per INSTITUTION_CHECK_EVERY for the
+    user's items at that bank, saved on all of them. Never fails the sync: when Plaid can't be
+    reached the next sync tries again; when Plaid refuses, the attempt still counts."""
+    if not item.institution_id:
+        return
+    same_bank = PlaidItem.objects.filter(user_id=item.user_id, institution_id=item.institution_id)
+    now = timezone.now()
+    if same_bank.filter(institution_checked_at__gt=now - INSTITUTION_CHECK_EVERY).exists():
+        return
+    try:
+        status = client.get_institution_status(item.credentials, item.institution_id)
+    except client.Unreachable:
+        return
+    except client.PlaidError:
+        status = client.InstitutionStatus()
+    fields = {
+        "institution_checked_at": now,
+        "institution_update_success": status.success,
+        "institution_update_status": status.status,
+        "institution_refresh_interval": status.refresh_interval,
+    }
+    with transaction.atomic():
+        for other in same_bank.exclude(pk=item.pk):
+            services.update(actor, other, **fields)
+        services.update(actor, item, **fields)
 
 
 def _sync_investments(actor, item, budget, result):

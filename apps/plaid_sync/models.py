@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -73,6 +74,18 @@ def not_updating(now=None):
             | Q(**{f"{succeeded}__lt": overdue})
         )
     return condition
+
+
+# How often a not-updating item's institution is looked up on /institutions/get_by_id, per
+# user and institution, and how long an answer is shown for.
+INSTITUTION_CHECK_EVERY = timedelta(days=1)
+INSTITUTION_STATUS_SHOWN_FOR = timedelta(days=2)
+# Plaid's transaction updates from a bank count as failing across Plaid when fewer than this
+# share succeed, when Plaid calls them DEGRADED or DOWN, or the refresh interval is DELAYED or
+# STOPPED. Sandbox's healthy test bank answers 0.86.
+LOW_SUCCESS = Decimal("0.8")
+BAD_INSTITUTION_STATUSES = {"DEGRADED", "DOWN"}
+BAD_REFRESH_INTERVALS = {"DELAYED", "STOPPED"}
 
 
 def hint(value):
@@ -154,6 +167,15 @@ class PlaidItem(OwnedModel):
     transactions_update_failed_at = models.DateTimeField(null=True, blank=True)
     investments_updated_at = models.DateTimeField(null=True, blank=True)
     investments_update_failed_at = models.DateTimeField(null=True, blank=True)
+    # How Plaid's transaction updates from this bank are going for everyone (from
+    # /institutions/get_by_id), looked up at most once a day per user and institution while one
+    # of the user's items there isn't updating, and saved on all of them. Empty until then.
+    institution_checked_at = models.DateTimeField(null=True, blank=True)
+    institution_update_success = models.DecimalField(
+        max_digits=4, decimal_places=3, null=True, blank=True
+    )
+    institution_update_status = models.CharField(max_length=20, blank=True)
+    institution_refresh_interval = models.CharField(max_length=20, blank=True)
 
     class Meta:
         ordering = ["institution_name", "created_at"]
@@ -195,6 +217,26 @@ class PlaidItem(OwnedModel):
             if succeeded is not None and succeeded < overdue:
                 return True
         return False
+
+    @property
+    def institution_failing(self):
+        """Plaid reported, in the last INSTITUTION_STATUS_SHOWN_FOR, that its transaction
+        updates from this bank are failing for everyone, not just this item."""
+        checked = self.institution_checked_at
+        if checked is None or checked < timezone.now() - INSTITUTION_STATUS_SHOWN_FOR:
+            return False
+        success = self.institution_update_success
+        return (
+            (success is not None and success < LOW_SUCCESS)
+            or self.institution_update_status in BAD_INSTITUTION_STATUSES
+            or self.institution_refresh_interval in BAD_REFRESH_INTERVALS
+        )
+
+    @property
+    def institution_success_percent(self):
+        """The share of Plaid's updates from this bank that succeed, as a whole percent."""
+        success = self.institution_update_success
+        return None if success is None else int(success * 100)
 
     def clean(self):
         if self.credentials_id and self.credentials.user_id != self.user_id:

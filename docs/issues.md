@@ -38,7 +38,9 @@ matching imported row (decision "Plaid vs imported duplicates and merging accoun
 check November for doubles: ties and very different merchant names are kept as two rows.
 Fix: external. ISSUE-2 covers the app's side (the stale balance shown as current). Since
 Milestone 14 task 1 (2026-12-02) the app warns on every page while Plaid isn't updating an Item,
-with links to the Item Debugger and this workaround.
+with links to the Item Debugger and this workaround. Since task 2 (2026-12-02) that banner
+also says when Plaid reports the bank's transaction updates failing for everyone (decision
+"Bank-wide outages from Plaid's institution status").
 
 ### ISSUE-2: Stale Plaid balances are recorded as today's balance
 Reported: 2026-12-01, by you (found while looking into ISSUE-1).
@@ -59,7 +61,7 @@ looks out of date" section explains it); net worth for the affected accounts is 
 Plaid recovers.
 Fix: roadmap Milestone 14, "Plaid data freshness". Task 1 (2026-12-02) saves /item/get's
 last successful and failed updates on each sync and warns on every page while an Item isn't
-updating; task 3 stops the stale balance being saved as today's, so this stays open until then.
+updating; task 2 (2026-12-02) adds Plaid's bank-wide status to that warning; task 3 stops the stale balance being saved as today's, so this stays open until then.
 
 ### ISSUE-3: A friend's Plaid account only has Sandbox keys
 Reported: 2026-12-01, by you.

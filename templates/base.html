@@ -110,7 +110,7 @@
           <ul class="messages">
             {% for item in not_updating_items %}
               <li class="message warning">
-                Plaid hasn't updated {{ item }} from the bank{% if item.plaid_updated_at %} since {{ item.plaid_updated_at|date:"N j" }}{% endif %}, so its balances and transactions may be out of date. Plaid hasn't asked you to sign in again, so this is usually on Plaid's or the bank's side: check the bank in Plaid's <a href="https://dashboard.plaid.com/activity/debugger" rel="noopener noreferrer" target="_blank">Item Debugger</a>, and see <a href="{% url 'plaid_guide' %}#guide-stale">what to do meanwhile</a>.
+                Plaid hasn't updated {{ item }} from the bank{% if item.plaid_updated_at %} since {{ item.plaid_updated_at|date:"N j" }}{% endif %}, so its balances and transactions may be out of date. {% if item.institution_failing %}Plaid reports {% if item.institution_success_percent is not None %}that only {{ item.institution_success_percent }}% of its updates from this bank are succeeding{% else %}that its updates from this bank are {{ item.institution_update_status|default:item.institution_refresh_interval|lower }}{% endif %} for everyone (as of {{ item.institution_checked_at|date:"N j" }}), so it's on Plaid's or the bank's side, not your login: there's nothing to fix here. Follow it in{% else %}Plaid hasn't asked you to sign in again, so this is usually on Plaid's or the bank's side: check the bank in{% endif %} Plaid's <a href="https://dashboard.plaid.com/activity/debugger" rel="noopener noreferrer" target="_blank">Item Debugger</a>, and see <a href="{% url 'plaid_guide' %}#guide-stale">what to do meanwhile</a>.
               </li>
             {% endfor %}
           </ul>
