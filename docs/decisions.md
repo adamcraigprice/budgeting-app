@@ -2676,3 +2676,21 @@ the app bug it exposed (ISSUE-2) fit neither progress.md (what was done) nor roa
 build).
 Alternatives: GitHub issues (outside the docs agents read at session start); notes in
 progress.md entries (hard to find and no status).
+
+## 2026-12-02: Detecting Items Plaid isn't updating (Milestone 14)
+Decision: Each sync calls `/item/get` right after `/accounts/get` and saves the last successful
+and failed update for transactions and investments on `PlaidItem`. An Item is "not updating"
+when, for either product, the last failure is newer than the last success (or there is no
+success), or the last success is more than 3 days old. It gets a warning banner on every signed-in
+page (except the guide, which it links to) with Plaid's Item Debugger, a badge on Bank
+connections and its accounts, and "Plaid last updated this bank on ..."; it's never a status, a
+sync error or a reconnect reason, and an Item that needs reconnecting shows only that banner.
+If `/item/get` fails, the sync goes on and the last known times stay.
+Why: The roadmap task. Plaid answers `/accounts/get` and `/transactions/sync` with 200 and
+cached data while an Item fails (ISSUE-1), and `/item/get` is free. A separate banner keeps
+"sign in again" for problems the user can fix; three days rides out Plaid's normal gaps (it
+updates transactions several times a day). Checked against real Sandbox: a new Item answers
+no times, then a last successful transactions update seconds later.
+Alternatives: marking the Item `error` (would push users to reconnect or relink, which ISSUE-1
+says not to do); watching transactions only (misses investments failing); failing the sync when
+`/item/get` fails (balances and transactions would stop for a free status call).

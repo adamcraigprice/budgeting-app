@@ -164,6 +164,9 @@ class FakePlaid:
     # an unknown kid gets Plaid's INVALID_INPUT error.
     webhook_keys: dict = field(default_factory=dict)
     webhook_key_calls: list = field(default_factory=list)
+    # What get_update_status answers (or an exception to raise); Plaid hasn't said by default.
+    update_status: object = field(default_factory=client.UpdateStatus)
+    update_status_calls: list = field(default_factory=list)
 
     def _maybe_fail(self, name):
         if name in self.errors:
@@ -201,6 +204,12 @@ class FakePlaid:
         self._maybe_fail("accounts")
         self.account_calls.append((credentials.client_id, access_token))
         return self.info, list(self.accounts)
+
+    def get_update_status(self, credentials, access_token):
+        self.update_status_calls.append((credentials.client_id, access_token))
+        if isinstance(self.update_status, Exception):
+            raise self.update_status
+        return self.update_status
 
     def sync_transactions(self, credentials, access_token, cursor=""):
         self.sync_calls.append((credentials.client_id, access_token, cursor))
@@ -246,6 +255,7 @@ def fake_plaid(monkeypatch):
         "create_update_link_token",
         "exchange_public_token",
         "get_accounts",
+        "get_update_status",
         "sync_transactions",
         "get_holdings",
         "get_investment_transactions",

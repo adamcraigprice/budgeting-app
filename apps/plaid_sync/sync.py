@@ -148,7 +148,8 @@ def _clear_request(actor, item, started):
 
 
 def _sync_balances(actor, item, result):
-    """Today's balances from /accounts/get, and the item's products and consent expiry.
+    """Today's balances from /accounts/get, the item's products and consent expiry, and when
+    Plaid last updated it from the bank (/item/get).
     Returns False when Plaid failed (the error is in `result`)."""
     try:
         info, accounts = client.get_accounts(item.credentials, item.access_token)
@@ -158,12 +159,28 @@ def _sync_balances(actor, item, result):
     except client.PlaidError as error:
         result.error = _record_error(actor, item, error)
         return False
+    fields = {"products": info.products, "consent_expires_at": info.consent_expires_at}
+    fields.update(_update_status_fields(item))
     with transaction.atomic():
-        services.update(
-            actor, item, products=info.products, consent_expires_at=info.consent_expires_at
-        )
+        services.update(actor, item, **fields)
         result.balances = balances.record_balances(actor, item, accounts)
     return True
+
+
+def _update_status_fields(item):
+    """When Plaid last updated the item from the bank, from /item/get, as PlaidItem fields.
+    /accounts/get has already answered, so a failure here only leaves the last known times
+    in place: it never fails the sync."""
+    try:
+        status = client.get_update_status(item.credentials, item.access_token)
+    except (client.Unreachable, client.PlaidError):
+        return {}
+    return {
+        "transactions_updated_at": status.transactions_succeeded_at,
+        "transactions_update_failed_at": status.transactions_failed_at,
+        "investments_updated_at": status.investments_succeeded_at,
+        "investments_update_failed_at": status.investments_failed_at,
+    }
 
 
 def _sync_investments(actor, item, budget, result):

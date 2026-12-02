@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.core.fields import EncryptedTextField
@@ -47,6 +47,32 @@ def needs_reconnect(now=None):
     within EXPIRY_WARNING (or already has)."""
     soon = (now or timezone.now()) + EXPIRY_WARNING
     return Q(status__in=RECONNECT_STATUSES) | Q(consent_expires_at__lte=soon)
+
+
+# An item whose last successful update from the bank is older than this is "not updating",
+# even with no failure on record: Plaid normally updates transactions several times a day.
+UPDATE_OVERDUE = timedelta(days=3)
+# /item/get's products, each with its pair of PlaidItem fields: last success, last failure.
+UPDATE_FIELDS = (
+    ("transactions_updated_at", "transactions_update_failed_at"),
+    ("investments_updated_at", "investments_update_failed_at"),
+)
+
+
+def not_updating(now=None):
+    """A filter for items Plaid has stopped updating from the bank, for any product it has
+    reported on: the last failed update is newer than the last successful one (or there's no
+    success at all), or the last success is more than UPDATE_OVERDUE old. Items Plaid hasn't
+    reported on yet never match."""
+    overdue = (now or timezone.now()) - UPDATE_OVERDUE
+    condition = Q(pk__in=[])
+    for succeeded, failed in UPDATE_FIELDS:
+        condition |= (
+            Q(**{f"{failed}__gt": F(succeeded)})
+            | Q(**{f"{failed}__isnull": False, f"{succeeded}__isnull": True})
+            | Q(**{f"{succeeded}__lt": overdue})
+        )
+    return condition
 
 
 def hint(value):
@@ -121,6 +147,13 @@ class PlaidItem(OwnedModel):
     # When a webhook last said Plaid has new data. While set, the item is due for a sync; a
     # sync that catches up clears it.
     sync_requested_at = models.DateTimeField(null=True, blank=True)
+    # When Plaid last got data from the bank (succeeded) or tried and failed, per product, from
+    # /item/get on each sync. Plaid keeps answering with cached data while updates fail, so
+    # these are what show an item that has quietly stopped updating. Empty until Plaid says.
+    transactions_updated_at = models.DateTimeField(null=True, blank=True)
+    transactions_update_failed_at = models.DateTimeField(null=True, blank=True)
+    investments_updated_at = models.DateTimeField(null=True, blank=True)
+    investments_update_failed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["institution_name", "created_at"]
@@ -143,6 +176,25 @@ class PlaidItem(OwnedModel):
         ):
             return "expiring"
         return ""
+
+    @property
+    def plaid_updated_at(self):
+        """When Plaid last got new data from the bank: the transactions update, or the
+        investments one for an item without transactions. None until Plaid has said."""
+        return self.transactions_updated_at or self.investments_updated_at
+
+    @property
+    def is_not_updating(self):
+        """The `not_updating()` filter's test, for one item already loaded."""
+        overdue = timezone.now() - UPDATE_OVERDUE
+        for succeeded_field, failed_field in UPDATE_FIELDS:
+            succeeded = getattr(self, succeeded_field)
+            failed = getattr(self, failed_field)
+            if failed is not None and (succeeded is None or failed > succeeded):
+                return True
+            if succeeded is not None and succeeded < overdue:
+                return True
+        return False
 
     def clean(self):
         if self.credentials_id and self.credentials.user_id != self.user_id:

@@ -36,7 +36,9 @@ and a relink uses another of the Trial plan's 10 Items. Meanwhile, import BMO st
 the same Plaid-linked accounts; when Plaid catches up, sync merges each Plaid row into its
 matching imported row (decision "Plaid vs imported duplicates and merging accounts"). Afterwards,
 check November for doubles: ties and very different merchant names are kept as two rows.
-Fix: external. ISSUE-2 covers the app's side (the stale balance shown as current).
+Fix: external. ISSUE-2 covers the app's side (the stale balance shown as current). Since
+Milestone 14 task 1 (2026-12-02) the app warns on every page while Plaid isn't updating an Item,
+with links to the Item Debugger and this workaround.
 
 ### ISSUE-2: Stale Plaid balances are recorded as today's balance
 Reported: 2026-12-01, by you (found while looking into ISSUE-1).
@@ -55,7 +57,9 @@ user, and a balance typed in by hand for today is overwritten by the next sync.
 Workaround: check the bank in Plaid's Item Debugger (the setup guide's new "If a bank's data
 looks out of date" section explains it); net worth for the affected accounts is wrong until
 Plaid recovers.
-Fix: roadmap Milestone 14, "Plaid data freshness".
+Fix: roadmap Milestone 14, "Plaid data freshness". Task 1 (2026-12-02) saves /item/get's
+last successful and failed updates on each sync and warns on every page while an Item isn't
+updating; task 3 stops the stale balance being saved as today's, so this stays open until then.
 
 ### ISSUE-3: A friend's Plaid account only has Sandbox keys
 Reported: 2026-12-01, by you.

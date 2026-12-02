@@ -49,7 +49,9 @@
                   {% elif reason == "expired" %}<p><span class="badge danger">Consent expired</span> Consent ended on {{ item.consent_expires_at|date:"N j, Y" }}. Reconnect to renew it.</p>
                   {% elif reason == "expiring" %}<p><span class="badge warning">Consent expiring</span> {% if item.consent_expires_at %}Consent ends on {{ item.consent_expires_at|date:"N j, Y" }}.{% else %}Consent ends soon.{% endif %} Reconnect to renew it.</p>
                   {% elif item.status == "error" %}<p><span class="badge danger">Sync error</span> Plaid couldn't sync this bank last time. Try Sync now; if it keeps failing, Reconnect.</p>{% endif %}
+                  {% if not reason and item.is_not_updating %}<p><span class="badge warning">Not updating</span> Plaid is answering, but it hasn't been getting new data from this bank, so balances and transactions may be out of date. Look the bank up in Plaid's <a href="https://dashboard.plaid.com/activity/debugger" rel="noopener noreferrer" target="_blank">Item Debugger</a>, and see <a href="{% url 'plaid_guide' %}#guide-stale">what to do meanwhile</a>.</p>{% endif %}
                 {% endwith %}
+                {% if item.plaid_updated_at %}<p class="muted">Plaid last updated this bank on <time datetime="{{ item.plaid_updated_at|date:'c' }}">{{ item.plaid_updated_at|date:"N j, Y, P" }}</time>.</p>{% endif %}
                 <p class="muted">{% if item.last_synced_at %}Last synced <time datetime="{{ item.last_synced_at|date:'c' }}">{{ item.last_synced_at|timesince }} ago</time>.{% else %}Not synced yet.{% endif %}{% if item.sync_pending and item.last_synced_at %} Plaid is still sending older history; it arrives on later syncs.{% endif %}</p>
                 {% with accounts=item.accounts.all %}
                   {% if accounts %}

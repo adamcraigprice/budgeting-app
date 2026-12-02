@@ -473,7 +473,10 @@ out. Every amount carries a currency code (CAD or USD).
   current run of pages started, for Plaid's restart), last_synced_at, sync_pending (true from
   linking until a sync ends with Plaid's full history), investments_synced_through (the end of
   the last investment transactions range read in full), sync_requested_at (set by a new-data
-  webhook, so the item is due; a sync that catches up clears it); its accounts are
+  webhook, so the item is due; a sync that catches up clears it), transactions_updated_at,
+  transactions_update_failed_at, investments_updated_at, investments_update_failed_at (Plaid's
+  last successful and failed update from the bank per product, from /item/get on each sync;
+  migration 0007); its accounts are
   `banking.Account`s with `plaid_item` set). `WebhookEvent` (built: item (cascade), webhook_type,
   webhook_code, error_code (Plaid's code only), processed_at; verified webhooks only, never the
   body; purged after 90 days by the daily cron).
@@ -1586,6 +1589,19 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   isn't one (Sync now usually clears it). `models.needs_reconnect()` is the same rule as a
   filter, and `plaid_sync.context_processors.reconnect_banner` (one query) feeds base.html a
   warning per item with a Reconnect link on every signed-in page but the Reconnect page itself.
+  Not updating (Milestone 14): Plaid answers 200 with cached data while its updates from the
+  bank fail, so `sync_item` also calls `/item/get` (`client.get_update_status`, free) right
+  after `/accounts/get` and saves the four update times; if `/item/get` fails the sync goes on
+  and the last known times stay. `PlaidItem.is_not_updating` (and the `models.not_updating()`
+  filter) is true when, for either product Plaid reported on, the last failure is newer than
+  the last success (or there's no success), or the last success is older than
+  `UPDATE_OVERDUE` (3 days). The same context processor query also returns
+  `not_updating_items` (not updating and not needing a reconnect) for a second, warning-only
+  banner on every signed-in page but the guide, linking Plaid's Item Debugger and the guide's
+  `#guide-stale` section; it's never a reconnect reason or a status. Bank connections shows a
+  "Not updating" badge and "Plaid last updated this bank on ..." (`plaid_updated_at`: the
+  transactions time, else investments), and an account page a badge and a "Plaid last
+  updated" row.
   `PlaidReconnect` (`/plaid/items/<pk>/reconnect/`, Link CSP, GET never calls Plaid) reuses
   `plaid_link.js` (its root's `data-finishing` sets the last step's text): `step=token` calls
   `services.reconnect_token` (`client.create_update_link_token`: the item's access token, no

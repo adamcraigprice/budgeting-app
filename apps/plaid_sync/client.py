@@ -19,6 +19,7 @@ from plaid.model.investments_transactions_get_request import InvestmentsTransact
 from plaid.model.investments_transactions_get_request_options import (
     InvestmentsTransactionsGetRequestOptions,
 )
+from plaid.model.item_get_request import ItemGetRequest
 from plaid.model.item_public_token_exchange_request import ItemPublicTokenExchangeRequest
 from plaid.model.item_remove_request import ItemRemoveRequest
 from plaid.model.link_token_create_request import LinkTokenCreateRequest
@@ -63,6 +64,18 @@ class ItemInfo:
     institution_name: str
     products: list
     consent_expires_at: object  # an aware datetime, or None
+
+
+@dataclass(frozen=True)
+class UpdateStatus:
+    """When Plaid last got new data from the bank for an item, from /item/get's `status`:
+    the last successful and last failed update of transactions and of investments, as aware
+    datetimes or None (Plaid hasn't tried, or the item doesn't have that product)."""
+
+    transactions_succeeded_at: datetime | None = None
+    transactions_failed_at: datetime | None = None
+    investments_succeeded_at: datetime | None = None
+    investments_failed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -374,6 +387,31 @@ def get_accounts(credentials, access_token):
             )
         )
     return info, accounts
+
+
+def get_update_status(credentials, access_token):
+    """When Plaid last updated the item from the bank, from /item/get (free). Plaid answers
+    other calls with cached data while these updates fail, so this is how a quietly failing
+    item shows. Returns an UpdateStatus."""
+    request = ItemGetRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        access_token=access_token,
+    )
+    response = _call(credentials.environment, "item_get", request, decimal_json=True)
+    status = response.get("status") or {}
+    transactions = status.get("transactions") or {}
+    investments = status.get("investments") or {}
+    return UpdateStatus(
+        transactions_succeeded_at=_datetime(transactions.get("last_successful_update")),
+        transactions_failed_at=_datetime(transactions.get("last_failed_update")),
+        investments_succeeded_at=_datetime(investments.get("last_successful_update")),
+        investments_failed_at=_datetime(investments.get("last_failed_update")),
+    )
+
+
+def _datetime(value):
+    return datetime.fromisoformat(value) if value else None
 
 
 def sync_transactions(credentials, access_token, cursor=""):

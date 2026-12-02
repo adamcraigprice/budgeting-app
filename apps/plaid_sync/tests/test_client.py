@@ -46,6 +46,9 @@ class FakeApi:
     def item_public_token_exchange(self, request, **kwargs):
         return self._answer("item_public_token_exchange", request, **kwargs)
 
+    def item_get(self, request, **kwargs):
+        return self._answer("item_get", request, **kwargs)
+
     def accounts_get(self, request, **kwargs):
         return self._answer("accounts_get", request, **kwargs)
 
@@ -808,3 +811,44 @@ def test_webhook_key_unknown_kid(api):
     with pytest.raises(client.PlaidError) as raised:
         client.get_webhook_verification_key(sandbox_credentials(), "nope")
     assert raised.value.code == "INVALID_WEBHOOK_VERIFICATION_KEY_ID"
+
+
+def item_get_answer(status):
+    return {
+        "item": {"item_id": "item-1", "institution_id": "ins_43", "products": ["transactions"]},
+        "status": status,
+        "request_id": "req-1",
+    }
+
+
+def test_get_update_status_reads_plaids_last_updates(api):
+    api.result = RawAnswer(
+        item_get_answer(
+            {
+                "transactions": {
+                    "last_successful_update": "2026-11-02T08:15:00Z",
+                    "last_failed_update": "2026-12-01T09:30:00.123Z",
+                },
+                "investments": {"last_successful_update": "2026-12-01T10:00:00Z"},
+                "last_webhook": None,
+            }
+        )
+    )
+    status = client.get_update_status(sandbox_credentials(), "access-sandbox-1")
+    assert status == client.UpdateStatus(
+        transactions_succeeded_at=datetime(2026, 11, 2, 8, 15, tzinfo=UTC),
+        transactions_failed_at=datetime(2026, 12, 1, 9, 30, 0, 123000, tzinfo=UTC),
+        investments_succeeded_at=datetime(2026, 12, 1, 10, 0, tzinfo=UTC),
+        investments_failed_at=None,
+    )
+    name, request, kwargs = api.calls[0]
+    assert name == "item_get"
+    assert request.client_id == CLIENT_ID and request.secret == SECRET
+    assert request.access_token == "access-sandbox-1"
+    assert kwargs["_request_timeout"] == client.TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize("status", [None, {}, {"transactions": None, "investments": None}])
+def test_get_update_status_before_plaid_has_said(api, status):
+    api.result = RawAnswer(item_get_answer(status))
+    assert client.get_update_status(sandbox_credentials(), "access-1") == client.UpdateStatus()
