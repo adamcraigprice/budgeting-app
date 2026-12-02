@@ -2211,7 +2211,11 @@ at Plaid since 2026-11-02), ISSUE-2 (stale Plaid balances recorded as today's) a
 friend's Trial plan waiting on Plaid's review). The SessionStart hook now lists open issues;
 CLAUDE.md (Memory, After every task, Where knowledge goes), the code-reviewer agent and the
 merge-task skill refer to it. Roadmap: Milestone 14, Plaid data freshness (last update time from
-/item/get, no stale balances as today's, optional refresh button after asking).
+/item/get's last successful and failed update to catch Items failing behind 200 OK answers,
+bank-wide status from /institutions/get_by_id, no stale balances as today's, optional refresh
+button after asking). The setup guide gained "If a bank's data looks out of date" (Item
+Debugger, don't relink, import meanwhile).
 Files: docs/{issues,roadmap,decisions,progress}.md, CLAUDE.md, .claude/settings.json,
-.claude/agents/code-reviewer.md, .claude/skills/merge-task/SKILL.md
+.claude/agents/code-reviewer.md, .claude/skills/merge-task/SKILL.md,
+templates/plaid_sync/guide.html, apps/plaid_sync/tests/test_guide.py
 Next: Milestone 14 task 1 when you want it built.

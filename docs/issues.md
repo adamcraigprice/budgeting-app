@@ -46,10 +46,15 @@ Symptom: an account's balance history shows the same amount every day (19,724.64
 14 Nov to 1 Dec), although the real balance changed.
 Cause: `apps/plaid_sync/balances.py` saves `/accounts/get`'s balance under today's date on
 every sync. That endpoint returns Plaid's cached balance as of the Item's last successful
-update, which for a failing Item can be weeks old. The app never reads that update time, so it
-can't warn the user, and a balance typed in by hand for today is overwritten by the next sync.
-Workaround: none inside the app; net worth for the affected accounts is wrong until Plaid
-recovers.
+update, which for a failing Item can be weeks old. Plaid's logs show every call for the failing
+BMO Item (`/accounts/get`, `/transactions/sync`) answering 200 OK with no error: Plaid reports a
+failing Item only through `/item/get`'s `status.transactions.last_successful_update` and
+`last_failed_update` (the same dates the Item Debugger shows) and bank-wide health through
+`/institutions/get_by_id` with `include_status`. The app calls neither, so it can't warn the
+user, and a balance typed in by hand for today is overwritten by the next sync.
+Workaround: check the bank in Plaid's Item Debugger (the setup guide's new "If a bank's data
+looks out of date" section explains it); net worth for the affected accounts is wrong until
+Plaid recovers.
 Fix: roadmap Milestone 14, "Plaid data freshness".
 
 ### ISSUE-3: A friend's Plaid account only has Sandbox keys

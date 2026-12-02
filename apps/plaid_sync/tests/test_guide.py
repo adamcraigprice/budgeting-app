@@ -26,6 +26,8 @@ def test_guide_covers_the_trial_plan_and_has_screenshot_placeholders(client, ali
         "Don't use the paid Production request",
         "https://copiamoney.vercel.app",
         "Limited Production",
+        "https://dashboard.plaid.com/activity/debugger",
+        "don't disconnect and link the bank again",
         "Pay-as-you-go",
         "user_good",
     ):
