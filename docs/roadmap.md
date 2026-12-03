@@ -179,6 +179,19 @@ Goal: the app knows when Plaid last heard from each bank, warns when an Item is 
 - [ ] Stop recording stale balances: save `/accounts/get` balances under the last update's date instead of today, skip a balance that's older than the account's newest snapshot, and never overwrite a hand-entered balance with an older Plaid one; tests with a failing Item
 - [ ] Optional, ask first: an "Ask the bank now" button using `/transactions/refresh` (included in the Trial plan, billed per call on paid plans); needs a decision on cost and rate limits
 
+## Milestone 15: Portfolio showcase
+Goal: a public page for employers that explains Copia's core features with screenshots and
+user-story videos recorded on a made-up demo account, in a separate public repository with
+GitHub Pages (this repo stays private), plus a blurb and link for the Projects section of
+adamcraigprice.vercel.app. Spec: docs/features/portfolio-showcase.md.
+- [ ] Demo data: a DEBUG-only `seed_demo` management command that creates `demo@example.com` ("Alex", a co-op student) with fake manual accounts (CAD and USD), several months of statements imported through the real import pipeline, categories and merchant rules, daily/weekly/monthly budgets with rollover, sinking funds and a goal, income periods across a work term and a school term, holdings and contribution room, insight cards; idempotent (`--reset`), refuses without DEBUG; tests
+- [ ] Screenshots: a Playwright capture script in `scripts/showcase/` that signs in the demo user on the dev server and saves each feature page at deviceScaleFactor 2 (light and dark where useful), with a check that no dev key, real email or long digit run appears in the page text; plus a Plaid Sandbox link and an AI chat and proposal on the DEBUG dev keys
+- [ ] User-story videos: the five stories in the spec (start of term import, can I spend this, got a co-op job with an AI proposal, where's my money, linking a bank) recorded with Playwright at a steady pace, converted with ffmpeg to MP4 under about 5 MB each with a poster frame and captions
+- [ ] Showcase page: create the repository (private at first), write `index.html`, a stylesheet and `README.md` (hero, user stories, feature grid, how it's built with an architecture diagram, security and privacy, stack, numbers checked against the repo, "code available on request"), check it in Chromium at phone and desktop widths, push the media
+- [ ] Website blurb: a one-line, a short (about 50 words) and a long (about 120 words) description with tech tags and the Pages link, matched to the project cards on adamcraigprice.vercel.app
+- [ ] Optional, ask first: rename the app's header and page titles from "Budget" to "Copia" before the captures, so the screenshots match the page
+- [ ] Yours: make the showcase repository public, turn on GitHub Pages (Settings, Pages, deploy from `main`), read the page and send changes, then add the blurb and link to your website
+
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes

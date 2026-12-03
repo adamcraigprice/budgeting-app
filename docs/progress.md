@@ -2219,3 +2219,13 @@ Files: docs/{issues,roadmap,decisions,progress}.md, CLAUDE.md, .claude/settings.
 .claude/agents/code-reviewer.md, .claude/skills/merge-task/SKILL.md,
 templates/plaid_sync/guide.html, apps/plaid_sync/tests/test_guide.py
 Next: Milestone 14 task 1 when you want it built.
+
+## 2026-12-03: Plan feature: portfolio showcase
+Changed: Planned Milestone 15, a public page for employers with screenshots and user-story
+videos, plus a blurb and link for your website. Your answers: a separate public showcase
+repository with GitHub Pages (this repo stays private), a made-up demo account for every capture
+(you don't need to sign in), and the name Copia. Spec in docs/features/portfolio-showcase.md;
+decision logged. No application code.
+Files: docs/features/portfolio-showcase.md, docs/{roadmap,decisions,progress}.md
+Next: Milestone 15 task 1 (seed_demo). Open question: rename the header from "Budget" to Copia
+before the captures (task 6).
