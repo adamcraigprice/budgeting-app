@@ -2740,3 +2740,16 @@ still the best known for its date); per-account dates by product (investment acc
 investments update; Plaid doesn't say which update refreshed a balance); `balances.
 last_updated_datetime` (Plaid returns it only from the billed real-time endpoint, for one bank);
 deleting the stale rows saved before the fix automatically (they may have been edited by hand).
+
+## 2026-12-03: Portfolio showcase in a separate public repository, on demo data only
+Decision: The employer-facing showcase (Milestone 15) is a separate public repository with a
+README and a GitHub Pages site; this repo stays private and the page says the code is available
+on request. Every screenshot and video is recorded here with Playwright on a made-up demo account
+created by a DEBUG-only `seed_demo` command, never on real data, with live AI clips on the DEBUG
+dev keys against that fake data. The page calls the app Copia.
+Why: Your choices (2026-12-03). The repo is private, so a link to it 404s for employers, and
+Pages on a private repo needs a paid plan. A separate repo exposes no history, docs or keys.
+Real accounts would publish your balances, banks and spending. Copia matches the Vercel URL and
+the account emails.
+Alternatives: making this repo public after a history check; recording on your real account
+with amounts blurred; a mix of both; keeping the "Budget" name.
