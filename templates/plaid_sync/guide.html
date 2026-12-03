@@ -85,7 +85,7 @@
     <h2 id="guide-stale">If a bank's data looks out of date</h2>
     <p>Plaid can keep answering this app normally while it quietly fails to get new data from your bank, for example during an outage at Plaid's connection to that bank. Syncing then brings nothing new, and the balance stays where Plaid last saw it.</p>
     <ul>
-      <li>To check, open the <a href="https://dashboard.plaid.com/activity/debugger" rel="noopener noreferrer" target="_blank">Item Debugger</a> in your Plaid dashboard and look up the bank. Its Item status shows Plaid's last successful and last failed update, and any known problem with that bank.</li>
+      <li>To check, open the <a href="https://dashboard.plaid.com/activity/debugger" rel="noopener noreferrer" target="_blank">Item Debugger</a> in your Plaid dashboard and look up the bank. Its Item status shows Plaid's last successful and last failed update, and any known problem with that bank. When Plaid reports that most of its updates from the bank are failing for everyone, this app's banner says so too.</li>
       <li>If Plaid reports a problem with the bank, follow the issue there and wait. Use Reconnect here if it's offered, but don't disconnect and link the bank again: it uses another of your 10 bank links and may fail the same way.</li>
       <li>Meanwhile, <a href="{% url 'import_upload' %}">import that bank's statements</a> into the same accounts. When Plaid catches up, each synced transaction is matched to its imported one instead of being added twice; check the weeks in between for any doubles.</li>
     </ul>

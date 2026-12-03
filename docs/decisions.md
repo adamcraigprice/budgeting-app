@@ -2676,3 +2676,67 @@ the app bug it exposed (ISSUE-2) fit neither progress.md (what was done) nor roa
 build).
 Alternatives: GitHub issues (outside the docs agents read at session start); notes in
 progress.md entries (hard to find and no status).
+
+## 2026-12-02: Bank-wide outages from Plaid's institution status (Milestone 14)
+Decision: When a sync leaves an Item not updating, it calls `/institutions/get_by_id` with
+`include_status` at most once a day per user and institution, and saves
+`status.transactions_updates` (success rate to 3 places, Plaid's HEALTHY/DEGRADED/DOWN, the
+refresh interval) on every one of the user's Items at that bank, so the banner's context
+processor stays one query and never calls Plaid. The bank counts as failing for everyone when
+the success rate is below 80%, or Plaid says DEGRADED or DOWN, or the refresh interval is
+DELAYED or STOPPED, and the report is at most 2 days old; the banner then gives the rate and
+says it's Plaid's or the bank's side, not the user's login. Unreachable isn't counted (the next
+sync tries again); a Plaid refusal counts as the day's check with an empty report. Only
+transaction updates are read, as the roadmap says; investments-only Items get no bank-wide line.
+Why: The roadmap task and ISSUE-1 (BMO at 33% across Plaid). Fields on PlaidItem keep the
+banner to the existing query; a separate per-institution table would need a join or subquery
+for little gain, since users rarely have two Items at one bank. Each user's own keys make the
+call (no global key), so the once-a-day limit is per user. Checked against real Sandbox: First
+Platypus Bank answers 0.862 HEALTHY NORMAL, so a cut-off at 80% leaves a normal bank alone;
+Sandbox's Canadian banks return no transactions_updates at all.
+Alternatives: a shared per-institution table across users (one query scoped to no user, against
+the "every query is scoped to request.user" rule); calling Plaid from the context processor
+(slow pages, a call per page); showing Plaid's open health_incidents (TD's sandbox entry is a
+years-old scheduled note, so it would always show); relying on Plaid's deprecated `status` alone.
+
+## 2026-12-02: Detecting Items Plaid isn't updating (Milestone 14)
+Decision: Each sync calls `/item/get` right after `/accounts/get` and saves the last successful
+and failed update for transactions and investments on `PlaidItem`. An Item is "not updating"
+when, for either product, the last failure is newer than the last success (or there is no
+success), or the last success is more than 3 days old. It gets a warning banner on every signed-in
+page (except the guide, which it links to) with Plaid's Item Debugger, a badge on Bank
+connections and its accounts, and "Plaid last updated this bank on ..."; it's never a status, a
+sync error or a reconnect reason, and an Item that needs reconnecting shows only that banner.
+If `/item/get` fails, the sync goes on and the last known times stay.
+Why: The roadmap task. Plaid answers `/accounts/get` and `/transactions/sync` with 200 and
+cached data while an Item fails (ISSUE-1), and `/item/get` is free. A separate banner keeps
+"sign in again" for problems the user can fix; three days rides out Plaid's normal gaps (it
+updates transactions several times a day). Checked against real Sandbox: a new Item answers
+no times, then a last successful transactions update seconds later.
+Alternatives: marking the Item `error` (would push users to reconnect or relink, which ISSUE-1
+says not to do); watching transactions only (misses investments failing); failing the sync when
+`/item/get` fails (balances and transactions would stop for a free status call).
+
+## 2026-12-02: Plaid balances dated by Plaid's last update (Milestone 14; refines "Balances and investments")
+Decision: `/accounts/get` balances are saved under the local date (`timezone.localdate`) of the
+item's last successful update from `/item/get` (`plaid_updated_at`: transactions, else
+investments, as in "Detecting Items Plaid isn't updating"; never after today), not today. With
+only failures reported (no success at all) the item's link date is used, since nothing newer
+than Link reached Plaid; with no times at all (a new item, which Sandbox shows answering a
+success seconds later, or `/item/get` never answering) today, as before. A balance is skipped
+when the account's newest snapshot is for a later date, or is a hand-entered one for the same
+date saved after Plaid's update (or when Plaid's time is unknown); a Plaid snapshot for the
+same date is replaced, as the one-per-day rule already did. Load accounts uses the same rule.
+Snapshots already saved as today's before this change are left for the user to fix. Holdings
+from `/investments/holdings/get` are still snapshotted as today's: the task covers balances
+only, and dating holdings would touch "Plaid's same-day refresh replaces a manual day".
+Why: The roadmap task and ISSUE-2. Plaid's balances are cached as of its last update, so a
+failing Item kept writing an old balance as each new day's and overwrote hand-entered ones.
+One date per item (the decision's `plaid_updated_at`) keeps cash and investment accounts on
+one rule; the hand-entered check compares the entry's save time with Plaid's update time, so
+"older" means older, not just the same day.
+Alternatives: skipping balances entirely while an Item isn't updating (loses a balance that's
+still the best known for its date); per-account dates by product (investment accounts by the
+investments update; Plaid doesn't say which update refreshed a balance); `balances.
+last_updated_datetime` (Plaid returns it only from the billed real-time endpoint, for one bank);
+deleting the stale rows saved before the fix automatically (they may have been edited by hand).

@@ -46,6 +46,12 @@ class FakeApi:
     def item_public_token_exchange(self, request, **kwargs):
         return self._answer("item_public_token_exchange", request, **kwargs)
 
+    def item_get(self, request, **kwargs):
+        return self._answer("item_get", request, **kwargs)
+
+    def institutions_get_by_id(self, request, **kwargs):
+        return self._answer("institutions_get_by_id", request, **kwargs)
+
     def accounts_get(self, request, **kwargs):
         return self._answer("accounts_get", request, **kwargs)
 
@@ -808,3 +814,105 @@ def test_webhook_key_unknown_kid(api):
     with pytest.raises(client.PlaidError) as raised:
         client.get_webhook_verification_key(sandbox_credentials(), "nope")
     assert raised.value.code == "INVALID_WEBHOOK_VERIFICATION_KEY_ID"
+
+
+def item_get_answer(status):
+    return {
+        "item": {"item_id": "item-1", "institution_id": "ins_43", "products": ["transactions"]},
+        "status": status,
+        "request_id": "req-1",
+    }
+
+
+def test_get_update_status_reads_plaids_last_updates(api):
+    api.result = RawAnswer(
+        item_get_answer(
+            {
+                "transactions": {
+                    "last_successful_update": "2026-11-02T08:15:00Z",
+                    "last_failed_update": "2026-12-01T09:30:00.123Z",
+                },
+                "investments": {"last_successful_update": "2026-12-01T10:00:00Z"},
+                "last_webhook": None,
+            }
+        )
+    )
+    status = client.get_update_status(sandbox_credentials(), "access-sandbox-1")
+    assert status == client.UpdateStatus(
+        transactions_succeeded_at=datetime(2026, 11, 2, 8, 15, tzinfo=UTC),
+        transactions_failed_at=datetime(2026, 12, 1, 9, 30, 0, 123000, tzinfo=UTC),
+        investments_succeeded_at=datetime(2026, 12, 1, 10, 0, tzinfo=UTC),
+        investments_failed_at=None,
+    )
+    name, request, kwargs = api.calls[0]
+    assert name == "item_get"
+    assert request.client_id == CLIENT_ID and request.secret == SECRET
+    assert request.access_token == "access-sandbox-1"
+    assert kwargs["_request_timeout"] == client.TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize("status", [None, {}, {"transactions": None, "investments": None}])
+def test_get_update_status_before_plaid_has_said(api, status):
+    api.result = RawAnswer(item_get_answer(status))
+    assert client.get_update_status(sandbox_credentials(), "access-1") == client.UpdateStatus()
+
+
+def institution_answer(status):
+    return {
+        "institution": {
+            "institution_id": "ins_43",
+            "name": "Bank",
+            "products": ["transactions"],
+            "country_codes": ["CA"],
+            "status": status,
+        },
+        "request_id": "req-1",
+    }
+
+
+def test_get_institution_status_reads_transaction_updates(api):
+    api.result = RawAnswer(
+        institution_answer(
+            {
+                "item_logins": {"status": "HEALTHY", "breakdown": {"success": 0.99}},
+                "transactions_updates": {
+                    "status": "DEGRADED",
+                    "last_status_change": "2026-12-01T09:30:00Z",
+                    "breakdown": {
+                        "success": 0.4237,
+                        "error_plaid": 0.5,
+                        "error_institution": 0.0763,
+                        "refresh_interval": "DELAYED",
+                    },
+                },
+            }
+        )
+    )
+    status = client.get_institution_status(sandbox_credentials(), "ins_43")
+    assert status == client.InstitutionStatus(
+        success=Decimal("0.424"), status="DEGRADED", refresh_interval="DELAYED"
+    )
+    name, request, kwargs = api.calls[0]
+    assert name == "institutions_get_by_id"
+    assert request.client_id == CLIENT_ID and request.secret == SECRET
+    assert request.institution_id == "ins_43"
+    assert request.options.include_status is True
+    assert [str(code) for code in request.country_codes] == client.COUNTRY_CODES
+    assert kwargs["_request_timeout"] == client.TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize(
+    "status", [None, {}, {"item_logins": None}, {"transactions_updates": {"breakdown": {}}}]
+)
+def test_get_institution_status_when_plaid_reports_none(api, status):
+    api.result = RawAnswer(institution_answer(status))
+    assert client.get_institution_status(sandbox_credentials(), "ins_1") == (
+        client.InstitutionStatus()
+    )
+
+
+def test_get_institution_status_whole_rate(api):
+    api.result = RawAnswer(
+        institution_answer({"transactions_updates": {"breakdown": {"success": 1}}})
+    )
+    assert client.get_institution_status(sandbox_credentials(), "ins_1").success == Decimal("1")

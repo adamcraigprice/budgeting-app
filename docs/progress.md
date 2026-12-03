@@ -2219,3 +2219,53 @@ Files: docs/{issues,roadmap,decisions,progress}.md, CLAUDE.md, .claude/settings.
 .claude/agents/code-reviewer.md, .claude/skills/merge-task/SKILL.md,
 templates/plaid_sync/guide.html, apps/plaid_sync/tests/test_guide.py
 Next: Milestone 14 task 1 when you want it built.
+
+## 2026-12-02: Plaid Items that aren't updating (Milestone 14 task 1)
+Changed: `client.get_update_status` (/item/get) runs on each sync after /accounts/get and saves
+the last successful and failed update for transactions and investments (PlaidItem, migration
+0007); a failed /item/get never fails the sync. `is_not_updating` / `not_updating()`: a failure
+newer than the last success, or no success for 3 days. A warning banner on every page (the same
+one query as the reconnect banner; not for Items needing a reconnect) links the Item Debugger
+and the guide's "out of date" section; Bank connections and account pages show a "Not updating"
+badge and when Plaid last updated the bank. Checked in Chromium (no CSP or console errors) and
+against real Sandbox. As you asked, I skipped the full suite and ran only the Plaid and banking
+tests (530 pass), ruff and preflight.
+Files: apps/plaid_sync/{client,models,sync,context_processors}.py, migrations/0007,
+templates/{base,plaid_sync/connections,banking/account_detail}.html,
+apps/plaid_sync/tests/{conftest,test_client,test_update_status}.py,
+docs/{architecture,decisions,issues,roadmap,progress}.md
+Next: Milestone 14 task 2 (bank-wide outages from /institutions/get_by_id).
+
+## 2026-12-02: Bank-wide outages from Plaid's institution status
+Changed: `client.get_institution_status` calls /institutions/get_by_id with include_status
+(free). When a sync leaves an Item not updating, `sync._check_institution` looks its bank up at
+most once a day per user and institution and saves the transaction-update success rate, status
+and refresh interval on all the user's Items at that bank (migration 0008). The not-updating
+banner and Bank connections say "Plaid reports that only N% of its updates from this bank are
+succeeding for everyone ... not your login" when the rate is under 80%, Plaid says
+DEGRADED/DOWN or the interval is DELAYED/STOPPED (report at most 2 days old). Unreachable
+retries next sync; a refusal counts as the day's check. Fixed on the way: a sync now refreshes
+those fields before saving, so the cron's preloaded copy can't undo a sibling's save. Real
+Sandbox checked (First Platypus 0.862 HEALTHY NORMAL, not flagged). Tests: plaid_sync and
+banking (557 pass), ruff, preflight; the full suite was skipped at the user's request. No
+browser check: text-only change in existing banners, covered by rendered-page tests.
+Files: apps/plaid_sync/{client,models,sync}.py, migrations/0008_institution_status.py,
+templates/base.html, templates/plaid_sync/{connections,guide}.html, tests
+(test_institution_status.py, test_client.py, conftest.py), docs
+Next: Milestone 14 task 3: stop recording stale balances.
+
+## 2026-12-02: Stop recording stale Plaid balances (fixes ISSUE-2)
+Changed: `balances.record_balances` dates each `/accounts/get` balance by
+`balances_as_of(item)`: the local date of Plaid's last successful update (transactions, else
+investments), the link date when Plaid reports only failures, today when it has reported
+nothing. It skips a balance older than the account's newest snapshot and never replaces a
+hand-entered one saved after Plaid's update (or when Plaid's time is unknown); a same-day Plaid
+snapshot is still replaced. When `/item/get` fails, the sync re-reads the stored update times
+instead of the cron's preloaded copy. Holdings are still dated today (task covers balances;
+noted in the decision). Rows saved as today's before the fix stay. No migration, no UI change.
+Tests: new test_stale_balances.py (a failing Item, recovery, manual entries, no times, failures
+only, investments-only, /item/get failing); plaid_sync, banking and cross-user tests (662 pass),
+ruff, preflight. The full suite was skipped at the user's request.
+Files: apps/plaid_sync/{balances,sync}.py, apps/plaid_sync/tests/test_stale_balances.py,
+docs/{architecture,decisions,issues,roadmap,progress}.md
+Next: Milestone 14 task 4 (optional "Ask the bank now", ask first).
