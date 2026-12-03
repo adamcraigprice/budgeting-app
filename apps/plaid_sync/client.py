@@ -13,12 +13,15 @@ import urllib3
 from plaid.api import plaid_api
 from plaid.model.accounts_get_request import AccountsGetRequest
 from plaid.model.country_code import CountryCode
+from plaid.model.institutions_get_by_id_request import InstitutionsGetByIdRequest
+from plaid.model.institutions_get_by_id_request_options import InstitutionsGetByIdRequestOptions
 from plaid.model.institutions_get_request import InstitutionsGetRequest
 from plaid.model.investments_holdings_get_request import InvestmentsHoldingsGetRequest
 from plaid.model.investments_transactions_get_request import InvestmentsTransactionsGetRequest
 from plaid.model.investments_transactions_get_request_options import (
     InvestmentsTransactionsGetRequestOptions,
 )
+from plaid.model.item_get_request import ItemGetRequest
 from plaid.model.item_public_token_exchange_request import ItemPublicTokenExchangeRequest
 from plaid.model.item_remove_request import ItemRemoveRequest
 from plaid.model.link_token_create_request import LinkTokenCreateRequest
@@ -42,6 +45,8 @@ PRODUCTS = ["transactions"]
 OPTIONAL_PRODUCTS = ["investments"]
 # /transactions/sync's largest page.
 SYNC_PAGE_SIZE = 500
+# Plaid's success rates are shares of 1; the app keeps them to 3 places.
+RATE_PLACES = Decimal("0.001")
 # /investments/transactions/get's largest page.
 INVESTMENTS_PAGE_SIZE = 500
 
@@ -63,6 +68,30 @@ class ItemInfo:
     institution_name: str
     products: list
     consent_expires_at: object  # an aware datetime, or None
+
+
+@dataclass(frozen=True)
+class UpdateStatus:
+    """When Plaid last got new data from the bank for an item, from /item/get's `status`:
+    the last successful and last failed update of transactions and of investments, as aware
+    datetimes or None (Plaid hasn't tried, or the item doesn't have that product)."""
+
+    transactions_succeeded_at: datetime | None = None
+    transactions_failed_at: datetime | None = None
+    investments_succeeded_at: datetime | None = None
+    investments_failed_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class InstitutionStatus:
+    """How Plaid's transaction updates from one bank are going for all of Plaid's users, from
+    /institutions/get_by_id's `status.transactions_updates`: the share that succeed (a Decimal
+    from 0 to 1, to 3 places), Plaid's own summary (HEALTHY, DEGRADED or DOWN) and the refresh
+    interval (NORMAL, DELAYED or STOPPED). None or "" for what Plaid doesn't report."""
+
+    success: Decimal | None = None
+    status: str = ""
+    refresh_interval: str = ""
 
 
 @dataclass(frozen=True)
@@ -374,6 +403,53 @@ def get_accounts(credentials, access_token):
             )
         )
     return info, accounts
+
+
+def get_update_status(credentials, access_token):
+    """When Plaid last updated the item from the bank, from /item/get (free). Plaid answers
+    other calls with cached data while these updates fail, so this is how a quietly failing
+    item shows. Returns an UpdateStatus."""
+    request = ItemGetRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        access_token=access_token,
+    )
+    response = _call(credentials.environment, "item_get", request, decimal_json=True)
+    status = response.get("status") or {}
+    transactions = status.get("transactions") or {}
+    investments = status.get("investments") or {}
+    return UpdateStatus(
+        transactions_succeeded_at=_datetime(transactions.get("last_successful_update")),
+        transactions_failed_at=_datetime(transactions.get("last_failed_update")),
+        investments_succeeded_at=_datetime(investments.get("last_successful_update")),
+        investments_failed_at=_datetime(investments.get("last_failed_update")),
+    )
+
+
+def get_institution_status(credentials, institution_id):
+    """How Plaid's transaction updates from the institution are going across Plaid, from
+    /institutions/get_by_id with `include_status` (free). Returns an InstitutionStatus."""
+    request = InstitutionsGetByIdRequest(
+        client_id=credentials.client_id,
+        secret=credentials.secret,
+        institution_id=institution_id,
+        country_codes=[CountryCode(code) for code in COUNTRY_CODES],
+        options=InstitutionsGetByIdRequestOptions(include_status=True),
+    )
+    response = _call(credentials.environment, "institutions_get_by_id", request, decimal_json=True)
+    status = (response.get("institution") or {}).get("status") or {}
+    updates = status.get("transactions_updates") or {}
+    breakdown = updates.get("breakdown") or {}
+    success = breakdown.get("success")
+    return InstitutionStatus(
+        success=None if success is None else _decimal(success).quantize(RATE_PLACES),
+        status=updates.get("status") or "",
+        refresh_interval=breakdown.get("refresh_interval") or "",
+    )
+
+
+def _datetime(value):
+    return datetime.fromisoformat(value) if value else None
 
 
 def sync_transactions(credentials, access_token, cursor=""):

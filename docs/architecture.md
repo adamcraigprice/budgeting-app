@@ -473,7 +473,13 @@ out. Every amount carries a currency code (CAD or USD).
   current run of pages started, for Plaid's restart), last_synced_at, sync_pending (true from
   linking until a sync ends with Plaid's full history), investments_synced_through (the end of
   the last investment transactions range read in full), sync_requested_at (set by a new-data
-  webhook, so the item is due; a sync that catches up clears it); its accounts are
+  webhook, so the item is due; a sync that catches up clears it), transactions_updated_at,
+  transactions_update_failed_at, investments_updated_at, investments_update_failed_at (Plaid's
+  last successful and failed update from the bank per product, from /item/get on each sync;
+  migration 0007), institution_checked_at, institution_update_success (Decimal 0-1, 3 places),
+  institution_update_status (HEALTHY|DEGRADED|DOWN), institution_refresh_interval
+  (NORMAL|DELAYED|STOPPED) (Plaid's bank-wide transaction-update health from
+  /institutions/get_by_id, saved on all of the user's items at that bank; migration 0008); its accounts are
   `banking.Account`s with `plaid_item` set). `WebhookEvent` (built: item (cascade), webhook_type,
   webhook_code, error_code (Plaid's code only), processed_at; verified webhooks only, never the
   body; purged after 90 days by the daily cron).
@@ -1586,6 +1592,31 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   isn't one (Sync now usually clears it). `models.needs_reconnect()` is the same rule as a
   filter, and `plaid_sync.context_processors.reconnect_banner` (one query) feeds base.html a
   warning per item with a Reconnect link on every signed-in page but the Reconnect page itself.
+  Not updating (Milestone 14): Plaid answers 200 with cached data while its updates from the
+  bank fail, so `sync_item` also calls `/item/get` (`client.get_update_status`, free) right
+  after `/accounts/get` and saves the four update times; if `/item/get` fails the sync goes on
+  and the last known times stay. `PlaidItem.is_not_updating` (and the `models.not_updating()`
+  filter) is true when, for either product Plaid reported on, the last failure is newer than
+  the last success (or there's no success), or the last success is older than
+  `UPDATE_OVERDUE` (3 days). The same context processor query also returns
+  `not_updating_items` (not updating and not needing a reconnect) for a second, warning-only
+  banner on every signed-in page but the guide, linking Plaid's Item Debugger and the guide's
+  `#guide-stale` section; it's never a reconnect reason or a status. Bank connections shows a
+  "Not updating" badge and "Plaid last updated this bank on ..." (`plaid_updated_at`: the
+  transactions time, else investments), and an account page a badge and a "Plaid last
+  updated" row.
+  Bank-wide outages (Milestone 14): when a sync leaves an item not updating, `_check_institution`
+  calls `/institutions/get_by_id` with `include_status` (`client.get_institution_status`, free)
+  unless one of the user's items at that `institution_id` was checked within
+  `INSTITUTION_CHECK_EVERY` (1 day), and saves `status.transactions_updates` (success rate,
+  status, refresh interval) on all of them. Unreachable leaves nothing (the next sync retries);
+  a PlaidError still counts as the day's check with an empty report. `sync_item` refreshes
+  these four fields before saving the item, so a copy loaded earlier (the cron) can't undo a
+  sibling's save. `PlaidItem.institution_failing` is true when the report is under
+  `INSTITUTION_STATUS_SHOWN_FOR` (2 days) old and the success rate is below `LOW_SUCCESS` (0.8),
+  or the status is DEGRADED/DOWN, or the refresh interval DELAYED/STOPPED; the not-updating
+  banner and Bank connections then say Plaid reports the bank failing for everyone (the rate as
+  a whole percent), so it isn't the user's login. The context processor stays one query.
   `PlaidReconnect` (`/plaid/items/<pk>/reconnect/`, Link CSP, GET never calls Plaid) reuses
   `plaid_link.js` (its root's `data-finishing` sets the last step's text): `step=token` calls
   `services.reconnect_token` (`client.create_update_link_token`: the item's access token, no
@@ -1600,10 +1631,18 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   while its keys are connected. Account selection in update mode is off.
   Balances and investments: `sync_item` first reads `/accounts/get` (Plaid's cached balances,
   not the billed `/accounts/balance/get`; the client reads it as Decimal JSON), updates the
-  item's products and consent expiry, and `balances.record_balances` saves the day's
-  `BalanceSnapshot` (source plaid) for each mapped account in its currency: `current` (the
-  amount owed for debt, the total value for investments), or `available` for a cash account
-  without one. Sync never adds accounts (Load accounts does, and records balances too). If that
+  item's products and consent expiry and its update times (`/item/get`, below), and
+  `balances.record_balances` saves a `BalanceSnapshot` (source plaid) for each mapped account
+  in its currency: `current` (the amount owed for debt, the total value for investments), or
+  `available` for a cash account without one. These are cached, so the snapshot is dated by
+  `balances.balances_as_of(item)` (Milestone 14 task 3, ISSUE-2): the local date of Plaid's last
+  successful update (`plaid_updated_at`: transactions, else investments; never after today);
+  with only failures reported, the item's link date; with no times at all (a new item, or
+  `/item/get` never answered), today. A balance is skipped when the account's newest snapshot
+  is for a later date, or is a hand-entered one for the same date saved after Plaid's update
+  (or Plaid's time is unknown); a Plaid snapshot for the same date is replaced. If `/item/get`
+  fails, the sync re-reads the stored times rather than the cron's preloaded copy. Sync never
+  adds accounts (Load accounts does, and records balances too, by the same rule). If that
   call fails the sync stops there. After transactions catch up, items with the `investments`
   product run `investments.sync_investments`: `/investments/holdings/get` becomes today's
   `HoldingSnapshot` for each investment account (and any other account Plaid says holds

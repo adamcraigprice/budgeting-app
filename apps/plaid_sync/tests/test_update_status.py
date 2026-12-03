@@ -1,0 +1,193 @@
+"""Items Plaid has quietly stopped updating from the bank: /item/get's last successful and
+failed updates, saved on each sync, and the warnings that follow from them."""
+
+from datetime import timedelta
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.banking.models import Account
+from apps.core.audit import Actor
+from apps.core.timebudget import TimeBudget
+from apps.plaid_sync import client, sync
+from apps.plaid_sync.models import ItemStatus, PlaidItem, not_updating
+
+from .conftest import make_credentials, make_item
+
+pytestmark = pytest.mark.django_db
+
+NOW = timezone.now()
+HOUR = timedelta(hours=1)
+OK, FAIL = "transactions_updated_at", "transactions_update_failed_at"
+DAY = timedelta(days=1)
+
+
+def item_with(user, n=1, **fields):
+    item = make_item(make_credentials(user) if n == 1 else user.plaidcredentials_set.get(), n)
+    PlaidItem.objects.filter(pk=item.pk).update(**fields)
+    item.refresh_from_db()
+    return item
+
+
+@pytest.fixture
+def signed_in(client, alice):
+    client.force_login(alice)
+    return client
+
+
+# --- Which items are not updating ---
+
+
+@pytest.mark.parametrize(
+    "fields, expected",
+    [
+        ({}, False),
+        ({"transactions_updated_at": NOW - HOUR}, False),
+        ({OK: NOW - HOUR, FAIL: NOW - DAY}, False),
+        ({OK: NOW - DAY, FAIL: NOW - HOUR}, True),
+        ({"transactions_update_failed_at": NOW - HOUR}, True),
+        ({"transactions_updated_at": NOW - 4 * DAY}, True),
+        ({"transactions_updated_at": NOW - 2 * DAY}, False),
+        ({"transactions_updated_at": NOW - HOUR, "investments_updated_at": NOW - 5 * DAY}, True),
+        (
+            {
+                "transactions_updated_at": NOW - HOUR,
+                "investments_updated_at": NOW - DAY,
+                "investments_update_failed_at": NOW - HOUR,
+            },
+            True,
+        ),
+    ],
+)
+def test_not_updating_property_and_filter_agree(alice, fields, expected):
+    item = item_with(alice, **fields)
+    assert item.is_not_updating is expected
+    assert PlaidItem.objects.filter(not_updating(), pk=item.pk).exists() is expected
+
+
+def test_plaid_updated_at_prefers_transactions(alice):
+    item = item_with(alice, investments_updated_at=NOW - HOUR)
+    assert item.plaid_updated_at == NOW - HOUR
+    item = item_with(alice, 2, transactions_updated_at=NOW - DAY, investments_updated_at=NOW - HOUR)
+    assert item.plaid_updated_at == NOW - DAY
+
+
+# --- Sync saves Plaid's update status ---
+
+
+def test_sync_saves_plaids_last_updates(alice, fake_plaid):
+    item = item_with(alice)
+    fake_plaid.update_status = client.UpdateStatus(
+        transactions_succeeded_at=NOW - 30 * DAY,
+        transactions_failed_at=NOW - HOUR,
+        investments_succeeded_at=NOW - 2 * HOUR,
+    )
+    result = sync.sync_item(Actor.for_user(alice), item, TimeBudget(60))
+    assert not result.error
+    assert fake_plaid.update_status_calls == [(item.credentials.client_id, item.access_token)]
+    item.refresh_from_db()
+    assert item.transactions_updated_at == NOW - 30 * DAY
+    assert item.transactions_update_failed_at == NOW - HOUR
+    assert item.investments_updated_at == NOW - 2 * HOUR
+    assert item.investments_update_failed_at is None
+    assert item.is_not_updating
+    # Not updating isn't a sync error: the item stays ok and out of the reconnect banner.
+    assert item.status == ItemStatus.OK and item.reconnect_reason == ""
+
+
+@pytest.mark.parametrize(
+    "error", [client.Unreachable(), client.PlaidError("ITEM_ERROR", "INTERNAL_SERVER_ERROR")]
+)
+def test_item_get_failing_keeps_the_last_known_times_and_the_sync_goes_on(alice, fake_plaid, error):
+    item = item_with(alice, transactions_updated_at=NOW - DAY)
+    fake_plaid.update_status = error
+    result = sync.sync_item(Actor.for_user(alice), item, TimeBudget(60))
+    assert not result.error and result.caught_up
+    item.refresh_from_db()
+    assert item.transactions_updated_at == NOW - DAY
+    assert item.status == ItemStatus.OK
+
+
+def test_no_item_get_when_accounts_get_fails(alice, fake_plaid):
+    item = item_with(alice)
+    fake_plaid.errors["accounts"] = client.Unreachable()
+    sync.sync_item(Actor.for_user(alice), item, TimeBudget(60))
+    assert fake_plaid.update_status_calls == []
+
+
+# --- Warnings ---
+
+
+def banner(response):
+    html = response.content.decode()
+    start = html.find('aria-label="Banks Plaid isn&#x27;t updating"')
+    if start < 0:
+        start = html.find('aria-label="Banks Plaid isn\'t updating"')
+    return "" if start < 0 else html[start : html.find("</section>", start)]
+
+
+def test_banner_on_every_page_with_debugger_and_guide_links(signed_in, alice):
+    item_with(alice, transactions_updated_at=NOW - 30 * DAY)
+    for url in (reverse("home"), reverse("account_list"), reverse("plaid_connections")):
+        shown = banner(signed_in.get(url))
+        assert "Plaid hasn" in shown and "Bank 1" in shown
+        assert "https://dashboard.plaid.com/activity/debugger" in shown
+        assert reverse("plaid_guide") + "#guide-stale" in shown
+
+
+def test_no_banner_for_updating_items_other_users_or_signed_out(client, alice, bob):
+    item_with(alice, transactions_updated_at=NOW - HOUR)
+    item_with(bob, transactions_update_failed_at=NOW - HOUR)
+    assert banner(client.get(reverse("account_login"))) == ""
+    client.force_login(alice)
+    assert banner(client.get(reverse("account_list"))) == ""
+
+
+def test_an_item_to_reconnect_gets_only_the_reconnect_banner(signed_in, alice):
+    item_with(alice, status=ItemStatus.LOGIN_REQUIRED, transactions_update_failed_at=NOW - HOUR)
+    html = signed_in.get(reverse("account_list")).content.decode()
+    assert banner(signed_in.get(reverse("account_list"))) == ""
+    assert "needs you to sign in again" in html
+
+
+def test_banners_are_one_query(signed_in, alice, django_assert_num_queries):
+    from apps.plaid_sync.context_processors import reconnect_banner
+
+    item_with(alice, status=ItemStatus.LOGIN_REQUIRED)
+    PlaidItem.objects.filter(pk=item_with(alice, 2).pk).update(
+        transactions_update_failed_at=NOW - HOUR
+    )
+    request = signed_in.get(reverse("home")).wsgi_request
+    with django_assert_num_queries(1):
+        context = reconnect_banner(request)
+    assert [str(item) for item in context["reconnect_items"]] == ["Bank 1"]
+    assert [str(item) for item in context["not_updating_items"]] == ["Bank 2"]
+
+
+def test_connections_page_says_when_plaid_last_updated(signed_in, alice):
+    item_with(alice, transactions_updated_at=NOW - 30 * DAY)
+    html = signed_in.get(reverse("plaid_connections")).content.decode()
+    assert "Plaid last updated this bank on" in html
+    assert "Not updating" in html
+
+
+def test_connections_page_before_plaid_has_said(signed_in, alice):
+    item_with(alice)
+    html = signed_in.get(reverse("plaid_connections")).content.decode()
+    assert "Plaid last updated" not in html and "Not updating" not in html
+
+
+def test_account_page_says_when_plaid_last_updated(signed_in, alice):
+    item = item_with(alice, transactions_updated_at=NOW - 30 * DAY)
+    account = Account.objects.create(
+        user=alice,
+        name="Chequing",
+        type="chequing",
+        currency="CAD",
+        source="plaid",
+        plaid_item=item,
+        plaid_account_id="acc-chq",
+    )
+    html = signed_in.get(account.get_absolute_url()).content.decode()
+    assert "Plaid last updated" in html and "Not updating" in html

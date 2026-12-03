@@ -23,7 +23,8 @@
     <dt>Type</dt><dd>{{ account.get_type_display }} ({{ account.get_group_display }})</dd>
     <dt>Currency</dt><dd>{{ account.currency }}</dd>
     {% if account.institution_name %}<dt>Institution</dt><dd>{{ account.institution_name }}</dd>{% endif %}
-    {% if account.is_plaid %}<dt>Plaid</dt><dd>{% if account.plaid_item_id %}<span class="badge success">Linked</span>{% else %}<span class="badge">Disconnected</span> Its history stays; new transactions no longer arrive.{% endif %} <a href="{% url 'plaid_connections' %}">Bank connections</a></dd>{% endif %}
+    {% if account.is_plaid %}<dt>Plaid</dt><dd>{% if account.plaid_item_id %}<span class="badge success">Linked</span>{% if account.plaid_item.is_not_updating %} <span class="badge warning">Not updating</span>{% endif %}{% else %}<span class="badge">Disconnected</span> Its history stays; new transactions no longer arrive.{% endif %} <a href="{% url 'plaid_connections' %}">Bank connections</a></dd>{% endif %}
+    {% if account.plaid_item.plaid_updated_at %}<dt>Plaid last updated</dt><dd><time datetime="{{ account.plaid_item.plaid_updated_at|date:'c' }}">{{ account.plaid_item.plaid_updated_at|date:"N j, Y, P" }}</time></dd>{% endif %}
     <dt>In net worth</dt><dd>{{ account.include_in_net_worth|yesno:"Yes,No" }}</dd>
     {% if account.notes %}<dt>Notes</dt><dd>{{ account.notes|linebreaksbr }}</dd>{% endif %}
   </dl>
