@@ -393,7 +393,9 @@ def good_news_cards(user, today):
     last_month = Span.containing(Period.MONTHLY, today).previous()
     rates = trends.savings_rate(user, last_month)
     before, last = rates.rates[-2], rates.rates[-1]
-    if before is not None and last is not None and last - before >= SAVINGS_UP_POINTS:
+    # Only a month that saved something: "up from -212%" to -111% is still spending more
+    # than came in.
+    if before is not None and last is not None and last > 0 and last - before >= SAVINGS_UP_POINTS:
         cards.append(
             Card(
                 CardKind.GOOD_NEWS,

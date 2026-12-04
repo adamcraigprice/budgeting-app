@@ -15,3 +15,4 @@ db.sqlite3
 # Django
 staticfiles/
 graphify-out/
+scripts/showcase/samples/

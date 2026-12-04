@@ -2290,3 +2290,21 @@ Files: templates/ (base.html, 500.html, page titles, ai/partials/guide_{groq,ant
 apps/plaid_sync/client.py, config/settings/base.py, apps/core/tests/test_layout.py,
 docs/{architecture,decisions,roadmap,progress}.md
 Next: Milestone 15 task 1 (seed_demo).
+
+## 2026-12-04: Demo data (seed_demo)
+Changed: DEBUG-only `manage.py seed_demo [--reset] [--hold-back-samples]` creates demo@example.com
+(password copia-demo-2026): Alex, a Waterloo co-op student, with BMO chequing, a CIBC Visa,
+Wealthsimple Cash, a BMO US dollar account and a TFSA; 7 to 11 months of fake statements dated
+from today, imported month by month through create_batch/confirm_group (CSV, and a Wealthsimple
+PDF for the current month), rules learned from the review picks, a Rent label; daily, weekly
+and monthly budgets with carry-forward and to-savings rollover, three funds and an emergency
+fund goal, school/co-op/school terms with co-op, TA and OSAP income, bills, a New York trip,
+holdings, TFSA/RRSP room. This month's chequing, Visa and Wealthsimple PDF statements are written
+to scripts/showcase/samples/ (gitignored) for the import video. Fixed the savings-rate good-news
+card for months with a negative rate (ISSUE-4); logged ISSUE-5 (PDF bank detection). 24 tests;
+Home, budgets, funds, goals, accounts, returns, Trends, plan, terms, runway and contributions
+pages checked in Chromium with no errors.
+Files: apps/core/demo/, apps/core/management/commands/seed_demo.py, apps/core/tests/test_seed_demo.py,
+apps/insights/cards.py, .gitignore, docs
+Next: Milestone 15 task 2, the screenshot capture script.
+

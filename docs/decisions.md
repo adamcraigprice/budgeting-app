@@ -2763,3 +2763,21 @@ Why: Your answer (2026-12-04), so the showcase screenshots match the page and th
 Vercel URL already said Copia.
 Alternatives: renaming only the sidebar (titles, Plaid Link and authenticators would still say
 Budget).
+
+## 2026-12-04: Demo data through the import pipeline, dated from today (Milestone 15)
+Decision: `seed_demo` lives in `apps/core/demo/` (a statements generator with no Django, and the
+seeding) plus `apps/core/management/commands/seed_demo.py`. The demo's transactions are never
+written directly: each month's fake statements are rendered as BMO, CIBC and Wealthsimple
+export them (one Wealthsimple PDF, drawn with reportlab, a dev dependency imported only when
+drawing) and imported and confirmed as a user would, so merchant cleanup, rules, duplicates,
+transfer matching and labels all run. Dates follow today (term blocks of four months), and a
+fixed seed makes the same day give the same files, so the current month's samples written to
+the gitignored `scripts/showcase/samples/` match what was imported. Rollover is backdated by
+setting `rollover_since` through `core.services.update` (audited), since a new budget's
+rollover never starts in the past. The password `copia-demo-2026` is printed: the account is
+local and DEBUG-only. `--reset` uses the real account delete.
+Why: the showcase must show the app's own behaviour on realistic but fake data that stays fresh;
+going through the pipeline also tests it end to end.
+Alternatives: creating Transactions directly (skips what the import story shows), fixed dates
+(the demo would age), committed sample files (stale dates).
+

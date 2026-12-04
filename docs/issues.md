@@ -57,7 +57,32 @@ lets each of you see the other's Plaid activity.
 Fix: setup guide corrected in adamcraigprice/budgeting-app#127 (Trial plan form, the review
 wait, what to enter). Close this once the friend has Production keys connected.
 
+### ISSUE-5: A Wealthsimple PDF that mentions BMO is read as a BMO statement
+Reported: 2026-12-04, by Claude (building the demo data).
+Status: open
+Area: imports (PDF statements)
+Symptom: a Wealthsimple Cash PDF with a row like "Transfer in from BMO" is saved with parser
+bmo_pdf, so the review would warn that the file's bank isn't the account's institution.
+Cause: `parsers/pdf.py` takes the first bank in `BANKS` whose name appears anywhere on page 1,
+and BMO is checked first; a transaction description counts as much as the letterhead.
+Workaround: none needed to import: the rows read correctly and only the bank label and warning
+are wrong. The demo's statements say "Transfer in from chequing".
+Fix: none yet. Likely: prefer the bank named in the lines above the table header, or the one
+named most often.
+
 ## Resolved
+
+### ISSUE-4: "Your savings rate went up" for a month that saved nothing
+Reported: 2026-12-04, by Claude (seen on the demo user's Home page).
+Status: resolved 2026-12-04
+Area: insights (good-news cards)
+Symptom: Home said "You saved -111.3% of your income in November, up from -212.3% in October."
+Cause: `good_news_cards` only checked that the rate rose by a point, not that the month saved
+anything.
+Workaround: dismiss the card.
+Fix: Milestone 15 task 1 (seed_demo), PR for "Demo data".
+Resolution: the card now needs last month's rate above 0; a test covers two months of spending
+more than came in. Checked on the demo user's Home page.
 
 ### ISSUE-2: Stale Plaid balances are recorded as today's balance
 Reported: 2026-12-01, by you (found while looking into ISSUE-1).

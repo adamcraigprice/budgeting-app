@@ -207,6 +207,13 @@ class TestGoodNews:
         (card,) = cards.good_news_cards(alice, TODAY)
         assert card.text == "You saved 30.0% of your income in September, up from 10.0% in August."
 
+    def test_no_good_news_while_spending_more_than_came_in(self, alice, category, txn):
+        for month, spent in ((8, "-1300.00"), (9, "-1100.00")):
+            txn("1000.00", category("Pay"), date(2026, month, 15))
+            txn(spent, category("Groceries"), date(2026, month, 16))
+        txn("-5.00", category("Groceries"), TODAY - timedelta(days=1))  # no streak
+        assert cards.good_news_cards(alice, TODAY) == []
+
 
 class TestReconnect:
     def test_an_item_needing_login(self, alice):
