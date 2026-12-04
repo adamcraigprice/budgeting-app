@@ -2308,3 +2308,21 @@ Files: apps/core/demo/, apps/core/management/commands/seed_demo.py, apps/core/te
 apps/insights/cards.py, .gitignore, docs
 Next: Milestone 15 task 2, the screenshot capture script.
 
+
+## 2026-12-04: Showcase screenshots (capture script)
+Changed: `scripts/showcase/capture.py` (Python Playwright 1.63.0, pinned in requirements-dev)
+signs in the demo user and saves 22 PNGs at deviceScaleFactor 2 to the gitignored
+scripts/showcase/out/ with manifest.json/.md captions: Home, budgets, terms, net worth and Trends
+in light and dark, funds, goals, plan, runway, transactions, contribution room, an imported CIBC
+month, the TFSA page, an AI chat answer and a co-op job proposal (Cloudflare, rejected after the
+shot), Plaid Link's institution picker in Sandbox and Bank connections after a real Sandbox link.
+`--prepare --reset` recreates the demo and seeds the dev keys. `privacy.py` refuses any shot whose
+text or HTML shows a dev key's value, another email or a 7+ digit run (it caught Plaid's
+analytics DSN, now treated as a URL, not an email). Key choices: last month for month charts,
+chart animation and the AI labelling run off in the capture browser only, full-page shots by
+widening the window, Plaid last and a guard against other shots while a bank is linked. Logged
+ISSUE-6 (Plaid Link's inline-style CSP console error). 23 tests.
+Files: scripts/showcase/{capture,privacy,manifest}.py, tests/test_showcase.py,
+requirements-dev.txt, .gitignore, CLAUDE.md, docs
+Next: Milestone 15 task 3, the user-story videos (run `capture.py --prepare --reset` first: the
+demo now has the Sandbox bank linked).
