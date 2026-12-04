@@ -2798,3 +2798,24 @@ than rely on looking at each image; Python keeps the checks testable beside the 
 Alternatives: the global Node Playwright (no new pin, but the checks would need a JS test runner);
 cropping or blurring after capture; unlinking the Sandbox bank after its shot (its accounts and
 history would stay).
+
+## 2026-12-04: Showcase videos from Chrome's screencast, captions drawn in the page (Milestone 15)
+Decision: `scripts/showcase/record.py` records each story from Chrome's screencast (CDP
+`Page.startScreencast`, JPEG quality 92 at 1280x800, each frame kept with its timestamp), draws the cursor, click ripple and caption band into the page with an init
+script (CSSOM styles, no `<style>`, so the CSP is untouched), and cuts waits out of the raw
+recording with a list of kept segments; ffmpeg then joins the segments into an H.264 MP4 (CRF
+20, raised until under 5 MB) and takes a poster. The recorder resets the demo between stories
+itself (import story on held-back samples first, Plaid last) and confirms the AI's proposal only
+in the co-op story. Flash messages are removed in the recording browser; the caption says what
+happened instead. The videos show no errors or failed states (your call, 2026-12-04): waits are
+cut, an awkward AI answer is retaken, and the Plaid story stops at the linked accounts instead of
+forcing a "sign in again" reconnect.
+Why: Playwright's own recorder takes the same frames but re-encodes them as 1 Mbit/s VP8 before
+we see them, so small text loses detail; the screencast's JPEGs go to x264 once, and the stories
+still come out well under 5 MB. Captions in the page stay in step with each action and need no
+subtitle timing, and burned-in text plays the same everywhere. Cutting by segments keeps the
+videos steady (no AI or Plaid spinner) without speeding anything up. Doing the resets in the
+script makes a full run repeatable and always leaves the demo fresh with no bank linked.
+Alternatives: Playwright's `record_video_dir` (tried first: simpler, softer text); ffmpeg-burned
+subtitles (an .srt per story whose timings would drift with the AI's and Plaid's waits); one
+continuous recording per story with the waits left in.

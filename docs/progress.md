@@ -2326,3 +2326,19 @@ Files: scripts/showcase/{capture,privacy,manifest}.py, tests/test_showcase.py,
 requirements-dev.txt, .gitignore, CLAUDE.md, docs
 Next: Milestone 15 task 3, the user-story videos (run `capture.py --prepare --reset` first: the
 demo now has the Sandbox bank linked).
+
+## 2026-12-04: Showcase user-story videos
+Changed: `scripts/showcase/record.py` records the spec's five stories (start-of-term import,
+can I spend this, where's my money, got a co-op job with a confirmed AI proposal, linking a bank
+in Plaid Sandbox) plus a 9 s silent dashboard loop, at 1280x800 from Chrome's screencast with a
+cursor dot, click ripple and in-page caption band; `video.py` cuts waits (AI answer, Plaid
+Link's loading and spinners, offscreen sync) by timeline segments and encodes H.264 yuv420p
++faststart MP4s with a poster (CRF raised until under 5 MB, 2 MB for the loop). It resets the demo
+itself (import story on held-back samples, Plaid last, fresh at the end), runs the privacy check
+at every pause, and retakes the co-op story from a fresh demo when the chat flags a number the AI
+made up. Per your note, no video shows an error or failed state: the Plaid story ends on the
+linked accounts instead of a provoked reconnect, and every video was checked at 2 fps. Sizes:
+0.3 to 2.3 MB, 29 to 51 s. 43 showcase tests.
+Files: scripts/showcase/{record,video}.py, tests/test_showcase_video.py, docs
+Next: Milestone 15, the Showcase page (videos in scripts/showcase/out/videos/, run
+`.venv/bin/python scripts/showcase/record.py` with the dev server up to remake them).

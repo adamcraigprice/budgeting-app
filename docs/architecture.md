@@ -2329,6 +2329,40 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   demo@example.com and digit runs of 7+, and the HTML for keys and emails; a hit refuses the save
   and exits 2, naming the variable, never its value. A visible flash or loading indicator fails
   the shot (after one reload). Tests: `tests/test_showcase.py`.
+- **Showcase videos** (`scripts/showcase/record.py` drives the browser, `video.py` holds the pure
+  parts; DEBUG dev server only): records the spec's five user stories (start-of-term,
+  can-i-spend-this, wheres-my-money, got-a-co-op-job, linking-a-bank) plus `dashboard-loop`, a
+  silent ~9 s scroll down last month's dashboard and back for the page's hero, each in its own
+  Playwright context at 1280x800 (signed in through a separate context's `storage_state`, so the
+  login page isn't recorded), `--only` for some. Frames come from CDP's `Page.startScreencast`
+  (`record.Screencast`: a JPEG at quality 92 each time the page repaints, up to 60 a second, saved
+  with its timestamp), joined by an ffmpeg concat script (`video.concat_list`: each frame shown
+  until the next). It resets the demo
+  itself: `seed_demo --reset --hold-back-samples` before the import story (which uploads the
+  three files in `scripts/showcase/samples/` live), `capture.prepare(reset=True)` before the next
+  story after one that changed the demo (import, confirmed proposal, Plaid link;
+  `video.resets_before`), and once more at the end, so the demo is left fresh with no bank
+  linked. An init script (`record.OVERLAY`, every frame including Plaid Link's) draws a cursor dot
+  that follows Playwright's real mouse events, a ripple on each press and, in the top frame, a
+  caption band across the bottom (styled through `element.style`, which the CSP allows; text and
+  cursor kept across navigations in sessionStorage; body padded so nothing hides behind it), and
+  removes flash messages (`ul.messages[role=status]`; the reconnect banner stays). `Director`
+  moves the mouse in eased steps, types at 45 ms a key, scrolls with an eased rAF animation, and
+  at every pause runs `privacy.check_page` on all frames plus the problem check (flash, loading,
+  error); a hit throws the recording away (exit 2). A `video.Timeline` keeps segments of raw time:
+  waits (the AI's answer, "Opening Plaid Link…" and Link's spinners, the offscreen Sandbox sync,
+  the empty review after confirming an import) are cut. No story shows an error or a failed
+  state (the Plaid story ends on the linked accounts, not on a provoked reconnect); every video
+  is checked at 2 fps before it's kept. The co-op story retakes (up to 3, rejecting the proposal
+  and resetting the demo first, so the change log shows only the kept take) when the chat flags
+  a number the AI didn't get from the app. ffmpeg resamples to 25 fps, trims and
+  concatenates the segments with a 0.4 s fade from and to white (none on the loop), encodes H.264 yuv420p,
+  `+faststart`, no audio, starting at CRF 20 (23 for the loop) and raising it by 2 until the file
+  is under 5 MB (2 MB for the loop), then takes a poster JPEG at the story's `poster` mark. Output
+  goes to `scripts/showcase/out/videos/` (gitignored) with `manifest.json` (slug, file, poster,
+  title, 2-3 sentence description, loop, duration, size, CRF) and `manifest.md`; `--copy-to DIR`,
+  `--keep-raw` keeps the frames and concat scripts in `out/videos/raw/`. The co-op story confirms the AI's proposal on camera
+  (the final reset removes it). Tests: `tests/test_showcase_video.py`.
 - **Deploy:** Vercel deploys the `production` branch only (`git.deploymentEnabled` in
   vercel.json turns off every other branch, so merging a task into main deploys nothing). /ship
   deploys by fast-forwarding `production` to main (`git push origin main:production`). The
