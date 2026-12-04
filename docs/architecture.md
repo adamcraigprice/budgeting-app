@@ -727,7 +727,9 @@ Planned patterns get an example file path once they're built.
   is the shell equivalent. Account emails (confirmation, reset, security notices) are branded: HTML
   layouts with inline styles and a dark-mode media query in `templates/account/email/` and
   `templates/mfa/email/`, a plain-text part, and `app_name`/`app_url` from the adapter's `send_mail`
-  (`APP_NAME` in settings, `APP_BASE_URL`), so no email says the host name. Tests:
+  (`APP_NAME` in settings, `APP_BASE_URL`), so no email says the host name. The app is named Copia everywhere a user sees a name: the sidebar brand, every page title
+  (`<page> · Copia`), emails, Plaid Link (`plaid_sync.client.CLIENT_NAME`) and authenticator apps
+  (`MFA_TOTP_ISSUER`; entries added before 2026-12-04 keep the old "Budget" label and still work). Tests:
   `apps/users/tests/test_auth.py`, `test_invites.py`.
 - **Categorization:** `apps/transactions/services.py`. A category the user picks (on a manual
   transaction, an edit or the list's htmx dropdown) has source `user`, is never overwritten by rules
@@ -1245,7 +1247,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   switch to the other. Each sidebar item has a line icon: `Section.icon` names a
   `<symbol>` in `static/vendor/icons.svg`, drawn with `<svg class="icon"><use href="{% static
   'vendor/icons.svg' %}#name">` (same origin, so the CSP allows it; see Vendored assets). Under
-  900px the sidebar becomes a top strip (brand, account menu) and the five sections a fixed
+  900px the sidebar becomes a top strip (brand "Copia", account menu) and the five sections a fixed
   bottom bar, icon above label. The account menu is a `<details>`: email, Settings and
   sign out; it and the More menu close on Escape or a click outside (`menu` in
   `static/js/layout.js`; without JS they're plain `<details>`). Styling is

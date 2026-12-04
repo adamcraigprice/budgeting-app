@@ -166,7 +166,7 @@ ACCOUNT_RATE_LIMITS = {
 # --- 2FA: TOTP + recovery codes, secrets encrypted by the adapter ---
 MFA_ADAPTER = "apps.users.adapters.EncryptedMFAAdapter"
 MFA_SUPPORTED_TYPES = ["totp", "recovery_codes"]
-MFA_TOTP_ISSUER = "Budget"
+MFA_TOTP_ISSUER = "Copia"
 
 # --- Login lockout: django-axes, per email + IP so a stranger can't lock you out everywhere ---
 AXES_FAILURE_LIMIT = 5

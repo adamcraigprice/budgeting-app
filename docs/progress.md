@@ -2279,3 +2279,14 @@ decision logged. No application code.
 Files: docs/features/portfolio-showcase.md, docs/{roadmap,decisions,progress}.md
 Next: Milestone 15 task 1 (seed_demo). Open question: rename the header from "Budget" to Copia
 before the captures (task 6).
+
+## 2026-12-04: The app is called Copia
+Changed: Renamed the brand from "Budget" to Copia in the sidebar and signed-out header, the
+default and all 115 page titles, the 500 page, Plaid Link's client name, the authenticator
+issuer (old entries keep their label and still work) and the "name your key" examples in the AI
+key guides. "Budget" table columns stay. Tests: brand and title on a signed-in and a signed-out
+page, Plaid and TOTP names; checked in Chromium (no console errors).
+Files: templates/ (base.html, 500.html, page titles, ai/partials/guide_{groq,anthropic}.html),
+apps/plaid_sync/client.py, config/settings/base.py, apps/core/tests/test_layout.py,
+docs/{architecture,decisions,roadmap,progress}.md
+Next: Milestone 15 task 1 (seed_demo).

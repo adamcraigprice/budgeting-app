@@ -36,7 +36,7 @@ from .models import Environment, Status
 
 TIMEOUT_SECONDS = 10
 
-CLIENT_NAME = "Budget"
+CLIENT_NAME = "Copia"
 COUNTRY_CODES = ["CA"]
 # Plaid's default is 90 days and can't be extended without linking again.
 DAYS_REQUESTED = 730

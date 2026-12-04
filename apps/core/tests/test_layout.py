@@ -528,3 +528,20 @@ class TestPageHeaders:
     def test_bills_is_a_tab_not_a_page_under_the_plan(self, signed_in):
         header = header_of(signed_in.get(reverse("recurring")).content.decode())
         assert "← Monthly plan" not in header and "<h1>Bills</h1>" in header
+
+
+@pytest.mark.django_db
+def test_app_is_branded_copia(signed_in, client):
+    html = signed_in.get(reverse("home")).content.decode()
+    assert '<a class="brand" href="/">Copia</a>' in html
+    assert re.search(r"<title>[^<]*· Copia</title>", html)
+    client.logout()
+    signed_out = client.get(reverse("account_login")).content.decode()
+    assert ">Copia</a>" in signed_out and ">Budget</a>" not in signed_out
+
+
+def test_names_shown_outside_the_app_say_copia(settings):
+    from apps.plaid_sync import client as plaid_client
+
+    assert plaid_client.CLIENT_NAME == "Copia"
+    assert settings.MFA_TOTP_ISSUER == "Copia"
