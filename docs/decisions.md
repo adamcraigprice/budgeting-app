@@ -2753,3 +2753,13 @@ Real accounts would publish your balances, banks and spending. Copia matches the
 the account emails.
 Alternatives: making this repo public after a history check; recording on your real account
 with amounts blurred; a mix of both; keeping the "Budget" name.
+
+## 2026-12-04: The app is named Copia (refines "Portfolio showcase in a separate public repository")
+Decision: Every name a user sees says Copia: the sidebar and signed-out brand, every page title
+(`<page> · Copia`), the 500 page, Plaid Link's client name and the authenticator issuer. Table
+columns called "Budget" (an amount) stay. Authenticator entries made before the change keep
+the "Budget" label; their codes still work, so nobody has to re-enrol.
+Why: Your answer (2026-12-04), so the showcase screenshots match the page and the emails and
+Vercel URL already said Copia.
+Alternatives: renaming only the sidebar (titles, Plaid Link and authenticators would still say
+Budget).

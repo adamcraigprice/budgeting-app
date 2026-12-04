@@ -6,7 +6,7 @@
   {# The CSP allows only our own scripts: no eval in htmx, and Alpine is the CSP build. #}
   {# htmx never copies a style attribute when it settles a swap: the CSP refuses inline styles. #}
   <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false, "attributesToSettle": ["class", "width", "height"]}'>
-  <title>{% block title %}Budget{% endblock %}</title>
+  <title>{% block title %}Copia{% endblock %}</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
@@ -24,7 +24,7 @@
   <div class="app{% if not user.is_authenticated %} signed-out{% endif %}"{% if dock %} x-data="dock" x-bind:class="appClass" x-on:keydown.escape.window="onEscape"{% endif %}>
     {% if user.is_authenticated %}
       <aside class="sidebar">
-        <a class="brand" href="{% url 'home' %}">Budget</a>
+        <a class="brand" href="{% url 'home' %}">Copia</a>
         <nav class="site-nav" aria-label="Main">
           <ul>
             {% for item in nav.sections %}
@@ -48,7 +48,7 @@
       </aside>
     {% else %}
       <header class="topbar">
-        <a class="brand" href="{% url 'home' %}">Budget</a>
+        <a class="brand" href="{% url 'home' %}">Copia</a>
         {% if request.resolver_match.url_name != "account_login" %}<a href="{% url 'account_login' %}">Sign in</a>{% endif %}
       </header>
     {% endif %}
