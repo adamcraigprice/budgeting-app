@@ -2284,6 +2284,29 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `CLOUDFLARE_*`, `ANTHROPIC_API_KEY/AUTH_TOKEN/BASE_URL` or `OPENAI_API_KEY/BASE_URL/ORG_ID/
   PROJECT_ID` (the SDKs' fallbacks), or if any module under `apps/` but that command reads the
   environment at all.
+- **Demo data** (`manage.py seed_demo [--reset] [--hold-back-samples] [--samples DIR]`, DEBUG
+  only, refuses otherwise; `apps/core/demo/`, tests `apps/core/tests/test_seed_demo.py`): creates
+  `demo@example.com` (password `copia-demo-2026`, email verified) for the showcase captures.
+  `statements.Story(today)` is Alex, a Waterloo co-op student: the four-month block holding today
+  is a school term, the block before it a co-op term in Toronto, the history starts two months
+  into the school term before that and ends yesterday. A seeded random walk in Decimal cents
+  gives the same rows for the same day: a BMO chequing account (pay, rent, phone, the card
+  payment, tuition and OSAP, savings transfers), a CIBC Visa (everyday spending), Wealthsimple
+  Cash (savings, interest), a BMO US dollar account (a New York trip) and a Wealthsimple TFSA
+  (contributions, buys, dividends; holdings snapshots at each month end). Each month's files are
+  rendered as the banks export them (BMO and CIBC CSV, Wealthsimple CSV) and `seed.seed` runs
+  them through `imports.create_batch` and `confirm_group` as one review per month, leaving
+  duplicates unticked and picking Alex's category where the suggestion differs (which teaches
+  the merchant rules); the landlord's e-transfer is labelled Rent. The current month's files
+  start 3 days before the 1st (so a few rows show as already imported); for chequing, the Visa
+  and Wealthsimple Cash (a PDF) they're written to `scripts/showcase/samples/` (gitignored) for
+  the import video, and `--hold-back-samples` leaves them unimported. Everything else goes
+  through the app services: balances and manual holdings, budgets (daily, weekly, monthly; the
+  rollover runs' start backdated with `core.services.update`, then `rollover.settle`), three
+  sinking funds with adjustments, an emergency-fund goal on Wealthsimple Cash, terms, co-op, TA
+  and OSAP income, bills, the trip, tuition, TFSA and RRSP room, term mode on and the checklist
+  dismissed. Without `--reset` an existing demo user is left alone; `--reset` deletes it through
+  `users.deletion.delete_account`. No other user is read or written.
 - **Deploy:** Vercel deploys the `production` branch only (`git.deploymentEnabled` in
   vercel.json turns off every other branch, so merging a task into main deploys nothing). /ship
   deploys by fast-forwarding `production` to main (`git push origin main:production`). The
