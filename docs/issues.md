@@ -70,6 +70,19 @@ are wrong. The demo's statements say "Transfer in from chequing".
 Fix: none yet. Likely: prefer the bank named in the lines above the table header, or the one
 named most often.
 
+### ISSUE-6: Plaid Link's page logs a CSP violation for an inline style
+Reported: 2026-12-04, by Claude (capturing the showcase screenshots).
+Status: open
+Area: Plaid (Link page), CSP
+Symptom: opening Plaid Link logs "Applying inline style violates the following Content Security
+Policy directive 'style-src 'self''" in the browser console. Link opens, links and returns as
+usual.
+Cause: Plaid's `link-initialize.js` sets a style attribute on the page; our CSP allows styles
+from our own files only (`views.link_csp` adds only Plaid's script and frame).
+Workaround: none needed: nothing visible breaks.
+Fix: none yet. Allowing it means loosening `style-src` on the Link page, which needs your
+approval; leaving it as is costs only the console line.
+
 ## Resolved
 
 ### ISSUE-4: "Your savings rate went up" for a month that saved nothing

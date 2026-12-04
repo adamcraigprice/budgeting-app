@@ -2781,3 +2781,20 @@ going through the pipeline also tests it end to end.
 Alternatives: creating Transactions directly (skips what the import story shows), fixed dates
 (the demo would age), committed sample files (stale dates).
 
+## 2026-12-04: Showcase capture in Python Playwright, refusing any page that shows a key (Milestone 15)
+Decision: `scripts/showcase/capture.py` drives the preinstalled Chromium with Python Playwright
+(`playwright==1.63.0` in requirements-dev.txt, the version whose Chromium build is in
+`/opt/pw-browsers`; never `playwright install`), so the privacy check and manifest are plain
+Python modules with pytest tests. Before each save, `privacy.check_page` reads the values of the
+dev-key variables and greps every frame's text and HTML for them (and for other emails and 7+
+digit runs); it only compares, never sends or prints them, and a hit refuses the save. The demo
+gets the dev keys through `seed_dev_credentials` as any DEBUG user does. The capture changes
+nothing in the app: charts use last month through `?month=`, Chart.js animation and the AI
+labelling run are switched off in the capture's browser only, the AI's proposal is rejected
+after its shot, and the Plaid Sandbox link runs last because its test accounts then show on every
+page (the script refuses other shots until `--prepare --reset`).
+Why: the screenshots go on a public page, so a key or a real identifier must stop the run rather
+than rely on looking at each image; Python keeps the checks testable beside the rest of the repo.
+Alternatives: the global Node Playwright (no new pin, but the checks would need a JS test runner);
+cropping or blurring after capture; unlinking the Sandbox bank after its shot (its accounts and
+history would stay).

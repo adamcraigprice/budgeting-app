@@ -2307,6 +2307,28 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   and OSAP income, bills, the trip, tuition, TFSA and RRSP room, term mode on and the checklist
   dismissed. Without `--reset` an existing demo user is left alone; `--reset` deletes it through
   `users.deletion.delete_account`. No other user is read or written.
+- **Showcase screenshots** (`scripts/showcase/capture.py`, DEBUG dev server only; Python
+  Playwright pinned in requirements-dev.txt, driving the preinstalled Chromium in
+  `/opt/pw-browsers`, through the agent proxy when `HTTPS_PROXY` is set so Plaid's CDN loads):
+  `--prepare [--reset]` (re)creates the demo user with `seed_demo`, stores the dev keys on it with
+  `seed_dev_credentials` and turns AI on; a plain run signs in as demo@example.com and saves 22
+  PNGs at 1440 wide and deviceScaleFactor 2 to `scripts/showcase/out/` (gitignored) with
+  `manifest.json` and `manifest.md` (file, page, theme, caption), `--only` for some (name, slug or
+  feature), `--copy-to DIR`. Month-level charts use last month (`?month=`); dark shots emulate
+  `prefers-color-scheme` before loading, since the charts read the theme as they draw; Chart.js
+  animation is turned off by an init script; a full-page shot widens the window to the page
+  height (the sticky sidebar breaks stitched screenshots); pages with per-seed IDs (a CIBC import,
+  the TFSA) are reached by clicking. The AI shots delete the demo's old chats, ask a spending
+  question and a co-op job proposal on the real provider, and reject the proposal afterwards; the
+  browser skips `/ai/suggestions/run/` so a waiting-count badge doesn't appear in every shot. The
+  Plaid shots run last: Link's institution picker in Sandbox, then a real link to Tartan-Dominion
+  (user_good) and Bank connections; since its test accounts then show everywhere, the script
+  refuses any non-Plaid shot while a bank is linked (`--prepare --reset` first). Every shot first
+  goes through `privacy.check_page`: the visible text of every frame for the values of the dev-key
+  variables (`privacy.SECRET_VARIABLES`, any 10-character slice), emails other than
+  demo@example.com and digit runs of 7+, and the HTML for keys and emails; a hit refuses the save
+  and exits 2, naming the variable, never its value. A visible flash or loading indicator fails
+  the shot (after one reload). Tests: `tests/test_showcase.py`.
 - **Deploy:** Vercel deploys the `production` branch only (`git.deploymentEnabled` in
   vercel.json turns off every other branch, so merging a task into main deploys nothing). /ship
   deploys by fast-forwarding `production` to main (`git push origin main:production`). The
