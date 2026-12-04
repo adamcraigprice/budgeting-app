@@ -57,8 +57,11 @@ database; it refuses to run unless DEBUG is on.
 - New: `apps/core/management/commands/seed_demo.py` (or under the app it fits best), its tests.
 - New: `scripts/showcase/` (capture and recording script, ffmpeg conversion), output written
   outside the repo or gitignored.
-- New public repository (`copia-showcase` unless you name it otherwise): `README.md`,
-  `index.html`, a stylesheet, `media/` with screenshots, MP4s and posters.
+- New public repository `adamcraigprice/copia-showcase` (Pages at
+  https://adamcraigprice.github.io/copia-showcase/): `README.md`, `index.html`, `style.css`,
+  `media/shots/` (the screenshots used, as 1600px WebP: `<name>-light.webp`, plus
+  `<name>-dark.webp` where a dark capture exists) and `media/videos/` (the five story MP4s, the
+  dashboard loop and their JPEG posters, copied as recorded). About 9 MB in all.
 - docs: this spec, roadmap, decisions, progress, architecture (Project tooling: the demo
   command and capture script).
 

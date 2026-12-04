@@ -2819,3 +2819,23 @@ script makes a full run repeatable and always leaves the demo fresh with no bank
 Alternatives: Playwright's `record_video_dir` (tried first: simpler, softer text); ffmpeg-burned
 subtitles (an .srt per story whose timings would drift with the AI's and Plaid's waits); one
 continuous recording per story with the waits left in.
+
+## 2026-12-04: Showcase page as plain static HTML and CSS (Milestone 15)
+Decision: The showcase repository is one `index.html` and one `style.css` with no build step,
+no JavaScript, no web fonts, no CDNs and no analytics: system fonts, light and dark through
+`prefers-color-scheme`, the architecture diagram as inline SVG (a wide and a narrow drawing,
+switched by CSS at 860px). Screenshots are re-encoded to 1600px WebP (about 1.5 MB for 18
+files) and shown in a 16:10 crop from the top that links to the full image; where the app has a
+dark capture, a `<picture>` source follows the reader's colour scheme. Story videos use
+`controls preload="none" playsinline muted` with their poster; the hero loop autoplays muted,
+and under `prefers-reduced-motion` CSS hides it and shows the poster instead. Media live in
+`media/shots/` and `media/videos/`. The README repeats the page for GitHub with poster images
+linking to the Pages site (GitHub doesn't play repo MP4s inline) and a text diagram. Every
+number is counted from this repo on the day (pytest `--collect-only`, `apps/`, models, roadmap
+ticks, `ai.kinds.KINDS`, the chat's read tools, `scanner.LABELS`, the cron registries).
+Why: A page for employers should load fast, work everywhere and leak nothing to third parties;
+with no scripts there's nothing to break or to keep updated, and Pages serves it as is.
+2880px PNGs would make the site several times larger for no visible gain.
+Alternatives: a static site generator or a CSS framework (a build step for one page); GIFs in
+the README (large and low quality); a small script to pause the hero loop for reduced motion
+(CSS alone covers it).

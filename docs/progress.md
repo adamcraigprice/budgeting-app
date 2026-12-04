@@ -2342,3 +2342,18 @@ linked accounts instead of a provoked reconnect, and every video was checked at 
 Files: scripts/showcase/{record,video}.py, tests/test_showcase_video.py, docs
 Next: Milestone 15, the Showcase page (videos in scripts/showcase/out/videos/, run
 `.venv/bin/python scripts/showcase/record.py` with the dev server up to remake them).
+
+## 2026-12-04: Showcase page built locally, waiting on the repository
+Changed: Wrote the showcase site as a local git repo at /home/user/copia-showcase (branch main,
+one commit, no remote): `index.html` (hero with the dashboard loop, the five story videos,
+twelve feature screenshots with dark variants, an inline SVG architecture diagram, security and
+privacy, stack, numbers, four engineering highlights, footer linking adamcraigprice.vercel.app,
+"code available on request"), `style.css`, `README.md` and `media/` (WebP screenshots, MP4s and
+posters, about 9 MB). Checked in Chromium at 390px and 1440px in light and dark: no console
+errors, no broken media, no sideways scroll, reduced motion shows the poster. Numbers counted
+today: 3,923 tests, 10 apps, 48 models, 13 milestones and 99 roadmap tasks, 30 proposal kinds,
+17 read tools, 9 scanner kinds, 8 cron jobs, 3 releases. The roadmap task stays open: this
+session can't create GitHub repositories.
+Files: docs/decisions.md, docs/features/portfolio-showcase.md, docs/progress.md
+Next: once you create `adamcraigprice/copia-showcase`, the main session pushes the local repo
+and ticks the task; then the website blurb.
