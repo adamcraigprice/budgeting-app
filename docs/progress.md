@@ -2357,3 +2357,13 @@ session can't create GitHub repositories.
 Files: docs/decisions.md, docs/features/portfolio-showcase.md, docs/progress.md
 Next: once you create `adamcraigprice/copia-showcase`, the main session pushes the local repo
 and ticks the task; then the website blurb.
+
+## 2026-12-04: Website blurb
+Changed: Wrote the Copia blurb for the Projects section of adamcraigprice.vercel.app in the
+shape of its existing cards (title, subtitle, a 34-word description, tech line, one link), plus
+a one-line, a short (~50 words) and a long (~120 words) version, all linking to the Pages URL.
+Facts (Django 6.1, Vercel + Neon, no workers and the 300 s budget, 3,923 tests) from
+architecture.md and the showcase page's counts.
+Files: docs/features/portfolio-showcase-blurb.md, docs/{roadmap,progress}.md
+Next: you create `adamcraigprice/copia-showcase`; then I push the site from
+/home/user/copia-showcase and tick the Showcase page task.
