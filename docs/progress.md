@@ -2367,3 +2367,12 @@ architecture.md and the showcase page's counts.
 Files: docs/features/portfolio-showcase-blurb.md, docs/{roadmap,progress}.md
 Next: you create `adamcraigprice/copia-showcase`; then I push the site from
 /home/user/copia-showcase and tick the Showcase page task.
+
+## 2026-12-10: Showcase page pushed
+Changed: You created `adamcraigprice/copia-showcase` (public). Attached it to the session and
+pushed the local site (commit 8477398: index.html, style.css, README.md, media/) to its main
+branch. Footer wording confirmed; no mention of how it was built, at your request. Turning on
+GitHub Pages isn't allowed through this session's GitHub access, so that step is yours.
+Files: docs/{roadmap,progress}.md (the site lives in the copia-showcase repository)
+Next: yours: Settings, Pages, deploy from branch `main`, folder `/`; then check
+https://adamcraigprice.github.io/copia-showcase/ and add the blurb to your website.
