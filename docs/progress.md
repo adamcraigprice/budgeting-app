@@ -2376,3 +2376,13 @@ GitHub Pages isn't allowed through this session's GitHub access, so that step is
 Files: docs/{roadmap,progress}.md (the site lives in the copia-showcase repository)
 Next: yours: Settings, Pages, deploy from branch `main`, folder `/`; then check
 https://adamcraigprice.github.io/copia-showcase/ and add the blurb to your website.
+
+## 2026-12-10: Showcase copy in your own voice
+Changed: Rewrote the showcase page, its README and the website blurb in first person as a
+student describing their own project: why you built it (co-op and school-term income, apps that
+assumed a steady paycheque), plain wording, no slogan lines, no dashes. Facts and numbers
+unchanged. Checked in Chromium at 1440px and 390px (no console errors, no sideways scroll).
+Pushed to copia-showcase main.
+Files: copia-showcase index.html and README.md, docs/features/portfolio-showcase-blurb.md,
+docs/progress.md
+Next: yours: turn on GitHub Pages, read the page, add the card to your website.
