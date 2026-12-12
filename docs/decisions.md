@@ -2839,3 +2839,19 @@ with no scripts there's nothing to break or to keep updated, and Pages serves it
 Alternatives: a static site generator or a CSS framework (a build step for one page); GIFs in
 the README (large and low quality); a small script to pause the hero loop for reduced motion
 (CSS alone covers it).
+
+## 2026-12-12: "Not updating" counts from Plaid's last answer; demo tooling only on a local database (refines "Detecting Items Plaid isn't updating" and "Demo data through the import pipeline")
+Decision: An Item's "last success more than 3 days old" is now measured from when Plaid last
+answered `/item/get` (a new nullable `PlaidItem.update_status_checked_at`, migration 0009),
+not from now; until Plaid has answered once, only a reported failure marks it. `seed_demo` and
+`capture.py --prepare` refuse unless DEBUG is on, `VERCEL` is unset and the database is SQLite
+or a Postgres on localhost.
+Why: Both from the release review (2026-12-12), fixed at your request before deploying. Counting
+from now made the banner tell users to check Plaid's Item Debugger when it was the app that had
+stopped syncing (keys no longer valid, the cron failing), and a cron outage would have shown it
+to everyone. DEBUG alone let a shell with DATABASE_URL pointing at Neon create the approved demo
+user, whose password is in the repo, with the dev keys on it, in production.
+Alternatives: comparing against `last_synced_at` (it also moves when `/item/get` fails, so stale
+times would look overdue); a separate "sync isn't running" banner (not needed for the fix; Bank
+connections already shows when each item last synced and whether its keys work); checking the
+settings module name (a local shell can still point local settings at Neon).

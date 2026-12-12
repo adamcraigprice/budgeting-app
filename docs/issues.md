@@ -88,6 +88,42 @@ Workaround: none needed: nothing visible breaks.
 Fix: none yet. Allowing it means loosening `style-src` on the Link page, which needs your
 approval; leaving it as is costs only the console line.
 
+### ISSUE-7: Every Plaid sync writes an audit event per bank connection
+Reported: 2026-12-12, by Claude (release review).
+Status: open
+Area: Plaid sync, change log
+Symptom: expected, not yet seen: the change log fills with automatic "Changed Plaid item" rows.
+Cause: `sync._sync_balances` saves `/item/get`'s update times through `services.update`, which
+audits any changed field, and those times change on almost every sync.
+Workaround: none needed; filter the change log by "You" or "AI".
+Fix: none yet. Leave the update-status fields out of the audit diff, or save them without an
+audit event.
+
+### ISSUE-8: Unexpected Plaid data stops a whole cron run
+Reported: 2026-12-12, by Claude (release review).
+Status: open
+Area: Plaid sync, daily cron
+Symptom: not seen yet. A malformed timestamp from `/item/get` or a validation error while
+saving a bank's status would stop that cron run instead of skipping one bank connection.
+Cause: the new Plaid calls only catch `Unreachable` and `PlaidError`; `sync_stale` has no
+per-item guard (the same was already true of `/accounts/get`).
+Workaround: none needed; the next cron run or Sync now retries.
+Fix: none yet. Catch ValueError and ValidationError in `_update_status_fields` and
+`_check_institution`, or guard each item in the cron loop.
+
+### ISSUE-9: Small edge cases from the release review
+Reported: 2026-12-12, by Claude (release review).
+Status: open
+Area: sign-in, Plaid balances, sign-up approval
+Symptom: none seen. (1) A double-pressed Sign in can show "pressed more than once" after the
+first press already signed in. (2) A Plaid balance replaces a same-day balance saved by a
+statement import (only hand-entered ones are protected). (3) Approving an account clears its
+lockout by the email as stored, while axes keys lockouts by the lowercased address.
+Cause: as above; (3) has no effect while sign-up lowercases emails.
+Workaround: none needed.
+Fix: none yet. (1) skip the guard for a signed-in request; (2) decide whether imports get the
+same protection; (3) lowercase the email in `reset_lockouts`.
+
 ## Resolved
 
 ### ISSUE-4: "Your savings rate went up" for a month that saved nothing
