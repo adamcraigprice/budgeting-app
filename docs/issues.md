@@ -25,7 +25,12 @@ Resolution: (when resolved) what fixed it and how it was checked.
 Reported: 2026-12-01, by you.
 Status: waiting on Plaid and BMO
 Area: Plaid (BMO Bank of Montreal)
-Symptom: after syncing, BMO transactions and balances are 1 to 2 months old.
+Symptom: after syncing, BMO transactions and balances are 1 to 2 months old. Update 2026-12-12:
+the BMO balance history in production changed once, between 6 and 7 December (19,724.64 to
+17,071.99 CAD), then showed 17,071.99 every day through 12 December although you kept
+spending. So Plaid got through to BMO about once and is failing again; production (still v1.2)
+also logs Plaid's unchanged cached balance as a new row each day, which is ISSUE-2, fixed on
+main but not deployed yet.
 Cause: external. Plaid's Item Debugger shows the BMO Item failing: last successful Transactions
 update 2026-11-02, last failed update 2026-12-01. Across Plaid, BMO Transactions updates
 succeed 33% of the time and new BMO links 58%, and Plaid's banner says new BMO connections hit
