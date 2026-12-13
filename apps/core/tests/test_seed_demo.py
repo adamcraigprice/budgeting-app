@@ -128,8 +128,8 @@ def test_refuses_without_debug(db, settings, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-def test_refuses_on_vercel_even_with_debug(db, debug, monkeypatch, tmp_path):
-    monkeypatch.setenv("VERCEL", "1")
+def test_refuses_on_vercel_even_with_debug(db, debug, settings, tmp_path):
+    settings.ON_VERCEL = True
     with pytest.raises(CommandError, match="Vercel"):
         run("--samples", str(tmp_path))
     assert not User.objects.filter(email=seed.DEMO_EMAIL).exists()
@@ -148,8 +148,8 @@ def test_refuses_on_vercel_even_with_debug(db, debug, monkeypatch, tmp_path):
         ),
     ],
 )
-def test_only_a_local_database_is_allowed(settings, monkeypatch, database, allowed):
-    monkeypatch.delenv("VERCEL", raising=False)
+def test_only_a_local_database_is_allowed(settings, database, allowed):
+    settings.ON_VERCEL = False
     settings.DEBUG = True
     problem = guard.database_problem(database)
     assert (problem == "") is allowed

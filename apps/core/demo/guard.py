@@ -2,8 +2,6 @@
 alone isn't enough: a developer shell can have DATABASE_URL pointing at Neon, and the demo user
 is approved, active and has a password committed in the repo."""
 
-import os
-
 from django.conf import settings
 
 LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
@@ -14,7 +12,7 @@ def database_problem(database=None):
     on Vercel, and a SQLite file or a Postgres server on this machine."""
     if not settings.DEBUG:
         return "seed_demo only runs with DEBUG on."
-    if os.environ.get("VERCEL"):
+    if settings.ON_VERCEL:
         return "seed_demo never runs on Vercel."
     database = database or settings.DATABASES["default"]
     if "sqlite" in database.get("ENGINE", ""):

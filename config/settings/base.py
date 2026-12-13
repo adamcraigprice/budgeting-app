@@ -20,6 +20,8 @@ FIELD_ENCRYPTION_KEY = env.str("FIELD_ENCRYPTION_KEY")
 # where only the hash is stored.
 BLIND_INDEX_KEY = env.str("BLIND_INDEX_KEY")
 DEBUG = False
+# Vercel sets VERCEL=1 on its builds and functions; the demo tooling refuses to run there.
+ON_VERCEL = env.bool("VERCEL", default=False)
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 APP_BASE_URL = env.str("APP_BASE_URL", default="http://localhost:8000")
 # Vercel sends it as a Bearer token to /cron/daily/; unset (locally) rejects every request.
