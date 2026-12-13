@@ -1599,8 +1599,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   after `/accounts/get` and saves the four update times; if `/item/get` fails the sync goes on
   and the last known times stay. `PlaidItem.is_not_updating` (and the `models.not_updating()`
   filter) is true when, for either product Plaid reported on, the last failure is newer than
-  the last success (or there's no success), or the last success is older than
-  `UPDATE_OVERDUE` (3 days). The same context processor query also returns
+  the last success (or there's no success), or the last success was more than `UPDATE_OVERDUE`
+  (3 days) old when Plaid last answered `/item/get` (`update_status_checked_at`, saved with the
+  times; counted from that answer, not from now, so an item the app stopped syncing because
+  its keys stopped working or the cron was down isn't blamed on Plaid). The same context processor query also returns
   `not_updating_items` (not updating and not needing a reconnect) for a second, warning-only
   banner on every signed-in page but the guide, linking Plaid's Item Debugger and the guide's
   `#guide-stale` section; it's never a reconnect reason or a status. Bank connections shows a
@@ -2285,7 +2287,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   PROJECT_ID` (the SDKs' fallbacks), or if any module under `apps/` but that command reads the
   environment at all.
 - **Demo data** (`manage.py seed_demo [--reset] [--hold-back-samples] [--samples DIR]`, DEBUG
-  only, refuses otherwise; `apps/core/demo/`, tests `apps/core/tests/test_seed_demo.py`): creates
+  and a local database only: `demo.guard.database_problem` refuses without DEBUG, on Vercel, or
+  when the database isn't SQLite or a Postgres on localhost, and `capture.py --prepare` runs
+  the same check before it writes anything; `apps/core/demo/`, tests `apps/core/tests/test_seed_demo.py`): creates
   `demo@example.com` (password `copia-demo-2026`, email verified) for the showcase captures.
   `statements.Story(today)` is Alex, a Waterloo co-op student: the four-month block holding today
   is a school term, the block before it a co-op term in Toronto, the history starts two months

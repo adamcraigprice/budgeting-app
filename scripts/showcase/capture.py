@@ -265,6 +265,14 @@ def manage(*args):
 
 
 def prepare(reset):
+    # The dev keys and the demo user must never land in a real database: check before writing.
+    manage(
+        "shell",
+        "-v0",
+        "-c",
+        "import sys; from apps.core.demo.guard import database_problem; "
+        "problem = database_problem(); problem and sys.exit('Refusing to run: ' + problem)",
+    )
     if reset:
         manage("seed_demo", "--reset")
         print("Recreated the demo user.")

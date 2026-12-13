@@ -25,7 +25,12 @@ Resolution: (when resolved) what fixed it and how it was checked.
 Reported: 2026-12-01, by you.
 Status: waiting on Plaid and BMO
 Area: Plaid (BMO Bank of Montreal)
-Symptom: after syncing, BMO transactions and balances are 1 to 2 months old.
+Symptom: after syncing, BMO transactions and balances are 1 to 2 months old. Update 2026-12-12:
+the BMO balance history in production changed once, between 6 and 7 December (19,724.64 to
+17,071.99 CAD), then showed 17,071.99 every day through 12 December although you kept
+spending. So Plaid got through to BMO about once and is failing again; production (still v1.2)
+also logs Plaid's unchanged cached balance as a new row each day, which is ISSUE-2, fixed on
+main but not deployed yet.
 Cause: external. Plaid's Item Debugger shows the BMO Item failing: last successful Transactions
 update 2026-11-02, last failed update 2026-12-01. Across Plaid, BMO Transactions updates
 succeed 33% of the time and new BMO links 58%, and Plaid's banner says new BMO connections hit
@@ -82,6 +87,42 @@ from our own files only (`views.link_csp` adds only Plaid's script and frame).
 Workaround: none needed: nothing visible breaks.
 Fix: none yet. Allowing it means loosening `style-src` on the Link page, which needs your
 approval; leaving it as is costs only the console line.
+
+### ISSUE-7: Every Plaid sync writes an audit event per bank connection
+Reported: 2026-12-12, by Claude (release review).
+Status: open
+Area: Plaid sync, change log
+Symptom: expected, not yet seen: the change log fills with automatic "Changed Plaid item" rows.
+Cause: `sync._sync_balances` saves `/item/get`'s update times through `services.update`, which
+audits any changed field, and those times change on almost every sync.
+Workaround: none needed; filter the change log by "You" or "AI".
+Fix: none yet. Leave the update-status fields out of the audit diff, or save them without an
+audit event.
+
+### ISSUE-8: Unexpected Plaid data stops a whole cron run
+Reported: 2026-12-12, by Claude (release review).
+Status: open
+Area: Plaid sync, daily cron
+Symptom: not seen yet. A malformed timestamp from `/item/get` or a validation error while
+saving a bank's status would stop that cron run instead of skipping one bank connection.
+Cause: the new Plaid calls only catch `Unreachable` and `PlaidError`; `sync_stale` has no
+per-item guard (the same was already true of `/accounts/get`).
+Workaround: none needed; the next cron run or Sync now retries.
+Fix: none yet. Catch ValueError and ValidationError in `_update_status_fields` and
+`_check_institution`, or guard each item in the cron loop.
+
+### ISSUE-9: Small edge cases from the release review
+Reported: 2026-12-12, by Claude (release review).
+Status: open
+Area: sign-in, Plaid balances, sign-up approval
+Symptom: none seen. (1) A double-pressed Sign in can show "pressed more than once" after the
+first press already signed in. (2) A Plaid balance replaces a same-day balance saved by a
+statement import (only hand-entered ones are protected). (3) Approving an account clears its
+lockout by the email as stored, while axes keys lockouts by the lowercased address.
+Cause: as above; (3) has no effect while sign-up lowercases emails.
+Workaround: none needed.
+Fix: none yet. (1) skip the guard for a signed-in request; (2) decide whether imports get the
+same protection; (3) lowercase the email in `reset_lockouts`.
 
 ## Resolved
 

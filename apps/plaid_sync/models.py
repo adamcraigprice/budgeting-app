@@ -60,12 +60,14 @@ UPDATE_FIELDS = (
 )
 
 
-def not_updating(now=None):
+def not_updating():
     """A filter for items Plaid has stopped updating from the bank, for any product it has
     reported on: the last failed update is newer than the last successful one (or there's no
-    success at all), or the last success is more than UPDATE_OVERDUE old. Items Plaid hasn't
-    reported on yet never match."""
-    overdue = (now or timezone.now()) - UPDATE_OVERDUE
+    success at all), or the last success was more than UPDATE_OVERDUE old when Plaid last
+    answered /item/get. Counting from that answer, not from now, means an item the app itself
+    has stopped syncing (keys no longer valid, the cron down) isn't blamed on Plaid. Items Plaid
+    hasn't reported on yet never match."""
+    overdue = F("update_status_checked_at") - UPDATE_OVERDUE
     condition = Q(pk__in=[])
     for succeeded, failed in UPDATE_FIELDS:
         condition |= (
@@ -167,6 +169,9 @@ class PlaidItem(OwnedModel):
     transactions_update_failed_at = models.DateTimeField(null=True, blank=True)
     investments_updated_at = models.DateTimeField(null=True, blank=True)
     investments_update_failed_at = models.DateTimeField(null=True, blank=True)
+    # When /item/get last answered with those times. "Overdue" is measured from here, so an
+    # item the app stopped syncing isn't reported as Plaid failing. Empty until it answers.
+    update_status_checked_at = models.DateTimeField(null=True, blank=True)
     # How Plaid's transaction updates from this bank are going for everyone (from
     # /institutions/get_by_id), looked up at most once a day per user and institution while one
     # of the user's items there isn't updating, and saved on all of them. Empty until then.
@@ -208,13 +213,14 @@ class PlaidItem(OwnedModel):
     @property
     def is_not_updating(self):
         """The `not_updating()` filter's test, for one item already loaded."""
-        overdue = timezone.now() - UPDATE_OVERDUE
+        checked = self.update_status_checked_at
+        overdue = checked - UPDATE_OVERDUE if checked is not None else None
         for succeeded_field, failed_field in UPDATE_FIELDS:
             succeeded = getattr(self, succeeded_field)
             failed = getattr(self, failed_field)
             if failed is not None and (succeeded is None or failed > succeeded):
                 return True
-            if succeeded is not None and succeeded < overdue:
+            if succeeded is not None and overdue is not None and succeeded < overdue:
                 return True
         return False
 

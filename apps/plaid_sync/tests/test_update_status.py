@@ -24,6 +24,8 @@ DAY = timedelta(days=1)
 
 
 def item_with(user, n=1, **fields):
+    # Plaid answered /item/get just now unless a test says otherwise.
+    fields.setdefault("update_status_checked_at", NOW)
     item = make_item(make_credentials(user) if n == 1 else user.plaidcredentials_set.get(), n)
     PlaidItem.objects.filter(pk=item.pk).update(**fields)
     item.refresh_from_db()
@@ -66,6 +68,34 @@ def test_not_updating_property_and_filter_agree(alice, fields, expected):
     assert PlaidItem.objects.filter(not_updating(), pk=item.pk).exists() is expected
 
 
+@pytest.mark.parametrize(
+    "checked, expected",
+    [
+        # Plaid last answered 5 days ago and had updated the bank the day before: the app
+        # stopped asking (keys no longer valid, the cron down), so it's not Plaid failing.
+        (NOW - 5 * DAY, False),
+        # Plaid has never answered /item/get: nothing to measure "overdue" from.
+        (None, False),
+        # Plaid answered just now and its last success is 6 days old: Plaid isn't updating.
+        (NOW, True),
+    ],
+)
+def test_overdue_counts_from_plaids_last_answer_not_from_now(alice, checked, expected):
+    item = item_with(alice, transactions_updated_at=NOW - 6 * DAY, update_status_checked_at=checked)
+    assert item.is_not_updating is expected
+    assert PlaidItem.objects.filter(not_updating(), pk=item.pk).exists() is expected
+
+
+def test_a_failure_plaid_reported_still_counts_after_syncing_stopped(alice):
+    item = item_with(
+        alice,
+        transactions_updated_at=NOW - 7 * DAY,
+        transactions_update_failed_at=NOW - 6 * DAY,
+        update_status_checked_at=NOW - 6 * DAY,
+    )
+    assert item.is_not_updating
+
+
 def test_plaid_updated_at_prefers_transactions(alice):
     item = item_with(alice, investments_updated_at=NOW - HOUR)
     assert item.plaid_updated_at == NOW - HOUR
@@ -91,6 +121,7 @@ def test_sync_saves_plaids_last_updates(alice, fake_plaid):
     assert item.transactions_update_failed_at == NOW - HOUR
     assert item.investments_updated_at == NOW - 2 * HOUR
     assert item.investments_update_failed_at is None
+    assert NOW < item.update_status_checked_at <= timezone.now()
     assert item.is_not_updating
     # Not updating isn't a sync error: the item stays ok and out of the reconnect banner.
     assert item.status == ItemStatus.OK and item.reconnect_reason == ""
@@ -100,12 +131,13 @@ def test_sync_saves_plaids_last_updates(alice, fake_plaid):
     "error", [client.Unreachable(), client.PlaidError("ITEM_ERROR", "INTERNAL_SERVER_ERROR")]
 )
 def test_item_get_failing_keeps_the_last_known_times_and_the_sync_goes_on(alice, fake_plaid, error):
-    item = item_with(alice, transactions_updated_at=NOW - DAY)
+    item = item_with(alice, transactions_updated_at=NOW - DAY, update_status_checked_at=NOW - HOUR)
     fake_plaid.update_status = error
     result = sync.sync_item(Actor.for_user(alice), item, TimeBudget(60))
     assert not result.error and result.caught_up
     item.refresh_from_db()
     assert item.transactions_updated_at == NOW - DAY
+    assert item.update_status_checked_at == NOW - HOUR
     assert item.status == ItemStatus.OK
 
 
@@ -134,6 +166,16 @@ def test_banner_on_every_page_with_debugger_and_guide_links(signed_in, alice):
         assert "Plaid hasn" in shown and "Bank 1" in shown
         assert "https://dashboard.plaid.com/activity/debugger" in shown
         assert reverse("plaid_guide") + "#guide-stale" in shown
+
+
+def test_no_banner_when_the_app_stopped_syncing_an_item(signed_in, alice):
+    # Its keys stopped working, so no sync has reached Plaid for 5 days. Plaid had last
+    # updated the bank the day before that: the banner mustn't send the user to Plaid.
+    item = item_with(
+        alice, transactions_updated_at=NOW - 6 * DAY, update_status_checked_at=NOW - 5 * DAY
+    )
+    item.credentials.__class__.objects.filter(pk=item.credentials_id).update(status="invalid")
+    assert banner(signed_in.get(reverse("home"))) == ""
 
 
 def test_no_banner_for_updating_items_other_users_or_signed_out(client, alice, bob):

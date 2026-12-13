@@ -14,7 +14,7 @@ from django.utils import timezone
 from apps.banking.models import Account, HoldingSnapshot
 from apps.budgets.models import Budget, RolloverEntry, SinkingFund
 from apps.core.audit import Actor
-from apps.core.demo import seed, statements
+from apps.core.demo import guard, seed, statements
 from apps.core.demo.statements import ACCOUNTS, Story
 from apps.imports import parsers
 from apps.imports import services as imports
@@ -126,6 +126,35 @@ def test_refuses_without_debug(db, settings, tmp_path):
         run("--samples", str(tmp_path))
     assert not User.objects.filter(email=seed.DEMO_EMAIL).exists()
     assert not list(tmp_path.iterdir())
+
+
+def test_refuses_on_vercel_even_with_debug(db, debug, settings, tmp_path):
+    settings.ON_VERCEL = True
+    with pytest.raises(CommandError, match="Vercel"):
+        run("--samples", str(tmp_path))
+    assert not User.objects.filter(email=seed.DEMO_EMAIL).exists()
+
+
+@pytest.mark.parametrize(
+    "database, allowed",
+    [
+        ({"ENGINE": "django.db.backends.sqlite3", "NAME": "db.sqlite3"}, True),
+        ({"ENGINE": "django.db.backends.postgresql", "HOST": "localhost"}, True),
+        ({"ENGINE": "django.db.backends.postgresql", "HOST": "127.0.0.1"}, True),
+        # A shell with DATABASE_URL pointing at Neon: never.
+        (
+            {"ENGINE": "django.db.backends.postgresql", "HOST": "ep-x-pooler.aws.neon.tech"},
+            False,
+        ),
+    ],
+)
+def test_only_a_local_database_is_allowed(settings, database, allowed):
+    settings.ON_VERCEL = False
+    settings.DEBUG = True
+    problem = guard.database_problem(database)
+    assert (problem == "") is allowed
+    if not allowed:
+        assert "local database" in problem and "DATABASE_URL" in problem
 
 
 def test_seeds_the_demo_through_the_app(db, debug, alice, tmp_path):

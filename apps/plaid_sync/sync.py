@@ -188,6 +188,7 @@ def _update_status_fields(item):
         "transactions_update_failed_at": status.transactions_failed_at,
         "investments_updated_at": status.investments_succeeded_at,
         "investments_update_failed_at": status.investments_failed_at,
+        "update_status_checked_at": timezone.now(),
     }
 
 
@@ -197,7 +198,7 @@ INSTITUTION_FIELDS = [
     "institution_update_status",
     "institution_refresh_interval",
 ]
-STATUS_FIELDS = [name for pair in UPDATE_FIELDS for name in pair]
+STATUS_FIELDS = [name for pair in UPDATE_FIELDS for name in pair] + ["update_status_checked_at"]
 
 
 def _check_institution(actor, item):
