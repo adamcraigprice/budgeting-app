@@ -2386,3 +2386,21 @@ Pushed to copia-showcase main.
 Files: copia-showcase index.html and README.md, docs/features/portfolio-showcase-blurb.md,
 docs/progress.md
 Next: yours: turn on GitHub Pages, read the page, add the card to your website.
+
+## 2026-12-13: Release v1.3
+Changed: /ship of Milestone 14 (Plaid data freshness: "not updating" warnings from /item/get,
+Plaid's bank-wide status, balances dated by Plaid's last update, which fixes ISSUE-2), the
+sign-in lockout fixes, the Copia rename and Milestone 15's dev tooling (seed_demo, showcase
+capture and recording). Release review: nothing critical or high; fixed the two mediums at your
+request ("not updating" now counts from Plaid's last /item/get answer, migration plaid_sync
+0009; seed_demo and the capture script only run on a local database, reading Vercel's flag
+through settings); the lows are ISSUE-7 to ISSUE-9. Checks: 3,933 tests pass, preflight OK,
+ruff clean, no missing migrations, `check --deploy` clean (stand-in production values),
+CRON_SECRET rejection tests pass with production settings, collectstatic with the production
+storage and the Vercel build script pass. No README. Migrations that run in the build:
+plaid_sync 0007, 0008, 0009. Skills check: add-activity-parser, add-chart and add-plaid-call are
+stale (waiting on your answer); the other seven match the code.
+Files: apps/plaid_sync/{models,sync}.py, apps/core/demo/guard.py, seed_demo, capture.py,
+config/settings/base.py, tests, docs
+Next: after the deploy, open the live site: BMO should show the "not updating" banner once a
+sync has run; delete BMO's flat Plaid balance rows from 7 to 12 December if you like.
