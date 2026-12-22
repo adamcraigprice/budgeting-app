@@ -2404,3 +2404,33 @@ Files: apps/plaid_sync/{models,sync}.py, apps/core/demo/guard.py, seed_demo, cap
 config/settings/base.py, tests, docs
 Next: after the deploy, open the live site: BMO should show the "not updating" banner once a
 sync has run; delete BMO's flat Plaid balance rows from 7 to 12 December if you like.
+
+## 2026-12-22: OpenCode Go and Connect your AI
+Changed: OpenCode Go is a fourth AI provider (your own key, checked on Go's model list; calls
+go to Go's OpenAI-compatible endpoint with a `copia/1.0` User-Agent and an opaque
+`x-opencode-session`), offering only its zero-retention models: GLM-5.4 and GLM-5.3 Flash by
+default, plus Kimi K3, Qwen4 Max, MiniMax M4 and MiniMax M3.1 Flash. No DeepSeek, never a
+fallback. AI settings now lists your connected providers and has one "Connect your AI" button:
+a provider dropdown, the key, and Cloudflare's account ID only when Cloudflare is picked. The
+no-training wording, the seed command, preflight and .env.example know OPENCODE_API_KEY.
+Migration ai 0013 (choices only). Model IDs not checked live (no key here, opencode.ai not
+reachable from this session). Two sinking-fund AI tests that failed on main too are fixed
+(ISSUE-10: the fund's start-date default now looks the date up on each call, migration
+budgets 0005). Release review: nothing critical; a Go 403 now marks the key invalid only when
+its body names the key or subscription.
+Files: apps/ai/{routing,keycheck,gateway,services,forms,views,urls,data_rules,models}.py,
+apps/ai/providers/, templates/ai/{settings,key_connect}.html, guide_opencode_go.html,
+static/js/ai_connect.js, tests, docs
+Next: you save your Go key and run `check_ai_models`; merge and deploy once you say yes.
+
+## 2026-12-22: Release v1.4
+Changed: /ship of Milestone 16 (OpenCode Go as a fourth AI provider, zero-retention models
+only; one "Connect your AI" dropdown on AI settings) and ISSUE-10. Release review: nothing
+critical; the high (ISSUE-10's first fix depended on test order) and the 403 medium are fixed;
+Go's bare 429s (no reset time, so no pacing) are left for later. Checks: 3,967 tests pass,
+preflight OK, ruff clean, no missing migrations, `check --deploy` clean (stand-in production
+values), CRON_SECRET rejection tests pass. Migrations that run in the build: ai 0013, budgets
+0005 (choices and a default only). Skills: none stale. Model IDs and Go's endpoints not checked
+live.
+Files: docs/progress.md
+Next: save your Go key on AI settings and run `check_ai_models`, or try a chat on Go.

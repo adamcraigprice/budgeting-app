@@ -14,6 +14,7 @@ class Provider(models.TextChoices):
     GROQ = routing.GROQ, "Groq"
     CLOUDFLARE = routing.CLOUDFLARE, "Cloudflare Workers AI"
     ANTHROPIC = routing.ANTHROPIC, "Anthropic"
+    OPENCODE_GO = routing.OPENCODE_GO, "OpenCode Go"
 
 
 class CredentialStatus(models.TextChoices):

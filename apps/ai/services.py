@@ -18,6 +18,10 @@ REJECTED_CLOUDFLARE = (
     "Cloudflare rejected this token or account ID. Nothing was saved; check both in your "
     "Cloudflare dashboard (Workers AI, Use REST API)."
 )
+REJECTED_OPENCODE_GO = (
+    "OpenCode rejected this key, or the key's workspace has no Go subscription. Nothing was "
+    "saved; check both in the OpenCode Console (API Keys, and Go under Billing)."
+)
 WHERE = {
     Provider.GROQ: "the API Keys page of the Groq console",
     Provider.ANTHROPIC: "the API keys page of the Anthropic Console",
@@ -50,6 +54,8 @@ def _check(provider, api_key, account_id):
     except keycheck.Rejected:
         if provider == Provider.CLOUDFLARE:
             raise ValidationError(REJECTED_CLOUDFLARE) from None
+        if provider == Provider.OPENCODE_GO:
+            raise ValidationError(REJECTED_OPENCODE_GO) from None
         raise ValidationError(REJECTED.format(provider=label, where=WHERE[provider])) from None
 
 

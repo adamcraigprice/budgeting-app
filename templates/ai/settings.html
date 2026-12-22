@@ -46,37 +46,37 @@
     <p>{{ no_training }}</p>
   </section>
 
-  <section aria-labelledby="ai-keys">
-    <h2 id="ai-keys">Your keys</h2>
+  <section class="card" aria-labelledby="ai-keys">
+    <h2 id="ai-keys">Your AI</h2>
     <p class="muted">Each provider checks a key before it's saved. Keys are encrypted and only their last 4 characters are shown, but the person running this app could technically read them, so use keys you can revoke.</p>
-    <div class="grid">
-      {% for p in providers %}
-        <section class="card" aria-labelledby="key-{{ p.provider }}">
-          <h3 id="key-{{ p.provider }}">{{ p.provider_label }}{% if p.provider == "groq" %} <small class="muted">(recommended, free)</small>{% elif p.provider == "cloudflare" %} <small class="muted">(optional, free)</small>{% else %} <small class="muted">(optional, paid)</small>{% endif %}</h3>
-          {% with credential=p.credential %}
-            {% if credential %}
-              <p>{% if credential.status == "connected" %}<span class="badge success">Connected</span>{% else %}<span class="badge danger">Invalid</span> {{ p.provider_label }} no longer accepts this key. Replace it.{% endif %}</p>
-              <dl class="details">
-                <dt>{% if p.provider == "cloudflare" %}API token{% else %}API key{% endif %}</dt><dd><code>{{ credential.api_key_hint }}</code></dd>
-                {% if credential.account_id %}<dt>Account ID</dt><dd><code>{{ credential.account_id_hint }}</code></dd>{% endif %}
-                <dt>Last checked</dt><dd>{{ credential.validated_at }}</dd>
-              </dl>
-              <div class="form-actions">
-                <a class="button" href="{% url 'ai_key_replace' credential.pk %}">Replace key</a>
-                <a class="button" href="{% url 'ai_key_delete' credential.pk %}">Delete</a>
-              </div>
-            {% else %}
-              <div class="form-actions">
-                <a class="button{% if p.provider == 'groq' %} primary{% endif %}" href="{% url 'ai_key_create' p.provider %}">Add {{ p.provider_label }} key</a>
-              </div>
-            {% endif %}
-          {% endwith %}
-          <details>
-            <summary>Setup guide</summary>
-            {% include p.guide_template %}
-          </details>
-        </section>
-      {% endfor %}
+    {% if connections %}
+      <table>
+        <thead><tr><th scope="col">Provider</th><th scope="col">Key</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {% for p in connections %}
+            {% with credential=p.credential %}
+              <tr>
+                <td>{{ p.provider_label }}{% if p.provider == settings.provider %} <small class="muted">(default)</small>{% endif %}</td>
+                <td><code>{{ credential.api_key_hint }}</code>{% if credential.account_id %}<br><small class="muted">Account ID <code>{{ credential.account_id_hint }}</code></small>{% endif %}</td>
+                <td>{% if credential.status == "connected" %}<span class="badge success">Connected</span>{% else %}<span class="badge danger">Invalid</span> {{ p.provider_label }} no longer accepts this key. Replace it.{% endif %}<br><small class="muted">Last checked {{ credential.validated_at }}</small></td>
+                <td class="form-actions">
+                  <a class="button small" href="{% url 'ai_key_replace' credential.pk %}">Replace key</a>
+                  <a class="button small" href="{% url 'ai_key_delete' credential.pk %}">Delete</a>
+                </td>
+              </tr>
+            {% endwith %}
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>No AI is connected yet. Groq is free and a good place to start.</p>
+    {% endif %}
+    <div class="form-actions">
+      {% if can_connect %}
+        <a class="button{% if not connections %} primary{% endif %}" href="{% url 'ai_key_connect' %}">{% if connections %}Connect another AI{% else %}Connect your AI{% endif %}</a>
+      {% else %}
+        <p class="muted">Every provider is connected.</p>
+      {% endif %}
     </div>
   </section>
 

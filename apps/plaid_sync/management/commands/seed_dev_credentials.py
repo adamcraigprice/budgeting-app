@@ -22,14 +22,15 @@ LLM_VARIABLES = {
     "groq": ("GROQ_API_KEY", None),
     "cloudflare": ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"),
     "anthropic": ("ANTHROPIC_API_KEY", None),
+    "opencode_go": ("OPENCODE_API_KEY", None),
 }
 
 
 class Command(BaseCommand):
     help = (
         "DEBUG only: save PLAID_CLIENT_ID/PLAID_SECRET and any of GROQ_API_KEY, "
-        "CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN and ANTHROPIC_API_KEY as a dev user's "
-        "own keys."
+        "CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, ANTHROPIC_API_KEY and OPENCODE_API_KEY "
+        "as a dev user's own keys."
     )
 
     def add_arguments(self, parser):
@@ -54,7 +55,8 @@ class Command(BaseCommand):
         if not seeded:
             raise CommandError(
                 "Nothing to seed: set PLAID_CLIENT_ID and PLAID_SECRET, or an LLM key "
-                "(GROQ_API_KEY, CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, ANTHROPIC_API_KEY)."
+                "(GROQ_API_KEY, CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, ANTHROPIC_API_KEY, "
+                "OPENCODE_API_KEY)."
             )
 
     def seed_plaid(self, actor, user, disconnect):

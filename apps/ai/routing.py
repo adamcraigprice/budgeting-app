@@ -11,8 +11,11 @@ whole max_tokens against the minute's tokens up front, so the chat asks Groq for
 The model IDs are the providers' own. Groq's were checked against its live model list
 (2026-10-24); Anthropic's against its models overview; Cloudflare's against its live list
 (2026-11-18: Llama 3.1 8B fast was gone, so the small default is GPT-OSS 20B, Groq's
-weights). `manage.py check_ai_models --email <you>` compares these IDs with each provider's
-live list using your own saved keys (decisions.md, "LLM gateway").
+weights). OpenCode Go's are the bare IDs its docs use (the "opencode-go/" prefix is
+OpenCode's config form, not part of the API's model ID), not yet checked live, and offered only
+where its Go page says 0 days of retention (decisions.md, "OpenCode Go, zero-retention models
+only"). `manage.py check_ai_models --email <you>` compares these IDs with each provider's live
+list using your own saved keys (decisions.md, "LLM gateway").
 """
 
 from dataclasses import dataclass
@@ -23,6 +26,7 @@ SMALL = "small"
 GROQ = "groq"
 CLOUDFLARE = "cloudflare"
 ANTHROPIC = "anthropic"
+OPENCODE_GO = "opencode_go"
 
 
 @dataclass(frozen=True)
@@ -73,12 +77,26 @@ MODELS = {
         Model("claude-sonnet-5-5", "Claude Sonnet 5.5", LARGE),
         Model("claude-haiku-5-5", "Claude Haiku 5.5", SMALL),
     ),
+    # Only models OpenCode's Go page lists with 0 days of retention (read 2026-12-22). Left
+    # out on purpose: models kept 30 days or more or used for training (Claude Haiku, the GPT
+    # and Grok models, Gemini, Muse Ember, Beam Contributor, the free models), DeepSeek (its
+    # zero-retention agreement is renewed month to month), the "-fast" variants (not in the
+    # retention table) and LongCat (needs a region setting in the OpenCode workspace).
+    OPENCODE_GO: (
+        Model("glm-5.4", "GLM-5.4", LARGE),
+        Model("kimi-k3", "Kimi K3", LARGE),
+        Model("qwen4-max", "Qwen4 Max", LARGE),
+        Model("minimax-m4", "MiniMax M4", LARGE),
+        Model("glm-5.3-flash", "GLM-5.3 Flash", SMALL),
+        Model("minimax-m3.1-flash", "MiniMax M3.1 Flash", SMALL),
+    ),
 }
 
 DEFAULTS = {
     GROQ: {LARGE: "openai/gpt-oss-120b", SMALL: "openai/gpt-oss-20b"},
     CLOUDFLARE: {LARGE: "@cf/openai/gpt-oss-120b", SMALL: "@cf/openai/gpt-oss-20b"},
     ANTHROPIC: {LARGE: "claude-opus-5-5", SMALL: "claude-haiku-5-5"},
+    OPENCODE_GO: {LARGE: "glm-5.4", SMALL: "glm-5.3-flash"},
 }
 
 
@@ -177,7 +195,7 @@ def resolve(provider, task_models, task_key):
 
 # Provider fallback (decisions.md, "Provider fallback on a daily limit"): when a call is refused
 # for a daily limit, it goes once to the other free provider, with the same weights where both
-# serve them. Anthropic (paid) is never a fallback, and never falls back.
+# serve them. Anthropic and OpenCode Go (paid) are never a fallback, and never fall back.
 FALLBACKS = {GROQ: CLOUDFLARE, CLOUDFLARE: GROQ}
 SAME_WEIGHTS = (
     ("openai/gpt-oss-120b", "@cf/openai/gpt-oss-120b"),

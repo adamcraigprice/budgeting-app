@@ -176,6 +176,10 @@ elif kind == "anthropic":
     lines += ['url = "https://api.anthropic.com/v1/models"',
               f"header = {q('x-api-key: ' + e['ANTHROPIC_API_KEY'])}",
               'header = "anthropic-version: 2023-06-01"']
+elif kind == "opencode_go":
+    lines += ['url = "https://opencode.ai/inference/go/v1/models"',
+              f"header = {q('Authorization: Bearer ' + e['OPENCODE_API_KEY'])}",
+              'header = "User-Agent: copia/1.0"']
 print("\n".join(lines))
 EOF
 }
@@ -200,6 +204,7 @@ api_check "Plaid" plaid PLAID_CLIENT_ID PLAID_SECRET
 api_check "Groq" groq GROQ_API_KEY
 api_check "Cloudflare" cloudflare CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
 api_check "Anthropic" anthropic ANTHROPIC_API_KEY
+api_check "OpenCode Go" opencode_go OPENCODE_API_KEY
 
 # --- Django ------------------------------------------------------------------
 

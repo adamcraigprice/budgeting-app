@@ -591,8 +591,8 @@ out. Every amount carries a currency code (CAD or USD).
   holds goal, fund and merchant names for the user), text (enc),
   written_by template|ai, read_at; unique per user, kind and period start; kept until the user
   deletes it).
-- **ai**: `LLMCredential` (built: provider groq|cloudflare|anthropic, unique per user, api_key
-  (enc), account_id (enc, Cloudflare only, required there), `api_key_hint`/`account_id_hint`
+- **ai**: `LLMCredential` (built: provider groq|cloudflare|anthropic|opencode_go (migration
+  0013), unique per user, api_key (enc), account_id (enc, Cloudflare only, required there), `api_key_hint`/`account_id_hint`
   (last 4, computed), status connected|invalid (invalid is set later by the gateway; a key the
   provider rejects is never saved), validated_at). `AISettings` (built: one per user, created on
   the first save; enabled (default false), provider (the default provider, groq), task_models
@@ -2030,8 +2030,13 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   (decisions.md, "AI data rules wording") live in `apps/ai/data_rules.py` and are shown word for
   word on the AI settings page; `apps/ai/tests/test_views.py` checks both match decisions.md.
 - **AI settings and keys:** `/ai/` (account menu) shows the toggle, the lists, the no-training
-  rule, one card per provider (last 4 only, Replace, Delete, a setup guide from
-  `templates/ai/partials/guide_<provider>.html`) and the model per task, with "When a daily
+  rule, "Your AI": a table of the providers the user has a key for (last 4 only, status,
+  Replace, Delete) and one "Connect your AI" button (`/ai/keys/new/`, `KeyConnect` with
+  `ConnectForm`: a dropdown of the providers without a key yet, the key, and Cloudflare's
+  account ID, shown only for Cloudflare by `static/js/ai_connect.js` and required there by the
+  form; every setup guide from `templates/ai/partials/guide_<provider>.html`, one shown at a
+  time; `/ai/keys/new/<provider>/` opens it with that provider picked, or the saved key's
+  Replace page), and the model per task, with "When a daily
   limit runs out" (`views._fallback_context`: which provider carries on, or the key that would
   let one, and a Fallback badge naming who answered when today's latest ok call was a fallback);
   the activity page adds "(Cloudflare Workers AI, Groq's daily limit ran out)" to such rows. `ai.services`:
@@ -2040,7 +2045,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `delete_key` drops that provider's task picks and turns AI off when it was the default
   provider, `set_enabled(True)` needs a working key for the default provider, `set_models` takes
   only providers with a working key. `settings_for(user)` returns unsaved defaults when there's
-  no row. Keys use `KeyForm` (password inputs, never echoed). Tests: `apps/ai/tests/` (the
+  no row. New keys use `ConnectForm`, replaced keys `KeyForm` (password inputs, never echoed).
+  Providers: Groq, Cloudflare and OpenCode Go through `providers/openai_compatible.py` (Go at
+  `https://opencode.ai/inference/go/openai/v1`, with User-Agent `copia/1.0` and an
+  `x-opencode-session` from `gateway.session_id`: a UUID5 of the key's row ID and the task),
+  Anthropic through `providers/anthropic_messages.py`; Go keys are checked on
+  `/inference/go/v1/models` (401 or 403 is a refused key). Tests: `apps/ai/tests/` (the
   `fake_keycheck` fixture stands in for `keycheck.validate`; the root conftest makes
   `keycheck._get` raise).
 - **AI proposals:** read tools return Python-computed aggregates. The propose tools are kinds in

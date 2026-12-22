@@ -31,6 +31,9 @@ class ProviderRequest:
     # "low" / "medium" / "high" for reasoning models whose provider takes `reasoning_effort`
     # (routing.reasoning_effort decides); "" leaves the provider's default.
     reasoning_effort: str = ""
+    # A stable, opaque ID for providers that route and cache by one (OpenCode Go requires
+    # `x-opencode-session`); the gateway gives one per saved key and task. "" sends none.
+    session_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -113,7 +116,7 @@ def _http_client():
 def adapter_for(provider):
     from . import anthropic_messages, openai_compatible
 
-    if provider in (routing.GROQ, routing.CLOUDFLARE):
+    if provider in (routing.GROQ, routing.CLOUDFLARE, routing.OPENCODE_GO):
         return openai_compatible.complete
     if provider == routing.ANTHROPIC:
         return anthropic_messages.complete

@@ -193,7 +193,8 @@ Gemini free tier, Mistral's Experiment plan, unvetted OpenRouter free models). A
 2026-10-22: Groq (its Services Agreement bars training on inputs and outputs, and zero data
 retention can be turned on in Data Controls), Cloudflare Workers AI (its privacy page says customer
 content isn't used for training), and the Anthropic API (commercial terms, no training on API data).
-This rule is shown on the AI settings page. Re-check whenever terms change.
+Approved 2026-12-22: OpenCode Go, for only the models its Go page lists with 0 days of retention
+(see "OpenCode Go, zero-retention models only"). This rule is shown on the AI settings page. Re-check whenever terms change.
 Why: Financial data shouldn't train anyone's model, even after redaction.
 Alternatives: none.
 
@@ -2855,3 +2856,51 @@ Alternatives: comparing against `last_synced_at` (it also moves when `/item/get`
 times would look overdue); a separate "sync isn't running" banner (not needed for the fix; Bank
 connections already shows when each item last synced and whether its keys work); checking the
 settings module name (a local shell can still point local settings at Neon).
+
+## 2026-12-22: OpenCode Go, zero-retention models only (refines "Only LLM providers that don't train on prompts", "AI settings page and keys" and "Provider fallback on a daily limit")
+Decision: Your ask ("Add opencode go"): OpenCode Go is a fourth provider (`opencode_go`), each
+user's own key, through the OpenAI-compatible adapter at
+`https://opencode.ai/inference/go/openai/v1` (OpenCode's Harnesses docs say every Go text model
+is served on chat completions, translated where a model speaks another API). Offered, from the
+0-day rows of OpenCode's Go page (read 2026-12-22): GLM-5.4 (large default), Kimi K3, Qwen4 Max,
+MiniMax M4 (large), GLM-5.3 Flash (small default), MiniMax M3.1 Flash (small). Never offered:
+models kept 30 days or more or used for training (Claude Haiku, GPT and Grok, Gemini, Muse
+Ember, Beam Contributor, Iceman Contributor Free, SubQ Savant), DeepSeek (its zero-retention
+agreement is renewed month to month), the "-fast" variants (not in the retention table) and
+LongCat (needs a region setting in the workspace). Model IDs are the bare IDs from OpenCode's
+docs and model lists (`opencode-go/` is only OpenCode's config prefix); not checked live (no key
+here, and opencode.ai isn't reachable from the build session), so run `check_ai_models` once a
+key is saved. Keys are checked on `/inference/go/v1/models`; 401 (unknown key) and 403 (no Go
+subscription) are refused. Calls send User-Agent `copia/1.0` (OpenCode asks clients to name
+themselves) and `x-opencode-session` (Go requires one): a UUID5 of the key's row ID and the
+task, stable for its prompt cache and saying nothing about the user. No reasoning effort is
+sent. Go is paid, so like Anthropic it's never a fallback and never falls back. Its docs name
+no rate-limit headers (only a usage endpoint with 5-hour, weekly and monthly meters), so pacing
+uses whatever generic headers come back and a bare 429 is the usual backoff then "try later".
+OpenCode as the middleman: its privacy policy (effective 2026-12-01) says prompts "are passed
+through to the upstream model provider to provide the services and are not stored", and its
+Console models page says "Our providers follow a zero-retention policy and do not use your data
+for model training", with the exceptions this decision leaves out. Neither page says in so many
+words that OpenCode itself never trains on Go prompts; re-check when its terms change. A Go 403
+counts as a refused key (the key is marked invalid) only when its body says the key or the
+subscription is the problem (EntitlementError, authentication); a 403 that names a limit is a
+rate limit, and any other 403 is a provider error, since Go also uses 403 for model access and
+content policy.
+Why: You have a Go subscription with higher limits and faster answers than the free tiers.
+Limiting it to 0-day models keeps "never a provider or tier that can train on prompts".
+Alternatives: offering every Go model (some train on prompts or keep them 30-55 days);
+including DeepSeek (its agreement could lapse without the app noticing); making Go a fallback
+(would start paid usage silently); reading Go's usage endpoint before each call (an extra
+request per call; can come later if 429s turn out common).
+
+## 2026-12-22: Connect your AI: one dropdown instead of a card per provider (refines "AI settings page and keys")
+Decision: Your ask ("select connect your AI and then you can chose from a drop down"): AI
+settings lists only the providers you have a key for (Replace, Delete) and has one "Connect
+your AI" button. Its page has a provider dropdown (only providers without a key yet; "free,
+recommended", "free", "paid", "subscription"), the key, and Cloudflare's account ID, shown only
+for Cloudflare (a small Alpine component; without JS it shows with "Cloudflare only") and
+required there. The picked provider's setup guide shows beside it. `/ai/keys/new/<provider>/`
+still works and opens the page with that provider picked. Replace keeps its own page.
+Why: Four providers made four boxes; most people connect one.
+Alternatives: a dropdown on the settings page itself (the key and guide would crowd it); keeping
+a card per provider with the guide folded away.

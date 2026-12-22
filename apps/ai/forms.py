@@ -57,6 +57,61 @@ class KeyForm(forms.Form):
             del self.fields["account_id"]
 
 
+# How each provider reads in the Connect your AI dropdown.
+PROVIDER_NOTES = {
+    Provider.GROQ: "free, recommended",
+    Provider.CLOUDFLARE: "free",
+    Provider.ANTHROPIC: "paid",
+    Provider.OPENCODE_GO: "subscription",
+}
+
+
+def provider_choice_label(provider):
+    return f"{Provider(provider).label} ({PROVIDER_NOTES[provider]})"
+
+
+class ConnectForm(forms.Form):
+    """Connect your AI: one dropdown of the providers the user has no key for yet, then that
+    provider's key (and Cloudflare's account ID). Like KeyForm, nothing is pre-filled or shown
+    back."""
+
+    provider = forms.ChoiceField(label="AI provider")
+    api_key = forms.CharField(
+        label="API key",
+        max_length=200,
+        validators=[key_format],
+        widget=forms.PasswordInput(attrs={**KEY_ATTRS, "autocomplete": "new-password"}),
+        help_text="Cloudflare calls it an API token. Only its last 4 characters are shown after "
+        "it's saved.",
+    )
+    account_id = forms.CharField(
+        label="Cloudflare account ID",
+        max_length=32,
+        required=False,
+        validators=[account_id_format],
+        widget=forms.PasswordInput(attrs={**KEY_ATTRS, "autocomplete": "off"}),
+        help_text="Cloudflare only: on the Workers AI page of your Cloudflare dashboard, under "
+        "Use REST API.",
+    )
+
+    def __init__(self, *args, available, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["provider"].choices = [(p, provider_choice_label(p)) for p in available]
+
+    def clean(self):
+        cleaned = super().clean()
+        provider = cleaned.get("provider")
+        if provider == Provider.CLOUDFLARE:
+            if not cleaned.get("account_id") and "account_id" not in self.errors:
+                self.add_error("account_id", "Cloudflare needs your account ID.")
+        else:
+            # The field only shows for Cloudflare; anything typed for another provider is
+            # dropped rather than saved.
+            cleaned["account_id"] = ""
+            self.errors.pop("account_id", None)
+        return cleaned
+
+
 class ModelsForm(forms.Form):
     """The default provider and a model per task, offered only from providers the user holds a
     working key for. A blank pick means the default provider's model for that task."""
