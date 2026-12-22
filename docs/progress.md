@@ -2404,3 +2404,18 @@ Files: apps/plaid_sync/{models,sync}.py, apps/core/demo/guard.py, seed_demo, cap
 config/settings/base.py, tests, docs
 Next: after the deploy, open the live site: BMO should show the "not updating" banner once a
 sync has run; delete BMO's flat Plaid balance rows from 7 to 12 December if you like.
+
+## 2026-12-22: OpenCode Go and Connect your AI
+Changed: OpenCode Go is a fourth AI provider (your own key, checked on Go's model list; calls
+go to Go's OpenAI-compatible endpoint with a `copia/1.0` User-Agent and an opaque
+`x-opencode-session`), offering only its zero-retention models: GLM-5.4 and GLM-5.3 Flash by
+default, plus Kimi K3, Qwen4 Max, MiniMax M4 and MiniMax M3.1 Flash. No DeepSeek, never a
+fallback. AI settings now lists your connected providers and has one "Connect your AI" button:
+a provider dropdown, the key, and Cloudflare's account ID only when Cloudflare is picked. The
+no-training wording, the seed command, preflight and .env.example know OPENCODE_API_KEY.
+Migration ai 0013 (choices only). Model IDs not checked live (no key here, opencode.ai not
+reachable from this session). Two sinking-fund AI tests fail on main too (ISSUE-10).
+Files: apps/ai/{routing,keycheck,gateway,services,forms,views,urls,data_rules,models}.py,
+apps/ai/providers/, templates/ai/{settings,key_connect}.html, guide_opencode_go.html,
+static/js/ai_connect.js, tests, docs
+Next: you save your Go key and run `check_ai_models`; merge and deploy once you say yes.

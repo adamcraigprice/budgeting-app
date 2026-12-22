@@ -21,6 +21,7 @@ import contextvars
 import json
 import logging
 import time
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -424,6 +425,19 @@ def _send(user, provider, credential, request, deadline, waits):
         return reply
 
 
+# Namespace for the session IDs sent to providers that ask for one (OpenCode Go).
+SESSION_NAMESPACE = uuid.UUID("6f3c1f0e-8d2b-4b7a-9a51-3c0d7e2f4a10")
+
+
+def session_id(provider, credential, task):
+    """The `x-opencode-session` for a call: stable per saved key and task, so OpenCode Go
+    routes the same kind of call alike and reuses its prompt cache, and opaque (a hash of the
+    key's row ID, not the key, the user or anything they wrote). "" for other providers."""
+    if provider != routing.OPENCODE_GO:
+        return ""
+    return str(uuid.uuid5(SESSION_NAMESPACE, f"{credential.pk}:{task}"))
+
+
 def _parse_tool_calls(raw_calls, tools):
     schemas = {tool["name"]: tool["parameters"] for tool in tools}
     calls = []
@@ -602,6 +616,7 @@ class _Attempt:
             tools=tools,
             json_output=self.json_output,
             reasoning_effort=routing.reasoning_effort(provider, model, self.reasoning),
+            session_id=session_id(provider, credential, task),
         )
 
         def log(status, **fields):

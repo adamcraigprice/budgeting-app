@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Connect your AI · Copia{% endblock %}
+{% block alpine_components %}<script src="{% static 'js/ai_connect.js' %}" defer></script>{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'ai_settings' %}">← AI settings</a></p>
+      <h1>Connect your AI</h1>
+      <p class="muted">Pick the provider you have a key for. It checks the key before it's saved: no prompt is sent and no tokens are used.</p>
+    </div>
+  </header>
+  <div class="grid" x-data="aiConnect" x-on:change="pick">
+    <form method="post" class="card">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {{ form.provider.as_field_group }}
+      {{ form.api_key.as_field_group }}
+      <div x-show="showAccountId">{{ form.account_id.as_field_group }}</div>
+      <div class="form-actions">
+        <button type="submit" class="primary">Check and connect</button>
+        <a href="{% url 'ai_settings' %}">Cancel</a>
+      </div>
+    </form>
+    <section class="card" aria-labelledby="guide">
+      <h2 id="guide">Setup guide</h2>
+      {% for guide in guides %}
+        <div x-show="{{ guide.show }}">
+          <h3>{{ guide.provider_label }}</h3>
+          {% include guide.guide_template %}
+        </div>
+      {% endfor %}
+    </section>
+  </div>
+{% endblock %}

@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # The dev-only keys, plus the variables the provider SDKs would fall back to on their own.
 KEY_NAMES = re.compile(
     r"\b(PLAID_[A-Z_]+|GROQ_API_KEY|CLOUDFLARE_[A-Z_]+|ANTHROPIC_(?:API_KEY|AUTH_TOKEN|BASE_URL)"
+    r"|OPENCODE_API_KEY"
     r"|OPENAI_(?:API_KEY|BASE_URL|ORG_ID|PROJECT_ID))\b"
 )
 ENVIRONMENT_READS = re.compile(r"\bos\.(environ|getenv)\b|\bgetenv\(")
@@ -55,6 +56,7 @@ def test_the_check_sees_the_names_it_guards():
         "CLOUDFLARE_ACCOUNT_ID",
         "CLOUDFLARE_API_TOKEN",
         "ANTHROPIC_API_KEY",
+        "OPENCODE_API_KEY",
     } <= found
     assert ENVIRONMENT_READS.search(source)
     assert KEY_NAMES.search("os.environ.get('OPENAI_API_KEY')")

@@ -43,13 +43,108 @@ def test_the_lists_are_the_wording_logged_in_decisions():
         assert f"- {line}" in logged, line
 
 
-def test_page_has_every_setup_guide(signed_in):
+def test_page_has_one_connect_button_not_a_box_per_provider(signed_in):
     text = page_text(signed_in.get(reverse("ai_settings")))
-    assert "Zero Data Retention" in text
-    assert "Workers AI" in text
-    assert "monthly spend limit" in text.lower()
-    for provider in ("groq", "cloudflare", "anthropic"):
-        assert reverse("ai_key_create", args=[provider]) in text
+    assert text.count(reverse("ai_key_connect")) == 1
+    assert "Connect your AI" in text
+    for provider in ("groq", "cloudflare", "anthropic", "opencode_go"):
+        assert reverse("ai_key_create", args=[provider]) not in text
+
+
+def test_connected_providers_are_listed_with_replace_and_delete(signed_in, alice):
+    credential = make_key(alice)
+    text = page_text(signed_in.get(reverse("ai_settings")))
+    assert "Connect another AI" in text
+    assert reverse("ai_key_replace", args=[credential.pk]) in text
+    assert reverse("ai_key_delete", args=[credential.pk]) in text
+    assert "Anthropic" not in text.split('id="ai-keys"')[1].split('id="ai-models"')[0]
+
+
+def test_connect_button_hides_once_every_provider_has_a_key(signed_in, alice):
+    for provider, key, account in (
+        ("groq", GROQ_KEY, ""),
+        ("cloudflare", CF_TOKEN, CF_ACCOUNT),
+        ("anthropic", "sk-ant-api03-" + "k" * 80 + "wxyz", ""),
+        ("opencode_go", "sk-" + "o" * 44 + "c0de", ""),
+    ):
+        make_key(alice, provider=provider, api_key=key, account_id=account)
+    text = page_text(signed_in.get(reverse("ai_settings")))
+    assert reverse("ai_key_connect") not in text
+    response = signed_in.get(reverse("ai_key_connect"))
+    assert response.url == reverse("ai_settings")
+
+
+def test_connect_page_has_a_dropdown_of_every_provider_and_every_guide(signed_in):
+    response = signed_in.get(reverse("ai_key_connect"))
+    assert response.status_code == 200
+    text = page_text(response)
+    assert '<select name="provider"' in text
+    for value, label in (
+        ("groq", "Groq (free, recommended)"),
+        ("cloudflare", "Cloudflare Workers AI (free)"),
+        ("anthropic", "Anthropic (paid)"),
+        ("opencode_go", "OpenCode Go (subscription)"),
+    ):
+        assert f'value="{value}"' in text and label in text
+    assert 'value="groq" selected' in text
+    assert "Zero Data Retention" in text and "Workers AI" in text
+    assert "monthly spend limit" in text.lower() and "Use balance" in text
+    assert 'type="password"' in text and 'name="account_id"' in text
+    assert "js/ai_connect.js" in text
+
+
+def test_connect_page_offers_only_providers_without_a_key(signed_in, alice):
+    make_key(alice)
+    text = page_text(signed_in.get(reverse("ai_key_connect")))
+    assert 'value="groq"' not in text
+    assert 'value="cloudflare" selected' in text
+
+
+def test_the_provider_url_opens_the_connect_page_with_it_picked(signed_in):
+    text = page_text(signed_in.get(reverse("ai_key_create", args=["opencode_go"])))
+    assert 'value="opencode_go" selected' in text
+
+
+def test_connect_opencode_go_key(signed_in, alice, fake_keycheck):
+    key = "sk-" + "o" * 44 + "c0de"
+    response = signed_in.post(
+        reverse("ai_key_connect"),
+        {"provider": "opencode_go", "api_key": key, "account_id": CF_ACCOUNT},
+        follow=True,
+    )
+    assert b"OpenCode Go accepted this key." in response.content
+    saved = LLMCredential.objects.get(user=alice)
+    assert (saved.provider, saved.api_key, saved.account_id) == ("opencode_go", key, "")
+    assert fake_keycheck.calls == [("opencode_go", key, "")]
+
+
+def test_connect_cloudflare_needs_its_account_id(signed_in, fake_keycheck):
+    response = signed_in.post(
+        reverse("ai_key_connect"), {"provider": "cloudflare", "api_key": CF_TOKEN}
+    )
+    assert response.status_code == 200
+    assert b"Cloudflare needs your account ID." in response.content
+    assert fake_keycheck.calls == []
+
+
+def test_connect_refuses_a_provider_that_already_has_a_key(signed_in, alice, fake_keycheck):
+    make_key(alice)
+    response = signed_in.post(
+        reverse("ai_key_connect"), {"provider": "groq", "api_key": NEW_GROQ_KEY}
+    )
+    assert response.status_code == 200
+    assert fake_keycheck.calls == []
+    assert LLMCredential.objects.get(user=alice).api_key == GROQ_KEY
+
+
+def test_opencode_go_rejection_names_the_go_subscription(signed_in, fake_keycheck):
+    fake_keycheck.outcome["opencode_go"] = keycheck.Rejected()
+    response = signed_in.post(
+        reverse("ai_key_connect"),
+        {"provider": "opencode_go", "api_key": "sk-" + "o" * 44 + "c0de"},
+    )
+    assert b"no Go subscription" in response.content
+    assert not LLMCredential.objects.exists()
 
 
 def test_page_shows_only_hints_of_your_own_keys(signed_in, alice, bob):
@@ -67,12 +162,13 @@ def test_add_key_page_has_the_guide_and_a_password_field(signed_in):
     assert response.status_code == 200
     assert b'type="password"' in response.content
     assert b"Zero Data Retention" in response.content
-    assert b"account_id" not in response.content
+    assert b'value="groq" selected' in response.content
 
 
 def test_cloudflare_form_asks_for_the_account_id(signed_in):
     response = signed_in.get(reverse("ai_key_create", args=["cloudflare"]))
     assert b'name="account_id"' in response.content
+    assert b'value="cloudflare" selected' in response.content
 
 
 def test_unknown_provider_is_404(signed_in):
@@ -81,7 +177,9 @@ def test_unknown_provider_is_404(signed_in):
 
 def test_add_key_saves_and_reports(signed_in, alice, fake_keycheck):
     response = signed_in.post(
-        reverse("ai_key_create", args=["groq"]), {"api_key": GROQ_KEY}, follow=True
+        reverse("ai_key_create", args=["groq"]),
+        {"provider": "groq", "api_key": GROQ_KEY},
+        follow=True,
     )
     assert response.redirect_chain[-1][0] == reverse("ai_settings")
     assert b"Groq accepted this key." in response.content
@@ -91,14 +189,16 @@ def test_add_key_saves_and_reports(signed_in, alice, fake_keycheck):
 def test_add_cloudflare_key(signed_in, alice, fake_keycheck):
     signed_in.post(
         reverse("ai_key_create", args=["cloudflare"]),
-        {"api_key": CF_TOKEN, "account_id": CF_ACCOUNT},
+        {"provider": "cloudflare", "api_key": CF_TOKEN, "account_id": CF_ACCOUNT},
     )
     assert fake_keycheck.calls == [("cloudflare", CF_TOKEN, CF_ACCOUNT)]
 
 
 def test_rejected_key_shows_an_error_and_is_not_echoed(signed_in, fake_keycheck):
     fake_keycheck.outcome["groq"] = keycheck.Rejected()
-    response = signed_in.post(reverse("ai_key_create", args=["groq"]), {"api_key": GROQ_KEY})
+    response = signed_in.post(
+        reverse("ai_key_create", args=["groq"]), {"provider": "groq", "api_key": GROQ_KEY}
+    )
     assert response.status_code == 200
     assert b"Groq rejected this key" in response.content
     assert GROQ_KEY.encode() not in response.content
@@ -106,7 +206,9 @@ def test_rejected_key_shows_an_error_and_is_not_echoed(signed_in, fake_keycheck)
 
 
 def test_badly_formed_key_never_reaches_the_provider(signed_in, fake_keycheck):
-    response = signed_in.post(reverse("ai_key_create", args=["groq"]), {"api_key": "short key"})
+    response = signed_in.post(
+        reverse("ai_key_create", args=["groq"]), {"provider": "groq", "api_key": "short key"}
+    )
     assert response.status_code == 200
     assert fake_keycheck.calls == []
 

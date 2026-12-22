@@ -192,6 +192,12 @@ adamcraigprice.vercel.app. Spec: docs/features/portfolio-showcase.md.
 - [x] Optional, ask first: rename the app's header and page titles from "Budget" to "Copia" before the captures, so the screenshots match the page
 - [ ] Yours: make the showcase repository public, turn on GitHub Pages (Settings, Pages, deploy from `main`), read the page and send changes, then add the blurb and link to your website
 
+## Milestone 16: More AI providers
+Goal: I can use my OpenCode Go subscription for AI, and connecting any provider is one button and a dropdown.
+- [x] OpenCode Go as a fourth provider, limited to its zero-retention models (no DeepSeek, never a fallback), with its key check, the session header and the no-training wording updated
+- [x] Connect your AI: one button and a provider dropdown on AI settings instead of a box per provider; connected providers listed with Replace and Delete
+- [ ] Yours: save your OpenCode Go key on AI settings, then run `check_ai_models --email <you>` (or tell me) so the six model IDs are checked against Go's live list
+
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes

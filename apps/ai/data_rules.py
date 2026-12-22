@@ -23,6 +23,8 @@ NEVER = (
 # Shown with the lists (decisions.md, "Only LLM providers that don't train on prompts").
 NO_TRAINING = (
     "Only providers whose terms say they don't train on your prompts are offered: Groq, "
-    "Cloudflare Workers AI and the Anthropic API. A provider or plan that allows training on "
-    "prompts is never added, and their terms are checked again whenever they change."
+    "Cloudflare Workers AI, the Anthropic API and OpenCode Go, where only the models OpenCode "
+    "lists with zero data retention are offered. A provider, plan or model that allows "
+    "training on prompts is never added, and their terms are checked again whenever they "
+    "change."
 )

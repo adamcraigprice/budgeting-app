@@ -33,7 +33,7 @@ from . import (
     suggestions,
     toolsets,
 )
-from .forms import KeyForm, ModelsForm, TokenCapForm
+from .forms import ConnectForm, KeyForm, ModelsForm, TokenCapForm
 from .models import (
     AIProposal,
     CallStatus,
@@ -59,8 +59,8 @@ def _provider_context(provider):
 
 
 class AISettingsPage(TemplateView):
-    """The toggle, what the AI may and may never see, the user's keys per provider with setup
-    guides, and the model each task uses."""
+    """The toggle, what the AI may and may never see, the user's connected AI providers (with
+    one Connect your AI button for another), and the model each task uses."""
 
     template_name = "ai/settings.html"
 
@@ -75,10 +75,12 @@ class AISettingsPage(TemplateView):
             allowed=data_rules.ALLOWED,
             never=data_rules.NEVER,
             no_training=data_rules.NO_TRAINING,
-            providers=[
-                {**_provider_context(value), "credential": saved.get(value)}
+            connections=[
+                {**_provider_context(value), "credential": saved[value]}
                 for value in Provider.values
+                if value in saved
             ],
+            can_connect=len(saved) < len(Provider.values),
             has_key=bool(connected),
             default_has_key=current.provider in connected,
             fallback=_fallback_context(user, current, connected),
@@ -167,37 +169,62 @@ class AIModels(FormView):
         return redirect("ai_settings")
 
 
-class KeyCreate(FormView):
-    form_class = KeyForm
-    template_name = "ai/key_form.html"
+def _guides():
+    """Every provider's setup guide, each with the ai_connect.js getter that shows it only
+    while that provider is picked ("showOpencodeGo" for opencode_go)."""
+    return [
+        {
+            **_provider_context(value),
+            "show": "show" + "".join(word.capitalize() for word in value.split("_")),
+        }
+        for value in Provider.values
+    ]
+
+
+class KeyConnect(FormView):
+    """Connect your AI: one page with a dropdown of the providers the user has no key for
+    yet, then that provider's key. `/ai/keys/new/<provider>/` opens it with the provider
+    picked (or the saved key's Replace page when there is one)."""
+
+    form_class = ConnectForm
+    template_name = "ai/key_connect.html"
 
     def dispatch(self, request, *args, **kwargs):
-        if kwargs["provider"] not in Provider.values:
-            raise Http404
-        self.provider = Provider(kwargs["provider"])
-        existing = LLMCredential.objects.for_user(request.user).filter(provider=self.provider)
-        if existing.exists():
-            return redirect("ai_key_replace", pk=existing.get().pk)
+        saved = dict(LLMCredential.objects.for_user(request.user).values_list("provider", "pk"))
+        self.picked = kwargs.get("provider", "")
+        if self.picked:
+            if self.picked not in Provider.values:
+                raise Http404
+            if self.picked in saved:
+                return redirect("ai_key_replace", pk=saved[self.picked])
+        self.available = [p for p in Provider.values if p not in saved]
+        if not self.available:
+            messages.info(request, "Every AI provider already has a key. Replace one instead.")
+            return redirect("ai_settings")
         return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "provider": self.provider}
+        return {**super().get_form_kwargs(), "available": self.available}
+
+    def get_initial(self):
+        return {"provider": self.picked or self.available[0]}
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**_provider_context(self.provider), **kwargs)
+        return super().get_context_data(guides=_guides(), **kwargs)
 
     def form_valid(self, form):
+        provider = Provider(form.cleaned_data["provider"])
         try:
             services.connect_key(
                 Actor.for_user(self.request.user),
-                self.provider,
+                provider,
                 form.cleaned_data["api_key"],
                 form.cleaned_data.get("account_id", ""),
             )
         except ValidationError as error:
             form.add_error(None, error)
             return self.form_invalid(form)
-        messages.success(self.request, f"{self.provider.label} accepted this key.")
+        messages.success(self.request, f"{provider.label} accepted this key.")
         return redirect("ai_settings")
 
 

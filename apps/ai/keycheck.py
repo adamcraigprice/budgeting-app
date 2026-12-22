@@ -19,6 +19,11 @@ WORKERS_AI_MODELS_URL = (
 )
 ANTHROPIC_MODELS_URL = "https://api.anthropic.com/v1/models"
 ANTHROPIC_VERSION = "2023-06-01"
+# OpenCode Go's model list (its Go docs, read 2026-12-22). It answers 401 for a key it doesn't
+# know and 403 for a key without a Go subscription, so both are a refused key.
+OPENCODE_GO_MODELS_URL = "https://opencode.ai/inference/go/v1/models"
+# OpenCode asks clients to name themselves rather than send a generic SDK name.
+USER_AGENT = "copia/1.0"
 
 # Statuses that mean the provider refused the key. Cloudflare also answers 400 or 404 for an
 # account ID that isn't the key's.
@@ -55,13 +60,15 @@ def _request(provider, api_key, account_id):
     if provider == routing.ANTHROPIC:
         headers = {"x-api-key": api_key, "anthropic-version": ANTHROPIC_VERSION}
         return ANTHROPIC_MODELS_URL + "?limit=1", headers
+    if provider == routing.OPENCODE_GO:
+        return OPENCODE_GO_MODELS_URL, {"Authorization": f"Bearer {api_key}"}
     raise ValueError(f"Unknown provider: {provider}")
 
 
 def validate(provider, api_key, account_id=""):
     """Returns when the provider accepts the key; raises Rejected or Unreachable."""
     url, headers = _request(provider, api_key, account_id)
-    headers = {**headers, "Accept": "application/json", "User-Agent": "budget-app"}
+    headers = {**headers, "Accept": "application/json", "User-Agent": USER_AGENT}
     status, body = _get(url, headers)
     rejected = WORKERS_AI_REJECTED_STATUSES if provider == routing.CLOUDFLARE else REJECTED_STATUSES
     if status in rejected:
@@ -89,7 +96,7 @@ def list_models(provider, api_key, account_id=""):
     """The model IDs the provider offers this key right now (for `check_ai_models`); raises
     Rejected or Unreachable like `validate`."""
     url, headers = _request(provider, api_key, account_id)
-    headers = {**headers, "Accept": "application/json", "User-Agent": "budget-app"}
+    headers = {**headers, "Accept": "application/json", "User-Agent": USER_AGENT}
     if provider == routing.ANTHROPIC:
         url = url.replace("?limit=1", "?limit=1000")
     pages = range(1, 11) if provider == routing.CLOUDFLARE else range(1, 2)

@@ -1,5 +1,6 @@
-"""Groq and Cloudflare Workers AI through the openai SDK's chat completions API, each at its own
-OpenAI-compatible base URL."""
+"""Groq, Cloudflare Workers AI and OpenCode Go through the openai SDK's chat completions API, each
+at its own OpenAI-compatible base URL. OpenCode Go serves every Go text model on this API and
+translates for the models that speak another one (its Harnesses docs, read 2026-12-22)."""
 
 import dataclasses
 import json
@@ -20,6 +21,10 @@ from . import (
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 WORKERS_AI_BASE_URL = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
+OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
+# OpenCode asks clients to send their own name, not a generic SDK name, and Go requires a
+# stable `x-opencode-session` per conversation (for routing and its prompt cache).
+OPENCODE_USER_AGENT = "copia/1.0"
 
 
 def base_url(provider, account_id=""):
@@ -29,10 +34,23 @@ def base_url(provider, account_id=""):
         if not account_id:
             raise KeyRejected("missing_account_id")
         return WORKERS_AI_BASE_URL.format(account_id=urllib.parse.quote(account_id, safe=""))
+    if provider == routing.OPENCODE_GO:
+        return OPENCODE_GO_BASE_URL
     raise ValueError(f"Not an OpenAI-compatible provider: {provider}")
 
 
-def client(provider, api_key, account_id=""):
+def headers(provider, session_id=""):
+    """Extra headers for a provider's requests: OpenCode Go gets our own User-Agent and the
+    conversation's session ID."""
+    if provider != routing.OPENCODE_GO:
+        return {}
+    extra = {"User-Agent": OPENCODE_USER_AGENT}
+    if session_id:
+        extra["x-opencode-session"] = session_id
+    return extra
+
+
+def client(provider, api_key, account_id="", session_id=""):
     if not api_key:
         raise KeyRejected("missing_key")
     return openai.OpenAI(
@@ -41,6 +59,7 @@ def client(provider, api_key, account_id=""):
         max_retries=0,
         timeout=TIMEOUT,
         http_client=providers._http_client(),
+        default_headers=headers(provider, session_id) or None,
     )
 
 
@@ -147,9 +166,9 @@ def rate_limited(provider, error):
 
 def complete(provider, api_key, account_id, request):
     try:
-        raw = client(provider, api_key, account_id).chat.completions.with_raw_response.create(
-            **build_kwargs(request, provider)
-        )
+        raw = client(
+            provider, api_key, account_id, request.session_id
+        ).chat.completions.with_raw_response.create(**build_kwargs(request, provider))
         response = raw.parse()
     except openai.RateLimitError as error:
         raise rate_limited(provider, error) from None
