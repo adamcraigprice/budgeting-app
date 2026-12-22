@@ -124,22 +124,24 @@ Workaround: none needed.
 Fix: none yet. (1) skip the guard for a signed-in request; (2) decide whether imports get the
 same protection; (3) lowercase the email in `reset_lockouts`.
 
+## Resolved
+
 ### ISSUE-10: Two sinking-fund AI tests fail now that their goal date has passed
 Reported: 2026-12-22, by Claude (test run during the OpenCode Go task).
-Status: open
+Status: resolved 2026-12-22
 Area: AI proposals, sinking funds (tests only)
 Symptom: `test_funds_have_refs_in_get_goals_and_funds` and
 `test_add_fund_proposes_a_repeating_sinking_fund` in `apps/ai/tests/test_money_side_proposals.py`
-fail with `decimal.DivisionByZero` in `budgets/funds.py` `_status` (`months_left` is 0). They fail
-on main too, so the OpenCode Go change didn't cause them.
-Cause: the tests use a fixed goal date (2026-12-15) that is now in the past; a fund starting in
-the future with a due date already behind it gives 0 months left. Not checked whether real data
-can reach this.
-Workaround: none needed for users seen so far.
-Fix: none yet. Pin the tests' dates relative to today, and guard `_status` against 0 months or
-weeks left.
+failed (`DivisionByZero` in `budgets/funds.py` `_status`, and "The date it's needed by can't be
+before saving starts"), on main too.
+Cause: the tests' goal date is 2026-12-15 and their `today` fixture patches
+`timezone.localdate`, but `SinkingFund.start_date`'s default holds the real function (bound at
+import), so new funds started on the real date, after the goal. Not a user-facing bug: the form
+and proposal validation refuse a goal date before "Saving from".
+Workaround: none needed.
+Fix: the fixture also sets the field's default to the test's day (OpenCode Go PR, #140).
+Resolution: both tests pass; full suite green.
 
-## Resolved
 
 ### ISSUE-4: "Your savings rate went up" for a month that saved nothing
 Reported: 2026-12-04, by Claude (seen on the demo user's Home page).

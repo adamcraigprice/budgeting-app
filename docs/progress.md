@@ -2414,7 +2414,8 @@ fallback. AI settings now lists your connected providers and has one "Connect yo
 a provider dropdown, the key, and Cloudflare's account ID only when Cloudflare is picked. The
 no-training wording, the seed command, preflight and .env.example know OPENCODE_API_KEY.
 Migration ai 0013 (choices only). Model IDs not checked live (no key here, opencode.ai not
-reachable from this session). Two sinking-fund AI tests fail on main too (ISSUE-10).
+reachable from this session). Two sinking-fund AI tests that failed on main too are fixed
+(ISSUE-10, a test fixture that didn't reach the fund's start-date default).
 Files: apps/ai/{routing,keycheck,gateway,services,forms,views,urls,data_rules,models}.py,
 apps/ai/providers/, templates/ai/{settings,key_connect}.html, guide_opencode_go.html,
 static/js/ai_connect.js, tests, docs

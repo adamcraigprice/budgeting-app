@@ -37,6 +37,10 @@ PLAID_IDS = itertools.count(1)
 @pytest.fixture(autouse=True)
 def today(monkeypatch):
     monkeypatch.setattr("django.utils.timezone.localdate", lambda *args: TODAY)
+    # The fund's "Saving from" default holds timezone.localdate itself (bound at import), so
+    # the patch above doesn't reach it: without this, a fund's goal date before the real today
+    # fails validation (ISSUE-10).
+    monkeypatch.setattr(SinkingFund._meta.get_field("start_date"), "default", lambda: TODAY)
     return TODAY
 
 
