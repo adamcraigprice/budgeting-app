@@ -591,8 +591,8 @@ out. Every amount carries a currency code (CAD or USD).
   holds goal, fund and merchant names for the user), text (enc),
   written_by template|ai, read_at; unique per user, kind and period start; kept until the user
   deletes it).
-- **ai**: `LLMCredential` (built: provider groq|cloudflare|anthropic|opencode_go (migration 0013), unique per user, api_key
-  (enc), account_id (enc, Cloudflare only, required there), `api_key_hint`/`account_id_hint`
+- **ai**: `LLMCredential` (built: provider groq|cloudflare|anthropic|opencode_go (migration
+  0013), unique per user, api_key (enc), account_id (enc, Cloudflare only, required there), `api_key_hint`/`account_id_hint`
   (last 4, computed), status connected|invalid (invalid is set later by the gateway; a key the
   provider rejects is never saved), validated_at). `AISettings` (built: one per user, created on
   the first save; enabled (default false), provider (the default provider, groq), task_models

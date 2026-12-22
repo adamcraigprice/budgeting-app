@@ -135,11 +135,13 @@ Symptom: `test_funds_have_refs_in_get_goals_and_funds` and
 failed (`DivisionByZero` in `budgets/funds.py` `_status`, and "The date it's needed by can't be
 before saving starts"), on main too.
 Cause: the tests' goal date is 2026-12-15 and their `today` fixture patches
-`timezone.localdate`, but `SinkingFund.start_date`'s default holds the real function (bound at
-import), so new funds started on the real date, after the goal. Not a user-facing bug: the form
-and proposal validation refuse a goal date before "Saving from".
+`timezone.localdate`, but `SinkingFund.start_date`'s default named `timezone.localdate` itself
+(bound at import), so new funds started on the real date, after the goal. Not a user-facing bug:
+the form and proposal validation refuse a goal date before "Saving from".
 Workaround: none needed.
-Fix: the fixture also sets the field's default to the test's day (OpenCode Go PR, #140).
+Fix: the default is now `budgets.models.today()`, which looks the date up on each call
+(migration budgets 0005, default only); a first fixture-only fix depended on test order
+(Django caches a field's default). OpenCode Go PR, #140.
 Resolution: both tests pass; full suite green.
 
 

@@ -2415,7 +2415,9 @@ a provider dropdown, the key, and Cloudflare's account ID only when Cloudflare i
 no-training wording, the seed command, preflight and .env.example know OPENCODE_API_KEY.
 Migration ai 0013 (choices only). Model IDs not checked live (no key here, opencode.ai not
 reachable from this session). Two sinking-fund AI tests that failed on main too are fixed
-(ISSUE-10, a test fixture that didn't reach the fund's start-date default).
+(ISSUE-10: the fund's start-date default now looks the date up on each call, migration
+budgets 0005). Release review: nothing critical; a Go 403 now marks the key invalid only when
+its body names the key or subscription.
 Files: apps/ai/{routing,keycheck,gateway,services,forms,views,urls,data_rules,models}.py,
 apps/ai/providers/, templates/ai/{settings,key_connect}.html, guide_opencode_go.html,
 static/js/ai_connect.js, tests, docs

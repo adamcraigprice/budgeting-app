@@ -31,8 +31,8 @@ class ProviderRequest:
     # "low" / "medium" / "high" for reasoning models whose provider takes `reasoning_effort`
     # (routing.reasoning_effort decides); "" leaves the provider's default.
     reasoning_effort: str = ""
-    # A stable, opaque ID for the conversation, for providers that route and cache by it
-    # (OpenCode Go requires `x-opencode-session`); "" sends none.
+    # A stable, opaque ID for providers that route and cache by one (OpenCode Go requires
+    # `x-opencode-session`); the gateway gives one per saved key and task. "" sends none.
     session_id: str = ""
 
 

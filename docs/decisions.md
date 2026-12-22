@@ -2877,6 +2877,15 @@ task, stable for its prompt cache and saying nothing about the user. No reasonin
 sent. Go is paid, so like Anthropic it's never a fallback and never falls back. Its docs name
 no rate-limit headers (only a usage endpoint with 5-hour, weekly and monthly meters), so pacing
 uses whatever generic headers come back and a bare 429 is the usual backoff then "try later".
+OpenCode as the middleman: its privacy policy (effective 2026-12-01) says prompts "are passed
+through to the upstream model provider to provide the services and are not stored", and its
+Console models page says "Our providers follow a zero-retention policy and do not use your data
+for model training", with the exceptions this decision leaves out. Neither page says in so many
+words that OpenCode itself never trains on Go prompts; re-check when its terms change. A Go 403
+counts as a refused key (the key is marked invalid) only when its body says the key or the
+subscription is the problem (EntitlementError, authentication); a 403 that names a limit is a
+rate limit, and any other 403 is a provider error, since Go also uses 403 for model access and
+content policy.
 Why: You have a Go subscription with higher limits and faster answers than the free tiers.
 Limiting it to 0-day models keeps "never a provider or tier that can train on prompts".
 Alternatives: offering every Go model (some train on prompts or keep them 30-55 days);

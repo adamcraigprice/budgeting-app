@@ -164,6 +164,32 @@ def rate_limited(provider, error):
     return providers.rate_limited(error.response.headers)
 
 
+# What an OpenCode Go 403 says when the key itself is the problem: its docs give
+# {"type": "error", "error": {"type": "EntitlementError", "message": "OpenCode Go subscription
+# required."}} for a key Go doesn't cover.
+OPENCODE_KEY_ERRORS = ("entitlement", "authentication", "invalid_api_key", "unauthorized")
+OPENCODE_KEY_WORDS = ("subscription", "api key", "invalid key")
+OPENCODE_LIMIT_WORDS = ("rate limit", "rate-limit", "rate_limit", "usage limit", "limit reached")
+
+
+def forbidden(provider, error):
+    """The error for an HTTP 403. Groq and Cloudflare send one only for a refused key. OpenCode
+    Go also uses 403 for model access and content policy, and may for a used-up limit, so there
+    it's a refused key (and the gateway marks the key invalid) only when the body says the key
+    or its subscription is the problem."""
+    if provider != routing.OPENCODE_GO:
+        return KeyRejected()
+    kind = str(getattr(error, "type", "") or "").lower()
+    message = str(getattr(error, "message", "") or "").lower()
+    if any(word in kind for word in OPENCODE_KEY_ERRORS) or any(
+        word in message for word in OPENCODE_KEY_WORDS
+    ):
+        return KeyRejected()
+    if any(word in kind or word in message for word in OPENCODE_LIMIT_WORDS):
+        return providers.rate_limited(error.response.headers)
+    return ProviderError("http_403")
+
+
 def complete(provider, api_key, account_id, request):
     try:
         raw = client(
@@ -172,7 +198,9 @@ def complete(provider, api_key, account_id, request):
         response = raw.parse()
     except openai.RateLimitError as error:
         raise rate_limited(provider, error) from None
-    except (openai.AuthenticationError, openai.PermissionDeniedError):
+    except openai.PermissionDeniedError as error:
+        raise forbidden(provider, error) from None
+    except openai.AuthenticationError:
         raise KeyRejected from None
     except (openai.APITimeoutError, openai.APIConnectionError):
         raise Unreachable from None

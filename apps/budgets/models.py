@@ -16,6 +16,12 @@ from apps.transactions.models import Category, CategoryKind
 from .periods import Period, Span
 
 
+def today():
+    """Today's local date, looked up on each call (a default that names `timezone.localdate`
+    itself keeps the function bound at import, which a patched date can't reach; ISSUE-10)."""
+    return timezone.localdate()
+
+
 class RolloverMode(models.TextChoices):
     NONE = "none", "No rollover"
     CARRY_FORWARD = "carry_forward", "Carry forward (leftover or overspend)"
@@ -175,7 +181,7 @@ class SinkingFund(OwnedModel):
     target_amount = money_field(
         verbose_name="Target (CAD)", validators=[MinValueValidator(Decimal("0.01"))]
     )
-    start_date = models.DateField("Saving from", default=timezone.localdate)
+    start_date = models.DateField("Saving from", default=today)
     target_date = models.DateField("Needed by")
     frequency = models.CharField(
         "Repeats", max_length=12, choices=FundFrequency.choices, default=FundFrequency.ONCE

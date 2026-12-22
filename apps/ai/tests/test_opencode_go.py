@@ -186,9 +186,49 @@ def test_a_429_without_headers_is_rate_limited(wire):
 
 def test_a_403_entitlement_error_is_a_refused_key(wire):
     wire.status = 403
-    wire.body = {"type": "error", "error": {"type": "EntitlementError", "message": "Go needed."}}
+    wire.body = {
+        "type": "error",
+        "error": {"type": "EntitlementError", "message": "OpenCode Go subscription required."},
+    }
     with pytest.raises(providers.KeyRejected):
         openai_compatible.complete("opencode_go", OPENCODE_KEY, "", go_request())
+
+
+def test_another_go_403_doesnt_mark_the_key_invalid(wire):
+    # Go also answers 403 for model access or content policy: the key still works.
+    wire.status = 403
+    wire.body = {"error": {"type": "invalid_request_error", "message": "Model not available."}}
+    with pytest.raises(providers.ProviderError) as caught:
+        openai_compatible.complete("opencode_go", OPENCODE_KEY, "", go_request())
+    assert not isinstance(caught.value, providers.KeyRejected)
+    assert caught.value.code == "http_403"
+
+
+def test_a_go_403_for_a_used_up_limit_is_a_rate_limit(wire):
+    wire.status = 403
+    wire.body = {"error": {"type": "error", "message": "Weekly usage limit reached."}}
+    with pytest.raises(providers.RateLimited):
+        openai_compatible.complete("opencode_go", OPENCODE_KEY, "", go_request())
+
+
+def test_a_groq_403_is_still_a_refused_key(wire):
+    wire.status = 403
+    wire.body = {"error": {"type": "invalid_request_error", "message": "Model not available."}}
+    with pytest.raises(providers.KeyRejected):
+        openai_compatible.complete("groq", "gsk_" + "a" * 48, "", go_request(model="x"))
+
+
+def test_every_provider_has_a_guide_getter_in_ai_connect_js():
+    from pathlib import Path
+
+    from apps.ai import views
+    from apps.ai.models import Provider
+
+    script = (Path(__file__).resolve().parents[3] / "static/js/ai_connect.js").read_text()
+    guides = views._guides()
+    assert [guide["provider"] for guide in guides] == list(Provider.values)
+    for guide in guides:
+        assert f"get {guide['show']}()" in script, guide["provider"]
 
 
 class Credential:

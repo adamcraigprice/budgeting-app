@@ -118,6 +118,16 @@ def test_connect_opencode_go_key(signed_in, alice, fake_keycheck):
     assert fake_keycheck.calls == [("opencode_go", key, "")]
 
 
+def test_an_account_id_typed_for_another_provider_is_dropped(signed_in, alice, fake_keycheck):
+    key = "sk-" + "o" * 44 + "c0de"
+    signed_in.post(
+        reverse("ai_key_connect"),
+        {"provider": "opencode_go", "api_key": key, "account_id": "zzz"},
+    )
+    assert LLMCredential.objects.get(user=alice).account_id == ""
+    assert fake_keycheck.calls == [("opencode_go", key, "")]
+
+
 def test_connect_cloudflare_needs_its_account_id(signed_in, fake_keycheck):
     response = signed_in.post(
         reverse("ai_key_connect"), {"provider": "cloudflare", "api_key": CF_TOKEN}
