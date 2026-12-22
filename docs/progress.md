@@ -2422,3 +2422,15 @@ Files: apps/ai/{routing,keycheck,gateway,services,forms,views,urls,data_rules,mo
 apps/ai/providers/, templates/ai/{settings,key_connect}.html, guide_opencode_go.html,
 static/js/ai_connect.js, tests, docs
 Next: you save your Go key and run `check_ai_models`; merge and deploy once you say yes.
+
+## 2026-12-22: Release v1.4
+Changed: /ship of Milestone 16 (OpenCode Go as a fourth AI provider, zero-retention models
+only; one "Connect your AI" dropdown on AI settings) and ISSUE-10. Release review: nothing
+critical; the high (ISSUE-10's first fix depended on test order) and the 403 medium are fixed;
+Go's bare 429s (no reset time, so no pacing) are left for later. Checks: 3,967 tests pass,
+preflight OK, ruff clean, no missing migrations, `check --deploy` clean (stand-in production
+values), CRON_SECRET rejection tests pass. Migrations that run in the build: ai 0013, budgets
+0005 (choices and a default only). Skills: none stale. Model IDs and Go's endpoints not checked
+live.
+Files: docs/progress.md
+Next: save your Go key on AI settings and run `check_ai_models`, or try a chat on Go.
