@@ -151,3 +151,16 @@ def coverage(user, today):
 
 def behind(user, today):
     return [each for each in coverage(user, today) if each.is_behind]
+
+
+def still_behind(user, items, today):
+    """The banks in `items` (that Plaid isn't updating) a statement would still help: every page
+    asks for one until the imports have caught up. A bank whose accounts aren't in the coverage,
+    or whose investments are stuck too, stays: a bank statement can't settle those."""
+    if not items:
+        return []
+    waiting = {}
+    for each in coverage(user, today):
+        item = each.account.plaid_item_id
+        waiting[item] = waiting.get(item, False) or each.is_behind
+    return [item for item in items if item.investments_not_updating or waiting.get(item.pk, True)]

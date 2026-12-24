@@ -158,3 +158,30 @@ def test_home_says_which_account_needs_a_statement_and_then_stops(client, alice,
     imported(alice, account, date(2026, 12, 19))
     assert ImportBatch.objects.get().status == "committed"
     assert 'data-need="behind"' not in client.get(reverse("home")).content.decode()
+
+
+def test_the_banner_stops_once_a_statement_has_caught_the_bank_up(client, alice, monkeypatch):
+    monkeypatch.setattr("django.utils.timezone.localdate", lambda *args, **kwargs: TODAY)
+    account = linked(alice, date(2026, 12, 9))
+    client.force_login(alice)
+    page = reverse("transaction_list")
+    assert "Banks Plaid isn" in client.get(page).content.decode()
+    imported(alice, account, date(2026, 12, 19))
+    assert "Banks Plaid isn" not in client.get(page).content.decode()
+    # An account of the same bank with no statement yet still needs one.
+    Account.objects.create(
+        user=alice,
+        source="plaid",
+        plaid_item=account.plaid_item,
+        plaid_account_id="a2",
+        name="BMO Savings",
+        type="savings",
+    )
+    assert "Banks Plaid isn" in client.get(page).content.decode()
+
+
+def test_the_banner_stays_while_investments_are_stuck_too(alice):
+    account = linked(alice, date(2026, 12, 9), investments_updated_at=at(date(2026, 12, 1)))
+    imported(alice, account, date(2026, 12, 19))
+    item = account.plaid_item
+    assert coverage.still_behind(alice, [item], TODAY) == [item]
