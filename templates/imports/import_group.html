@@ -44,7 +44,15 @@
                   <li><a href="{{ each.get_absolute_url }}">{{ each.created_at|date:"M j, Y H:i" }} into {{ each.account }}</a> ({{ each.get_status_display|lower }})</li>
                 {% endfor %}
               </ul>
-              <p>{% if file.is_activity %}Rows already in the ledger are skipped.{% else %}Rows that are already there start unticked.{% endif %}</p>
+              {% if batch.elsewhere %}
+                <p>It's already in {{ batch.elsewhere.account }}, and in both accounts the same money would count twice, so its rows start unticked. If {{ batch.elsewhere.account }} was the wrong account, <a href="{% url 'import_undo' batch.elsewhere.pk %}">undo that import</a>, then come back to this review.</p>
+              {% elif file.is_activity %}
+                <p>Rows already in the ledger are skipped.</p>
+              {% elif file.already %}
+                <p>Rows that are already there start unticked.</p>
+              {% else %}
+                <p>None of its rows are in {{ batch.account }} yet, so they start ticked. Import it into one account only.</p>
+              {% endif %}
             </div>
           {% endif %}
           {% if file.is_activity %}

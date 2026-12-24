@@ -192,8 +192,9 @@ def tick(what, row):
 class ReviewForm(forms.Form):
     """An include checkbox and a category picker per row, for every file in the review. Choices
     are built once, not per row, so a long statement doesn't run a query for every dropdown.
-    A brokerage activity file's rows (`activity_rows`) get an include checkbox only, and none
-    when they're already in the ledger: those are always skipped.
+    Rows start ticked, except likely duplicates and a whole file that's already in another account
+    (`batch.elsewhere`, set by the view). A brokerage activity file's rows (`activity_rows`) get an
+    include checkbox only, and none when they're already in the ledger: those are always skipped.
 
     `offers` ({batch pk: balances.Offer}) adds each file's closing balance: an amount and a tick
     to save it. An offer with no amount has no tick: typing one is the answer."""
@@ -221,7 +222,10 @@ class ReviewForm(forms.Form):
             if not row.is_duplicate:
                 what = f"{row.get_type_display()} {row.symbol or row.name}".strip()
                 self.fields[f"activity_{row.pk}"] = forms.BooleanField(
-                    required=False, initial=True, label="Import", widget=tick(what, row)
+                    required=False,
+                    initial=not row.batch.elsewhere,
+                    label="Import",
+                    widget=tick(what, row),
                 )
         suggested = {c for row in rows for c in (row.category_id, row.ai_category_id) if c}
         categories = (
@@ -232,10 +236,9 @@ class ReviewForm(forms.Form):
         self.categories = {str(category.pk): category for category in categories}
         choices = [("", "Uncategorized")] + [(pk, str(c)) for pk, c in self.categories.items()]
         for row in rows:
-            # Likely duplicates start unticked.
             self.fields[f"include_{row.pk}"] = forms.BooleanField(
                 required=False,
-                initial=not row.is_duplicate,
+                initial=not row.is_duplicate and not row.batch.elsewhere,
                 label="Import",
                 widget=tick(row.merchant_name, row),
             )

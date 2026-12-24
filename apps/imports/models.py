@@ -234,6 +234,9 @@ class ImportBatch(OwnedModel):
     committed_at = models.DateTimeField(null=True, blank=True)
     undone_at = models.DateTimeField(null=True, blank=True)
 
+    # For the review: the import that put this file into another account (imported_elsewhere).
+    elsewhere = None
+
     class Meta:
         ordering = ["-created_at"]
         verbose_name_plural = "import batches"
@@ -281,6 +284,14 @@ class ImportBatch(OwnedModel):
             .exclude(pk=self.pk)
             .select_related("account")
         )
+
+    def imported_elsewhere(self, earlier):
+        """The one of `earlier` (earlier_imports_of_same_file) that put this very file into
+        another account, or None: adding it here too would count the same money twice."""
+        for each in earlier:
+            if each.status == BatchStatus.COMMITTED and each.account_id != self.account_id:
+                return each
+        return None
 
 
 class ImportRow(OwnedModel):

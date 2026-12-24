@@ -324,6 +324,7 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             if row.batch_id not in earlier:
                 earlier[row.batch_id] = list(row.batch.earlier_imports_of_same_file())
             row.batch.earlier_imports = earlier[row.batch_id]
+            row.batch.elsewhere = row.batch.imported_elsewhere(earlier[row.batch_id])
         return ReviewForm(
             data,
             user=self.object.user,

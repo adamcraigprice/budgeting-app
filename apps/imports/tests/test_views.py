@@ -178,6 +178,33 @@ def test_same_file_warning(client_alice, alice, batch, chequing, bmo_bank_csv):
     assert b"uploaded this exact file before" in response.content
 
 
+def test_a_file_already_in_another_account_starts_unticked(
+    client_alice, alice, batch, mastercard, bmo_bank_csv
+):
+    actor = Actor.for_user(alice)
+    services.confirm_group(actor, batch.group)
+    again = services.create_batch(actor, mastercard, bmo_bank_csv)
+    url = again.group.get_absolute_url()
+    response = client_alice.get(url)
+    ticks = [include.initial for _, include, _, _ in response.context["files"][0].rows]
+    assert ticks == [False] * again.row_count
+    page = response.content.decode()
+    assert "in both accounts the same money would count twice" in page
+    assert reverse("import_undo", kwargs={"pk": batch.pk}) in page
+    services.undo_batch(actor, batch)
+    page = client_alice.get(url)
+    assert all(include.initial for _, include, _, _ in page.context["files"][0].rows)
+    assert b"start unticked" not in page.content
+
+
+def test_a_file_waiting_for_another_account_says_its_rows_are_ticked(
+    client_alice, alice, batch, mastercard, bmo_bank_csv
+):
+    again = services.create_batch(Actor.for_user(alice), mastercard, bmo_bank_csv)
+    page = client_alice.get(again.group.get_absolute_url()).content.decode()
+    assert "so they start ticked. Import it into one account only." in page
+
+
 def test_discard(client_alice, batch):
     url = reverse("import_discard", kwargs={"pk": batch.pk})
     assert client_alice.get(url).status_code == 200
