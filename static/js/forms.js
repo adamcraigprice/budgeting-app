@@ -10,6 +10,11 @@
 
   const OFFLINE = "You're offline, so nothing was saved. What you typed is still here: try again once you're connected.";
 
+  const NO_ANSWER = "Copia didn't answer, so nothing was saved. What you typed is still here: try again in a moment.";
+  const OLD_MS = 10 * 60 * 1000;
+  const SIGN_IN = "/accounts/login/";
+  let checked = Date.now(); // when this page last knew it was signed in
+
   // Says something next to the form's buttons, where the press was.
   function say(form, text) {
     quiet(form);
@@ -20,6 +25,42 @@
     note.textContent = text; // after it's on the page, or a screen reader says nothing
     note.scrollIntoView({ block: "nearest" });
     return note;
+  }
+
+  // The page may be older than the session (30 idle minutes) or than its last sign-in. Asked
+  // before the form goes, so what was typed stays on the page either way: signed in, the form
+  // goes with the token of a fresh page; signed out, it waits here. Nothing is stored.
+  async function checkFirst(form, button) {
+    busy(form, button);
+    let page;
+    try {
+      page = await fetch(location.href);
+    } catch {
+      idle(form);
+      say(form, NO_ANSWER);
+      return;
+    }
+    if (page.redirected && new URL(page.url).pathname === SIGN_IN) {
+      idle(form);
+      const again = button?.textContent.trim() ? `press ${button.textContent.trim()} again` : "try again";
+      const note = say(form, "You were away for a while, so you're signed out and nothing was saved. What you typed is still here: ");
+      const link = document.createElement("a");
+      link.href = SIGN_IN;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "sign in in a new tab";
+      note.append(link, `, then come back and ${again}.`);
+      note.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const now = new DOMParser().parseFromString(await page.text(), "text/html");
+    const token = now.querySelector('[name="csrfmiddlewaretoken"]')?.value;
+    if (token) {
+      document.querySelectorAll('[name="csrfmiddlewaretoken"]').forEach((input) => (input.value = token));
+    }
+    checked = Date.now();
+    idle(form);
+    form.requestSubmit(button);
   }
 
   function quiet(form) {
@@ -68,7 +109,17 @@
       say(form, OFFLINE);
       return;
     }
+    if (Date.now() - checked > OLD_MS && !document.querySelector(".app.signed-out")) {
+      event.preventDefault();
+      checkFirst(form, event.submitter);
+      return;
+    }
     busy(form, event.submitter);
+  });
+
+  // "Go back" on the page that says a form was refused (templates/403_csrf.html).
+  document.addEventListener("click", (event) => {
+    if (event.target.closest("[data-go-back]")) history.back();
   });
 
   // Back to a page the browser kept: its forms can be sent again.

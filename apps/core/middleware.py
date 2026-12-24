@@ -3,9 +3,12 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth.middleware import LoginRequiredMiddleware
+from django.contrib.auth.views import redirect_to_login
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import resolve_url
 from django.utils.cache import add_never_cache_headers
+from django.utils.http import url_has_allowed_host_and_scheme
 
 
 class NoStoreMiddleware:
@@ -39,6 +42,37 @@ class SignedOutHtmxMiddleware:
         if urlsplit(response["Location"]).path != resolve_url(settings.LOGIN_URL):
             return response
         return HttpResponse(status=204, headers={"HX-Refresh": "true"})
+
+
+SENT_WHILE_SIGNED_OUT = (
+    "You were signed out, so what you just sent wasn't saved. Sign in, then send it again."
+)
+
+
+def is_page_post(request):
+    """Whether this is a form a browser sent as a page of its own: not htmx, not a script."""
+    return (
+        request.method == "POST"
+        and request.headers.get("HX-Request") != "true"
+        and request.headers.get("Sec-Fetch-Mode", "navigate") == "navigate"
+    )
+
+
+class SignInRequiredMiddleware(LoginRequiredMiddleware):
+    """Django's rule that every page needs a sign-in unless it says otherwise. A form sent after
+    the session ended (30 idle minutes) gets a reason on the sign-in page, and comes back to the
+    page it was on rather than to the address it was sent to. What was typed isn't kept."""
+
+    def handle_no_permission(self, request, view_func):
+        if not is_page_post(request):
+            return super().handle_no_permission(request, view_func)
+        messages.warning(request, SENT_WHILE_SIGNED_OUT)
+        page = request.headers.get("Referer", "")
+        if url_has_allowed_host_and_scheme(page, request.get_host(), request.is_secure()):
+            page = urlsplit(page)._replace(scheme="", netloc="", fragment="").geturl()
+        else:
+            page = resolve_url(settings.LOGIN_REDIRECT_URL)
+        return redirect_to_login(page)
 
 
 SENT_FORMS_KEY = "sent_forms"
@@ -87,10 +121,8 @@ class SentTwiceMiddleware:
     @staticmethod
     def key_for(request):
         if (
-            request.method != "POST"
+            not is_page_post(request)
             or request.content_type != "application/x-www-form-urlencoded"
-            or request.headers.get("HX-Request") == "true"
-            or request.headers.get("Sec-Fetch-Mode", "navigate") != "navigate"
             or not request.user.is_authenticated
             or b"csrfmiddlewaretoken=" not in request.body
         ):

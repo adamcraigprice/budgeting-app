@@ -68,7 +68,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.core.middleware.SignedOutHtmxMiddleware",
     # Every view needs a login unless marked @login_not_required (allauth marks its own).
-    "django.contrib.auth.middleware.LoginRequiredMiddleware",
+    "apps.core.middleware.SignInRequiredMiddleware",
     # A 2FA code this session before recovery codes, 2FA, email or password pages (staff skip
     # the code at sign-in, so a password alone mustn't reach them).
     "apps.users.mfa.StepUpMiddleware",

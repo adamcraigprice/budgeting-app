@@ -179,6 +179,7 @@ def test_csrf_failure_page(alice):
     response = client.post(reverse("set_theme"), {"theme": "dark"})
     assert response.status_code == 403
     assert b"That form has expired" in response.content
+    assert b"data-go-back" in response.content  # static/js/forms.js
     assert_hardened(response)
 
 
