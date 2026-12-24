@@ -4,7 +4,7 @@ from django import forms
 from django.forms.boundfield import BoundField
 from django.utils.choices import flatten_choices
 
-from . import audit_log
+from . import audit_log, dates
 from .models import AuditEvent, OwnedModel
 
 # The hidden field of an edit form: a hash of each value the page was opened with.
@@ -104,8 +104,7 @@ def _changed_meanwhile(field, now):
         labels = {str(value): str(label) for value, label in flatten_choices(field.choices)}
         now = labels.get(now, "")
     elif isinstance(field, forms.DateField) and now:
-        day = field.to_python(now)
-        now = f"{day.day} {day:%b %Y}"
+        now = dates.full(field.to_python(now))
     changed = f"changed to {now}" if now else "changed"
     return f"This was {changed} while this page was open. Save again to use yours."
 

@@ -108,7 +108,7 @@ def test_the_error_names_a_choice_by_its_label(client, row, alice):
     save(client, row, a, category=str(dining.pk), date="2026-12-03")
     form = save(client, row, b, category=str(groceries.pk), date="2026-12-04").context["form"]
     assert "changed to Dining while" in form.errors["category"][0]
-    assert "changed to 3 Dec 2026 while" in form.errors["date"][0]
+    assert "changed to Dec 3, 2026 while" in form.errors["date"][0]
 
 
 def test_the_same_change_in_both_is_no_clash(client, row):
