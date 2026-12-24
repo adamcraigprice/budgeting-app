@@ -1711,6 +1711,10 @@ form.card {
   max-width: 40rem;
 }
 
+.nowrap {
+  white-space: nowrap;
+}
+
 .visually-hidden {
   position: absolute !important;
   width: 1px;

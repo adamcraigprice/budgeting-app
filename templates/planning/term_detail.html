@@ -32,7 +32,7 @@
       {% include "planning/partials/school_stats.html" %}
     </section>
   {% elif plan.end_balance is not None %}
-    <p class="note">Savings go from {% include "planning/partials/signed.html" with amount=plan.savings_at_start %} {% if plan.status == "current" %}now{% else %}at the start (projected from your <a href="{% url 'runway' %}">runway</a>){% endif %} to {% include "planning/partials/signed.html" with amount=plan.end_balance %} at the end.</p>
+    <p class="note">Savings go from {{ plan.savings_at_start|signed_money }} {% if plan.status == "current" %}now{% else %}at the start (projected from your <a href="{% url 'runway' %}">runway</a>){% endif %} to {{ plan.end_balance|signed_money }} at the end.</p>
   {% endif %}
   {% include "transactions/partials/one_off_notice.html" with one_offs=plan.one_offs url=one_offs_url what="the spending average behind these savings" %}
 
@@ -47,8 +47,8 @@
             <td class="num">${{ month.income|money }}</td>
             <td class="num">${{ month.fixed|money }}</td>
             <td class="num">${{ month.budgeted|money }}</td>
-            <td class="num{% if month.net < 0 %} over{% endif %}">{% include "planning/partials/signed.html" with amount=month.net %}</td>
-            {% if plan.savings_at_start is not None %}<td class="num{% if month.balance < 0 %} over{% endif %}">{% include "planning/partials/signed.html" with amount=month.balance %}</td>{% endif %}
+            <td class="num{% if month.net < 0 %} over{% endif %}">{{ month.net|signed_money }}</td>
+            {% if plan.savings_at_start is not None %}<td class="num{% if month.balance < 0 %} over{% endif %}">{{ month.balance|signed_money }}</td>{% endif %}
           </tr>
         {% endfor %}
       </tbody>

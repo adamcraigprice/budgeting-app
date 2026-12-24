@@ -54,6 +54,19 @@ class BudgetFormMixin:
     form_class = BudgetForm
     template_name = "budgets/budget_form.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        form = context["form"]
+        if form.has_error("category") and form.instance.category_id:
+            context["taken"] = (
+                Budget.objects.for_user(self.request.user)
+                .filter(category=form.instance.category_id)
+                .exclude(pk=form.instance.pk)
+                .select_related("category")
+                .first()
+            )
+        return context
+
     def form_valid(self, form):
         try:
             budget = self.save(form)

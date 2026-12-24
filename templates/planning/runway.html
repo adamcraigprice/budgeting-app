@@ -80,7 +80,7 @@
       <p class="note">Not counted as liquid: ${{ runway.funds.investments_total|money }} in TFSA and non-registered investments. FHSA and RRSP accounts never count, since withdrawals are taxed or restricted.</p>
     {% endif %}
     {% if runway.funds.no_balance or runway.funds.unconverted %}
-      <p class="note">{% if runway.funds.no_balance %}{{ runway.funds.no_balance }} account{{ runway.funds.no_balance|pluralize }} {{ runway.funds.no_balance|pluralize:"has,have" }} no balance yet. {% endif %}{% if runway.funds.unconverted %}{{ runway.funds.unconverted }} USD balance{{ runway.funds.unconverted|pluralize }} {{ runway.funds.unconverted|pluralize:"has,have" }} no exchange rate yet. {% endif %}They're left out.</p>
+      <p class="note">{% if runway.funds.no_balance %}{{ runway.funds.no_balance }} account{{ runway.funds.no_balance|pluralize }} {{ runway.funds.no_balance|pluralize:"has,have" }} no balance yet. {% endif %}{% if runway.funds.unconverted %}{{ runway.funds.unconverted }} USD balance{{ runway.funds.unconverted|pluralize }} {{ runway.funds.unconverted|pluralize:"has,have" }} no exchange rate yet. {% endif %}{% if runway.funds.no_balance|add:runway.funds.unconverted == 1 %}It's{% else %}They're{% endif %} left out.</p>
     {% endif %}
 
     <h2>Current spending</h2>

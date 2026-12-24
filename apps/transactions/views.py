@@ -39,7 +39,14 @@ from .forms import (
     TransferForm,
     category_choices,
 )
-from .models import Category, CategoryKind, MerchantLabel, Transaction, transfer_candidates
+from .models import (
+    Category,
+    CategoryKind,
+    MerchantLabel,
+    OneOff,
+    Transaction,
+    transfer_candidates,
+)
 
 
 def safe_next(request, default):
@@ -465,10 +472,14 @@ class TransactionOneOff(OwnedObjectMixin, SingleObjectMixin, FormView):
         return context
 
     def form_valid(self, form):
-        services.set_one_off(
-            Actor.for_user(self.request.user), self.object, form.cleaned_data["one_off"]
-        )
-        messages.success(self.request, "Saved whether it's one-off spending.")
+        choice = form.cleaned_data["one_off"]
+        services.set_one_off(Actor.for_user(self.request.user), self.object, choice)
+        done = {
+            OneOff.YES: "Marked as one-off: left out of averages and forecasts.",
+            OneOff.NO: "Marked as not one-off: it counts in averages and forecasts.",
+            OneOff.AUTO: "Copia works out again whether it's one-off.",
+        }
+        messages.success(self.request, done[choice])
         return redirect(safe_next(self.request, self.object.get_absolute_url()))
 
 

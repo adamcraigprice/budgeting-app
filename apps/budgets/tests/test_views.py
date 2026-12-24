@@ -96,7 +96,9 @@ def test_create_duplicate_shows_an_error(client, alice, dining):
         reverse("budget_create"),
         {"category": dining.pk, "amount": "2", "period": "daily", "start_date": "2026-10-01"},
     )
-    assert "already has a budget" in response.content.decode()
+    page = response.content.decode()
+    assert "already has a budget" in page
+    assert reverse("budget_update", args=[Budget.objects.get().pk]) in page
     assert Budget.objects.count() == 1
 
 

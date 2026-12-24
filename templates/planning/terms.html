@@ -43,7 +43,7 @@
               <td>{{ plan.term.start_date|date }} – {{ plan.term.end_date|date }}</td>
               <td class="num">${{ plan.income|money }}</td>
               <td class="num">${{ plan.spending|money }}</td>
-              <td class="num{% if plan.left_over < 0 %} over{% endif %}">{% include "planning/partials/signed.html" with amount=plan.left_over %}</td>
+              <td class="num{% if plan.left_over < 0 %} over{% endif %}">{{ plan.left_over|signed_money }}</td>
             </tr>
           {% endfor %}
         </tbody>

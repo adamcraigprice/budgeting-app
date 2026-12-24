@@ -14,7 +14,7 @@ def no_account_numbers(value):
     """Keeps full account, card, transit and institution numbers out of free-text fields."""
     if value and ACCOUNT_NUMBER_SHAPE.search(value):
         raise ValidationError(
-            "Don't enter account or card numbers here. Use the last 4 digits field.",
+            "Don't enter account or card numbers here. The last 4 digits are enough.",
             code="account_number",
         )
 
