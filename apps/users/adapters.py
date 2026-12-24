@@ -81,6 +81,10 @@ class ApprovalAccountAdapter(DefaultAccountAdapter):
             return None
         return super().pre_login(request, user, **kwargs)
 
+    def get_password_change_redirect_url(self, request):
+        # Not the empty form again (allauth's default), which reads as "it didn't work".
+        return reverse("settings")
+
     def get_email_verification_redirect_url(self, email_address):
         # The link was opened in another browser than the sign-up (an email app's own, say):
         # the waiting page, not a sign-in form that could only lead there.

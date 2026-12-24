@@ -1,0 +1,18 @@
+{% extends "allauth/layouts/base.html" %}
+
+{% block head_title %}Make recovery codes{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Make {% if unused_code_count %}new {% endif %}recovery codes?</h1>
+    <p>{% if unused_code_count %}The {{ unused_code_count }} you have left will stop working, so replace any copy you've saved.{% else %}Each one signs you in once without your phone.{% endif %}</p>
+    <form method="post" action="{% url 'mfa_generate_recovery_codes' %}">
+      {% csrf_token %}
+      {{ form.as_div }}
+      <div class="form-actions">
+        <button type="submit" class="{% if unused_code_count %}danger{% else %}primary{% endif %}">Make {% if unused_code_count %}new {% endif %}codes</button>
+        <a href="{% url 'mfa_index' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

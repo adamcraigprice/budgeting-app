@@ -1,5 +1,7 @@
-"""Re-authentication for deleting an account: the password, plus a 2FA code when 2FA is on."""
+"""allauth's password forms in the app's words, and re-authentication for deleting an account:
+the password, plus a 2FA code when 2FA is on."""
 
+from allauth.account import forms as account_forms
 from allauth.core import ratelimit
 from allauth.mfa.adapter import get_adapter as get_mfa_adapter
 from allauth.mfa.base.forms import ReauthenticateForm as MFACodeForm
@@ -12,6 +14,41 @@ RATE_LIMIT_ACTION = "delete_account"
 TOO_MANY = "Too many tries. Wait 15 minutes, then try again."
 WRONG_PASSWORD = "That isn't your password."
 WRONG_CODE = "That code isn't right. Use a fresh code from your authenticator app."
+
+
+# AUTH_PASSWORD_VALIDATORS in one line, for allauth's list of four.
+PASSWORD_RULES = (
+    "At least 8 characters. Not a common password, not only numbers, and nothing like your email."
+)
+PASSWORD_LABELS = {
+    "Current Password": "Current password",
+    "New Password": "New password",
+    "Password (again)": "The same password again",
+    "New Password (again)": "The new password again",
+}
+
+
+class PasswordWords:
+    """Labels and rules only: what the forms check is allauth's."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.label = PASSWORD_LABELS.get(str(field.label), field.label)
+            field.widget.attrs.pop("placeholder", None)
+        self.fields["password1"].help_text = PASSWORD_RULES
+
+
+class SignupForm(PasswordWords, account_forms.SignupForm):
+    pass
+
+
+class ChangePasswordForm(PasswordWords, account_forms.ChangePasswordForm):
+    pass
+
+
+class ResetPasswordKeyForm(PasswordWords, account_forms.ResetPasswordKeyForm):
+    pass
 
 
 class DeleteAccountForm(forms.Form):

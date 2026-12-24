@@ -139,6 +139,11 @@ ACCOUNT_ADAPTER = "apps.users.adapters.ApprovalAccountAdapter"
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
+ACCOUNT_FORMS = {
+    "signup": "apps.users.forms.SignupForm",
+    "change_password": "apps.users.forms.ChangePasswordForm",
+    "reset_password_from_key": "apps.users.forms.ResetPasswordKeyForm",
+}
 ACCOUNT_UNIQUE_EMAIL = True
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True

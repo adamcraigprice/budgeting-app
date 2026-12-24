@@ -560,6 +560,7 @@ main.page {
 }
 
 main.entrance {
+  align-self: start; /* a card, not a column, beside the sidebar */
   width: auto;
   max-width: 27rem;
   margin: clamp(1.5rem, 8vh, 4rem) auto;
@@ -1215,6 +1216,13 @@ form > .errorlist:first-of-type {
 
 [aria-invalid="true"] {
   border-color: var(--danger) !important;
+}
+
+/* The 2FA code to scan: black on white in the dark theme too, or a phone can't read it. */
+.qr {
+  max-width: 100%;
+  background: #fff;
+  border-radius: var(--radius);
 }
 
 /* Also a <div> in a form, so it undoes the field layout above. */

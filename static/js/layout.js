@@ -19,7 +19,9 @@ document.addEventListener("alpine:init", () => {
 // double click doesn't send it twice (the server refuses a repeat anyway, apps/users/login.py).
 document.addEventListener("submit", (event) => {
   const form = event.target;
-  if (!(form instanceof HTMLFormElement) || !form.action.endsWith("/accounts/login/")) return;
+  if (!(form instanceof HTMLFormElement)) return;
+  // Not form.action: a field or button named "action" would be found instead.
+  if (!(form.getAttribute("action") || "").endsWith("/accounts/login/")) return;
   const buttons = form.querySelectorAll("button[type=submit], input[type=submit]");
   buttons.forEach((button) => {
     // After this submit has been sent, or the click wouldn't count as the submitter.
