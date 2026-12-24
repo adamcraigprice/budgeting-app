@@ -349,6 +349,20 @@ def test_matches_by_label_when_there_is_no_merchant(alice):
     assert len(item.charges) == 3
 
 
+def test_the_merchants_charges_come_before_the_labels(alice):
+    """An older place's charges are named "Rent"; the bill's own are its merchant's."""
+    chequing = account(alice, "Chequing", type="chequing")
+    monthly(alice, chequing, "Rent", ["1250.00"] * 3, last=date(2026, 8, 1))
+    monthly(alice, chequing, "Northdale Student Rentals", ["780.00"] * 2, last=date(2026, 10, 1))
+    rent = expense(
+        alice, "Rent", "780.00", merchant="Northdale Student Rentals", is_subscription=False
+    )
+    assert recurring.expense_keys(rent) == ("northdale student rentals", "rent")
+    [item] = recurring.audit(alice, TODAY).bills
+    assert (item.last_charge.date, item.last_charge.amount) == (date(2026, 10, 1), 780)
+    assert recurring.audit(alice, TODAY).candidates == []  # neither is offered again
+
+
 def test_no_charge_lately_flags_quiet_subscriptions(alice):
     visa = account(alice)
     monthly(alice, visa, "Crave", ["9.99"] * 3, last=date(2026, 9, 10))  # 46 days ago

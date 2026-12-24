@@ -323,8 +323,10 @@ def _most_per_month_first(item):
 
 
 def expense_keys(expense):
-    """The merchant keys a recurring expense covers: its merchant's and its label's."""
-    return {k for k in (merchant_key(expense.merchant or ""), merchant_key(expense.label)) if k}
+    """The merchant keys a recurring expense covers, the surest first: its merchant's, then its
+    label's."""
+    keys = merchant_key(expense.merchant or ""), merchant_key(expense.label)
+    return tuple(dict.fromkeys(k for k in keys if k))
 
 
 def charges_by_merchant(user, today):
@@ -366,9 +368,10 @@ def audit(user, today):
         keys = expense_keys(expense)
         if expense.has_ended(today):
             continue
-        covered |= keys
+        covered.update(keys)
         if expense.frequency == Frequency.ONCE:
             continue
+        # The label's charges only when the merchant has none: "Rent" may name an older place.
         key = next((k for k in keys if groups.get(k)), None)
         item = Item(expense, groups.get(key, []) if key else [], today)
         (result.upcoming if item.starts_later else result.items).append(item)
