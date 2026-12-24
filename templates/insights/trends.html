@@ -12,6 +12,12 @@
       <p class="muted">Amounts are in CAD; USD transactions count at the Bank of Canada rate on their date.{% if savings.unconverted %} {{ savings.unconverted }} USD transaction{{ savings.unconverted|pluralize }} in these 12 months {{ savings.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ savings.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
     </div>
   </header>
+  {% if not has_transactions %}
+    <div class="empty">
+      <p>Once your transactions are in, Trends shows where this month is heading, how it compares with last month, and your savings rate, top merchants and no-spend days.</p>
+      <a class="button primary" href="{% url 'import_upload' %}">Import a statement</a>
+    </div>
+  {% else %}
   {% ask_about %}
 
   <div class="toolbar">
@@ -92,7 +98,7 @@
       <h2 id="wow-heading">Week over week</h2>
       {% if weeks.has_data %}
         <p>Weeks start on Monday.{% if weeks.average is not None %} Full weeks averaged ${{ weeks.average|money }}{% if weeks.partial %}; the last week is still going{% endif %}.{% endif %}</p>
-        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Spending each week for the {{ weeks.spans|length }} weeks to {{ weeks.spans.last.label }}"></canvas></div>
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Spending each week for the {{ weeks.spans|length }} weeks to {% with week=weeks.spans|last %}{{ week.end|date }}{% endwith %}"></canvas></div>
         <details>
           <summary>Show as table</summary>
           <div class="table-scroll">
@@ -105,7 +111,7 @@
           </div>
         </details>
       {% else %}
-        <div class="empty"><p>No spending in the {{ weeks.spans|length }} weeks to {{ weeks.spans.last.label }}.</p></div>
+        <div class="empty"><p>No spending in the {{ weeks.spans|length }} weeks to {% with week=weeks.spans|last %}{{ week.end|date }}{% endwith %}.</p></div>
       {% endif %}
     </section>
 
@@ -245,4 +251,5 @@
       </table>
     </div>
   </section>
+  {% endif %}
 {% endblock %}

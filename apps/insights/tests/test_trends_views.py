@@ -57,17 +57,27 @@ class TestTrendsPage:
         )
         assert "(50.0%)" not in html
 
-    def test_empty_month(self, signed_in):
+    def test_no_transactions_at_all_is_one_empty_state(self, signed_in, bobs_spending):
+        html = signed_in.get(reverse("trends")).content.decode()
+        assert html.count('class="empty"') == 1 and reverse("import_upload") in html
+        assert "At this pace" not in html and "No-spend days" not in html
+        assert "<canvas" not in html
+
+    def test_empty_month(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"), day=date(2025, 3, 2))
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
         assert "No spending in September 2026 or October 2026." in html
         assert "so there's no savings rate" in html
+        assert "No spending in the 12 weeks to Nov 1, 2026." in html
 
-    def test_a_bad_month_falls_back_to_this_month(self, signed_in):
+    def test_a_bad_month_falls_back_to_this_month(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"), day=date(2025, 3, 2))
         response = signed_in.get(reverse("trends"), {"month": "nope"})
         assert response.status_code == 200 and response.context["is_this_month"]
         assert "Back to this month" not in response.content.decode()
 
-    def test_only_your_numbers(self, signed_in, bobs_spending):
+    def test_only_your_numbers(self, signed_in, bobs_spending, category, txn):
+        txn("-30.00", category("Dining"), day=date(2025, 3, 2))
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
         assert "777" not in html and "8,888" not in html
 
@@ -180,7 +190,8 @@ class TestMovedCharts:
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
         assert '<td class="num">−$80.00</td>' in html
 
-    def test_empty_states(self, signed_in):
+    def test_empty_states(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"), day=date(2025, 3, 2))
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
         assert "No spending in the 12 months to October 2026." in html
         assert "No income or spending in the 12 months to October 2026." in html

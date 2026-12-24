@@ -18,6 +18,7 @@ from apps.core.views import OwnedObjectMixin
 from apps.plaid_sync.models import PlaidItem
 from apps.planning import contributions, recurring
 from apps.transactions import oneoffs
+from apps.transactions.models import Transaction
 from apps.transactions.views import safe_next
 from apps.users import onboarding
 
@@ -205,6 +206,9 @@ class Trends(TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
+        context["has_transactions"] = Transaction.objects.for_user(user).exists()
+        if not context["has_transactions"]:
+            return context
         today = timezone.localdate()
         this_month = charts.month_containing(today)
         span = parse_month(self.request.GET.get("month")) or this_month
