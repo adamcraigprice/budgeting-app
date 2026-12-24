@@ -24,7 +24,7 @@ from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 from apps.planning.recurring import months_before
 
-from . import labels, oneoffs, services
+from . import labels, oneoffs, search, services
 from .forms import (
     CategoryDeleteForm,
     CategoryForm,
@@ -544,7 +544,8 @@ class LabelList(ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["rows"] = [
-            (label, services.label_rows(label).count()) for label in context["labels"]
+            (label, services.label_rows(label).count(), search.exactly(label.label))
+            for label in context["labels"]
         ]
         return context
 

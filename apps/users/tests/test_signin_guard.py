@@ -6,6 +6,7 @@ how many tries are left before the pause."""
 import pytest
 from allauth.account.models import EmailAddress
 from allauth.core.context import request_context
+from allauth.mfa.totp.internal.auth import TOTP
 from axes.models import AccessAttempt
 from django.core.cache import cache
 from django.test import Client, RequestFactory
@@ -189,6 +190,17 @@ def test_a_double_press_that_signed_in_says_nothing(client, guard_on, alice_user
     client.cookies["messages"] = second.cookies["messages"].value
     page = client.get("/accounts/login/", follow=True)
     assert page.redirect_chain[-1][0] == "/"
+    assert TOO_FAST not in page.content.decode()
+
+
+def test_a_double_press_that_reached_the_code_page_says_nothing(client, guard_on, alice_user):
+    TOTP.activate(alice_user, "JBSWY3DPEHPK3PXP")
+    second = Client()
+    assert login(client, "alice@example.com").url == "/accounts/2fa/authenticate/"
+    assert login(second, "alice@example.com").url == "/accounts/login/"
+    client.cookies["messages"] = second.cookies["messages"].value
+    page = client.get("/accounts/login/", follow=True)
+    assert page.redirect_chain[-1][0] == "/accounts/2fa/authenticate/"
     assert TOO_FAST not in page.content.decode()
 
 

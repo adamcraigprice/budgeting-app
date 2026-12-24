@@ -29,8 +29,9 @@
   };
 
   // Asks in the panel when the page has one, else in the chat on the page. False when there's
-  // no chat to ask in.
+  // no chat to ask in (the setup chat only sets things up).
   function ask(question, opener) {
+    if (document.querySelector("[data-setup-chat]")) return false;
     if (!document.getElementById("assistant-dock")) return window.copiaAsk(question);
     window.dispatchEvent(new CustomEvent("copia:ask", { detail: { question, opener } }));
     return true;

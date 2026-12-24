@@ -36,6 +36,19 @@ def labels(text):
         ("after november", ["since Dec 1, 2026"]),
         ("before 2026-12", ["up to Nov 30, 2026"]),
         ("until dec 5", ["up to Dec 5, 2026"]),
+        ("from last month", ["November 2026"]),
+        ("from Nov 1 to Nov 30", ["November 2026"]),
+        ("nov 5 - nov 9", ["Nov 5, 2026 to Nov 9, 2026"]),
+        ("between Oct and November", ["Oct 1, 2026 to Nov 30, 2026"]),
+        ("Dec 1 to Dec 31", ["December 2026"]),  # still under way
+        ("Nov 15 to Jan 5", ["Nov 15, 2026 to Jan 5, 2027"]),
+        ("Nov 15, 2025 to Jan 5", ["Nov 15, 2025 to Jan 5, 2026"]),
+        ("Dec 1 to today", ["Dec 1, 2026 to Dec 23, 2026"]),
+        ("2026-11-30 to 2026-11-01", ["November 2026"]),
+        ("2025 to 2026", ["Jan 1, 2025 to Dec 31, 2026"]),
+        ("last month.", ["November 2026"]),
+        ("over $50.", ["over $50"]),
+        ("Dec 3rd", ["Dec 3, 2026"]),
         ("$20-$50", ["$20 to $50"]),
         ("between 50 and 20", ["$20 to $50"]),
         ("14.50", ["$14.50"]),
@@ -63,11 +76,18 @@ def test_understands(text, expected):
         ("2026-13", ["2026-13"]),
         ("last 0 days", ["last", "0", "days"]),
         ("$9999999999999999", ["$9999999999999999"]),  # more than an amount can be
+        ("after 9999-12-31", ["after", "9999-12-31"]),
+        ("before 0001-01-01", ["before", "0001-01-01"]),
+        ("ıncome expenſes", ["ıncome", "expenſes"]),  # letters that only look like ours
     ],
 )
 def test_the_rest_are_words(text, words):
     found = search.parse(text, TODAY)
     assert (found.words, found.parts) == (words, [])
+
+
+def test_the_last_days_there_are_dont_break_it():
+    assert labels("9999-02 to 9999-12") == ["February 9999", "December 9999"]
 
 
 def test_nothing_typed_is_no_search():
@@ -124,6 +144,8 @@ def rows(alice, chequing):
         ("wallet", {"May's Diner"}),  # an account's name, which is encrypted
         ("dining december", {"Tim Hortons", "May's Diner"}),
         ("since dec 3", {"Tim Hortons", "Employer"}),
+        ("from last month", {"Pizza Nova"}),
+        ("Nov 1 to Nov 30", {"Pizza Nova"}),
         ("uncategorized", {"Employer"}),
         ("income", {"Employer"}),
         ("tim nova", set()),  # every word has to match

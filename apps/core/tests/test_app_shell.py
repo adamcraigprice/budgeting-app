@@ -11,11 +11,11 @@ from django.urls import reverse
 pytestmark = pytest.mark.django_db
 
 
-def test_the_manifest_is_public_and_its_icons_and_shortcuts_exist(client, alice):
+def test_the_manifest_needs_no_sign_in_and_its_icons_and_shortcuts_exist(client, alice):
     response = client.get("/manifest.webmanifest")
     assert response.status_code == 200
     assert response["Content-Type"] == "application/manifest+json"
-    assert response["Cache-Control"] == "public, max-age=86400"
+    assert response["Cache-Control"] == "private, max-age=86400"
     assert "sessionid" not in response.cookies
     data = response.json()
     assert (data["name"], data["display"], data["start_url"]) == ("Copia", "standalone", "/")

@@ -5,8 +5,8 @@ says exactly what it understood (`Search.parts`), each part removable.
 - Amounts: "over $50", "under 20", "at least $100", "$20 to $50", "$14.50". The sign doesn't
   count: $50 finds a $50 purchase and a $50 refund.
 - Days: today, yesterday, this or last week, month or year, "last 30 days", "December",
-  "Dec 3", "Dec 2025", "2025", 2026-12-03, and "since" or "before" one of those. A month without
-  a year is the latest one that has started.
+  "Dec 3", "Dec 2025", "2025", 2026-12-03, "since" or "before" one of those, and "Nov 1 to Nov 30".
+  A month without a year is the latest one that has started.
 - "income", "expenses", "transfers" and "uncategorized".
 - Every other word must be in the merchant's, category's or account's name. "In quotes" is the
   merchant's name only, read as it is (how the app links to a merchant: `exactly`).
@@ -31,7 +31,7 @@ MONEY = rf"\$?\s?({DIGITS}(?:\.\d{{1,2}})?)"
 DAY = (
     r"(?:today|yesterday|(?:this|last) (?:week|month|year)|last \d{1,3} (?:days|weeks|months)|"
     r"\d{4}-\d{2}(?:-\d{2})?|(?:19|20)\d{2}|"
-    rf"(?:{MONTH})\.?(?: (?:19|20)\d{{2}}| \d{{1,2}}(?:,? (?:19|20)\d{{2}})?)?)"
+    rf"(?:{MONTH})\.?(?: (?:19|20)\d{{2}}| \d{{1,2}}(?:st|nd|rd|th)?(?:,? (?:19|20)\d{{2}})?)?)"
 )
 KINDS = {
     "income": TransactionKind.INCOME,
@@ -43,8 +43,9 @@ JOINING = {"a", "an", "and", "at", "for", "from", "in", "my", "of", "on", "the",
 
 
 def _rule(text):
-    """A pattern that starts and ends at a word's edge, any case."""
-    return re.compile(rf"(?<!\w)(?:{text})(?![\w.]|-)", re.IGNORECASE)
+    """A pattern that starts and ends at a word's edge, any case. A full stop may end it, but
+    not one inside a number or a name."""
+    return re.compile(rf"(?<!\w)(?:{text})(?!\w|-|\.\w)", re.IGNORECASE)
 
 
 # The most specific first. A bare whole number stays a word: "7 Eleven", "Studio 54".
@@ -59,6 +60,10 @@ AMOUNT_RULES = (
 )
 LOOKUPS = {"over": "gt", "at least": "gte", "under": "lt", "at most": "lte"}
 DAY_RULE = _rule(rf"(?:(since|after|before|until|in|on|from)\s+)?({DAY})")
+DAYS_RULE = _rule(
+    rf"(?:from\s+)?({DAY})(?:\s+(?:to|until|through)\s+|\s?[-–]\s?)({DAY})"
+    rf"|between\s+({DAY})\s+and\s+({DAY})"
+)
 KIND_RULE = _rule(rf"({'|'.join(KINDS)})")
 UNCATEGORIZED_RULE = _rule(r"uncategori[sz]ed|no category")
 QUOTED_RULE = re.compile(r'["“]([^"“”]+)["”]')
@@ -145,6 +150,7 @@ def _months_back(day, count):
 def _span(text, today):
     """(first day, last day) `text` names, or None when it isn't a real date."""
     text = " ".join(text.lower().replace(",", " ").replace(".", " ").split())
+    text = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", text)
     if text == "today":
         return today, today
     if text == "yesterday":
@@ -202,12 +208,37 @@ def _days(match, today):
     if span is None:
         return None
     start, end = span
-    if joining in ("since", "after", "from"):
+    try:
         start = end + timedelta(days=1) if joining == "after" else start
+        end = start - timedelta(days=1) if joining == "before" else end
+    except OverflowError:
+        return None  # nothing is after the last day there is
+    if joining in ("since", "after"):
         return f"since {_day_text(start)}", Q(date__gte=start)
     if joining in ("before", "until"):
-        end = end if joining == "until" else start - timedelta(days=1)
         return f"up to {_day_text(end)}", Q(date__lte=end)
+    return _from_to(start, end)
+
+
+def _days_between(match, today):
+    """(label, Q) for "Nov 1 to Nov 30". An end with no year is the first one after the start,
+    so on Dec 23 "Dec 1 to Dec 31" is all of this December."""
+    first, last = (text for text in match.groups() if text)
+    start = _span(first, today)
+    if start is None:
+        return None
+    try:
+        year_on = start[0] + timedelta(days=364)
+    except OverflowError:
+        return None
+    end = _span(last, year_on if re.match(MONTH, last, re.IGNORECASE) else today)
+    if end is None:
+        return None
+    start, end = sorted([start, end])
+    return _from_to(start[0], end[1])
+
+
+def _from_to(start, end):
     if start == end:
         label = _day_text(start)
     elif (start, end) == _month(start.year, start.month):
@@ -217,6 +248,12 @@ def _days(match, today):
     else:
         label = f"{_day_text(start)} to {_day_text(end)}"
     return label, Q(date__gte=start, date__lte=end)
+
+
+def _kind(match):
+    # Ignoring case also ignores the dot of "ı", which `lower` keeps.
+    kind = KINDS.get(match[1].lower())
+    return (match[1].capitalize(), Q(kind=kind)) if kind else None
 
 
 def parse(text, today):
@@ -242,10 +279,11 @@ def parse(text, today):
 
     take(QUOTED_RULE, lambda m: (f"“{m[1]}”", Q(merchant_key__contains=merchant_key(m[1]))))
     # Days before amounts: "2026-12-03" and "Dec 3" hold numbers of their own.
+    take(DAYS_RULE, lambda m: _days_between(m, today))
     take(DAY_RULE, lambda m: _days(m, today))
     for name, rule in AMOUNT_RULES:
         take(rule, lambda m, name=name: _amount(name, m))
-    take(KIND_RULE, lambda m: (m[1].capitalize(), Q(kind=KINDS[m[1].lower()])))
+    take(KIND_RULE, _kind)
     take(UNCATEGORIZED_RULE, lambda m: ("Uncategorized", Q(category=None)))
     for word in left.split():
         word = word.strip(",.;:!?()")

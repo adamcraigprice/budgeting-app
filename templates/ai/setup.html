@@ -14,7 +14,7 @@
   </header>
 
   <div class="chat-layout">
-    <section class="card chat-card" aria-labelledby="setup-heading">
+    <section class="card chat-card" data-setup-chat aria-labelledby="setup-heading">
       {% if not ai_enabled %}
         <h2 id="setup-heading" class="visually-hidden">Setup chat</h2>
         {% include "ai/partials/ai_off.html" with what="The setup chat walks you through accounts, income, bills, budgets and goals, and proposes each for you to confirm." so="it can't start" %}

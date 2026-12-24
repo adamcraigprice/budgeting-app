@@ -80,6 +80,15 @@ def test_a_bill_charged_a_few_days_early_is_done(alice, category, txn):
     assert coming(alice).events == []
 
 
+def test_something_else_from_the_same_company_isnt_the_bill(alice, category, txn):
+    bill(alice, "Phone", date(2026, 7, 29), "45.00", merchant="Rogers")
+    txn("-5.00", category("Phone & internet"), date(2026, 10, 27), merchant="Rogers")
+    assert [e.label for e in coming(alice).events] == ["Phone"]
+    # The bill, then something small: the bill is still paid.
+    txn("-46.50", category("Phone & internet"), date(2026, 10, 26), merchant="Rogers")
+    assert coming(alice).events == []
+
+
 def test_a_charge_that_looks_regular_is_marked_likely(alice, category, txn):
     for month in (8, 9, 10):
         txn("-18.99", category("Subscriptions"), date(2026, month, 3), merchant="Netflix")
@@ -122,6 +131,13 @@ def test_lead_names_the_budget_furthest_over(alice, category, txn):
 def test_lead_without_budgets(alice, category, txn):
     txn("-30.00", category("Dining"), date(2026, 10, 2))
     assert lead(alice) == ("You've spent $30.00 so far this month.", [])
+
+
+def test_lead_when_more_came_back_than_was_spent(alice, category, txn):
+    txn("-30.00", category("Dining"), date(2026, 10, 2))
+    txn("50.00", category("Dining"), date(2026, 10, 5))
+    headline, _ = lead(alice)
+    assert headline == "You've had $20.00 more back than you've spent this month."
 
 
 def test_lead_says_what_comes_before_the_next_pay(alice):

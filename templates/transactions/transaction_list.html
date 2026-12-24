@@ -29,6 +29,7 @@
         <input type="search" name="q" id="{{ filter_form.q.id_for_label }}" value="{{ filter_form.q.value|default:"" }}" maxlength="200" autocomplete="off" placeholder="Try “coffee over $5 last month”">
         <button type="submit" class="primary small">Search</button>
       </div>
+      {{ filter_form.q.errors }}
       <details class="filters-more">
         <summary>Filters</summary>
         <div class="filters">

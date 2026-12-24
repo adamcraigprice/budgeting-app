@@ -134,6 +134,8 @@ document.addEventListener("alpine:init", () => {
     },
 
     onEscape() {
+      // An open dialog (the search palette) takes this one.
+      if (document.querySelector("dialog[open]")) return;
       if (this.open && (this.sheet || this.inPanel(document.activeElement))) this.close();
     },
 
@@ -167,6 +169,7 @@ document.addEventListener("alpine:init", () => {
     },
 
     failed() {
+      this.question = ""; // not asked later, out of the blue
       const loading = this.panel.querySelector(".dock-loading");
       if (loading) {
         loading.textContent = "The assistant couldn't be loaded. Reload the page to try again.";

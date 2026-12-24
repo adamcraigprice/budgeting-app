@@ -142,10 +142,14 @@ def _common_category(charges):
     return None  # pragma: no cover
 
 
+def is_about(amount, usual):
+    """True when `amount` is close enough to `usual` to be the same bill (both in CAD)."""
+    return abs(amount - usual) <= max(usual * AMOUNT_SHARE, AMOUNT_DOLLARS)
+
+
 def _amounts_agree(charges):
     median = statistics.median(c.cad for c in charges)
-    allowed = max(median * AMOUNT_SHARE, AMOUNT_DOLLARS)
-    return all(abs(c.cad - median) <= allowed for c in charges)
+    return all(is_about(c.cad, median) for c in charges)
 
 
 def regular_run(charges):
