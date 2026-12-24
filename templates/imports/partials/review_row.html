@@ -1,5 +1,5 @@
 {% load money %}
-<tr>
+<tr data-merchant="{{ row.follows }}">
   <td class="c-pick">{{ include }}</td>
   <td class="c-date">{{ row.date|date:"M j" }}</td>
   <td class="c-what">

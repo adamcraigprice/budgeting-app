@@ -9,9 +9,10 @@ from apps.core.fields import BlindIndexField, EncryptedTextField
 from apps.core.models import OwnedModel
 from apps.core.money import currency_field, money_field
 from apps.core.validators import no_account_numbers
-from apps.transactions.models import Category, CategorySource, Transaction
+from apps.transactions.models import Category, CategorySource, Transaction, merchant_key
 from apps.transactions.rules import LOW_CONFIDENCE
 
+from .cleaning import PERSON_TRANSFER_MERCHANTS
 from .parsers.mapped import DATE_FORMATS
 
 
@@ -330,6 +331,15 @@ class ImportRow(OwnedModel):
     @property
     def is_low_confidence(self):
         return self.confidence is not None and self.confidence < LOW_CONFIDENCE
+
+    @property
+    def follows(self):
+        """Rows that say the same here take the category picked for one of them on the review
+        (static/js/imports.js). Empty for a matched transfer, and for a transfer between people:
+        its merchant doesn't say who, so two of them can be anything."""
+        if self.has_transfer_match or self.merchant_name in PERSON_TRANSFER_MERCHANTS:
+            return ""
+        return merchant_key(self.merchant_name)
 
 
 class PendingInvestmentRow(OwnedModel):

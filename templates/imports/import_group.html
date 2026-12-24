@@ -20,7 +20,7 @@
 
   {% if form %}
     {% if ai_queued %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML" hx-vals='{"group": "{{ group.pk }}"}'><p class="muted" role="status">Asking the AI to suggest categories for {{ ai_queued }} row{{ ai_queued|pluralize }}…</p></div>{% endif %}
-    <form method="post" class="review" x-data="importReview" x-on:change="count">
+    <form method="post" class="review" x-data="importReview" x-on:change="changed">
       {% csrf_token %}
       {{ form.non_field_errors }}
       {% for file in files %}

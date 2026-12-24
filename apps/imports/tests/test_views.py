@@ -109,6 +109,22 @@ def test_confirm_with_choices(client_alice, alice, batch):
     assert b"Undo this import" in page.content
 
 
+def test_rows_say_which_ones_share_a_pick(client_alice, alice, chequing):
+    """static/js/imports.js puts a picked category on the merchant's other rows."""
+    rows = [
+        "First Bank Card,Transaction Type,Date Posted, Transaction Amount,Description",
+        "'500000',DEBIT,20261207,-31.78,LAZEEZ SHAWARMA WATERLOO ON",
+        "'500000',DEBIT,20261223,-17.44,LAZEEZ SHAWARMA WATERLOO ON",
+        "'500000',DEBIT,20261224,-20.00,[CW]INTERAC E-TRANSFER SENT JANE EXAMPLE",
+    ]
+    data = "\r\n".join(rows).encode()
+    batch = services.create_batch(Actor.for_user(alice), chequing, data)
+    page = client_alice.get(batch.group.get_absolute_url()).content.decode()
+    assert page.count('data-merchant="lazeez shawarma"') == 2
+    # An e-transfer's merchant doesn't say who it was to, so it never takes another's pick.
+    assert page.count('data-merchant=""') == 1
+
+
 def test_confirm_rejects_another_users_category(client_alice, bob, batch):
     theirs = Category.objects.filter(user=bob).first() or Category.objects.create(
         user=bob, name="Theirs"

@@ -367,13 +367,55 @@ function register() {
     },
   }));
 
-  // The review: its button says how many rows are ticked, across every file and folded group.
+  // The review: its button says how many rows are ticked, across every file and folded group,
+  // and a category picked for a merchant goes on its other rows too.
   window.Alpine.data("importReview", () => ({
     ticked: 0,
     balances: 0,
 
     init() {
+      // Rows whose category the user picked, and rows that took it from one of those.
+      this.picked = new Set();
+      this.follows = new Map();
       this.count();
+    },
+
+    changed(event) {
+      this.count();
+      if (event.target.name.startsWith("category_")) this.pick(event.target);
+    },
+
+    // A row picked on its own keeps its category. One that had followed another is an exception,
+    // so the rest stay as they are.
+    pick(list) {
+      this.picked.add(list);
+      if (this.follows.delete(list)) return;
+      const merchant = list.closest("tr").dataset.merchant;
+      if (!merchant) return;
+      const same = [...this.$root.querySelectorAll('select[name^="category_"]')].filter(
+        (other) =>
+          other.closest("tr").dataset.merchant === merchant &&
+          !this.picked.has(other) &&
+          (this.follows.get(other) === list || other.selectedOptions[0]?.defaultSelected),
+      );
+      for (const other of same) {
+        other.value = list.value;
+        this.follows.set(other, list);
+      }
+      this.say(list, same.length);
+    },
+
+    say(list, count) {
+      const cell = list.parentElement;
+      let note = cell.querySelector("[data-followed]");
+      if (!note && !count) return;
+      if (!note) {
+        note = document.createElement("small");
+        note.dataset.followed = "";
+        note.setAttribute("role", "status");
+        list.after(note);
+      }
+      note.textContent = count ? `Also on ${plural(count, "other row")} from this merchant` : "";
     },
 
     count() {
