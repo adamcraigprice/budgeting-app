@@ -1529,7 +1529,7 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
   background: var(--danger-soft);
 }
 
-main [role="alert"]:not(:empty) {
+main [role="alert"]:not(:empty, .messages) {
   margin: 0 0 var(--space-4);
   padding: var(--space-3) var(--space-4);
   background: var(--warning-soft);
@@ -1812,8 +1812,21 @@ form.card.wide > .table-scroll {
   margin-bottom: 0;
 }
 
-.chat-body ul {
+.chat-body ul,
+.chat-body ol {
   padding-left: 1.25rem;
+}
+
+.ask-ai {
+  margin: 0 0 var(--space-3);
+}
+
+/* App help's pages, under its answer. */
+.chat-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
 }
 
 .chat-check {

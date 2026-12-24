@@ -68,7 +68,16 @@ def test_every_section_has_the_ask_button_with_its_page_key(client, ai_user, url
     assert 'tabindex="-1" hidden' in body and 'id="chat-panel"' not in body
 
 
-@pytest.mark.parametrize("url_name", ["settings", "ai_settings", "ai_proposals", "ai_activity"])
+@pytest.mark.parametrize("url_name", ["settings", "ai_settings", "your_data"])
+def test_settings_pages_offer_help_with_the_app(client, ai_user, url_name):
+    client.force_login(ai_user)
+    body = text(client.get(reverse(url_name)))
+    assert 'href="/ai/chat/?from=settings" data-dock-ask' in body
+    panel = client.get(f"{PANEL}?from=settings", headers={"HX-Request": "true"})
+    assert "How do I switch AI keys?" in panel.content.decode()
+
+
+@pytest.mark.parametrize("url_name", ["mfa_index", "ai_proposals", "ai_activity"])
 def test_pages_without_a_key_still_have_the_button(client, ai_user, url_name):
     client.force_login(ai_user)
     body = text(client.get(reverse(url_name)))

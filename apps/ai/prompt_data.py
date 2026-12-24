@@ -34,6 +34,7 @@ from . import refs, scanner
 __all__ = [
     "account",
     "accounts_overview",
+    "app_help",
     "budgets",
     "categories",
     "checkin",
@@ -126,6 +127,12 @@ def _one_offs(left_out):
             "made_up_of": left_out.unnamed,
         }
     }
+
+
+def app_help(topic):
+    """One `apphelp.Topic`'s steps: text the app wrote, the same for everyone, with nothing
+    about this user (its links stay with the page)."""
+    return {"topic": topic.label, "answer": topic.text}
 
 
 def accounts_overview(user, day):

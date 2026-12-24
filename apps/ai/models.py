@@ -272,7 +272,9 @@ class ChatMessage(OwnedModel):
     tokens_in = models.PositiveIntegerField(default=0)
     tokens_out = models.PositiveIntegerField(default=0)
     # Labels of the read-only tools the answer used ("Spending, Oct 2026"); a scenario's is
-    # {"label", "url"}: the Scenarios page with its inputs, built by the app (no free text).
+    # {"label", "url"}: the Scenarios page with its inputs, built by the app (no free text), and
+    # app help's is {"label", "links": [{"label", "url"}]}, with "instant" when the app answered
+    # it without the AI.
     tools_used = models.JSONField(default=list, blank=True)
     # Keys of the toolsets the answer's turn used (`ai.toolsets`), so later questions in the
     # chat get them too.
@@ -287,6 +289,11 @@ class ChatMessage(OwnedModel):
 
     def __str__(self):
         return f"{self.role} message"
+
+    @property
+    def by_app(self):
+        """The app answered this itself, with no AI call (`ai.apphelp`)."""
+        return any(isinstance(used, dict) and used.get("instant") for used in self.tools_used)
 
 
 class PendingTurn(OwnedModel):

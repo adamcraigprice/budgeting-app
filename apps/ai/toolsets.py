@@ -23,7 +23,13 @@ PROMPT_BUDGET = 6500
 PROFILE_ALLOWANCE = 1100
 
 # Read tools every call gets (`use_tools` is added by the chat).
-CORE = ("get_accounts", "get_spending", "get_income_expenses", "get_categories")
+CORE = (
+    "get_accounts",
+    "get_spending",
+    "get_income_expenses",
+    "get_categories",
+    "get_app_help",
+)
 
 
 @dataclass(frozen=True)
@@ -194,6 +200,7 @@ PAGES = {
     "returns": "accounts",
     "imports": "transactions",
     "connections": "manual_accounts",
+    "settings": "terms",
 }
 
 # Starter questions the assistant panel offers while it's empty, by the section the page is
@@ -220,6 +227,11 @@ STARTERS = {
         "How have my income and expenses compared over the last 3 months?",
         "Add an account for ",
     ),
+    "settings": (
+        "How do I switch AI keys?",
+        "How do I link my bank?",
+        "What does the AI see?",
+    ),
 }
 # The section each page key sits in; a page with no key gets Home's starters.
 SECTIONS = {
@@ -239,6 +251,7 @@ SECTIONS = {
         "tuition",
     ),
     "accounts": ("accounts", "holdings", "net_worth", "returns", "imports", "connections"),
+    "settings": ("settings",),
 }
 SECTION_OF = {page: section for section, pages in SECTIONS.items() for page in pages}
 

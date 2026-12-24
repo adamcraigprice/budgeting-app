@@ -569,6 +569,7 @@ EXAMPLE_QUESTIONS = (
     "How do my income and expenses compare over the last 3 months?",
     "Set my dining budget to $250 a month.",
     "Tighten my budget this week.",
+    "How do I link my bank?",
 )
 
 
@@ -656,6 +657,10 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
         "full_page": full_page,
         "starters": toolsets.starters_for(page) if dock else (),
         "follow_ups": _follow_ups(conversation, chat_messages) if can_ask else (),
+        # The app answered the last question by itself: it can still go to the AI.
+        "ask_ai": chat_messages[-2].content
+        if can_ask and len(chat_messages) > 1 and chat_messages[-1].by_app
+        else "",
         "investment_note": chat.INVESTMENT_NOTE,
     }
 
@@ -744,6 +749,7 @@ class _ChatView(View):
         conversation = self.get_conversation()
         text = request.POST.get("message", "")
         user = request.user
+        pasted = False
         on_wait = chat.wait_notifier(user, _wait_key(request))
         try:
             found = chat.ask(
@@ -754,7 +760,10 @@ class _ChatView(View):
                 None,
                 on_wait,
                 page=_opened_from(request),
+                instant=request.POST.get("ai") != "1",
             )
+        except chat.KeyPasted as error:
+            message, text, pasted = " ".join(error.messages), "", True  # never shown again
         except ValidationError as error:
             message = " ".join(error.messages)
         except chat.ChatError as error:
@@ -763,6 +772,7 @@ class _ChatView(View):
             self.keep(found.conversation)
             return _after_turn(request, conversation, found, self.dock)
         context = _chat_context(request, conversation, text, message, dock=self.dock)
+        context["key_pasted"] = pasted
         return _chat_response(request, conversation, context)
 
 

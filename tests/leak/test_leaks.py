@@ -19,7 +19,17 @@ from unittest import mock
 
 import pytest
 
-from apps.ai import chat, gateway, prompt_data, proposals, refs, scanner, suggestions, toolsets
+from apps.ai import (
+    apphelp,
+    chat,
+    gateway,
+    prompt_data,
+    proposals,
+    refs,
+    scanner,
+    suggestions,
+    toolsets,
+)
 from apps.ai.models import CallStatus, LLMCallLog
 from apps.ai.tests.conftest import (
     ANTHROPIC_KEY,
@@ -607,6 +617,7 @@ BUILDER_CASES = {
     "accounts_overview": lambda user: [
         prompt_data.accounts_overview(user, day) for day in transaction_days(user)[-1:]
     ],
+    "app_help": lambda user: [prompt_data.app_help(topic) for topic in apphelp.TOPICS.values()],
     "spending": lambda user: [prompt_data.spending(user, span) for span in every_span(user)],
     "budgets": lambda user: [
         prompt_data.budgets(with_budgets(user), span) for span in every_span(user)
@@ -703,6 +714,7 @@ def every_tool_call(user):
     the planted user."""
     days = transaction_days(user)
     calls = [("get_accounts", {}), ("get_holdings", {}), ("get_investment_returns", {})]
+    calls += [("get_app_help", {"topic": key}) for key in apphelp.TOPICS]
     for span in every_span(user):
         for name in ("get_spending", "get_budgets"):
             calls.append((name, {"period": span.period, "date": span.start.isoformat()}))

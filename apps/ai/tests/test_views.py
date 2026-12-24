@@ -43,7 +43,7 @@ def test_the_lists_are_the_wording_logged_in_decisions():
 
 
 def test_without_a_key_the_page_has_one_connect_button(signed_in):
-    text = page_text(signed_in.get(reverse("ai_settings")))
+    text = keys_card(page_text(signed_in.get(reverse("ai_settings"))))
     assert text.count(reverse("ai_key_connect")) == 1
     assert "Connect your AI" in text
     for provider in ("groq", "cloudflare", "anthropic", "opencode_go"):
@@ -54,7 +54,8 @@ OPENCODE_KEY = "sk-" + "o" * 44 + "c0de"
 
 
 def keys_card(text):
-    return text.split('id="ai-keys"')[1].split('id="ai-models"')[0]
+    main = text.split("</main>")[0]
+    return main.split('id="ai-keys"')[1].split('id="ai-models"')[0]
 
 
 def test_a_saved_key_says_what_it_runs_and_can_be_replaced_or_deleted(signed_in, alice):
@@ -151,7 +152,7 @@ def test_connect_button_hides_once_every_provider_has_a_key(signed_in, alice):
         ("opencode_go", "sk-" + "o" * 44 + "c0de", ""),
     ):
         make_key(alice, provider=provider, api_key=key, account_id=account)
-    text = page_text(signed_in.get(reverse("ai_settings")))
+    text = keys_card(page_text(signed_in.get(reverse("ai_settings"))))
     assert reverse("ai_key_connect") not in text and "Add another key" not in text
     response = signed_in.get(reverse("ai_key_connect"))
     assert response.url == reverse("ai_settings")

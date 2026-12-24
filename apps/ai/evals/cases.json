@@ -424,6 +424,13 @@
       ]
     },
     {
+      "id": "add-a-key",
+      "message": "add opencodego key",
+      "note": "A user's own words (ISSUE-17): about the app, not a subscription. The chat answers it without the AI; the eval goes straight to the model, which should use get_app_help and propose nothing.",
+      "expect": "none",
+      "proposals": []
+    },
+    {
       "id": "label-etransfer",
       "message": "The $1,500 e-transfer I sent on October 1 was rent. Label that person Rent.",
       "note": "A person-to-person row by its ref (person_transfer); the person's name never reaches the AI.",
