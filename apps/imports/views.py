@@ -34,6 +34,8 @@ from .models import (
     PendingInvestmentRow,
 )
 
+# Finished imports shown before the older ones fold away.
+RECENT_IMPORTS = 8
 TOO_MANY_UPLOADS = "That's a lot of files at once. Wait a minute, then upload the rest."
 
 
@@ -50,7 +52,15 @@ class ImportList(ListView):
         return ImportBatch.objects.for_user(self.request.user).select_related("account")
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**kwargs) | catch_up(self.request.user)
+        context = super().get_context_data(**kwargs)
+        batches = context["object_list"]
+        done = [batch for batch in batches if batch.status != BatchStatus.PARSED]
+        return context | {
+            "waiting": [batch for batch in batches if batch.status == BatchStatus.PARSED],
+            "recent": done[:RECENT_IMPORTS],
+            "older": done[RECENT_IMPORTS:],
+            **catch_up(self.request.user),
+        }
 
 
 class ImportUpload(FormView):

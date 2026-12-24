@@ -14,25 +14,24 @@
   {% include "imports/partials/catch_up.html" %}
 
   {% if object_list %}
-    <div class="table-scroll">
-      <table>
-        <thead>
-          <tr><th>Uploaded</th><th>Account</th><th>Layout</th><th>Dates</th><th class="num">Rows</th><th>Status</th></tr>
-        </thead>
-        <tbody>
-          {% for batch in object_list %}
-            <tr>
-              <td><a href="{{ batch.get_absolute_url }}">{{ batch.created_at|date:"Y-m-d H:i" }}</a></td>
-              <td>{{ batch.account }}</td>
-              <td>{{ batch.get_parser_display }}</td>
-              <td>{{ batch.first_date }} to {{ batch.last_date }}</td>
-              <td class="num">{% if batch.status == "committed" %}{{ batch.committed_count }} imported{% else %}{{ batch.row_count }}{% endif %}</td>
-              <td>{% include "imports/partials/status_badge.html" %}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% if waiting %}
+      <section class="card">
+        <h2>Waiting for your review</h2>
+        <ul class="import-list">{% for batch in waiting %}{% include "imports/partials/import_item.html" %}{% endfor %}</ul>
+      </section>
+    {% endif %}
+    {% if recent %}
+      <section class="card">
+        <h2>History</h2>
+        <ul class="import-list">{% for batch in recent %}{% include "imports/partials/import_item.html" %}{% endfor %}</ul>
+        {% if older %}
+          <details>
+            <summary>{{ older|length }} older import{{ older|pluralize }}</summary>
+            <ul class="import-list">{% for batch in older %}{% include "imports/partials/import_item.html" %}{% endfor %}</ul>
+          </details>
+        {% endif %}
+      </section>
+    {% endif %}
   {% else %}
     <div class="empty">
       <p>No imports yet. Drop in a file from any bank: Quicken (QFX), OFX, CSV or the PDF statement.</p>

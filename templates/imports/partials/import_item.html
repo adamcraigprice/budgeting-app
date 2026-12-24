@@ -1,0 +1,5 @@
+<li>
+  <a href="{{ batch.get_absolute_url }}">{{ batch.account }}, {{ batch.period }}</a>
+  {% include "imports/partials/status_badge.html" %}
+  <small class="muted">{% if batch.status == "committed" %}{{ batch.committed_count }}{% else %}{{ batch.row_count }}{% endif %} {% if batch.kind == "activity" %}activity row{% else %}transaction{% endif %}{% if batch.status == "committed" %}{{ batch.committed_count|pluralize }}{% else %}{{ batch.row_count|pluralize }}{% endif %} · {{ batch.get_parser_display }} · uploaded {{ batch.created_at|date }}</small>
+</li>

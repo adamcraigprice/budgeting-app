@@ -238,6 +238,23 @@ def test_list_shows_only_own_batches(client, alice, bob, batch):
     assert list(client.get(reverse("import_list")).context["object_list"]) == [batch]
 
 
+def test_the_list_puts_waiting_files_first_and_folds_old_ones(client_alice, alice, batch, chequing):
+    actor = Actor.for_user(alice)
+    services.confirm_group(actor, batch.group)
+    for day in range(1, 11):
+        line = f"'500000',DEBIT,202609{day:02},-{day}.00,[PR]PIZZA NOVA"
+        header = "First Bank Card,Transaction Type,Date Posted, Transaction Amount,Description"
+        each = services.create_batch(actor, chequing, f"{header}\r\n{line}\r\n".encode())
+        if day > 1:
+            services.confirm_group(actor, each.group)
+    page = client_alice.get(reverse("import_list"))
+    assert [each.first_date.day for each in page.context["waiting"]] == [1]
+    assert (len(page.context["recent"]), len(page.context["older"])) == (8, 2)
+    html = page.content.decode()
+    assert "2 older imports" in html and "Oct 1 to Oct 6, 2026" in html
+    assert "2026-" not in html
+
+
 def test_imported_transaction_links_to_its_import(client_alice, alice, batch):
     services.confirm_batch(Actor.for_user(alice), batch)
     transaction = Transaction.objects.first()

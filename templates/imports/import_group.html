@@ -41,7 +41,7 @@
               <p>You've uploaded this exact file before:</p>
               <ul>
                 {% for each in batch.earlier_imports %}
-                  <li><a href="{{ each.get_absolute_url }}">{{ each.created_at|date:"M j, Y H:i" }} into {{ each.account }}</a> ({{ each.get_status_display|lower }})</li>
+                  <li><a href="{{ each.get_absolute_url }}">{{ each.created_at|date:"DATETIME_FORMAT" }} into {{ each.account }}</a> ({{ each.get_status_display|lower }})</li>
                 {% endfor %}
               </ul>
               {% if batch.elsewhere %}
@@ -67,8 +67,8 @@
             </ul>
             {% if file.offer %}
               <div class="review-balance">
-                {% if file.save %}<label>{{ file.save }} <span>{% if batch.account.is_debt %}Set what you owe{% else %}Set the balance{% endif %} on {{ file.offer.date|date:"M j" }} to</span></label>
-                {% else %}<label for="{{ file.balance.id_for_label }}">{% if batch.account.is_debt %}What you owed{% else %}Balance{% endif %} on {{ file.offer.date|date:"M j" }}</label>{% endif %}
+                {% if file.save %}<label>{{ file.save }} <span>{% if batch.account.is_debt %}Set what you owe{% else %}Set the balance{% endif %} on {{ file.offer.date|date:"MONTH_DAY_FORMAT" }} to</span></label>
+                {% else %}<label for="{{ file.balance.id_for_label }}">{% if batch.account.is_debt %}What you owed{% else %}Balance{% endif %} on {{ file.offer.date|date:"MONTH_DAY_FORMAT" }}</label>{% endif %}
                 <span class="money-input"><span aria-hidden="true">$</span>{{ file.balance }}</span>
                 {{ file.balance.errors }}
                 <small class="muted">{{ file.offer.note }}{% if file.offer.previous is not None %} It was {{ file.offer.previous|signed_money }}.{% endif %}</small>
@@ -114,7 +114,7 @@
         <h2>What changed</h2>
         <ul class="changes">
           {% for batch, newer in recap.balances %}
-            <li>{% icon "wallet" %}<span>{{ batch.account }}: <strong>{{ batch.closing_balance|signed_money }}</strong>{% if batch.account.is_debt %} owed{% endif %} on {{ batch.closing_date|date:"M j" }}{% if newer %}, added to its history. Your newer balance from {{ newer|date:"M j" }} still counts today{% else %}, in your <a href="{% url 'net_worth' %}">net worth</a>{% endif %}.</span></li>
+            <li>{% icon "wallet" %}<span>{{ batch.account }}: <strong>{{ batch.closing_balance|signed_money }}</strong>{% if batch.account.is_debt %} owed{% endif %} on {{ batch.closing_date|date:"MONTH_DAY_FORMAT" }}{% if newer %}, added to its history. Your newer balance from {{ newer|date:"MONTH_DAY_FORMAT" }} still counts today{% else %}, in your <a href="{% url 'net_worth' %}">net worth</a>{% endif %}.</span></li>
           {% endfor %}
           {% for account in recap.no_balance %}
             <li>{% icon "wallet" %}<span>{{ account }} has no balance yet, so it isn't in your net worth. <a href="{% url 'balance_create' account.pk %}">Add its balance</a></span></li>

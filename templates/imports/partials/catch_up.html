@@ -9,9 +9,9 @@
           {% if each.is_behind %}{% icon "triangle-alert" %}{% else %}{% icon "circle-check" %}{% endif %}
           <div>
             <strong><a href="{{ each.account.get_absolute_url }}">{{ each.account }}</a></strong>
-            <span class="muted">{% if each.through %}{% if each.reason == "imports" %}imported{% else %}updated{% endif %} through {{ each.through|date:"M j" }}{% else %}nothing yet{% endif %}{% if each.reason == "stuck" %} · Plaid isn't getting new data{% elif each.reason == "reconnect" %} · needs a reconnect{% endif %}</span>
+            <span class="muted">{% if each.through %}{% if each.reason == "imports" %}imported{% else %}updated{% endif %} through {{ each.through|date:"MONTH_DAY_FORMAT" }}{% else %}nothing yet{% endif %}{% if each.reason == "stuck" %} · Plaid isn't getting new data{% elif each.reason == "reconnect" %} · needs a reconnect{% endif %}</span>
             {% if each.is_behind %}
-              <p>Download {% if each.download_from %}<strong>{{ each.download_from|date:"M j" }} to {{ each.today|date:"M j" }}</strong>{% else %}as far back as you like{% endif %} and add it here.</p>
+              <p>Download {% if each.download_from %}<strong>{{ each.download_from|date:"MONTH_DAY_FORMAT" }} to {{ each.today|date:"MONTH_DAY_FORMAT" }}</strong>{% else %}as far back as you like{% endif %} and add it here.</p>
               <details>
                 <summary>How{% if each.steps.bank %} at {{ each.steps.bank }}{% endif %}</summary>
                 <p>{{ each.steps.text }} Pick {{ each.steps.pick }}.{% if each.steps.url %} <a href="{{ each.steps.url }}" rel="noopener noreferrer" target="_blank">{{ each.steps.bank }}'s help page</a>{% endif %}</p>

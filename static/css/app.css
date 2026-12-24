@@ -3160,6 +3160,35 @@ form > .paste-box {
   font-weight: 400;
 }
 
+/* Imports: the account and its dates, how it went, then what it was in small print. */
+.import-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.15rem var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+}
+
+.import-list li:first-child {
+  border-top: 0;
+}
+
+.import-list small {
+  grid-column: 1 / -1;
+}
+
+.import-list + details {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
 /* Accounts that need a statement: a mark, the account, what to download. */
 .catch-up {
   display: grid;

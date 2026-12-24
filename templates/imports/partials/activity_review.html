@@ -16,7 +16,7 @@
           <td>{% if row.symbol %}<strong>{{ row.symbol }}</strong>{% if row.name %}<small>{{ row.name }}</small>{% endif %}{% else %}{{ row.name|default:"—" }}{% endif %}</td>
           <td class="num">{% if row.quantity %}{{ row.quantity|quantity }}{% else %}—{% endif %}</td>
           <td class="num">{% if row.price is not None %}{{ row.price|quantity }}{% else %}—{% endif %}</td>
-          <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ row.currency }}{% if row.fees %}<small>Fees {{ row.fees|money }}</small>{% endif %}</td>
+          <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|in_currency:row.currency }}{% if row.fees %}<small>Fees {{ row.fees|signed_money }}</small>{% endif %}</td>
         </tr>
       {% endfor %}
     </tbody>
