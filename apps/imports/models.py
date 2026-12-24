@@ -190,7 +190,8 @@ class ImportBatch(OwnedModel):
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="import_batches")
     parser = models.CharField(max_length=30, choices=Parser.choices)
     # The bank the file names itself, when it does (an OFX file, a PDF's letterhead).
-    bank_name = models.CharField(max_length=40, blank=True)
+    # The database default lets the release before this column still save a batch.
+    bank_name = models.CharField(max_length=40, blank=True, default="", db_default="")
     # Activity batches stage PendingInvestmentRows and confirm into the investment ledger.
     kind = models.CharField(
         max_length=12, choices=BatchKind.choices, default=BatchKind.TRANSACTIONS

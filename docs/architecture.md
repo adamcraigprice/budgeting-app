@@ -2449,7 +2449,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   builds (`VERCEL_ENV=production`) only, `migrate --noinput` and `createcachetable` with
   `DATABASE_URL` swapped for `DIRECT_DATABASE_URL`; a failure fails the build, so the old
   deployment keeps serving. The new code goes live only after its migrations, so a migration must
-  still work with the code before it (add, backfill, then require; never drop a column in use).
+  still work with the code before it (add, backfill, then require; never drop a column in use; a
+  new NOT NULL column needs `db_default`, as the old code saves rows without it).
   `production.py` adds the DatabaseCache (`django_cache`) and `sslmode=require` for Postgres
   (a stricter mode in the URL wins). The daily cron is `0 10 * * *` (UTC, about 6am Eastern,
   any time in that hour on Hobby) at `/cron/daily/` exactly (Vercel's cron doesn't follow
