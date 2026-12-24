@@ -2873,6 +2873,13 @@ form > .paste-box {
     border: 0;
   }
 
+  /* The table's column widths don't hold here: the grid sets them. */
+  .ledger .c-pick,
+  .ledger .c-category,
+  .ledger .c-amount {
+    width: auto;
+  }
+
   .ledger .c-pick {
     grid-area: 1 / 1 / span 2;
   }
@@ -2957,21 +2964,22 @@ form > .paste-box {
   padding: var(--space-2) 0;
 }
 
-/* The action that finishes a long page stays in view. */
+/* The action that finishes a long page stays in view, in a bar as wide as the page (main's own
+   side padding), so no row is half hidden beside it. */
 .sticky-actions {
   position: sticky;
-  bottom: var(--space-4);
+  bottom: 0;
   z-index: 5;
-  width: fit-content;
-  padding: var(--space-2);
-  background: var(--surface);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
+  margin: var(--space-5) calc(-1 * clamp(1rem, 4vw, 3rem)) 0;
+  padding: var(--space-3) clamp(1rem, 4vw, 3rem);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
 }
 
+/* On top of a phone's tab bar. */
 @media (max-width: 899px) {
   .sticky-actions {
-    bottom: calc(4.75rem + env(safe-area-inset-bottom));
+    bottom: calc(3.5rem + env(safe-area-inset-bottom));
   }
 }
 
