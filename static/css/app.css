@@ -1280,6 +1280,19 @@ form > .errorlist:first-of-type {
   border-radius: var(--radius);
 }
 
+/* When a field is brought into view (an empty one on Save, the first mistake), its label comes
+   with it, and a phone's bars at the top and bottom aren't over it. */
+:is(input, select, textarea) {
+  scroll-margin-top: 5rem;
+}
+
+@media (max-width: 899px) {
+  html {
+    scroll-padding-top: 4.5rem;
+    scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}
+
 /* Also a <div> in a form, so it undoes the field layout above. */
 .form-actions {
   display: flex;

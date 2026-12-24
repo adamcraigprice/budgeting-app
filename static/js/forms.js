@@ -76,6 +76,21 @@
     if (event.persisted) document.querySelectorAll("form[data-sending]").forEach(idle);
   });
 
+  // A form that came back with a mistake opens at the first one, and a screen reader reads it
+  // there: the field (its message describes it), or the message about the whole form.
+  document.addEventListener("DOMContentLoaded", () => {
+    const wrong =
+      document.querySelector('main [aria-invalid="true"]:not([type="hidden"])') ||
+      document.querySelector("main form .errorlist");
+    if (!wrong) return;
+    for (let box = wrong.closest("details"); box; box = box.parentElement.closest("details")) {
+      box.open = true;
+    }
+    if (wrong.matches(".errorlist")) wrong.tabIndex = -1;
+    wrong.scrollIntoView({ block: "center" });
+    wrong.focus({ preventScroll: true });
+  });
+
   // ---------- Forms htmx sends ----------
 
   const NO_ANSWER_MS = 20000;
