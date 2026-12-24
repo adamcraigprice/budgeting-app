@@ -1056,6 +1056,12 @@ form > .form-note[role="alert"]:last-child {
   margin: var(--space-4) 0 0;
 }
 
+td > form > .form-note[role="alert"]:last-child {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+}
+
 /* A row of options where one is on: chart style, budget period, theme. */
 .segmented {
   display: inline-flex;
@@ -3635,6 +3641,16 @@ td select.quiet:hover {
 td select.quiet.is-empty {
   background-color: var(--accent-soft);
   color: var(--accent);
+}
+
+/* Being saved, and how to finish a choice made with the keys (static/js/forms.js). */
+.htmx-request select.quiet {
+  opacity: 0.55;
+}
+
+.keys-hint {
+  display: block;
+  margin-top: var(--space-1);
 }
 
 /* ---------- Tables on a phone (static/js/layout.js) ---------- */

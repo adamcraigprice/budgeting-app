@@ -1,6 +1,7 @@
 {% load money %}<tr id="transaction-{{ transaction.pk }}">
   <td class="c-what">
-    <a href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a>
+    {# The ids let htmx put the focus back after it swaps the row. #}
+    <a id="merchant-{{ transaction.pk }}" href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a>
     {% if transaction.pending %}<span class="badge">Pending</span>{% endif %}
     {% if transaction.one_off_reason %}<span class="badge" title="{{ transaction.one_off_reason }}; left out of forecasts">One-off · {{ transaction.one_off_reason.short }}</span>{% endif %}
     {% if transaction.registered_flow != "none" %}<span class="badge">{{ transaction.get_registered_flow_display }}</span>{% endif %}
@@ -9,10 +10,10 @@
   <td class="c-category">
     <form method="post" action="{% url 'transaction_recategorize' transaction.pk %}"
           hx-post="{% url 'transaction_recategorize' transaction.pk %}" hx-trigger="change"
-          hx-target="closest tr" hx-swap="outerHTML">
+          hx-target="closest tr" hx-swap="outerHTML" hx-sync="this:replace">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ next }}">
-      <select name="category" class="quiet{% if not transaction.category_id %} is-empty{% endif %}" aria-label="Category for {{ transaction.merchant_name }}">
+      <select name="category" id="category-{{ transaction.pk }}" class="quiet{% if not transaction.category_id %} is-empty{% endif %}" aria-label="Category for {{ transaction.merchant_name }}">
         <option value=""{% if not transaction.category_id %} selected{% endif %}>Uncategorized</option>
         {% if transaction.category.archived %}
           <option value="{{ transaction.category_id }}" selected>{{ transaction.category }} (archived)</option>

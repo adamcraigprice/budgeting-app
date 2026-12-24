@@ -292,6 +292,23 @@ def test_htmx_recategorize_returns_the_row_and_offers_the_others(signed_in, alic
     assert set(Transaction.objects.values_list("category", flat=True)) == {groceries.pk}
 
 
+def test_the_row_keeps_its_ids_so_the_focus_comes_back(signed_in, alice, chequing):
+    """htmx puts the focus back on the same id after a swap; static/js/forms.js holds a choice
+    made with the keys on a picker that saves on change, and says when one didn't get through."""
+    row = add(alice, chequing, "Costco")
+    page = signed_in.get(reverse("transaction_list")).content.decode()
+    swapped = signed_in.post(
+        reverse("transaction_recategorize", kwargs={"pk": row.pk}),
+        {"category": ""},
+        headers={"HX-Request": "true"},
+    ).content.decode()
+    for html in (page, swapped):
+        assert f'<select name="category" id="category-{row.pk}"' in html
+        assert f'<a id="merchant-{row.pk}"' in html
+        assert 'hx-trigger="change"' in html and 'hx-sync="this:replace"' in html
+    assert "js/forms.js" in page
+
+
 def test_recategorize_without_htmx(signed_in, alice, chequing):
     transaction = add(alice, chequing)
     url = reverse("transaction_recategorize", args=[transaction.pk])
