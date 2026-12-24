@@ -331,7 +331,9 @@ MAX_FOLLOW_UPS = 3
 
 def follow_ups(tools, asked=()):
     """Up to MAX_FOLLOW_UPS questions to offer under an answer that used `tools` (names), without
-    those already `asked` in the chat."""
+    those already `asked` in the chat. A scenario's own come alone: what else the answer read was
+    for it."""
+    tools = ["get_scenario"] if "get_scenario" in tools else tools
     said = {" ".join(text.split()).casefold() for text in asked}
     offered = []
     for name in tools:

@@ -696,10 +696,12 @@ def _follow_ups(conversation, chat_messages):
     last = chat_messages[-1]
     if last.role != ChatRole.ASSISTANT or any(bundle.waiting for bundle in last.shown_bundles):
         return ()
+    # A saved label is the tool's, then what it read ("Spending, December 2026").
     names = {label: name for name, label in chat.TOOL_LABELS.items()}
     used = [label["label"] if isinstance(label, dict) else label for label in last.tools_used]
+    tools = [names.get(label.partition(", ")[0]) for label in used if label != chat.ANY_ROWS]
     asked = [message.content for message in chat_messages if message.role == ChatRole.USER]
-    return toolsets.follow_ups([names.get(label) for label in used], asked)
+    return toolsets.follow_ups(tools, asked)
 
 
 def _wait_key(request):
@@ -1073,6 +1075,8 @@ class ProposalBundleDetail(OwnedObjectMixin, DetailView):
                 messages.success(request, "Rejected. Nothing changed.")
             else:
                 messages.error(request, "Choose Confirm or Reject.")
+        except proposals.AlreadyDone as done:
+            messages.info(request, done.message)
         except ValidationError as error:
             messages.error(request, " ".join(error.messages))
         if request.POST.get("back") == "chat" and bundle.conversation_id:
@@ -1107,6 +1111,8 @@ class ProposalDetail(OwnedObjectMixin, DetailView):
                 messages.success(request, "Rejected the proposal. Nothing changed.")
             else:
                 messages.error(request, "Choose Confirm or Reject.")
+        except proposals.AlreadyDone as done:
+            messages.info(request, done.message)
         except ValidationError as error:
             messages.error(request, " ".join(error.messages))
         return _after_decision(request, proposal)
@@ -1157,6 +1163,8 @@ class ChatDockProposal(ProposalDetail):
                 proposals.reject(request.user, proposal)
                 return _panel_decided(request, notice="Left out. Nothing changed.")
             return _panel_decided(request, error="Choose Confirm or Reject.")
+        except proposals.AlreadyDone as done:
+            return _panel_decided(request, notice=done.message)
         except ValidationError as error:
             return _panel_decided(request, error=" ".join(error.messages))
 
@@ -1184,6 +1192,8 @@ class ChatDockBundle(ProposalBundleDetail):
                 proposals.reject_bundle(request.user, bundle)
                 return _panel_decided(request, notice="Rejected. Nothing changed.")
             return _panel_decided(request, error="Choose Confirm or Reject.")
+        except proposals.AlreadyDone as done:
+            return _panel_decided(request, notice=done.message)
         except ValidationError as error:
             return _panel_decided(request, error=" ".join(error.messages))
 

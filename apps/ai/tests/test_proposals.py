@@ -314,10 +314,11 @@ def test_a_budget_is_created_or_changed(alice):
 def test_a_proposal_is_decided_once(alice):
     proposal = propose(alice, "add_recurring_expense", RENT)
     proposals.confirm(alice, proposal)
-    with pytest.raises(ValidationError, match="already confirmed"):
+    with pytest.raises(proposals.AlreadyDone, match="already confirmed"):
         proposals.confirm(alice, proposal)
-    with pytest.raises(ValidationError, match="already confirmed"):
+    with pytest.raises(ValidationError, match="already confirmed") as error:
         proposals.reject(alice, proposal)
+    assert not isinstance(error.value, proposals.AlreadyDone)  # they wanted something else
     assert RecurringExpense.objects.count() == 1
 
 
@@ -387,7 +388,7 @@ def test_stale_proposals_expire(alice):
     AIProposal.objects.filter(pk=proposal.pk).update(
         created_at=timezone.now() - timedelta(days=proposals.EXPIRY_DAYS, minutes=1)
     )
-    with pytest.raises(ValidationError, match="already expired"):
+    with pytest.raises(ValidationError, match="so it has expired"):
         proposals.confirm(alice, proposal)
     proposal.refresh_from_db()
     assert proposal.status == ProposalStatus.EXPIRED and proposal.decided_at
@@ -618,7 +619,7 @@ def test_confirm_all_applies_every_pending_one_in_one_transaction(alice):
     assert {e.proposal_id for e in events} == {p.pk for p in saved}
     bundle.refresh_from_db()
     assert bundle.effect_data["months"]  # stored as confirmed
-    with pytest.raises(ValidationError, match="Nothing in this bundle is waiting"):
+    with pytest.raises(proposals.AlreadyDone, match="already confirmed this"):
         proposals.confirm_bundle(alice, bundle)
 
 

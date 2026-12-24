@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.urls import reverse
 
 from apps.ai import chat, prompt_data, proposals, refs, toolsets
 from apps.ai.providers import RawToolCall
@@ -855,8 +856,20 @@ def test_a_transaction_is_proposed_once_an_answer(alice):
 def test_a_transaction_you_already_have_is_pointed_out(alice):
     account = wallet(alice)
     add_row(alice, account, "Pho Dau Bo", "-14.50", date(2026, 10, 23))
-    notes = propose(alice, "add_transaction", LUNCH).preview_data["notes"]
-    assert "already has a transaction for this amount" in notes[0]
+    found = proposals.draft(alice, "add_transaction", LUNCH, today=TODAY)
+    said = found.tool_result()["preview"]["notes"]
+    assert "already has a transaction for this amount" in said[0]
+
+
+def test_a_confirmed_transaction_isnt_a_duplicate_of_itself(client, alice):
+    account = wallet(alice)
+    saved = propose(alice, "add_transaction", LUNCH)
+    assert "warnings" not in saved.preview_data or not saved.preview_data["warnings"]
+    client.force_login(alice)
+    url = reverse("ai_proposal", kwargs={"pk": saved.pk})
+    client.post(url, {"decision": "confirm"})
+    assert Transaction.objects.filter(account=account, amount="-14.50").count() == 1
+    assert "already has a transaction" not in client.get(url).content.decode()
 
 
 def test_tweaking_a_transaction(client, alice):

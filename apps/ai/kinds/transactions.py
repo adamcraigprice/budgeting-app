@@ -224,17 +224,17 @@ class AddTransaction(Kind):
             ["Category", obj.category.name if obj.category else "Uncategorized"],
             ["Account type", obj.account.get_type_display()],  # the summary names it
         ]
-        notes = []
+        warnings = []
         same = Transaction.objects.for_user(obj.user).filter(
             account=obj.account, date=obj.date, amount=obj.amount
         )
         if same.exists():
-            notes.append(
+            warnings.append(
                 "That account already has a transaction for this amount on this day. Reject "
                 "this if it's the same one."
             )
-        notes.append("The account's balance stays as it is: record a new one if it changed.")
-        return {"rows": rows, "months": [], "notes": notes}
+        notes = ["The account's balance stays as it is: record a new one if it changed."]
+        return {"rows": rows, "months": [], "notes": notes, "warnings": warnings}
 
     def apply(self, actor, user, values):
         row = self.check(user, values)
@@ -295,10 +295,9 @@ class SetTransactionCategory(Kind):
     name = "set_transaction_category"
     label = "Recategorize transactions"
     description = (
-        "Propose putting transactions found by find_transactions (by their refs) in one of the "
-        "user's categories, by name; with include_similar, the same merchants' other "
-        'transactions too ("all my Uber Eats"). Later ones from those merchants follow. Only '
-        "the category changes. It's only a proposal: the user confirms it in the app."
+        "Propose a category for transactions from find_transactions (by their refs); "
+        'include_similar takes the same merchants\' other ones too ("all my Uber Eats"). Later '
+        "ones follow. It's only a proposal: the user confirms it."
     )
     properties = {
         "refs": {"type": "array", "minItems": 1, "maxItems": MAX_ROWS, "items": TRANSACTION_REF},
@@ -493,7 +492,7 @@ class SetOwnAccountMatches(Kind):
         "Propose marking money the user moved between their own accounts (e-transfers from "
         'their BMO to their CIBC, "that wasn\'t pay, I moved it") so neither side counts as '
         "spending or income. The app finds both sides itself: call it once, straight away, "
-        "without looking anything up. It's only a proposal: the user confirms it in the app."
+        "without looking anything up. It's only a proposal: the user confirms it."
     )
     properties = {
         "from_account": {
@@ -631,10 +630,9 @@ class SetMerchantLabel(Kind):
     label = "Label an e-transfer person"
     description = (
         'Propose a label ("Rent", "Roommate") for the person on the other side of an '
-        "e-transfer or person-to-person transfer, named by one of their transactions' refs "
-        "from find_transactions (rows with person_transfer). Their transfers, past and "
-        "future, then show the label as the merchant. Never a person's name. It's only a "
-        "proposal: the user confirms it in the app."
+        "e-transfer, named by the ref of one of their transactions from find_transactions "
+        "(rows with person_transfer). All their transfers then show it as the merchant. Never a "
+        "person's name. It's only a proposal: the user confirms it."
     )
     properties = {
         "ref": TRANSACTION_REF,

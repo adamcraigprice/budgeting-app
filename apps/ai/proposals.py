@@ -68,7 +68,10 @@ class Draft:
             "status": "Proposed. Nothing has changed yet: the user confirms, tweaks or "
             "rejects it in the app.",
             "summary": self.model_summary or self.summary,
-            "preview": {"rows": self.preview["rows"], "notes": self.preview["notes"]},
+            "preview": {
+                "rows": self.preview["rows"],
+                "notes": self.preview.get("warnings", []) + self.preview["notes"],
+            },
         }
 
 
@@ -260,13 +263,31 @@ def review(proposal):
     return obj, kind.summary(obj), kind.preview(obj)
 
 
-def _decide(proposal, user):
+class AlreadyDone(ValidationError):
+    """The user already decided it just this way (a second press): nothing went wrong."""
+
+
+def _closed(statuses, wanted):
+    """The error when none of these proposals waits any more: `statuses` are theirs, `wanted`
+    what this press was for."""
+    if wanted in statuses:
+        return AlreadyDone(f"You've already {wanted} this.")
+    if ProposalStatus.EXPIRED in statuses:
+        return ValidationError(
+            f"This waited more than {EXPIRY_DAYS} days, so it has expired. Ask the assistant for "
+            "it again."
+        )
+    was = statuses[0] if statuses else "decided"
+    return ValidationError(f"You've already {was} this, so nothing changed.")
+
+
+def _decide(proposal, user, wanted=ProposalStatus.PENDING):
     """The proposal, locked, if `user` may still decide it; else ValidationError."""
     locked = AIProposal.objects.select_for_update().get(pk=proposal.pk)
     if locked.user_id != user.pk:
         raise ValidationError("This proposal isn't yours.")
     if locked.status != ProposalStatus.PENDING:
-        raise ValidationError(f"This proposal is already {locked.get_status_display().lower()}.")
+        raise _closed([locked.status], wanted)
     return locked
 
 
@@ -290,6 +311,7 @@ def _apply(user, locked):
     written = kind.apply(Actor.ai(user, locked), user, values)
     _check_written(kind, written)
     summary, preview = shown or (kind.summary(obj), kind.preview(obj))
+    preview.pop("warnings", None)  # they're about deciding; the row they'd find now is this one
     core_services.update(
         Actor.for_user(user),
         locked,
@@ -312,8 +334,10 @@ def confirm(user, proposal):
     expire_stale(user)
     try:
         with transaction.atomic():
-            locked = _decide(proposal, user)
+            locked = _decide(proposal, user, ProposalStatus.CONFIRMED)
             _apply(user, locked)
+    except AlreadyDone:
+        raise
     except ProposalError as error:
         raise ValidationError(error.message) from None
     except ValidationError as error:
@@ -323,7 +347,7 @@ def confirm(user, proposal):
 
 def reject(user, proposal):
     with transaction.atomic():
-        locked = _decide(proposal, user)
+        locked = _decide(proposal, user, ProposalStatus.REJECTED)
         return core_services.update(
             Actor.for_user(user),
             locked,
@@ -377,7 +401,7 @@ def present(proposal):
 # --- Bundles ---
 
 
-def _pending_in(bundle, user, deletes=True):
+def _pending_in(bundle, user, wanted, deletes=True):
     """The bundle's pending proposals (without deletes unless `deletes`), locked, oldest
     first; ValidationError when none."""
     if bundle.user_id != user.pk:
@@ -392,7 +416,7 @@ def _pending_in(bundle, user, deletes=True):
             raise ValidationError("Confirm each delete on its own.")
         pending = [p for p in pending if not is_delete(p)]
     if not pending:
-        raise ValidationError("Nothing in this bundle is waiting for you.")
+        raise _closed(list(bundle.proposals.values_list("status", flat=True)), wanted)
     return pending
 
 
@@ -403,7 +427,7 @@ def confirm_bundle(user, bundle):
     one that can't be applied."""
     expire_stale(user)
     with transaction.atomic():
-        pending = _pending_in(bundle, user, deletes=False)
+        pending = _pending_in(bundle, user, ProposalStatus.CONFIRMED, deletes=False)
         objects = []
         for locked in pending:
             try:
@@ -428,7 +452,7 @@ def confirm_bundle(user, bundle):
 def reject_bundle(user, bundle):
     """Rejects every pending proposal in the bundle (audited user updates)."""
     with transaction.atomic():
-        pending = _pending_in(bundle, user)
+        pending = _pending_in(bundle, user, ProposalStatus.REJECTED)
         for locked in pending:
             core_services.update(
                 Actor.for_user(user),

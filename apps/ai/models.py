@@ -407,7 +407,8 @@ class AIProposal(OwnedModel):
     summary = EncryptedTextField()
     # JSON: the model fields it sets ({"amount": "795.00", "category": "<uuid>", ...}).
     args = EncryptedTextField()
-    # JSON: {"rows": [[label, text]], "months": [[month, payments, total]], "notes": [text]}.
+    # JSON: {"rows": [[label, text]], "months": [[month, payments, total]], "notes": [text]}, and
+    # what a kind adds ("warnings": shown while it waits, "private_rows": never for the AI).
     preview = EncryptedTextField()
     status = models.CharField(
         max_length=10, choices=ProposalStatus.choices, default=ProposalStatus.PENDING

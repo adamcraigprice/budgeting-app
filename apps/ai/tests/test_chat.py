@@ -853,7 +853,16 @@ def test_investing_answers_carry_the_education_note(ready, fake_llm):
     turn = ask(ready, "Which stock should I buy?")
     assert turn.answer.investment_note is True
     assert chat.touches_investing("What's an ETF?") and not chat.touches_investing("Dining?")
-    assert not chat.touches_investing("You also have a savings account holding $50.00.")
+
+
+def test_the_education_note_is_only_under_answers_about_investing():
+    accounts = "You owe $412.35 on your credit card. Your TFSA and savings owe nothing."
+    assert not chat.touches_investing("How much do I owe?", accounts)
+    assert not chat.touches_investing("How do I add my wife?", "You can't share a sign-in yet.")
+    assert not chat.touches_investing("Can I share this app?")
+    assert chat.touches_investing("What can I do with $500?", "Some people buy index funds.")
+    assert chat.touches_investing("Is my TFSA doing well?")
+    assert chat.touches_investing("How is it doing?", "Up 3%.", ["Investment returns"])
 
 
 def test_every_tool_is_read_only_or_a_proposal_and_strict():

@@ -440,6 +440,9 @@ TOOL_LABELS = {
     **{name: PROPOSAL_LABEL for name in proposals.KINDS},
 }
 
+# find_transactions' label when it wasn't for one merchant or category: there's no total to ask for.
+ANY_ROWS = TOOL_LABELS["find_transactions"]
+
 
 USE_TOOLS = _tool(
     "use_tools",
@@ -511,11 +514,15 @@ def earlier_toolsets(conversation):
     return found
 
 
-INVESTING = re.compile(
-    r"\b(invest\w*|stocks?|shares?|etfs?|index funds?|mutual funds?|bonds?|crypto\w*|bitcoin|"
-    r"portfolio|dividends?|tfsa|fhsa|rrsp|holdings|securit(y|ies)|ticker)\b",
+# What puts the education-only note under an answer: something to invest in, in the question or the
+# answer; the rest (an account's type, "my investments") only when it's what was asked about.
+PRODUCTS = r"stocks|etfs?|index funds?|mutual funds?|bonds?|crypto\w*|bitcoin|dividends?"
+IN_ANSWER = re.compile(rf"\b({PRODUCTS})\b", re.IGNORECASE)
+IN_QUESTION = re.compile(
+    rf"\b({PRODUCTS}|invest\w*|stock|shares|portfolio|tfsa|fhsa|rrsp|holdings|securities|ticker)\b",
     re.IGNORECASE,
 )
+INVESTING_TOOLS = ("get_holdings", "get_investment_returns")
 # A number in text: optional sign and $, digits with optional thousands commas, optional
 # decimals, optional %.
 NUMBER = re.compile(r"(?<![\w.])-?\$?-?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?%?")
@@ -871,7 +878,10 @@ def run_tool(user, name, arguments, today, question=""):
             limit=arguments.get("limit", 25),
             largest_first=arguments.get("largest_first", False),
         )
-        return result, TOOL_LABELS[name]
+        for by in ("merchant", "category"):
+            if arguments.get(by):
+                return result, f"{ANY_ROWS}, by {by}"
+        return result, ANY_ROWS
     raise ToolInputError("Unknown tool.")
 
 
@@ -953,8 +963,14 @@ def dates_in_words(text, today):
     return ISO_DATE.sub(written, text)
 
 
-def touches_investing(*texts):
-    return any(INVESTING.search(text) for text in texts)
+def touches_investing(question, answer="", labels=()):
+    """Whether the note belongs under this answer. A list of accounts with a TFSA in it, or
+    sharing the app, isn't about investing."""
+    return bool(
+        IN_QUESTION.search(question)
+        or IN_ANSWER.search(answer)
+        or any(TOOL_LABELS[name] in labels for name in INVESTING_TOOLS)
+    )
 
 
 # --- A turn ---
@@ -1403,7 +1419,7 @@ def _run(user, conversation, question, messages, context, budget, today, pending
             tools_used=context.tools_used,
             toolsets=context.toolsets_used,
             unverified_numbers=unverified_numbers(answer, context.texts),
-            investment_note=touches_investing(question, answer),
+            investment_note=touches_investing(question, answer, context.tools_used),
         )
         saved = proposals.save(user, conversation, answered, context.drafts, today)
         if pending is not None:
