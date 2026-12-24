@@ -88,7 +88,7 @@
     <dl class="stats">
       <div class="stat"><dt>Added</dt><dd>{{ recap.count }}</dd><dd class="stat-note">transaction{{ recap.count|pluralize }}{% if recap.transfers %}, {{ recap.transfers }} between your accounts{% endif %}</dd></div>
       <div class="stat"><dt>Spent</dt><dd>{{ recap.spent|signed_money }}</dd><dd class="stat-note">after refunds, in CAD</dd></div>
-      <div class="stat"><dt>Came in</dt><dd>{{ recap.received|signed_money }}</dd><dd class="stat-note">income, not transfers</dd></div>
+      <div class="stat"><dt>Came in</dt><dd>{{ recap.received|signed_money }}</dd><dd class="stat-note">{% if recap.unsorted_in %}{% if recap.unsorted_in != recap.received %}{{ recap.unsorted_in|signed_money }} of it {% endif %}not sorted yet{% else %}income, not transfers{% endif %}</dd></div>
     </dl>
     {% if recap.unconverted %}<p class="note">{{ recap.unconverted }} USD transaction{{ recap.unconverted|pluralize }} {{ recap.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ recap.unconverted|pluralize:"isn't,aren't" }} in these totals.</p>{% endif %}
     <div class="grid">

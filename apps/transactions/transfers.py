@@ -22,6 +22,7 @@ from apps.imports.intelligence import TRANSFER_DAYS, is_settled
 
 from . import services
 from .models import CategorySource, Transaction, TransactionKind, TransferDismissal
+from .rules import BANK_NAMES
 
 # How far back pairs are looked for.
 LOOKBACK_DAYS = 2 * 365
@@ -29,9 +30,8 @@ LOOKBACK_DAYS = 2 * 365
 # What banks call money moved, as opposed to money spent or earned.
 MOVED = re.compile(
     r"\b(?:e[\s-]?transfer|transfer|tfr|trf|virement|eft|electronic funds|deposit|withdrawal|"
-    r"payment|online banking|internet banking|wire|funds|bmo|bank of montreal|cibc|rbc|"
-    r"royal bank|td|scotiabank|tangerine|national bank|desjardins|simplii|eq bank|"
-    r"wealthsimple|questrade|savings|chequing|tfsa|rrsp|fhsa|visa|mastercard|amex)\b",
+    rf"payment|online banking|internet banking|wire|funds|{BANK_NAMES}|savings|chequing|tfsa|"
+    r"rrsp|fhsa|visa|mastercard|amex)\b",
     re.IGNORECASE,
 )
 # Money that came from or went to someone else, whatever else the text says.

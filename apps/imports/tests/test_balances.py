@@ -258,6 +258,20 @@ def test_recap_adds_up_the_import(actor, alice, stated):
     assert [(batch.pk, newer) for batch, newer in found.balances] == [(stated.pk, None)]
 
 
+def test_recap_doesnt_call_unsorted_money_income(client_alice, actor, chequing):
+    rows = [
+        "First Bank Card,Transaction Type,Date Posted, Transaction Amount,Description",
+        "'500000',CREDIT,20261216,600.00,[DS]WEALTHSIMPLE CASH TRANSFER",
+        "'500000',CREDIT,20261217,40.00,[DS]SOMETHING ODD",
+    ]
+    batch = services.create_batch(actor, chequing, "\r\n".join(rows).encode())
+    page = client_alice.post(batch.group.get_absolute_url(), review(batch), follow=True)
+    found = page.context["recap"]
+    assert (found.transfers, found.received, found.unsorted_in) == (1, Decimal("40"), Decimal("40"))
+    html = page.content.decode()
+    assert "not sorted yet" in html and "income, not transfers" not in html
+
+
 def test_recap_is_none_without_transactions(stated):
     assert recap.for_group(stated.group) is None
 

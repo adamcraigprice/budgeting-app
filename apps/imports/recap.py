@@ -29,6 +29,7 @@ class Recap:
     count: int = 0
     spent: Decimal = Decimal(0)  # CAD; refunds count against it
     received: Decimal = Decimal(0)
+    unsorted_in: Decimal = Decimal(0)  # the part of `received` with no category yet
     transfers: int = 0
     possible_transfers: int = 0  # pairs with a row in this import, still to be marked
     uncategorized: int = 0
@@ -95,6 +96,8 @@ def for_group(group, today=None):
             recap.unconverted += 1
         elif row.kind == TransactionKind.INCOME:
             recap.received += cad
+            if row.category_id is None:
+                recap.unsorted_in += cad
         else:
             recap.spent -= cad
             top = row.category and (row.category.parent or row.category)

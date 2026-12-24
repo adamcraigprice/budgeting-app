@@ -104,6 +104,20 @@ DEFAULT_RULES = [
 ]  # fmt: skip
 
 
+# Names of banks, as they appear in the text of a row.
+BANK_NAMES = (
+    "bmo|bank of montreal|cibc|rbc|royal bank|td|scotiabank|tangerine|national bank|desjardins|"
+    "simplii|eq bank|wealthsimple|questrade"
+)
+# "Wealthsimple Cash Transfer", "Transfer to savings": a bank's own words for money moved to or
+# from one of your accounts somewhere else, and not a fee for moving it.
+OWN_TRANSFER = re.compile(
+    r"^(?!.*\b(?:fees?|charge|interest|refund|rebate|bonus)\b).*"
+    rf"(?:\b(?:{BANK_NAMES})\b.*\btransfer\b"
+    rf"|\btransfer\b.*\b(?:to|from)\b.*\b(?:{BANK_NAMES}|chequing|checking|savings|tfsa|rrsp|fhsa)\b)"
+)
+
+
 def _keyword_pattern(keywords):
     alternatives = "|".join(re.escape(keyword) for keyword in keywords)
     return re.compile(rf"(?<![\w&'+])(?:{alternatives})(?![\w&'+])")
@@ -111,7 +125,7 @@ def _keyword_pattern(keywords):
 
 # The kind a rule's category must still have, by direction; spending otherwise.
 EXPECTED = {IN: CategoryKind.INCOME, MOVE: CategoryKind.TRANSFER}
-COMPILED_RULES = [
+COMPILED_RULES = [(OWN_TRANSFER, "Transfer", MOVE)] + [
     (_keyword_pattern(keywords), name, direction) for keywords, name, direction in DEFAULT_RULES
 ]
 
