@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q
 
 from apps.banking.models import Account, AccountType
+from apps.core import dates
 from apps.core.money import Currency
 from apps.core.templatetags.money import signed_money
 from apps.core.validators import no_account_numbers
@@ -183,7 +184,7 @@ def needs_a_look(row):
 
 def tick(what, row):
     """A row's tick box, named for a screen reader by what it imports."""
-    day = f"{row.date:%b} {row.date.day}"
+    day = dates.full(row.date) if row.batch.crosses_years else dates.month_day(row.date)
     label = f"Import {what}, {signed_money(row.amount)}, {day}"
     return forms.CheckboxInput(attrs={"aria-label": label})
 

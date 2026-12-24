@@ -5,6 +5,7 @@ from django.db import models
 from django.urls import reverse
 
 from apps.banking.models import Account, BalanceSnapshot, InvestmentType, quantity_field
+from apps.core import dates
 from apps.core.fields import BlindIndexField, EncryptedTextField
 from apps.core.models import OwnedModel
 from apps.core.money import currency_field, money_field
@@ -238,7 +239,17 @@ class ImportBatch(OwnedModel):
         verbose_name_plural = "import batches"
 
     def __str__(self):
-        return f"{self.get_parser_display()} · {self.first_date} to {self.last_date}"
+        return f"{self.get_parser_display()} · {self.period}"
+
+    @property
+    def period(self):
+        """The dates its rows cover: "Dec 1 to Dec 22, 2026"."""
+        return dates.span(self.first_date, self.last_date) if self.last_date else "no dates"
+
+    @property
+    def crosses_years(self):
+        """Its rows need their year to be told apart."""
+        return bool(self.last_date) and self.first_date.year != self.last_date.year
 
     def clean(self):
         if self.account_id and self.account.user_id != self.user_id:

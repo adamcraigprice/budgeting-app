@@ -9,7 +9,7 @@
       <p class="crumb"><a href="{% url 'import_list' %}">← All imports</a> · <a href="{{ batch.group.get_absolute_url }}">Files uploaded with this one</a></p>
       <h1>{{ batch.get_parser_display }} into {{ batch.account }}</h1>
       <p class="muted">
-        {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} {% if batch.kind == "activity" %}activity row{{ batch.row_count|pluralize }}{% else %}transaction{{ batch.row_count|pluralize }}{% endif %} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
+        {{ batch.period }} · {{ batch.row_count }} {% if batch.kind == "activity" %}activity row{{ batch.row_count|pluralize }}{% else %}transaction{{ batch.row_count|pluralize }}{% endif %} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
         · {% include "imports/partials/status_badge.html" %}
       </p>
     </div>

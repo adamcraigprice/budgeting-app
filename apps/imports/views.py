@@ -9,14 +9,13 @@ from django.template.defaultfilters import pluralize
 from django.template.loader import render_to_string
 from django.urls import reverse_lazy
 from django.utils import timezone
-from django.utils.dateformat import format as date_format
 from django.views.generic import DeleteView, DetailView, FormView, ListView, View
 from django.views.generic.detail import SingleObjectMixin
 
 from apps.ai import suggestions
 from apps.banking import services as banking
 from apps.banking.models import AccountType
-from apps.core import ratelimit
+from apps.core import dates, ratelimit
 from apps.core.audit import Actor
 from apps.core.money import Currency
 from apps.core.templatetags.money import signed_money
@@ -212,7 +211,7 @@ def describe(found):
         "label": found.label,
         "activity": found.kind == BatchKind.INVESTMENT_ACTIVITY,
         "rows": len(found.rows),
-        "dates": date_span(found.first_date, found.last_date) if found.rows else "",
+        "dates": dates.span(found.first_date, found.last_date) if found.rows else "",
         "bank": details.bank,
         "last4": details.last4,
         "account": str(match.account.pk) if match.account else "",
@@ -234,21 +233,13 @@ def describe(found):
             signed_money(found.money_out),
         )
         answer["examples"] = [
-            {"date": date_format(day, "M j, Y"), "text": text, "amount": signed_money(amount)}
+            {"date": dates.full(day), "text": text, "amount": signed_money(amount)}
             for day, text, amount in found.examples()
         ]
     if details.balance is not None and details.balance_date:
-        answer["balance"] = (
-            f"{signed_money(details.balance)} on {date_format(details.balance_date, 'M j')}"
-        )
+        day = dates.month_day(details.balance_date)
+        answer["balance"] = f"{signed_money(details.balance)} on {day}"
     return answer
-
-
-def date_span(first, last):
-    if first == last:
-        return date_format(first, "M j, Y")
-    start = date_format(first, "M j" if first.year == last.year else "M j, Y")
-    return f"{start} to {date_format(last, 'M j, Y')}"
 
 
 class ImportIntake(ImportUpload):

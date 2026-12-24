@@ -1,7 +1,7 @@
 {% load money %}
 <tr data-merchant="{{ row.follows }}">
   <td class="c-pick"><label class="tick">{{ include }}</label></td>
-  <td class="c-date">{{ row.date|date:"M j" }}</td>
+  <td class="c-date">{% if years %}{{ row.date }}{% else %}{{ row.date|date:"MONTH_DAY_FORMAT" }}{% endif %}</td>
   <td class="c-what">
     <strong>{{ row.merchant_name }}</strong>
     {% if row.raw_description and row.raw_description != row.merchant_name %}<small class="muted">{{ row.raw_description }}</small>{% endif %}

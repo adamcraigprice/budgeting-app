@@ -2880,6 +2880,12 @@ form > .paste-box {
   white-space: nowrap;
 }
 
+@media (min-width: 700px) {
+  .ledger.has-years .c-date {
+    width: 8rem;
+  }
+}
+
 .ledger .c-what {
   overflow-wrap: anywhere;
 }

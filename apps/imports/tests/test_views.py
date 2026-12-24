@@ -133,6 +133,22 @@ def test_every_tick_box_and_category_says_which_row_its_for(client_alice, batch)
     assert 'aria-label="Category for Pizza Nova"' in page
 
 
+def test_a_file_across_two_years_says_so_everywhere(client_alice, alice, chequing):
+    actor = Actor.for_user(alice)
+    lines = [
+        "First Bank Card,Transaction Type,Date Posted, Transaction Amount,Description",
+        "'500000',DEBIT,20240102,-12.00,[PR]PIZZA NOVA",
+        "'500000',DEBIT,20251130,-13.00,[PR]PIZZA NOVA",
+    ]
+    batch = services.create_batch(actor, chequing, "\r\n".join(lines).encode())
+    span = "Jan 2, 2024 to Nov 30, 2025"
+    review = client_alice.get(batch.group.get_absolute_url()).content.decode()
+    assert span in review and '<td class="c-date">Jan 2, 2024</td>' in review
+    services.confirm_group(actor, batch.group)
+    for url in (batch.group.get_absolute_url(), batch.get_absolute_url()):
+        assert span in client_alice.get(url).content.decode()
+
+
 def test_confirm_rejects_another_users_category(client_alice, bob, batch):
     theirs = Category.objects.filter(user=bob).first() or Category.objects.create(
         user=bob, name="Theirs"

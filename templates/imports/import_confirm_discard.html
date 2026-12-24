@@ -5,7 +5,7 @@
 {% block content %}
   <section class="card confirm">
     <h1>Discard this file?</h1>
-    <p>{{ batch.get_parser_display }} into {{ batch.account }}, {{ batch.first_date }} to {{ batch.last_date }}.</p>
+    <p>{{ batch.get_parser_display }} into {{ batch.account }}, {{ batch.period }}.</p>
     {% if batch.status == "parsed" %}
       <p>None of its {{ batch.row_count }} row{{ batch.row_count|pluralize }} will be added, and they're deleted now.</p>
       {% if closes %}<p>{{ closes }} was opened for this file and has nothing else in it, so it goes too.</p>{% endif %}

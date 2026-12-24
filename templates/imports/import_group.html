@@ -29,7 +29,7 @@
           <header class="card-header">
             <div>
               <h2>{{ batch.account }}</h2>
-              <p class="muted">{{ batch.get_parser_display }} · {{ batch.first_date|date:"M j" }} to {{ batch.last_date|date:"M j, Y" }} · {{ batch.row_count }} {% if file.is_activity %}activity row{% else %}transaction{% endif %}{{ batch.row_count|pluralize }}{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}</p>
+              <p class="muted">{{ batch.get_parser_display }} · {{ batch.period }} · {{ batch.row_count }} {% if file.is_activity %}activity row{% else %}transaction{% endif %}{{ batch.row_count|pluralize }}{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}</p>
             </div>
             <a class="button small" href="{% url 'import_discard' batch.pk %}">Discard this file</a>
           </header>
@@ -69,10 +69,10 @@
             {% for key, title, help, rows, open in file.groups %}
               <details class="review-group" data-group="{{ key }}"{% if open %} open{% endif %}>
                 <summary>{{ title }} <span class="badge">{{ rows|length }}</span>{% if help %} <small class="muted">{{ help }}</small>{% endif %}</summary>
-                <table class="ledger">
+                <table class="ledger{% if batch.crosses_years %} has-years{% endif %}">
                   <thead><tr><th class="c-pick">Import</th><th class="c-date">Date</th><th class="c-what">Merchant</th><th class="c-category">Category</th><th class="c-amount num">Amount</th></tr></thead>
                   <tbody>
-                    {% for row, include, category, rename in rows %}{% include "imports/partials/review_row.html" with currency=batch.account.currency %}{% endfor %}
+                    {% for row, include, category, rename in rows %}{% include "imports/partials/review_row.html" with currency=batch.account.currency years=batch.crosses_years %}{% endfor %}
                   </tbody>
                 </table>
               </details>
@@ -135,7 +135,7 @@
         {% for batch in batches %}
           <li>
             <a href="{{ batch.get_absolute_url }}">{{ batch.get_parser_display }} into {{ batch.account }}</a>
-            <span class="muted">{{ batch.first_date|date:"M j" }} to {{ batch.last_date|date:"M j, Y" }} · {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }}){% endif %}</span>
+            <span class="muted">{{ batch.period }} · {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }}){% endif %}</span>
             {% if batch.status == "committed" %}<a href="{% url 'import_undo' batch.pk %}">Undo</a>{% endif %}
           </li>
         {% endfor %}
