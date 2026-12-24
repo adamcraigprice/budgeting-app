@@ -80,7 +80,7 @@ def _behind(user, today):
         else:
             text = f"{names} {'is' if len(accounts) == 1 else 'are'} due a new statement"
             text += f": nothing{since}." if since else "."
-        url = reverse("import_upload") + "#catch-up"
+        url = reverse("import_upload")
         found.append(Need("behind", text, url, "Import a statement", "warning"))
     return found
 
