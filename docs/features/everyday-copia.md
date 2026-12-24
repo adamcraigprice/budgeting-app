@@ -8,7 +8,7 @@ wherever a question comes up. The app keeps its rules: the AI only proposes, sta
 in memory, and everything works with AI off.
 
 ## Pain points it answers
-Found by using the app as you would, on demand data, on a laptop and at phone width.
+Found by using the app as you would, on demo data, on a laptop and at phone width.
 
 | When you... | What got in the way | What happens now |
 | --- | --- | --- |
