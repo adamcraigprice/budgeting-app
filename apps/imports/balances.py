@@ -84,6 +84,11 @@ def _stated(batch, saved):
         note = "From the file."
     else:
         note = "From the file. This day already has another balance, so tick it to replace that."
+    newest = max(saved, default=batch.closing_date)
+    if newest > batch.closing_date:
+        note += (
+            f" You have a newer balance from {newest:%b} {newest.day}, which still counts today."
+        )
     return Offer(
         date=batch.closing_date,
         amount=batch.closing_balance,

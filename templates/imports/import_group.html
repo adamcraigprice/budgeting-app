@@ -104,8 +104,8 @@
       <section class="card">
         <h2>What changed</h2>
         <ul class="changes">
-          {% for batch in recap.balances %}
-            <li>{% icon "wallet" %}<span>{{ batch.account }}: <strong>{{ batch.closing_balance|signed_money }}</strong>{% if batch.account.is_debt %} owed{% endif %} on {{ batch.closing_date|date:"M j" }}, in your <a href="{% url 'net_worth' %}">net worth</a>.</span></li>
+          {% for batch, newer in recap.balances %}
+            <li>{% icon "wallet" %}<span>{{ batch.account }}: <strong>{{ batch.closing_balance|signed_money }}</strong>{% if batch.account.is_debt %} owed{% endif %} on {{ batch.closing_date|date:"M j" }}{% if newer %}, added to its history. Your newer balance from {{ newer|date:"M j" }} still counts today{% else %}, in your <a href="{% url 'net_worth' %}">net worth</a>{% endif %}.</span></li>
           {% endfor %}
           {% for row in recap.over %}
             <li class="error">{% icon "triangle-alert" %}<span><a href="{% url 'budget_list' %}">{{ row.budget.category }}</a> is {{ row.over_by|signed_money }} over its budget this month.</span></li>

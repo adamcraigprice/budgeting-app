@@ -111,6 +111,15 @@ def test_no_offer_when_the_balance_is_already_right(actor, card, stated):
     assert offers(stated.group) == {}
 
 
+def test_an_older_balance_says_the_newer_one_still_counts(client_alice, actor, card, stated):
+    banking.record_balance(actor, card, date(2026, 10, 20), Decimal("90.00"))
+    offer = offers(stated.group)[stated.pk]
+    assert offer.ticked and "newer balance from Oct 20, which still counts today" in offer.note
+    client_alice.post(stated.group.get_absolute_url(), review(stated))
+    page = client_alice.get(stated.group.get_absolute_url()).content.decode()
+    assert "Your newer balance from Oct 20 still counts today" in page
+
+
 def test_a_different_balance_that_day_is_only_replaced_when_ticked(actor, card, stated):
     banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
     offer = offers(stated.group)[stated.pk]
@@ -204,7 +213,7 @@ def test_recap_adds_up_the_import(actor, alice, stated):
     assert found.transfers == 1
     assert found.categories[0][1:] == (Decimal("1299.00"), 100)
     assert [str(row.budget.category) for row in found.over] == ["Dining"]
-    assert [batch.pk for batch in found.balances] == [stated.pk]
+    assert [(batch.pk, newer) for batch, newer in found.balances] == [(stated.pk, None)]
 
 
 def test_recap_is_none_without_transactions(stated):

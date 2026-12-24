@@ -6,8 +6,10 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from django.db.models import Max
 from django.utils import timezone
 
+from apps.banking.models import BalanceSnapshot
 from apps.budgets import summary
 from apps.core import fx
 from apps.core.money import Currency
@@ -35,8 +37,19 @@ class Recap:
 
     @property
     def balances(self):
-        """Batches whose closing balance was saved."""
-        return [batch for batch in self.batches if batch.balance_snapshot_id]
+        """(batch, the date of a newer balance or None) for each closing balance saved: only an
+        account's newest balance is the one in today's net worth."""
+        saved = [batch for batch in self.batches if batch.balance_snapshot_id]
+        newest = dict(
+            BalanceSnapshot.objects.filter(account__in=[batch.account_id for batch in saved])
+            .values_list("account")
+            .annotate(newest=Max("date"))
+            .order_by()
+        )
+        return [
+            (batch, day if (day := newest[batch.account_id]) > batch.closing_date else None)
+            for batch in saved
+        ]
 
 
 def for_group(group, today=None):
