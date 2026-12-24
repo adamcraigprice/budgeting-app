@@ -218,6 +218,18 @@ class TestPage:
         html = signed_in.get(reverse("net_worth")).content.decode()
         assert "No balances to add up yet." in html
 
+    def test_says_which_accounts_have_no_balance_yet(self, signed_in, account, today):
+        silent = account(name="BMO chequing")
+        add = reverse("balance_create", kwargs={"pk": silent.pk})
+        # On its own there's no total yet, so the balance is what to add, not an account.
+        html = signed_in.get(reverse("net_worth")).content.decode()
+        assert "No balances to add up yet. Add one" in html and add in html
+        balance(account("savings"), date(2026, 10, 1), "793.30")
+        html = signed_in.get(reverse("net_worth")).content.decode()
+        assert "BMO chequing has no balance yet, so it isn't counted here." in html and add in html
+        html = signed_in.get(reverse("home")).content.decode()
+        assert "without BMO chequing, which has no balance yet." in html and add in html
+
     def test_in_the_sidebar(self, signed_in):
         html = signed_in.get(reverse("net_worth")).content.decode()
         assert f'href="{reverse("net_worth")}" aria-current="page"' in html

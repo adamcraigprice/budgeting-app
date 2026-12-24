@@ -85,6 +85,12 @@ class Summary:
     def has_data(self):
         return any(line.balance is not None for group in self.groups for line in group.accounts)
 
+    @property
+    def missing(self):
+        """The accounts the total leaves out because they have no balance yet."""
+        lines = (line for group in self.groups for line in group.accounts)
+        return [line.account for line in lines if line.balance is None]
+
 
 @dataclass
 class Series:

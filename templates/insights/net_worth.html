@@ -14,6 +14,11 @@
   </header>
   {% ask_about %}
 
+  {% if summary.has_data and summary.missing %}
+    <ul class="messages">
+      {% for account in summary.missing %}<li class="message warning">{{ account }} has no balance yet, so it isn't counted here. <a href="{% url 'balance_create' account.pk %}">Add its balance</a></li>{% endfor %}
+    </ul>
+  {% endif %}
   {% if summary.has_data %}
     <dl class="stats">
       <div class="stat"><dt>Net worth today</dt><dd{% if summary.total < 0 %} class="over"{% endif %}>{% if summary.total < 0 %}−${{ summary.total|money|slice:"1:" }}{% else %}${{ summary.total|money }}{% endif %}</dd></div>
@@ -112,8 +117,13 @@
     {% endfor %}
   {% else %}
     <div class="empty">
-      <p>No balances to add up yet. Add an account with a balance, or link a bank.</p>
-      <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+      {% if summary.missing %}
+        <p>No balances to add up yet. Add one to see your net worth.</p>
+        <p>{% for account in summary.missing %}<a class="button{% if summary.missing|length == 1 %} primary{% endif %}" href="{% url 'balance_create' account.pk %}">Add the balance of {{ account }}</a> {% endfor %}</p>
+      {% else %}
+        <p>No balances to add up yet. Add an account with a balance, or link a bank.</p>
+        <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+      {% endif %}
     </div>
   {% endif %}
 {% endblock %}
