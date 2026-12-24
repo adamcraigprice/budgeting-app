@@ -6,9 +6,17 @@ import json
 
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from apps.banking.models import INVESTMENT_GROUPS, Account
+from apps.banking.models import (
+    INVESTMENT_GROUPS,
+    Account,
+    BalanceSnapshot,
+    HoldingSnapshot,
+    HoldingSource,
+    InvestmentTransaction,
+)
 from apps.core import services
 from apps.transactions import services as transactions
 from apps.transactions import transfers as own_transfers
@@ -34,11 +42,12 @@ MAX_FILE_BYTES = 4 * 1024 * 1024
 
 
 @db_transaction.atomic
-def create_batch(actor, account, data, group=None, mapping=None):
+def create_batch(actor, account, data, group=None, mapping=None, opened_account=False):
     """Parses the file's bytes (never written anywhere) and saves its rows for review, with
     identifiers stripped, categories suggested by the user's merchant rules or the built-in
     ones, and duplicates and likely transfers flagged (see `intelligence`). The batch joins
-    `group` (files reviewed together), or a new group of its own.
+    `group` (files reviewed together), or a new group of its own. `opened_account` says the
+    account was just opened for this file.
 
     The file is read by a built-in layout or one of the user's column mappings; an unknown one
     raises parsers.UnknownLayout. `mapping` (ColumnMapping field values, plus `names` for a file
@@ -65,6 +74,7 @@ def create_batch(actor, account, data, group=None, mapping=None):
                 hashlib.sha256(data).hexdigest(),
                 group=group,
                 skipped=found.skipped,
+                opened_account=opened_account,
             )
     column_mapping = None
     if mapping is None:
@@ -100,6 +110,7 @@ def create_batch(actor, account, data, group=None, mapping=None):
         bank_name=details.bank,
         last4=None if account.last4 or account.is_plaid else details.last4 or None,
         covers_to=details.covers_to and min(details.covers_to, timezone.localdate()),
+        opened_account=opened_account,
         **closing_fields(account, details),
     )
     rows = []
@@ -366,31 +377,76 @@ def link_transfers(actor, transfers):
     return linked
 
 
+def account_to_close(batch):
+    """The batch's account, when an upload opened it and it holds nothing besides this file:
+    discarding or undoing the file then takes the account back too. None otherwise."""
+    account = batch.account
+    files = ImportBatch.objects.filter(account=account)
+    if account.is_plaid or not files.filter(opened_account=True).exists():
+        return None
+    waiting_or_in = [BatchStatus.PARSED, BatchStatus.COMMITTED]
+    if files.exclude(pk=batch.pk).filter(status__in=waiting_or_in).exists():
+        return None
+    # What undoing this file takes out of the account anyway.
+    balance = balances.added(batch)
+    its_own = {
+        Transaction: Q(import_batch=batch),
+        InvestmentTransaction: Q(import_batch=batch),
+        HoldingSnapshot: Q(source=HoldingSource.DERIVED),
+        BalanceSnapshot: Q(pk=balance.pk if balance else None),
+    }
+    for relation in Account._meta.related_objects:
+        model = relation.related_model
+        rows = model._base_manager.filter(**{relation.field.name: account})
+        if model is ImportBatch:
+            continue
+        if model in its_own:
+            rows = rows.exclude(its_own[model])
+        if rows.exists():
+            return None
+    return account
+
+
+def _close_account(actor, batch):
+    """Deletes the account the upload opened, with its discarded and undone files, once nothing
+    else is in it."""
+    if account := account_to_close(batch):
+        for each in ImportBatch.objects.filter(account=account):
+            services.delete(actor, each)
+        services.delete(actor, account)
+
+
 @db_transaction.atomic
 def discard_batch(actor, batch):
+    """Deletes the batch's rows; an account opened for the file goes too if it's empty, and then
+    the batch with it."""
     batch = _locked(
         actor, batch, BatchStatus.PARSED, "Only a batch waiting for review can be discarded."
     )
     intelligence.release_transfer_matches(batch)
     batch.rows.all().delete()
     batch.investment_rows.all().delete()
-    return services.update(actor, batch, status=BatchStatus.DISCARDED, last4=None)
+    batch = services.update(actor, batch, status=BatchStatus.DISCARDED, last4=None)
+    _close_account(actor, batch)
+    return batch
 
 
 @db_transaction.atomic
 def undo_batch(actor, batch):
     """Deletes the transactions this import created, including any you've edited since (for a
-    brokerage activity file, its investment transactions), the closing balance it added and the
-    last 4 digits it saved on the account."""
+    brokerage activity file, its investment transactions), the closing balance it added, the
+    last 4 digits it saved on the account, and an account opened for it that's now empty."""
     batch = _locked(actor, batch, BatchStatus.COMMITTED, "Only an imported batch can be undone.")
     for transaction in batch.transactions.all():
         transactions.delete_imported_transaction(actor, transaction)
     activity.delete_imported(actor, batch)
     forget_last4(actor, batch)
     batch = balances.take_back(actor, batch)
-    return services.update(
+    batch = services.update(
         actor, batch, status=BatchStatus.UNDONE, undone_at=timezone.now(), last4=None
     )
+    _close_account(actor, batch)
+    return batch
 
 
 def purge_stale_batches(actor, user, older_than):

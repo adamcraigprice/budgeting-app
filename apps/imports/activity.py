@@ -91,7 +91,17 @@ def _text(value, length):
 
 
 @db_transaction.atomic
-def stage(actor, account, brokerage, parser, rows, file_sha256, group=None, skipped=0):
+def stage(
+    actor,
+    account,
+    brokerage,
+    parser,
+    rows,
+    file_sha256,
+    group=None,
+    skipped=0,
+    opened_account=False,
+):
     """Creates an activity batch for `account` with `rows` (ActivityRows) waiting for review,
     in `group` or a new group of its own. A row whose fingerprint is already in the account's
     ledger, or earlier in this file, starts as a duplicate. Returns the batch."""
@@ -136,6 +146,7 @@ def stage(actor, account, brokerage, parser, rows, file_sha256, group=None, skip
         skipped_count=skipped,
         first_date=min(dates),
         last_date=max(dates),
+        opened_account=opened_account,
     )
     counts = {}
     keys = []

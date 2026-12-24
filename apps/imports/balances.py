@@ -148,10 +148,15 @@ def save(actor, batch, amount=None):
     )
 
 
+def added(batch):
+    """The balance this import added, unless it's been changed since; else None."""
+    snapshot = batch.balance_snapshot
+    return snapshot if snapshot and snapshot.balance == batch.closing_balance else None
+
+
 def take_back(actor, batch):
     """Undo's half: deletes the balance this import added, unless it's been changed since."""
-    snapshot = batch.balance_snapshot
-    if snapshot is not None and snapshot.balance == batch.closing_balance:
+    if snapshot := added(batch):
         banking.delete_balance(actor, snapshot)
         batch.refresh_from_db()
     return batch

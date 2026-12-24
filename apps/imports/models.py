@@ -227,6 +227,9 @@ class ImportBatch(OwnedModel):
     balance_snapshot = models.ForeignKey(
         BalanceSnapshot, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    # The account was opened for this file on the upload page, so it goes when nothing else is
+    # left in it (services.account_to_close).
+    opened_account = models.BooleanField(default=False, db_default=False)
     committed_at = models.DateTimeField(null=True, blank=True)
     undone_at = models.DateTimeField(null=True, blank=True)
 

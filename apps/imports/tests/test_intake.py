@@ -585,6 +585,60 @@ def test_upload_can_open_a_new_account(client_alice, alice):
     assert (batch.last4, batch.covers_to) == ("1234", date(2026, 10, 15))
 
 
+def open_new(client, data=None, name="Everyday Visa"):
+    data = data or fixture_bytes("cibc_visa.qfx")
+    post(client, "import_upload_file", data, **{**NEW, "new_name": name})
+    return ImportBatch.objects.first()
+
+
+def test_discarding_a_file_takes_back_the_account_opened_for_it(client_alice):
+    batch = open_new(client_alice)
+    url = reverse("import_discard", kwargs={"pk": batch.pk})
+    assert "Everyday Visa was opened for this file" in client_alice.get(url).content.decode()
+    page = client_alice.post(url, follow=True)
+    assert "Everyday Visa went too." in page.content.decode()
+    assert not Account.objects.exists() and not ImportBatch.objects.exists()
+
+
+def test_undoing_an_import_takes_back_the_account_opened_for_it(client_alice, alice):
+    batch = open_new(client_alice)
+    services.confirm_group(
+        Actor.for_user(alice), batch.group, closing={batch.pk: Decimal("844.67")}
+    )
+    url = reverse("import_undo", kwargs={"pk": batch.pk})
+    assert (
+        "Everyday Visa ····1234 was opened for this import"
+        in client_alice.get(url).content.decode()
+    )
+    client_alice.post(url)
+    assert not Account.objects.exists()
+
+
+def test_an_account_with_anything_else_in_it_stays(client_alice, alice):
+    from apps.banking import services as banking
+
+    actor = Actor.for_user(alice)
+    first = open_new(client_alice)
+    second = services.create_batch(actor, first.account, fixture_bytes("cibc_credit_card.csv"))
+    services.discard_batch(actor, first)
+    assert Account.objects.exists()  # another file is waiting in it
+    banking.record_balance(actor, first.account, date(2026, 1, 1), Decimal("5.00"))
+    url = reverse("import_discard", kwargs={"pk": second.pk})
+    assert "was opened for" not in client_alice.get(url).content.decode()
+    client_alice.post(url)
+    assert Account.objects.exists()  # and now a balance the user typed
+
+
+def test_an_account_made_by_hand_outlives_its_files(client_alice, alice):
+    batch = services.create_batch(
+        Actor.for_user(alice),
+        make_account(alice, "Visa", "credit_card"),
+        fixture_bytes("cibc_visa.qfx"),
+    )
+    client_alice.post(reverse("import_discard", kwargs={"pk": batch.pk}))
+    assert Account.objects.exists() and ImportBatch.objects.exists()
+
+
 def test_a_file_that_cant_be_read_opens_no_account(client_alice):
     response = post(client_alice, "import_upload_file", b"nothing, here", **NEW)
     assert response.status_code == 400 and not Account.objects.exists()

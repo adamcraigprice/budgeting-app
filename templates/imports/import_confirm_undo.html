@@ -12,6 +12,7 @@
         Transfers linked to them stay but are unlinked. Merchant rules you taught stay.
         {% if batch.closing_date and not batch.balance_snapshot_id %}If you let it replace a balance you already had for {{ batch.closing_date }}, that one doesn't come back.{% endif %}
       </p>
+      {% if closes %}<p>{{ closes }} was opened for this import and has nothing else in it, so it goes too.</p>{% endif %}
       <form method="post" class="form-actions">
         {% csrf_token %}
         <button type="submit" class="danger">Undo import</button>

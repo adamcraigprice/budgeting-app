@@ -132,6 +132,7 @@ class ImportUpload(FormView):
                     data,
                     group=form.cleaned_data["group"],
                     mapping=mapping,
+                    opened_account=form.new_account() is not None,
                 )
         except parsers.UnknownLayout as unknown:
             return self.needs_mapping(form, self.mapping_form(unknown.preview))
@@ -429,6 +430,10 @@ class BatchActionView(OwnedObjectMixin, DetailView):
     def done_url(self, batch):
         return batch
 
+    def get_context_data(self, **kwargs):
+        closes = services.account_to_close(self.object)
+        return super().get_context_data(**kwargs, closes=closes)
+
     def post(self, request, *args, **kwargs):
         batch = self.get_object()
         try:
@@ -436,8 +441,13 @@ class BatchActionView(OwnedObjectMixin, DetailView):
         except ValidationError as error:
             messages.error(request, " ".join(error.messages))
             return redirect(batch)
-        messages.success(request, self.done_message)
-        return redirect(self.done_url(batch))
+        if ImportBatch.objects.filter(pk=batch.pk).exists():
+            messages.success(request, self.done_message)
+            return redirect(self.done_url(batch))
+        # It went with the account opened for it.
+        messages.success(request, f"{self.done_message} {batch.account} went too.")
+        left = batch.group.batches.exists()
+        return redirect(batch.group if left else "import_list")
 
 
 class ImportDiscard(BatchActionView):
