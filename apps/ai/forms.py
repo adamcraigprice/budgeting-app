@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django import forms
+from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.utils import timezone
 
@@ -26,13 +27,22 @@ from apps.transactions.models import Category, CategoryKind, OneOff
 from . import routing
 from .models import Provider
 
-key_format = RegexValidator(
-    r"^[A-Za-z0-9_\-]{20,200}$",
+key_characters = RegexValidator(
+    r"^[A-Za-z0-9_\-]+$",
     "Paste the key exactly as the provider shows it: letters, digits, dashes and underscores.",
 )
+KEY_MIN_LENGTH = 20
 account_id_format = RegexValidator(
     r"^[0-9a-fA-F]{32}$", "A Cloudflare account ID is 32 letters and digits (0-9, a-f)."
 )
+
+
+def key_format(value):
+    """What's wrong is said as it is: a character no key has, or a key cut short (the field is
+    emptied after an error, so the person can't see which)."""
+    key_characters(value)
+    if len(value) < KEY_MIN_LENGTH:
+        raise ValidationError("That looks too short. Copy the whole key and paste it again.")
 
 
 class KeyForm(forms.Form):
@@ -85,8 +95,7 @@ class ConnectForm(forms.Form):
         max_length=200,
         validators=[key_format],
         widget=forms.PasswordInput(attrs={**KEY_ATTRS, "autocomplete": "new-password"}),
-        help_text="Cloudflare calls it an API token. Only its last 4 characters are shown after "
-        "it's saved.",
+        help_text="Only its last 4 characters are shown after it's saved.",
     )
     account_id = forms.CharField(
         label="Cloudflare account ID",

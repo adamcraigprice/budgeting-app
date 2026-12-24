@@ -121,6 +121,7 @@ class Command:
     words: str = ""
     icon: str = "plus"
     hint: str = ""  # where it is
+    args: tuple = ()  # the URL's own arguments
 
 
 ACTIONS = (
@@ -173,9 +174,38 @@ MORE_COMMANDS = (
     Command(
         "Add an AI key",
         "ai_key_connect",
-        "connect new api key provider groq cloudflare anthropic claude opencode go",
+        "connect new api key provider",
         "sparkles",
         "AI settings",
+    ),
+    # A key per provider, so searching its name opens the form with it picked (the Replace page
+    # when there's a key already).
+    Command(
+        "Add your Groq key", "ai_key_create", "connect ai api", "sparkles", "AI settings", ("groq",)
+    ),
+    Command(
+        "Add your Cloudflare key",
+        "ai_key_create",
+        "connect ai api token workers",
+        "sparkles",
+        "AI settings",
+        ("cloudflare",),
+    ),
+    Command(
+        "Add your Anthropic key",
+        "ai_key_create",
+        "connect ai api claude",
+        "sparkles",
+        "AI settings",
+        ("anthropic",),
+    ),
+    Command(
+        "Add your OpenCode Go key",
+        "ai_key_create",
+        "connect ai api opencodego",
+        "sparkles",
+        "AI settings",
+        ("opencode_go",),
     ),
     Command(
         "Choose AI models per task", "ai_models", "advanced best model", "settings", "AI settings"
@@ -202,7 +232,7 @@ def commands(flags=frozenset()):
     def row(command, first):
         return {
             "label": command.label,
-            "url": reverse(command.url_name),
+            "url": reverse(command.url_name, args=command.args),
             "words": command.words,
             "icon": command.icon,
             "hint": command.hint,
