@@ -125,6 +125,14 @@ def test_rows_say_which_ones_share_a_pick(client_alice, alice, chequing):
     assert page.count('data-merchant=""') == 1
 
 
+def test_every_tick_box_and_category_says_which_row_its_for(client_alice, batch):
+    page = client_alice.get(batch.group.get_absolute_url()).content.decode()
+    row = batch.rows.get(merchant_name="Pizza Nova")
+    day = f"{row.date:%b} {row.date.day}"
+    assert f'aria-label="Import Pizza Nova, −${abs(row.amount)}, {day}"' in page
+    assert 'aria-label="Category for Pizza Nova"' in page
+
+
 def test_confirm_rejects_another_users_category(client_alice, bob, batch):
     theirs = Category.objects.filter(user=bob).first() or Category.objects.create(
         user=bob, name="Theirs"

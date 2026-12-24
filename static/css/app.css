@@ -2850,6 +2850,16 @@ form > .paste-box {
   width: 4rem;
 }
 
+/* A tick box in a table, pressed anywhere in a thumb-sized square around it. */
+.tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -0.8rem;
+}
+
 .ledger .c-category {
   width: 34%;
 }

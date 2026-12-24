@@ -8,6 +8,7 @@ from django.db.models import Q
 
 from apps.banking.models import Account, AccountType
 from apps.core.money import Currency
+from apps.core.templatetags.money import signed_money
 from apps.core.validators import no_account_numbers
 from apps.transactions.models import Category, CategorySource
 
@@ -180,6 +181,13 @@ def needs_a_look(row):
     return row.is_low_confidence and row.category_source != CategorySource.RULE
 
 
+def tick(what, row):
+    """A row's tick box, named for a screen reader by what it imports."""
+    day = f"{row.date:%b} {row.date.day}"
+    label = f"Import {what}, {signed_money(row.amount)}, {day}"
+    return forms.CheckboxInput(attrs={"aria-label": label})
+
+
 class ReviewForm(forms.Form):
     """An include checkbox and a category picker per row, for every file in the review. Choices
     are built once, not per row, so a long statement doesn't run a query for every dropdown.
@@ -210,8 +218,9 @@ class ReviewForm(forms.Form):
         self.activity_rows = list(activity_rows)
         for row in self.activity_rows:
             if not row.is_duplicate:
+                what = f"{row.get_type_display()} {row.symbol or row.name}".strip()
                 self.fields[f"activity_{row.pk}"] = forms.BooleanField(
-                    required=False, initial=True, label="Import"
+                    required=False, initial=True, label="Import", widget=tick(what, row)
                 )
         suggested = {c for row in rows for c in (row.category_id, row.ai_category_id) if c}
         categories = (
@@ -224,7 +233,10 @@ class ReviewForm(forms.Form):
         for row in rows:
             # Likely duplicates start unticked.
             self.fields[f"include_{row.pk}"] = forms.BooleanField(
-                required=False, initial=not row.is_duplicate, label="Import"
+                required=False,
+                initial=not row.is_duplicate,
+                label="Import",
+                widget=tick(row.merchant_name, row),
             )
             # The AI's suggestion, when there is one, is where the row starts.
             self.fields[f"category_{row.pk}"] = forms.ChoiceField(
@@ -232,6 +244,7 @@ class ReviewForm(forms.Form):
                 required=False,
                 initial=str(row.ai_category_id or row.category_id or ""),
                 label="Category",
+                widget=forms.Select(attrs={"aria-label": f"Category for {row.merchant_name}"}),
             )
             if row.ai_merchant_name:
                 self.fields[f"rename_{row.pk}"] = forms.BooleanField(

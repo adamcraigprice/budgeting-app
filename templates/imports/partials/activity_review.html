@@ -7,7 +7,7 @@
     <tbody>
       {% for row, include, category, rename in rows %}
         <tr>
-          <td>{% if include %}{{ include }}{% else %}<span class="badge warning">Already imported</span>{% endif %}</td>
+          <td>{% if include %}<label class="tick">{{ include }}</label>{% else %}<span class="badge warning">Already imported</span>{% endif %}</td>
           <td>{{ row.date }}</td>
           <td>
             {{ row.get_type_display|capfirst }}{% if row.subtype and row.subtype != row.type %}<small>{{ row.subtype|capfirst }}</small>{% endif %}
