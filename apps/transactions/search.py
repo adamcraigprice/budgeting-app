@@ -2,8 +2,9 @@
 "tim hortons". Read by fixed rules here, never by the AI, so it's instant, works with AI off and
 says exactly what it understood (`Search.parts`), each part removable.
 
-- Amounts: "over $50", "under 20", "at least $100", "$20 to $50", "$14.50". The sign doesn't
-  count: $50 finds a $50 purchase and a $50 refund.
+- Amounts: "over $50", "under 20 dollars", "at least $100", "$20 to $50", "$14.50". The sign
+  doesn't count: $50 finds a $50 purchase and a $50 refund. A bare whole number is a word when a
+  name has it ("7 Eleven"), else an amount.
 - Days: today, yesterday, this or last week, month or year, "last 30 days", "December",
   "Dec 3", "Dec 2025", "2025", 2026-12-03, "since" or "before" one of those, and "Nov 1 to Nov 30".
   A month without a year is the latest one that has started.
@@ -29,7 +30,9 @@ MONTHS |= {name.lower(): n for n, name in enumerate(calendar.month_abbr) if name
 MONTH = "|".join(sorted(MONTHS, key=len, reverse=True))
 # At most 12 characters before the cents: more than the amount column holds is no amount.
 DIGITS = r"\d[\d,]{0,11}"
-MONEY = rf"\$?\s?({DIGITS}(?:\.\d{{1,2}})?)"
+UNIT = r"(?:\s?(?:dollars?|bucks|cad)\b)"
+MONEY = rf"\$?\s?({DIGITS}(?:\.\d{{1,2}})?){UNIT}?"
+WHOLE_NUMBER = re.compile(DIGITS)
 DAY = (
     r"(?:today|yesterday|(?:this|last) (?:week|month|year)|last \d{1,3} (?:days|weeks|months)|"
     r"\d{4}-\d{2}(?:-\d{2})?|(?:19|20)\d{2}|"
@@ -50,7 +53,7 @@ def _rule(text):
     return re.compile(rf"(?<!\w)(?:{text})(?!\w|-|\.\w)", re.IGNORECASE)
 
 
-# The most specific first. A bare whole number stays a word: "7 Eleven", "Studio 54".
+# The most specific first. A bare whole number may be a name's: `Search.filter` decides.
 AMOUNT_RULES = (
     ("between", _rule(rf"between {MONEY} and {MONEY}")),
     ("between", _rule(rf"\$\s?({DIGITS}(?:\.\d\d)?)\s?(?:-|–|to)\s?{MONEY}")),
@@ -58,7 +61,10 @@ AMOUNT_RULES = (
     ("at least", _rule(rf"(?:at least|>=)\s?{MONEY}")),
     ("under", _rule(rf"(?:under|below|less than|<)\s?{MONEY}")),
     ("at most", _rule(rf"(?:at most|up to|<=)\s?{MONEY}")),
-    ("exactly", _rule(rf"\$\s?({DIGITS}(?:\.\d\d)?)|({DIGITS}\.\d\d)")),
+    (
+        "exactly",
+        _rule(rf"\$\s?({DIGITS}(?:\.\d\d)?){UNIT}?|({DIGITS}\.\d\d){UNIT}?|({DIGITS}){UNIT}"),
+    ),
 )
 LOOKUPS = {"over": "gt", "at least": "gte", "under": "lt", "at most": "lte"}
 DAY_RULE = _rule(rf"(?:(since|after|before|until|in|on|from)\s+)?({DAY})")
@@ -94,16 +100,25 @@ class Search:
 
     def filter(self, transactions, accounts=()):
         """`transactions` that match. `accounts` are the user's own: their names are encrypted,
-        so a word is looked for in them here, not in the database."""
-        query = self.query
+        so a word is looked for in them here, not in the database. A whole number that's in none
+        of their names is the amount someone remembers, and becomes a part."""
+        query, words = self.query, []
         for word in self.words:
             named = [a.pk for a in accounts if word.casefold() in a.name.casefold()]
-            query &= (
+            in_a_name = (
                 Q(merchant_key__contains=word.casefold())
                 | Q(category__name__icontains=word)
                 | Q(category__parent__name__icontains=word)
                 | Q(account__in=named)
             )
+            if WHOLE_NUMBER.fullmatch(word) and not transactions.filter(in_a_name).exists():
+                amount = _money(word)
+                self.parts.append(Part(_shown(amount), word))
+                in_a_name = _exactly(amount)
+            else:
+                words.append(word)
+            query &= in_a_name
+        self.query, self.words = query, words
         return transactions.filter(query)
 
 
@@ -129,6 +144,10 @@ def _size(lookup, amount):
     return Q(**{f"amount__{lookup}": amount, f"amount__{other}": -amount})
 
 
+def _exactly(amount):
+    return Q(amount=amount) | Q(amount=-amount)
+
+
 def _amount(name, match):
     found = [_money(group) for group in match.groups() if group]
     if name == "between":
@@ -136,7 +155,7 @@ def _amount(name, match):
         return f"{_shown(low)} to {_shown(high)}", _size("gte", low) & _size("lte", high)
     amount = found[0]
     if name == "exactly":
-        return _shown(amount), Q(amount=amount) | Q(amount=-amount)
+        return _shown(amount), _exactly(amount)
     return f"{name} {_shown(amount)}", _size(LOOKUPS[name], amount)
 
 
