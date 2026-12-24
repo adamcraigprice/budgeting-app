@@ -72,13 +72,22 @@ NEEDS_DECISION: the fix would change what the product does, or contradict docs/d
 decides. NOT_A_DEFECT and DUPLICATE: set by the orchestrator, with the reason in History.
 
 ## Fixing (fixers only)
-Only fixers change application code, each in the area they were given, in /home/user/budgeting-app on the
-integration branch. For each ticket: set IN_PROGRESS, reproduce it, find the real cause, check
-docs/decisions.md for the area, fix it simply in the style of the code around it, add or update a test
-that fails without the fix, run the tests of the apps you touched plus `tests/`, `ruff check` and
-`ruff format --check`, and look at the page in the browser when it's visible. One commit per ticket
-(or per cause), only your own files by name (`git add <paths>`, never `-A`), then set
-READY_FOR_RETEST with a History line saying what changed and the commit. Never change a test only to
-make it pass. A fix that needs a product choice becomes NEEDS_DECISION. All rules in CLAUDE.md hold:
-queries scoped to request.user, Decimal money worked out in Python, every AI call through the gateway,
-no banking identifiers to the AI, the AI only proposes, strict CSP (no inline styles or scripts).
+Only fixers change application code, each in the area they were given. Your number N gives you your own
+copy ($W/tN/app), server (port 300N) and database, with the same scripts as a tester's. Edit only there.
+- `KEEP=1 bash $W/up.sh N` restarts your server on your own code (without KEEP it jumps to the shared branch).
+- `bash $W/check.sh N apps/imports tests/test_design.py` runs those tests, ruff and formatting.
+- `bash $W/land.sh N` puts your commits on the shared integration branch. Land after each ticket.
+Tickets live in /home/user/budgeting-app/.swarm/issues (never in your copy, never commit them).
+
+For each ticket: set IN_PROGRESS, reproduce it, find the real cause, check docs/decisions.md for the area,
+fix it simply in the style of the code around it, add or update a test that fails without the fix, run
+the tests of the apps you touched plus `tests/`, and look at the page in the browser when it's visible
+(phone too). One commit per ticket or per cause, your own files by name (`git add <paths>`), a message
+that says what changed for the person, ending with the two trailer lines you were given. Land it, then set READY_FOR_RETEST with a
+History line: what changed and the commit. Never change a test only to make it pass. A fix that needs a
+product choice becomes NEEDS_DECISION, with the choice written so the owner can answer in a word. Don't edit docs/ or
+CLAUDE.md: say in your final reply what should be logged there. All rules in CLAUDE.md hold: queries scoped
+to request.user, Decimal money worked out in Python, every AI call through the gateway, no banking
+identifiers to the AI, the AI only proposes, strict CSP (no inline styles or scripts), migrations only when
+there's no simpler way. A fix must not make another screen worse: check who else uses what you change.
+Before finishing, list the tickets again: testers keep adding them. Stop when none in your area is OPEN.
