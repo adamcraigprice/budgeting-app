@@ -23,6 +23,7 @@ from apps.transactions import labels, transfers
 from apps.transactions import services as transaction_services
 from apps.transactions.models import (
     Category,
+    CategoryKind,
     CategorySource,
     MerchantLabel,
     MerchantRule,
@@ -412,6 +413,17 @@ class SetTransactionCategory(Kind):
         )
 
 
+def _filed_as(pair):
+    """The categories a pair's halves are in now, less the transfer one."""
+    halves = [half for half in (pair.out, pair.into) if half.category_id]
+    return [h.category.name for h in halves if h.category.kind != CategoryKind.TRANSFER]
+
+
+def _now(pair):
+    filed = _filed_as(pair)
+    return f" (now {' and '.join(dict.fromkeys(filed))})" if filed else ""
+
+
 @dataclass
 class OwnTransfers:
     """The pairs a set_own_account_matches proposal marks (nothing unsaved to clean)."""
@@ -437,13 +449,50 @@ def _account_said(user, arguments, name):
     return {account.pk for account in found}
 
 
+def _no_transfers(found, elsewhere, one=False):
+    """Why none could be proposed (`transfers.Asked`), as the app knows it: never a guess."""
+    said = []
+    if found.marked:
+        said.append(
+            f"{found.marked} there {_is(found.marked)} marked as transfers already, so nothing "
+            "about them counts as spending or income."
+        )
+    if found.dismissed:
+        said.append(
+            f"{found.dismissed} there {_is(found.dismissed)} left out because the user once "
+            "said Not a transfer. To change that, they open the transaction and press Mark as a "
+            "transfer."
+        )
+    if found.unclear:
+        said.append(
+            f"{found.unclear} there could go with more than one amount, so the app can't tell "
+            "which belong together. The user opens the transaction, presses Mark as a transfer "
+            "and picks the other side."
+        )
+    if not said:
+        said.append(
+            "The same amount has to leave one account and reach the other within "
+            f"{transfers.TRANSFER_DAYS} days, and nothing there does: the other account's "
+            "transactions for those days aren't in the app, or the two amounts differ. Once "
+            "both sides are in, a transaction's own page has Mark as a transfer."
+        )
+    if elsewhere:
+        where = "for other amounts or days" if one else "between other accounts"
+        said.append(f"{elsewhere} {where} {_is(elsewhere)} waiting.")
+    return " ".join(["No matching amounts are waiting there.", *said, "Tell the user just that."])
+
+
+def _is(count):
+    return "is" if count == 1 else "are"
+
+
 class SetOwnAccountMatches(Kind):
     name = "set_own_account_matches"
     label = "Mark transfers between your accounts"
     description = (
         "Propose marking money the user moved between their own accounts (e-transfers from "
-        "their BMO to their CIBC) so neither side counts as spending or income. The app finds "
-        "the matching amounts itself, both sides at once: call it once, straight away, "
+        'their BMO to their CIBC, "that wasn\'t pay, I moved it") so neither side counts as '
+        "spending or income. The app finds both sides itself: call it once, straight away, "
         "without looking anything up. It's only a proposal: the user confirms it in the app."
     )
     properties = {
@@ -457,32 +506,43 @@ class SetOwnAccountMatches(Kind):
             "maxLength": 60,
             "description": "Optional. Their words for where it arrived.",
         },
+        "amount": {**MONEY, "description": "Optional, if they name one."},
+        "date": {**DATE, "description": "Optional, YYYY-MM-DD."},
     }
     # `transactions` is each transfer's two halves one after the other, the money out first.
-    fields = {"from_account": "text", "to_account": "text", "transactions": "transactions"}
+    fields = {
+        "from_account": "text",
+        "to_account": "text",
+        "amount": "money",
+        "date": "date",
+        "transactions": "transactions",
+    }
     writes = (Transaction, TransferDismissal, Category)
 
     def parse(self, user, arguments):
         left = _account_said(user, arguments, "from_account")
         reached = _account_said(user, arguments, "to_account")
-        waiting = transfers.possible(user)
-        pairs = [
-            pair
-            for pair in waiting
-            if (left is None or pair.out.account_id in left)
-            and (reached is None or pair.into.account_id in reached)
-        ]
-        if not pairs:
-            others = f" {len(waiting)} between other accounts are." if waiting else ""
-            raise ProposalError(
-                "No matching amounts are waiting there: the same amount has to leave one "
-                f"account and reach the other within {transfers.TRANSFER_DAYS} days.{others} They "
-                "may be marked already, or the other account's transactions aren't in the app "
-                "yet. Tell the user so, and that a transaction's own page has Mark as a transfer."
+        amount = optional(arguments, "amount", parse_money)
+        day = optional(arguments, "date", parse_date, "date")
+
+        def fits(pair):
+            return (
+                (left is None or pair.out.account_id in left)
+                and (reached is None or pair.into.account_id in reached)
+                and (amount is None or pair.amount == amount)
+                and (day is None or day in (pair.out.date, pair.into.date))
             )
+
+        found = transfers.asked_for(user, fits, draft_day())
+        if not found.pairs:
+            elsewhere = len(transfers.possible(user, draft_day()))
+            raise ProposalError(_no_transfers(found, elsewhere, one=bool(amount or day)))
+        pairs = found.pairs
         return {
             "from_account": arguments.get("from_account") or None,
             "to_account": arguments.get("to_account") or None,
+            "amount": amount,
+            "date": day,
             "transactions": [row for pair in pairs for row in (pair.out, pair.into)],
         }
 
@@ -522,20 +582,27 @@ class SetOwnAccountMatches(Kind):
     def preview(self, obj):
         shown = obj.pairs[:PREVIEW_ROWS]
         more = len(obj.pairs) - len(shown)
+        count = str(len(obj.pairs))
+        if len({pair.into.currency for pair in obj.pairs}) == 1:
+            count += f", {cad(sum(pair.amount for pair in obj.pairs))} in all"
         said = [
             f"{cad(pair.amount)} {pair.into.currency} on {day_text(pair.out.date)}"
             for pair in shown
         ]
+        filed = sorted({name for pair in obj.pairs for name in _filed_as(pair)})
+        notes = ["Both sides stop counting as spending and income. No money moves."]
+        if filed:
+            notes.append(f"They leave the category they're in now: {', '.join(filed)}.")
         return {
-            "rows": [["Transfers", str(len(obj.pairs))]],
+            "rows": [["Transfers", count]],
             # Only the user sees the accounts' names (`Draft.tool_result` leaves these out).
             "private_rows": [
-                [text, f"{pair.out.account} → {pair.into.account}"]
+                [text, f"{pair.out.account} → {pair.into.account}{_now(pair)}"]
                 for text, pair in zip(said, shown, strict=True)
             ]
             + ([["And", f"{more} more"]] if more else []),
             "months": [],
-            "notes": ["Both sides stop counting as spending and income. No money moves."],
+            "notes": notes,
         }
 
     def apply(self, actor, user, values):

@@ -896,6 +896,7 @@ def every_tool_call(user):
     calls.append(("set_own_account_matches", {"from_account": "chequing"}))
     calls.append(("set_own_account_matches", {}))
     calls.append(("set_own_account_matches", {"to_account": "Nope"}))
+    calls.append(("set_own_account_matches", {"amount": "0.37", "date": days[0].isoformat()}))
     calls.append(("find_transactions", {"start": days[0].isoformat(), "account": "chequing"}))
     calls.append(("find_transactions", {"account": "Nope"}))
     for row in rows:
