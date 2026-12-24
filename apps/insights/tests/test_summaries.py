@@ -397,6 +397,12 @@ class TestStorage:
         assert checkins.latest_unread(spending) == weekly
         written = summaries.generate(spending, FIRST, budget())
         assert checkins.latest_unread(spending) == written[-1]
+        # The months written with it as a backfill are history: reading it brings up the week's
+        # check-in, then nothing.
+        checkins.mark_read(Actor.for_user(spending), written[-1])
+        assert len(written) == 4 and checkins.latest_unread(spending) == weekly
+        checkins.mark_read(Actor.for_user(spending), weekly)
+        assert checkins.latest_unread(spending) is None
 
 
 class TestCron:

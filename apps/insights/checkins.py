@@ -423,10 +423,12 @@ def generate(user, today, budget):
 
 
 def latest_unread(user):
-    """The dashboard's notice: the latest unread monthly summary, else the latest unread weekly
-    check-in."""
-    unread = CheckIn.objects.for_user(user).filter(read_at__isnull=True)
-    return unread.filter(kind=CheckInKind.MONTHLY).first() or unread.first()
+    """The dashboard's notice: the newest monthly summary while it's unread, else the newest
+    weekly check-in while it is. Older ones never come up in turn: they're history, listed on
+    the Insights page (a first import has up to a year of them written in one go)."""
+    mine = CheckIn.objects.for_user(user)
+    newest = (mine.filter(kind=kind).first() for kind in (CheckInKind.MONTHLY, CheckInKind.WEEKLY))
+    return next((c for c in newest if c is not None and c.read_at is None), None)
 
 
 def mark_read(actor, checkin):
