@@ -49,7 +49,9 @@ def offers(batches, rows):
     batches = [
         batch
         for batch in batches
-        if batch.kind == BatchKind.TRANSACTIONS and batch.account.group not in INVESTMENT_GROUPS
+        if batch.kind == BatchKind.TRANSACTIONS
+        and batch.last_date
+        and batch.account.group not in INVESTMENT_GROUPS
     ]
     latest = {}
     for batch in batches:
