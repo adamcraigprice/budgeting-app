@@ -253,7 +253,8 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    TOOLS, run_tool, profile_for, ask, unverified_numbers, tools_for,
                    pick_toolsets, use_tools), toolsets (the tool groups, words, pages,
                    candidates, PROMPT_BUDGET), setup (the "Set up with AI" chat:
-                   TOPICS, State, start, move, status, finished), Conversation,
+                   TOPICS, State, start, move, status, finished), apphelp (help with the
+                   app itself), connections (what AI settings says), Conversation,
                    ChatMessage, FinancialProfile, the chat pages at /ai/chat/, the
                    `chat_text` template filter (safe answer formatting), kinds/ (the
                    propose tools, one Kind each: base, planning, budgets, goals, terms,
@@ -263,7 +264,7 @@ apps/ai/           built: scanner (redaction scanner, pure Python), AISettings a
                    tweak, expire_stale; bundles: effect, bundle_result, confirm_bundle,
                    reject_bundle, present_bundle), AIProposal, ProposalBundle, the
                    proposal pages at /ai/proposals/ and /ai/proposals/bundles/<pk>/,
-                   evals/ (the AI eval: cases.json, 52 natural-language updates with
+                   evals/ (the AI eval: cases.json, 55 natural-language updates with
                    expected proposals, 10 of them scripted setup chats; load, seeded,
                    run, score, check_case), ai_eval (DEBUG: the scorecard command)
 templates/         base layout + per-app templates; HTMX partials in templates/<app>/partials/;
@@ -414,7 +415,8 @@ out. Every amount carries a currency code (CAD or USD).
   `transaction.counterparty`; empty for other rows), category (null is uncategorized),
   category_source user|learned|rule|plaid|ai, confidence, kind expense|income|transfer|investment
   (follows the category's kind, or the sign when uncategorized), transfer_pair (one-to-one self,
-  both halves point at each other), source manual|import|plaid, notes (enc),
+  both halves point at each other; a pair the user said isn't one is a `TransferDismissal`
+  (money_out, money_in, migration 0008)), source manual|import|plaid, notes (enc),
   `import_batch` (built: FK, cascade, so undo and batch deletion remove imported rows),
   `plaid_transaction_id` (built: Plaid's ID for a synced row, unique per account when set; a
   pending row takes its posted ID) and `pending` (built: the bank hasn't posted it yet; pending
@@ -607,14 +609,16 @@ out. Every amount carries a currency code (CAD or USD).
 - **ai**: `LLMCredential` (built: provider groq|cloudflare|anthropic|opencode_go (migration
   0013), unique per user, api_key (enc), account_id (enc, Cloudflare only, required there), `api_key_hint`/`account_id_hint`
   (last 4, computed), status connected|invalid (invalid is set later by the gateway; a key the
-  provider rejects is never saved), validated_at). `AISettings` (built: one per user, created on
+  provider rejects is never saved), validated_at, offered_models (the app's model IDs the key's
+  own model list had when it was checked, null when not known; migration 0014)). `AISettings` (built: one per user, created on
   the first save; enabled (default false), provider (the default provider, groq), task_models
-  JSON `{task: "provider:model id"}`, only picks that differ from the default;
+  JSON `{task: "provider:model id"}`, only the user's own picks from the Advanced page;
   monthly_token_cap (default 1,000,000); `model_for(task)`). `Conversation` (built: title (enc,
   the first question's first 60 characters), ordered by updated_at; kept until the user deletes
   it; kind chat|setup (default chat) and setup_state (enc JSON `ai.setup.State`: topic, since,
   done, skipped; empty for a chat), migration 0011) and `ChatMessage` (built: conversation, role user|assistant, content (enc), tokens in/out,
-  tools_used (labels), toolsets (keys the turn used, migration 0010), unverified_numbers,
+  tools_used (labels; a dict with links for scenarios and app help, `instant` when the app answered
+  without the AI: `by_app`), toolsets (keys the turn used, migration 0010), unverified_numbers,
   investment_note; only answered turns are saved). `AIProposal` (built: conversation and the answer message it
   came with (both set null), tool name, verb add|set|update|end|delete (from the tool name;
   migration 0009 filled existing rows), summary (enc), args (enc, JSON of the model field values:
@@ -1478,7 +1482,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   nothing. A matched row is suggested the transfer category (source rule, no confidence).
   `confirm_group` confirms every file, then `link_transfers` runs `mark_transfer` for rows that
   kept a transfer category (skipping a saved half that was paired or settled since), and only
-  then deletes the rows, since deleting one file's rows clears the others' matches. Discarding a
+  then deletes the rows, since deleting one file's rows clears the others' matches; last,
+  `transactions.transfers.link_sure` links what's certain among saved rows. Discarding a
   file gives rows matched with it their usual suggestion back (`release_transfer_matches`).
   Wealthsimple investment buys and sells are skipped until holdings land.
   Plaid vs imported duplicates (`transactions/dedupe.py`): `matches(left, right)` pairs rows of
@@ -1643,8 +1648,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   it (`merge_duplicate`; counted as merged, not added). Transfers: a new row is
   linked (`mark_transfer(..., source=rule)`) to an unpaired opposite amount in another account
   within 5 days only when one of the two looks like a transfer (Plaid's TRANSFER_IN/OUT or
-  credit card payment, or a transfer category), neither is settled, and each is the other's one
-  closest match. `ITEM_LOGIN_REQUIRED` sets the item to login_required, other `ITEM_ERROR`s to
+  credit card payment, or a transfer category), neither is settled, each is the other's one
+  closest match and the user hasn't dismissed the pair; then `transfers.link_sure`. `ITEM_LOGIN_REQUIRED` sets the item to login_required, other `ITEM_ERROR`s to
   error, and a later successful page back to login_required or error items only (a webhook's
   pending_expiration or revoked stays); errors carry Plaid's code only. Triggers: Sync
   now (`ItemSync`, POST, 120s) per institution on Bank connections, and the dashboard's
@@ -1760,10 +1765,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   OpenAI-compatible adapter sends them as function tool calls and "tool" messages, the Anthropic
   adapter as tool_use blocks and tool_result blocks in one user turn. The scanner checks every
   part except the providers' own tool call IDs (opaque tokens that look like API keys).
-  Steps: AI on (else `AIOff`), route (`routing.pick`: `AISettings.model_for`, except chat and
-  proposals without a pick go to Cloudflare first when the default is Groq and the user has a
-  working Cloudflare key (`FAST_FIRST`); a pick whose provider has no working
-  key falls back to the default provider; no key: `NoKey`), `routing.max_tokens(task, asked)`
+  Steps: AI on (else `AIOff`), route (`services.model_for`, `routing.pick`: the user's pick while its
+  key works and offers it, else the best model the default provider's key offers (`best_model`:
+  `MODELS` in order, filtered by `offered_models`), except chat and proposals without a pick go to
+  Cloudflare first when the default is Groq and the user has a working Cloudflare key
+  (`FAST_FIRST`); no key: `NoKey`), `routing.max_tokens(task, asked)`
   (never above the task's cap), monthly cap (used + estimated input + max_tokens; `OverCap`),
   scanner on messages and tools (`Blocked(kinds)`: an `LLMCallLog` with the kinds only, no
   payload, and one warning line with user ID, task and kinds), pacing
@@ -1791,7 +1797,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   code 4006 in a header-less 429, is read as a retry-after until 00:00 UTC by the adapter) is
   retried once on
   `routing.fallback(provider, model, task)` (Groq ↔ Cloudflare only, `routing.FALLBACKS`; the
-  same weights per `SAME_WEIGHTS`, else the other's default for the model's size; Anthropic
+  same weights per `SAME_WEIGHTS`, else the best model the other key offers; Anthropic
   never) when the user holds a working key for it: its own cap check and `max_tokens`, the same
   payload (one scanner pass), every row logged with `fallback_from`, `Result.fallback_from`
   set. A primary's paced daily refusal isn't logged when a fallback can take it, so while
@@ -1851,7 +1857,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
 - **AI suggestions:** `ai/suggestions.py`. Queued: import rows waiting for review with
   `ai_checked` false and saved transactions with no `Suggestion`, when uncategorized or only
   holding a rule/Plaid category below `LOW_CONFIDENCE`; never duplicates, transfer matches,
-  linked transfers, or user, learned or AI categories. `run(user, budget, group=, saved=)`
+  linked transfers, or user, learned or AI categories, nor a row in a pair waiting on the transfers
+  page (`transfers.undecided_ids`); a bare e-transfer is never offered an income category.
+  `pending_count` is the header's count. `run(user, budget, group=, saved=)`
   takes up to `BATCH_SIZE` (40) merchant groups from the next `FETCH_ROWS` (1,000) queued rows
   while at least 10s of the budget are left (`group_rows`: same cleaned merchant as sent, money
   in or out and currency share one question about the group's first row, and the answer is
@@ -1896,11 +1904,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   changes; its 3-month averages leave one-offs out),
   the last 10 messages and the question, then `_converse` calls the large `chat` model with
   the tools picked for the turn (**toolsets**, `ai/toolsets.py`: the core reads get_accounts,
-  get_spending, get_income_expenses and get_categories on every call, plus groups budgets,
+  get_spending, get_income_expenses, get_categories and get_app_help on every call, plus groups budgets,
   plan (adding income or a planned cost), plan_items (get_plan_items, update_plan_item,
   end_plan_item), subscriptions (get_subscriptions, add_detected_expense), forecasts, goals
-  (get_goals_and_funds, add_goal, update_goal, add_fund), transactions (find_transactions,
-  set_transaction_category, set_merchant_label, delete_merchant_label), accounts (holdings, investment returns),
+  (get_goals_and_funds, add_goal, update_goal, add_fund), transactions (find_transactions, with
+  an optional `account` in the user's own words, set_own_account_matches, set_transaction_category, set_merchant_label, delete_merchant_label), accounts (holdings, investment returns),
   manual_accounts
   (add_account, update_account, end_account, set_account_balance), categories (add_category,
   update_category, end_category), registered (room, FHSA details, tuition,
@@ -1971,7 +1979,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   <name>", and how many the user kept in), or `{"error"}` with none of either) plus the propose tools, and runs each read
   call through `run_tool` (a bad date goes back as `{"error"}`) and each propose call through
   `proposals.draft` (kept as a draft, at most 10 a turn, saved with the answer) for at most 5 rounds, each started only with 65s of the
-  200s `TimeBudget` left. Calls ask Groq for max_tokens 2,000 (`routing.Task.provider_max_tokens`)
+  200s `TimeBudget` left. The tool results before the last round end with `LAST_STEP` (answer now);
+  out of rounds, drafts are kept with a line from the app, else `ChatError(OUT_OF_STEPS)`; out of
+  time, `OUT_OF_TIME`. Calls ask Groq for max_tokens 2,000 (`routing.Task.provider_max_tokens`)
   and pass `max_wait=MAX_TURN_WAIT` (15 min), `reserve=SECONDS_PER_CALL` (65s) and the page's
   `on_wait` (`chat.wait_notifier(user, key)`: cache `ai-chat-wait:<user>:<key>`, read by
   `current_wait` for `/ai/chat/wait/<key>/`, JSON `{waiting, seconds, reason, words}`, no-store).
@@ -1993,8 +2003,28 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   used, any number not found in the profile or tool results (`unverified_numbers`, ignoring
   small whole numbers and years) and an education-only note when the question or answer is
   about investing (`touches_investing`); the page always shows `INVESTMENT_NOTE`. Answers render
-  through `chat_text` (escape, then paragraphs, lists and bold only). Tests:
+  through `chat_text` (escape, then paragraphs, bulleted and numbered lists and bold only). Tests:
   `apps/ai/tests/test_chat.py`, `test_chat_views.py`.
+- **App help:** `ai/apphelp.py`: `TOPICS` (fixed text, its links, and `asks`, the short questions it
+  answers). `chat.ask` first refuses a question holding a key (`KeyPasted`; the page empties the box),
+  then, outside the setup chat, answers one `apphelp.find` matches with no AI call (`_instant`, shown
+  as "Copia" with buttons); `find` leaves amounts, money words, two topics and more than 24 words to
+  the AI, whose `get_app_help(topic)` returns the same text (`prompt_data.app_help`). Links
+  (`Topic.links`, by the keys saved and the providers named) go in `tools_used`, never to the AI.
+  Settings pages send the panel the page key `settings`, whose starters are about the app. Tests:
+  `apps/ai/tests/test_apphelp.py` (also checks the quoted button names against the pages).
+- **Own-account transfers:** `transactions/transfers.py`: `possible(user)` pairs opposite amounts in
+  the same currency, two accounts, within `TRANSFER_DAYS` (5) and two years back, scored by
+  `_evidence` (same counterparty; both read as moved; same day), ties left out; `undecided_ids`,
+  `mark(actor, pairs)`, `link_sure(actor, user)` (both halves transfers already, or the user marked
+  the same two sides before; run after an import and a sync). Page `/transactions/transfers/`
+  (`TransferList`: mark all, one, or "Not a transfer"), linked from Transactions, a transaction's
+  page, suggestions, the import recap, Home's "Needs you" and the palette. In chat,
+  `set_own_account_matches(from_account, to_account)` proposes them: `banking/lookup.py`
+  `accounts_called(user, text)` matches the user's words to accounts by bank, name or type; the card
+  names them (`preview.private_rows`), the AI gets a count. Tests:
+  `apps/transactions/tests/test_transfers.py`, `apps/banking/tests/test_lookup.py`,
+  `apps/ai/tests/test_own_transfers.py`.
 - **Assistant panel:** with AI on, every signed-in page except the `/ai/chat/` pages (they
   hold the chat: one `#chat-panel` a page) and the Plaid Link pages (their own CSP) gets the
   chat docked on the right (`ai.context_processors.assistant` sets `dock`). base.html puts an
@@ -2102,23 +2132,27 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   the scanner flags is blocked, not redacted. The approved allowed and never lists
   (decisions.md, "AI data rules wording") live in `apps/ai/data_rules.py` and are shown word for
   word on the AI settings page; `apps/ai/tests/test_views.py` checks both match decisions.md.
-- **AI settings and keys:** `/ai/` (account menu) shows the toggle, the lists, the no-training
-  rule, "Your AI": a table of the providers the user has a key for (last 4 only, status,
-  Replace, Delete) and one "Connect your AI" button (`/ai/keys/new/`, `KeyConnect` with
-  `ConnectForm`: a dropdown of the providers without a key yet, the key, and Cloudflare's
+- **AI settings and keys:** `/ai/` (Settings, Assistant). `connections.overview(user)` works out
+  what the page says from `routing.pick`: saved keys, the one in use first, each with what it runs
+  and "Switch to ..." (`ai_use`, `use_provider`: turns the AI on, and reads the key's model list when
+  it was saved before that was kept); a button to add each other provider; the models line with any picks; and "When a daily
+  limit runs out" (`views._fallback_context`: which provider carries on, or the key that would let
+  one, and a Fallback badge naming who answered when today's latest ok call was a fallback). The lists
+  and the no-training rule are in `ai/partials/what_ai_sees.html`. `/ai/keys/new/` is `KeyConnect`
+  with `ConnectForm`: a dropdown of the providers without a key yet, the key, and Cloudflare's
   account ID, shown only for Cloudflare by `static/js/ai_connect.js` and required there by the
   form; every setup guide from `templates/ai/partials/guide_<provider>.html`, one shown at a
-  time; `/ai/keys/new/<provider>/` opens it with that provider picked, or the saved key's
-  Replace page), and the model per task, with "When a daily
-  limit runs out" (`views._fallback_context`: which provider carries on, or the key that would
-  let one, and a Fallback badge naming who answered when today's latest ok call was a fallback);
-  the activity page adds "(Cloudflare Workers AI, Groq's daily limit ran out)" to such rows. `ai.services`:
-  `connect_key`/`replace_key` call `keycheck.validate(provider, key, account_id)` first (a
-  rejected or unchecked key is never stored; the old key stays on a failed replace),
-  `delete_key` drops that provider's task picks and turns AI off when it was the default
-  provider, `set_enabled(True)` needs a working key for the default provider, `set_models` takes
-  only providers with a working key. `settings_for(user)` returns unsaved defaults when there's
-  no row. New keys use `ConnectForm`, replaced keys `KeyForm` (password inputs, never echoed).
+  time; "Connect and use it" or "Connect, keep using ..."; `/ai/keys/new/<provider>/` opens it with
+  that provider picked, or the saved key's Replace page. `/ai/models/` is the Advanced page: a model
+  per task, Automatic by default (naming what that is now), and "Use the best model for everything".
+  The activity page adds "(Cloudflare Workers AI, Groq's daily limit ran out)" to fallback rows.
+  `ai.services`: `connect_key`/`replace_key` call `keycheck.validate(provider, key, account_id)` first
+  (a rejected or unchecked key is never stored; the old key stays on a failed replace) and keep the
+  app's models it lists, `delete_key` drops that provider's task picks and turns AI off when it was
+  the default provider, `set_enabled(True)` needs a working key for the default provider (a first
+  key makes its provider the default), `set_task_models` takes only working keys' models.
+  `settings_for(user)` returns unsaved defaults when there's no row. New keys use `ConnectForm`,
+  replaced keys `KeyForm` (password inputs, never echoed).
   Providers: Groq, Cloudflare and OpenCode Go through `providers/openai_compatible.py` (Go at
   `https://opencode.ai/inference/go/openai/v1`, with User-Agent `copia/1.0` and an
   `x-opencode-session` from `gateway.session_id`: a UUID5 of the key's row ID and the task),

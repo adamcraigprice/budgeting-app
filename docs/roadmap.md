@@ -213,6 +213,15 @@ Goal: the things I do most days take seconds: catching up a bank Plaid can't rea
 - [ ] Yours: ask the assistant "I paid $14.50 cash for lunch" with your own key (the new tool was only tried against fake answers here), or run `ai_eval --case cash-lunch`
 - [ ] Ask first: a passkey (Face ID, fingerprint) sign-in, so 30 idle minutes on your phone costs a glance instead of a password
 
+## Milestone 18: AI that sets itself up
+Goal: adding, switching and using an AI key needs no manual, the assistant can explain the app, and moving money between my own accounts is never taken for pay or spending. From your notes on v1.5 (ISSUE-17, 18, 19).
+- [x] Best model by default: every task uses the best model the key in use offers, from the key's own model list; picks per task moved to an Advanced page
+- [x] AI settings: saved keys first with what each runs, one press to switch, a button to add each other provider, "Connect and use it" on the key form
+- [x] Transfers between your own accounts: opposite amounts in two accounts within 5 days found and asked about in one place (Home, Transactions, suggestions, the import recap), marked in one press, linked by themselves once you've marked the same two sides; never suggested as income
+- [x] The chat marks transfers between the accounts you name, searches one account, and always ends with an answer
+- [x] The assistant helps with the app: short setup questions answered at once by the app with buttons to the page, longer ones by the AI from the same text; a key typed into the chat is refused and never kept
+- [ ] Yours: after the deploy, ask the e-transfer question again with your OpenCode Go key and check Transfers between your accounts (the new tools were only tried against fake answers here), or run `ai_eval --case own-transfers`
+
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes

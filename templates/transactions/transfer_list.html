@@ -44,7 +44,7 @@
   {% else %}
     <div class="empty">
       <p>Nothing to check. When the same amount leaves one of your accounts and reaches another within {{ days }} days, it shows up here.</p>
-      <p class="actions"><a class="button" href="{% url 'transaction_list' %}">Go to transactions</a></p>
+      <a class="button" href="{% url 'transaction_list' %}">Go to transactions</a>
     </div>
   {% endif %}
   <p class="muted">Missing one? Open the transaction and press <strong>Mark as a transfer</strong> to pick its other half yourself.</p>

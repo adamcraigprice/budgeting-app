@@ -3017,3 +3017,65 @@ Why: The release review showed a discarded or mistyped pairing teaching the app 
 which it then called certain. A wrong account costs far more than one extra look.
 Alternatives: always asking (the weekly chore again); telling the digits from a discarded file apart
 by the change log (fragile).
+
+## 2026-12-24: The best model your key offers, for every task (Milestone 18; replaces "AI model routing per task", refines "AI settings page and keys")
+Decision: Every task runs on the best model of the key in use. `routing.MODELS` ranks each
+provider's models, best first; the list a provider returns when a key is checked is kept on the key
+(`LLMCredential.offered_models`, the app's own models only), so a model the key can't use is never
+the default. Picks per task moved to an Advanced page and win until cleared. Unchanged: with Groq in
+use and a Cloudflare key saved, the chat goes to Cloudflare first (same weights, no minute limit),
+and each takes over when the other's day runs out. AI settings lists saved keys with "Switch to ...";
+adding a key offers "Connect and use it". A first key from any provider can turn the AI on.
+Why: You asked for the best model unless you say otherwise, and an easy switch. The small model saved
+tokens on quick jobs, at the cost of worse categories; one press on Advanced brings that back.
+Not checked: the order of OpenCode Go's models (GLM-5.4 first) comes from our earlier default, since
+its site and benchmark sites can't be reached from here. Anthropic's list stays at the 5.5 models:
+the newer ones keep prompts for 30 days.
+Alternatives: a small model for quick jobs by default (the old rule); asking the provider for its
+best model (none says).
+
+## 2026-12-24: The assistant helps with the app itself (Milestone 18; refines "Read-only chat")
+Decision: `ai/apphelp.py` holds 13 topics of fixed text with app-built links. A short, plain question
+about the app is answered from it in Python, with no AI call, marked "Copia" rather than "AI", and
+saved in the chat; anything with an amount, a money word, two topics or more than 24 words goes to the
+AI, which has the same text through a core tool, `get_app_help`. The text says nothing about the user;
+the buttons, which do (which keys are saved), are kept with the answer and never sent. A question
+holding something that looks like a key is refused before anything else, and isn't logged, saved or
+shown again.
+Why: "Add opencode go key" has one right answer, which should be instant, free and the same every
+time, also when the key in use is the thing that's broken. A test reads the pages for the button names
+the text quotes, so a rename can't leave it wrong.
+Alternatives: only a tool (a call, and small models take the request for an expense); a propose tool
+that saves keys (keys never go through a model, and proposals may never write AI settings).
+
+## 2026-12-24: Transfers between your own accounts are found and asked about (Milestone 18; refines "Import intelligence", "Transactions sync" and "AI suggestions")
+Decision: `transactions/transfers.py` pairs opposite amounts in the same currency, in two of your
+accounts, within 5 days, when both name the same person, both read as money moved, or they share a day
+and neither says otherwise; ties are left alone, as are rows you categorized. Pairs are asked about,
+not linked: one page marks them all, and "Not a transfer" is remembered (`TransferDismissal`). They
+link by themselves only when both halves are already transfers, or you've marked the same two sides
+before and haven't said no since. A row in a pair isn't sent to the AI, and the AI's income categories
+are never offered for a bare e-transfer.
+Why: -500 and +500 on one day is nearly always you, but a friend paying you back looks the same, and a
+wrong link hides real income. After one yes the rest needs no asking.
+Alternatives: linking every same-day pair (silent mistakes in your totals); letting the AI decide (it
+isn't told which account a row is in).
+
+## 2026-12-24: The user's words for an account are matched in Python (Milestone 18; refines "AI data rules wording")
+Decision: A tool may take an account as the user said it ("BMO", "my savings");
+`banking/lookup.py` matches it to their accounts by bank, name or type, never by digits.
+`find_transactions` and `set_own_account_matches` use it. Results and errors never name an account to
+the AI, only to the user on the card. The propose tool's name avoids "transfer", which the
+never-available guard keeps for tools that would move money; it only labels rows.
+Why: The rule that account names never reach the AI stays as it is, and the question works anyway: the
+AI hands back a word the user typed.
+Alternatives: sending names or nicknames to the AI (breaks an approved rule); refs per account (the AI
+can't tell which is BMO).
+
+## 2026-12-24: The last step of a chat turn is for the answer (Milestone 18; refines "Read-only chat")
+Decision: Still at most 5 model calls a turn. The results before the fifth tell the model to answer
+now with what it has. If it still doesn't, proposals it made are kept and shown with a line from the
+app; with none, the message says it took too many steps and to ask for one part at a time, and only a
+real lack of time is called that.
+Why: The work was done and thrown away, and the message sent you looking for the wrong cause.
+Alternatives: more steps (slower, and a model that searches without a way to finish uses those too).
