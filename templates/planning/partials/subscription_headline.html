@@ -1,4 +1,0 @@
-{% load money %}<dl class="stats">
-  <div class="stat"><dt>Subscriptions</dt><dd>{{ audit.subscriptions|length }} totaling ${{ audit.monthly_total|money }}/mo</dd><dd class="stat-note">${{ audit.yearly_total|money }} a year</dd></div>
-</dl>
-{% with more=audit.detected_subscriptions|length %}{% if more %}<p><a href="{% url 'recurring' %}#detected">{{ more }} more detected, not yet confirmed</a></p>{% endif %}{% endwith %}

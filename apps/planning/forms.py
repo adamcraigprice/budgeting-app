@@ -82,7 +82,7 @@ class RecurringExpenseForm(TermFieldMixin, OwnedModelForm):
         labels = {"amount": "Amount each payment (CAD)", "frequency": "Paid"}
         help_texts = {
             "label": "For example “Rent” or “Phone plan”.",
-            "start_date": "The first payment date.",
+            "start_date": "The first payment, or the next one due.",
             "end_date": "Optional. The last payment date, like the end of a lease.",
             "category": "Optional. Its budget then counts this expense instead of adding to it.",
             "merchant": "Optional. Who you pay.",

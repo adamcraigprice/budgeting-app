@@ -1,0 +1,7 @@
+{% load money %}{% with bills=audit.bills later=audit.bills_starting_later subs=audit.subscriptions subs_later=audit.upcoming_subscriptions|length next=audit.next_bill %}
+{% if bills or subs or subs_later %}<dl class="stats">
+  {% if next %}<div class="stat"><dt>Next payment</dt><dd>${{ next.expense.amount|money }}</dd><dd class="stat-note">{{ next.expense.label }}, {{ next.next_date|date:"j M Y" }}</dd></div>{% endif %}
+  {% if bills %}<div class="stat"><dt>Regular bills</dt><dd>{{ bills|length }} totaling ${{ audit.bills_total|money }}/mo</dd>{% if later %}<dd class="stat-note">{{ later }} start{{ later|pluralize:"s," }} later</dd>{% endif %}</div>{% endif %}
+  {% if subs %}<div class="stat"><dt>Subscriptions</dt><dd>{{ subs|length }} totaling ${{ audit.monthly_total|money }}/mo</dd><dd class="stat-note">${{ audit.yearly_total|money }} a year{% if subs_later %}, and {{ subs_later }} more start{{ subs_later|pluralize:"s," }} later{% endif %}</dd></div>{% endif %}
+</dl>{% endif %}
+{% endwith %}{% with more=audit.detected_subscriptions|length %}{% if more %}<p><a href="{% url 'recurring' %}#detected">{{ more }} more detected, not yet confirmed</a></p>{% endif %}{% endwith %}

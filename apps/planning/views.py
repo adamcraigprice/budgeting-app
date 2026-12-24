@@ -38,6 +38,7 @@ from .forms import (
 )
 from .models import (
     ContributionRoom,
+    Frequency,
     IncomePeriod,
     RecurringDismissal,
     RecurringExpense,
@@ -185,8 +186,8 @@ class TermCreate(FormView):
 
 
 class Recurring(TemplateView):
-    """Recurring expenses and subscriptions active today with their charges (last charge, next
-    date, price change, no charge lately), the subscriptions' monthly and yearly totals, and the
+    """The Bills page: recurring expenses and subscriptions that haven't ended with their charges
+    (last charge, next date, price change, no charge lately), their monthly totals, and the
     recurring charges detected in 13 months of transactions, to confirm or dismiss."""
 
     template_name = "planning/recurring.html"
@@ -404,6 +405,9 @@ class ItemFormMixin:
     def get_context_data(self, **kwargs):
         return {**super().get_context_data(**kwargs), "noun": self.noun}
 
+    def get_success_url_name(self, item):
+        return self.success_url_name
+
     def form_valid(self, form):
         try:
             item = self.save(form)
@@ -413,7 +417,7 @@ class ItemFormMixin:
         messages.success(self.request, f"Saved {item.label}.")
         if self.has_term and item.term_id and term_mode_on(self.request.user):
             return redirect(item.term)
-        return redirect(self.success_url_name)
+        return redirect(self.get_success_url_name(item))
 
 
 class CreateMixin(ItemFormMixin):
@@ -440,10 +444,13 @@ class DeleteMixin(OwnedObjectMixin):
     def get_context_data(self, **kwargs):
         return {**super().get_context_data(**kwargs), "noun": self.noun}
 
+    def get_success_url_name(self, item):
+        return self.success_url_name
+
     def form_valid(self, form):
         self.delete_item(Actor.for_user(self.request.user), self.object)
         messages.success(self.request, f"Deleted {self.object.label}.")
-        return redirect(self.success_url_name)
+        return redirect(self.get_success_url_name(self.object))
 
 
 class IncomeViews:
@@ -457,6 +464,8 @@ class IncomeViews:
 
 
 class ExpenseViews:
+    """Opened from the Bills page (`?from=bills`), these go back there."""
+
     model = RecurringExpense
     form_class = RecurringExpenseForm
     noun = "recurring expense"
@@ -464,6 +473,18 @@ class ExpenseViews:
     create_item = staticmethod(services.create_expense)
     update_item = staticmethod(services.update_expense)
     delete_item = staticmethod(services.delete_expense)
+
+    @property
+    def from_bills(self):
+        return self.request.GET.get("from") == "bills"
+
+    def get_context_data(self, **kwargs):
+        return {**super().get_context_data(**kwargs), "from_bills": self.from_bills}
+
+    def get_success_url_name(self, item):
+        # Bills doesn't list a one-off or an ended expense: after saving one, show where it is.
+        listed = item.frequency != Frequency.ONCE and not item.has_ended(timezone.localdate())
+        return "recurring" if self.from_bills and listed else "plan_items"
 
 
 class TuitionViews:

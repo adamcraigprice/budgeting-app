@@ -2,15 +2,8 @@
   <table>
     <thead><tr><th>Expense</th><th>Amount</th><th class="num">Per month</th><th>Last charge</th><th>Next payment</th><th>Notes</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
     <tbody>
-      {% for item in items %}
-        <tr>
-          <td>{{ item.expense.label }}{% if item.expense.category %} <small>{{ item.expense.category.name }}</small>{% endif %}{% if item.expense.source == "detected" %} <small>detected</small>{% endif %}</td>
-          <td>${{ item.expense.amount|money }} {{ item.expense.get_frequency_display|lower }}</td>
-          <td class="num">${{ item.monthly|money }}</td>
-          {% include "planning/partials/charge_cells.html" with charge=item.last_charge next_date=item.next_date change=item.price_change quiet=item.quiet %}
-          <td class="row-actions"><a href="{% url 'expense_update' item.expense.pk %}">Edit</a></td>
-        </tr>
-      {% endfor %}
+      {% for item in items %}{% include "planning/partials/recurring_item.html" %}{% endfor %}
+      {% for item in more_items %}{% include "planning/partials/recurring_item.html" %}{% endfor %}
     </tbody>
   </table>
 </div>
