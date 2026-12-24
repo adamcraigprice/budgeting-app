@@ -196,20 +196,21 @@ class TestKeyNumbers:
     def test_safe_to_spend_and_spent_against_budgets(self, signed_in, alice, category, txn):
         budget(alice)
         txn("-30.00", category("Dining"), date(2026, 10, 2))
-        txn("-12.00", category("Groceries"), date(2026, 10, 3))  # no budget: not counted
+        txn("-12.00", category("Groceries"), date(2026, 10, 3))  # no budget
         html = page(signed_in)
         per_day = rollover.today_for(alice, TODAY).total_per_day
         assert per_day == Decimal("55.00")  # $220 left over 4 days
         assert stat(html, "Safe to spend today")[1] == f"${money(per_day)} across your budgets"
         assert stat(html, "Spent this month")[1] == (
-            "$30.00 of $250.00 budgeted, plus $12.00 outside your budgets"
+            "$42.00 $30.00 of $250.00 budgeted, $12.00 outside your budgets"
         )
+        assert "Spent $42.00 in October 2026." in html  # the table below says the same
 
     def test_spending_over_the_budgets_is_marked(self, signed_in, alice, category, txn):
         budget(alice)
         txn("-280.00", category("Dining"), date(2026, 10, 2))
         html = page(signed_in)
-        assert '<dd class="over">$280.00</dd>' in html
+        assert '<span class="over">$280.00 of $250.00 budgeted</span>' in html
         assert stat(html, "Safe to spend today")[1].startswith("$0.00")
 
     def test_spent_without_budgets_is_the_months_spending(self, signed_in, category, txn):
@@ -249,7 +250,7 @@ class TestKeyNumbers:
         txn("-99.00", category("Dining"), date(2026, 9, 2))
         html = page(signed_in, month="2026-09")
         assert "Spent $99.00 in September 2026." in html  # the chart's month
-        assert stat(html, "Spent this month")[1] == "$30.00 of $250.00 budgeted"
+        assert stat(html, "Spent this month")[1] == "$30.00 $30.00 of $250.00 budgeted"
         assert "$99.00" not in stat(html, "Month-end projection")[1]
 
     def test_never_another_users_numbers(self, signed_in, bob):

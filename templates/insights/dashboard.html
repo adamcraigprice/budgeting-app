@@ -35,11 +35,10 @@
       </div>
       <div class="stat">
         <dt><a href="{% url 'budget_list' %}">Spent this month</a></dt>
+        <dd>{{ budgets.total_out|signed_money }}</dd>
         {% if budgets.rows %}
-          <dd{% if budgets.total_over > 0 %} class="over"{% endif %}>${{ budgets.total_spent|money }}</dd>
-          <dd class="stat-note">of ${{ budgets.total_available|money }} budgeted{% if budgets.total_carried_in > 0 %} (${{ budgets.total_carried_in|money }} carried in){% elif budgets.total_carried_in < 0 %} (after ${{ budgets.total_overspend_carried|money }} overspend carried in){% endif %}{% if budgets.unbudgeted_spent > 0 %}, plus ${{ budgets.unbudgeted_spent|money }} outside your budgets{% endif %}</dd>
+          <dd class="stat-note">{% if budgets.total_over > 0 %}<span class="over">{% endif %}${{ budgets.total_spent|money }} of ${{ budgets.total_available|money }} budgeted{% if budgets.total_over > 0 %}</span>{% endif %}{% if budgets.total_carried_in > 0 %} (${{ budgets.total_carried_in|money }} carried in){% elif budgets.total_carried_in < 0 %} (after ${{ budgets.total_overspend_carried|money }} overspend carried in){% endif %}{% if budgets.unbudgeted_spent > 0 %}, ${{ budgets.unbudgeted_spent|money }} outside your budgets{% endif %}</dd>
         {% else %}
-          <dd>${{ budgets.unbudgeted_spent|money }}</dd>
           <dd class="stat-note">No budgets yet</dd>
         {% endif %}
       </div>

@@ -106,6 +106,11 @@ class Overview:
         return max(-self.total_carried_in, ZERO)
 
     @property
+    def total_out(self):
+        """Everything spent in the span, in a budget or not."""
+        return self.total_spent + self.unbudgeted_spent
+
+    @property
     def total_remaining(self):
         return self.total_available - self.total_spent
 
