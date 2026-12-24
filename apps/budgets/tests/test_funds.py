@@ -159,6 +159,30 @@ def test_required_per_month_and_week_and_still_needed_this_month(alice):
     assert result.counts
 
 
+def test_money_taken_out_raises_what_is_needed_a_month(alice):
+    # $3,000 by next August, $1,426.99 of it when December began, then $633.69 comes out.
+    today = date(2026, 12, 24)
+    account = Account.objects.create(user=alice, name="Savings", type="savings")
+    balance(account, "1426.99", date(2026, 11, 30))
+    fund = make_fund(
+        alice,
+        target_amount=Decimal("3000.00"),
+        start_date=date(2026, 9, 1),
+        target_date=date(2027, 8, 21),
+        account=account,
+    )
+    assert status(alice, fund, today).per_month == Decimal("174.78")
+    balance(account, "793.30", date(2026, 12, 20))
+    now = status(alice, fund, today)
+    assert (now.remaining, now.months_left) == (Decimal("2206.70"), 9)
+    assert now.per_month == now.this_month == Decimal("245.19")
+    assert now.per_month * now.months_left >= now.remaining
+    assert now.per_week * now.weeks_left >= now.remaining
+    # January's plan asks for the same.
+    january = Span.containing(Period.MONTHLY, date(2027, 1, 1))
+    assert now.month_amount(january) == Decimal("245.19")
+
+
 def test_amounts_round_up_to_the_cent(alice):
     fund = make_fund(alice, target_amount=Decimal("1000.00"), target_date=date(2026, 12, 1))
     assert status(alice, fund).per_month == Decimal("333.34")

@@ -20,6 +20,8 @@ date, the current one included, rounded up to the cent. "Saved" is what the fund
 current month (week) began, or when the fund or its cycle started if that was later, so the
 figure stays put all month and what you add this month counts against it: "still needed this
 month" is that month's amount less what was added since, never below $0 or above what's left.
+When the fund holds less than it did then (money was taken out), what it holds now is what
+counts, so the figure is always enough to reach the target.
 
 Progress is saved ÷ target; a fund is on track when saved is at least the even path from its
 (cycle's) start date to the target date. A one-off fund shows Reached once saved meets the target
@@ -364,11 +366,11 @@ class Book:
             else:
                 month_basis = max(today.replace(day=1), cycle_start)
                 at_month = self.saved_at_start(fund, month_basis) or ZERO
-                per_month = _up(max(target - at_month, ZERO) / months)
+                per_month = _up(max(target - min(at_month, saved), ZERO) / months)
                 added = max(saved - at_month, ZERO)
                 this_month = min(max(per_month - added, ZERO), remaining)
                 at_week = self.saved_at_start(fund, max(_monday(today), cycle_start)) or ZERO
-                per_week = _up(max(target - at_week, ZERO) / weeks)
+                per_week = _up(max(target - min(at_week, saved), ZERO) / weeks)
         total_days = (due - cycle_start).days
         if total_days <= 0 or today >= due:
             expected = target
