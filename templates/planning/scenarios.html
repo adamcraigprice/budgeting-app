@@ -23,6 +23,7 @@
     <ul>
       {% for item in result.described %}<li>{{ item.text }}</li>{% endfor %}
     </ul>
+    {% for note in result.notes %}<p>{{ note }}</p>{% endfor %}
 
     <dl class="stats">
       <div class="stat">
@@ -90,7 +91,6 @@
         </tfoot>
       </table>
     </div>
-    {% for note in result.notes %}<p class="note">{{ note }}</p>{% endfor %}
     <p class="note">Against recent spending: your planned <a href="{% url 'plan_items' %}">income</a> less what you spent on average over {% if result.spending.spans %}{{ result.spending.spans|length }} full month{{ result.spending.spans|length|pluralize }} ({{ result.averaged_label }}){% else %}the last 3 full months{% endif %}{% if result.average_spending is not None %}, ${{ result.average_spending|money }} a month{% endif %}; a category change replaces that category's own average. Against the plan: your <a href="{% url 'plan' %}">monthly plan</a>'s left over, with category changes as budgets. Pay entered before tax counts after its estimated tax, CPP and EI. An estimate.</p>
     {% include "transactions/partials/one_off_notice.html" with one_offs=result.spending.one_offs url=one_offs_url what="these averages" %}
   {% endif %}
