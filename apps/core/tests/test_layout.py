@@ -2,6 +2,7 @@
 tab row and its More menu, the account menu, Settings and the trail on its pages, the
 signed-out header, and the theme cookie."""
 
+import json
 import re
 from pathlib import Path
 
@@ -613,3 +614,11 @@ def test_back_closes_what_covers_the_page_on_a_phone(signed_in):
     for script in ("palette.js", "dock.js"):
         code = Path(finders.find(f"js/{script}")).read_text()
         assert "copiaCover(" in code and "copiaUncover(" in code
+
+
+def test_htmx_keeps_no_copy_of_a_page_on_the_device(signed_in):
+    """htmx puts the page in sessionStorage before it changes the URL (a chat's first answer)
+    unless it's told not to; pages are `no-store`."""
+    page = signed_in.get(reverse("home")).content.decode()
+    config = json.loads(re.search(r"name=\"htmx-config\" content='([^']+)'", page)[1])
+    assert config["historyCacheSize"] == 0 and config["refreshOnHistoryMiss"] is True

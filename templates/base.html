@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {# The CSP allows only our own scripts: no eval in htmx, and Alpine is the CSP build. #}
   {# htmx never copies a style attribute when it settles a swap: the CSP refuses inline styles. #}
-  <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false, "attributesToSettle": ["class", "width", "height"]}'>
+  {# It never keeps copies of pages on the device either: Back to a chat asks the server. #}
+  <meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true, "allowEval": false, "includeIndicatorStyles": false, "attributesToSettle": ["class", "width", "height"]}'>
   <title>{% block title %}Copia{% endblock %}</title>
   <link rel="icon" href="{% static 'icons/icon.svg' %}" type="image/svg+xml">
   {# Installable as an app ("Add to Home Screen"); core/views.py, manifest. #}
