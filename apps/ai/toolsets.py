@@ -87,15 +87,18 @@ TOOLSETS = {
         ),
         Toolset(
             "transactions",
-            "finding transactions, recategorizing them, labelling an e-transfer person",
+            "finding transactions, recategorizing them, money moved between the user's own "
+            "accounts, labelling an e-transfer person",
             (
                 "find_transactions",
                 "set_transaction_category",
+                "set_own_account_matches",
                 "set_merchant_label",
                 "delete_merchant_label",
             ),
             r"transaction|merchant|purchase|bought|\bcharge|spent at|\buber|amazon|"
-            r"\bwhen did|\bhow many times|one-?off|recategori|e-?transfer|interac|"
+            r"\bwhen did|\bhow many times|one-?off|recategori|e-?transfer|interac|\btransfer|"
+            r"\b(?:between|from) my\b[^.?!]{0,40}\baccounts?\b|"
             r"\b(?:put|move) (?:all|every|my|the|those|these|that)\b|\blabel",
         ),
         Toolset(

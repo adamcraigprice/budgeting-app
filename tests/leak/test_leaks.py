@@ -856,6 +856,13 @@ def every_tool_call(user):
         )
     )
     calls.append(("set_transaction_category", {"refs": ["txn-nope"], "category": "Nope"}))
+    # Transfers between their accounts: whichever accounts the user's words fit, the preview the
+    # model gets has a count, never a name; and words that fit none.
+    calls.append(("set_own_account_matches", {"from_account": "chequing"}))
+    calls.append(("set_own_account_matches", {}))
+    calls.append(("set_own_account_matches", {"to_account": "Nope"}))
+    calls.append(("find_transactions", {"start": days[0].isoformat(), "account": "chequing"}))
+    calls.append(("find_transactions", {"account": "Nope"}))
     for row in rows:
         if row.counterparty_hash:
             calls.append(("set_merchant_label", {"ref": refs.ref(row), "label": "Rent"}))

@@ -15,17 +15,20 @@ from dataclasses import dataclass, field
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
+from apps.banking.lookup import accounts_called
 from apps.banking.models import INVESTMENT_GROUPS, Account
 from apps.banking.models import Source as AccountSource
 from apps.imports.cleaning import p2p_processor
-from apps.transactions import labels
+from apps.transactions import labels, transfers
 from apps.transactions import services as transaction_services
 from apps.transactions.models import (
+    Category,
     CategorySource,
     MerchantLabel,
     MerchantRule,
     Transaction,
     TransactionSource,
+    TransferDismissal,
     merchant_key,
 )
 
@@ -397,6 +400,144 @@ class SetTransactionCategory(Kind):
             user=user,
             initial={"category": obj.category.pk, "include_similar": obj.include_similar},
         )
+
+
+@dataclass
+class OwnTransfers:
+    """The pairs a set_own_account_matches proposal marks (nothing unsaved to clean)."""
+
+    pairs: list
+
+    def full_clean(self):
+        pass
+
+
+def _account_said(user, arguments, name):
+    """The IDs of the accounts the user's own words for one could mean, or None when they
+    didn't name one. The error never lists their accounts: the AI isn't told the names."""
+    said = (arguments.get(name) or "").strip()
+    if not said:
+        return None
+    found = accounts_called(user, said)
+    if not found:
+        raise ProposalError(
+            f'None of the user\'s accounts goes by "{said}" in the app. Ask what they call it '
+            "there, or leave it out to cover every account."
+        )
+    return {account.pk for account in found}
+
+
+class SetOwnAccountMatches(Kind):
+    name = "set_own_account_matches"
+    label = "Mark transfers between your accounts"
+    description = (
+        "Propose marking money the user moved between their own accounts (e-transfers from "
+        "their BMO to their CIBC) so neither side counts as spending or income. The app finds "
+        "the matching amounts itself, both sides at once: call it once, straight away, "
+        "without looking anything up. It's only a proposal: the user confirms it in the app."
+    )
+    properties = {
+        "from_account": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Optional. The user's own words for where it left, e.g. BMO.",
+        },
+        "to_account": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Optional. Their words for where it arrived.",
+        },
+    }
+    # `transactions` is each transfer's two halves one after the other, the money out first.
+    fields = {"from_account": "text", "to_account": "text", "transactions": "transactions"}
+    writes = (Transaction, TransferDismissal, Category)
+
+    def parse(self, user, arguments):
+        left = _account_said(user, arguments, "from_account")
+        reached = _account_said(user, arguments, "to_account")
+        waiting = transfers.possible(user)
+        pairs = [
+            pair
+            for pair in waiting
+            if (left is None or pair.out.account_id in left)
+            and (reached is None or pair.into.account_id in reached)
+        ]
+        if not pairs:
+            others = f" {len(waiting)} between other accounts are." if waiting else ""
+            raise ProposalError(
+                "No matching amounts are waiting there: the same amount has to leave one "
+                f"account and reach the other within {transfers.TRANSFER_DAYS} days.{others} They "
+                "may be marked already, or the other account's transactions aren't in the app "
+                "yet. Tell the user so, and that a transaction's own page has Mark as a transfer."
+            )
+        return {
+            "from_account": arguments.get("from_account") or None,
+            "to_account": arguments.get("to_account") or None,
+            "transactions": [row for pair in pairs for row in (pair.out, pair.into)],
+        }
+
+    def build(self, user, values):
+        rows = values["transactions"]
+        pairs = [
+            transfers.Pair(out, into)
+            for out, into in zip(rows[::2], rows[1::2], strict=True)
+            if out.transfer_pair_id is None and into.transfer_pair_id is None
+        ]
+        if not pairs:
+            raise ProposalError("Those are already marked as transfers.")
+        return OwnTransfers(pairs)
+
+    def check_draft(self, obj, earlier, today):
+        rows = {pk for pair in obj.pairs for pk in pair.ids}
+        for draft in earlier:
+            if isinstance(draft.obj, OwnTransfers) and any(
+                not rows.isdisjoint(pair.ids) for pair in draft.obj.pairs
+            ):
+                raise ProposalError(
+                    "You already proposed these in this answer. One call covers both sides."
+                )
+
+    def summary(self, obj):
+        ends = {(pair.out.account, pair.into.account) for pair in obj.pairs}
+        said = self.model_summary(obj)
+        if len(ends) == 1:
+            ((out, into),) = ends
+            said += f", from {out} to {into}"
+        return said
+
+    def model_summary(self, obj):
+        count = len(obj.pairs)
+        return f"Mark {count} transfer{'s' * (count != 1)} between your own accounts"
+
+    def preview(self, obj):
+        shown = obj.pairs[:PREVIEW_ROWS]
+        more = len(obj.pairs) - len(shown)
+        said = [
+            f"{cad(pair.amount)} {pair.into.currency} on {day_text(pair.out.date)}"
+            for pair in shown
+        ]
+        return {
+            "rows": [["Transfers", str(len(obj.pairs))]],
+            # Only the user sees the accounts' names (`Draft.tool_result` leaves these out).
+            "private_rows": [
+                [text, f"{pair.out.account} → {pair.into.account}"]
+                for text, pair in zip(said, shown, strict=True)
+            ]
+            + ([["And", f"{more} more"]] if more else []),
+            "months": [],
+            "notes": ["Both sides stop counting as spending and income. No money moves."],
+        }
+
+    def apply(self, actor, user, values):
+        change = self.check(user, values)
+        transfers.mark(actor, change.pairs)
+        rows = Transaction.objects.filter(pk__in=[pk for pair in change.pairs for pk in pair.ids])
+        return [("update", row) for row in rows]
+
+    def form(self, user, obj, data=None):
+        from ..forms import OwnTransfersForm
+
+        return OwnTransfersForm(data, user=user, pairs=obj.pairs)
 
 
 def label_text(value):

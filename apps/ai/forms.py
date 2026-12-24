@@ -246,6 +246,35 @@ class DetectedChargeForm(ProposalForm):
     is_subscription = forms.BooleanField(label="Subscription", required=False)
 
 
+class OwnTransfersForm(ProposalForm):
+    """Tweaking proposed transfers between the user's own accounts: untick the ones that
+    aren't."""
+
+    transfers = forms.MultipleChoiceField(
+        label="Transfers",
+        widget=forms.CheckboxSelectMultiple,
+        error_messages={"required": "Keep at least one, or reject the proposal."},
+    )
+
+    def __init__(self, *args, pairs, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.pairs = {pair.key: pair for pair in pairs}
+        field = self.fields["transfers"]
+        field.choices = [
+            (
+                key,
+                f"{pair.out.date:%b} {pair.out.date.day} · {pair.amount:,} {pair.into.currency} · "
+                f"{pair.out.account} → {pair.into.account}",
+            )
+            for key, pair in self.pairs.items()
+        ]
+        field.initial = list(self.pairs)
+
+    def model_data(self):
+        kept = [self.pairs[key] for key in self.cleaned_data["transfers"]]
+        return {"transactions": [row for pair in kept for row in (pair.out, pair.into)]}
+
+
 class TermModeForm(ProposalForm):
     on = forms.BooleanField(label="Term mode on", required=False)
 

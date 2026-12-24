@@ -89,6 +89,7 @@ def test_tools_are_strict_and_named_by_their_verb():
         "end_category",
         "add_transaction",
         "set_transaction_category",
+        "set_own_account_matches",
         "set_merchant_label",
         "add_trip",
         "update_trip",

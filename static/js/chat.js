@@ -86,6 +86,8 @@
     if (!panel || !panel.contains(form) || !(form instanceof HTMLFormElement)) return;
     const box = form.elements.message;
     if (!box) return;
+    // What went wrong last time isn't about this question.
+    panel.querySelectorAll('.messages[role="alert"]').forEach((each) => each.remove());
     let log = panel.querySelector(".chat-log");
     if (!log) {
       log = document.createElement("ol");

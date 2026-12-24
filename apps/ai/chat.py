@@ -69,6 +69,17 @@ HISTORY_MESSAGES = 10
 MAX_MESSAGES = 100
 # Model calls one turn may make (each tool round is one).
 MAX_ROUNDS = 5
+# Added to the tool results before a turn's last call: without it a model that is still looking
+# things up uses that call for another tool, and the user gets an error instead of an answer.
+LAST_STEP = (
+    "\n\nThat was your last tool call. Answer the user now, in words, from what you have. If "
+    "something is missing, say what, and what they can do about it in the app."
+)
+OUT_OF_STEPS = (
+    f"The AI looked things up {MAX_ROUNDS} times and still had no answer, so nothing changed. "
+    "Ask for one part of it at a time."
+)
+OUT_OF_TIME = "The AI ran out of time before it could answer, so nothing changed. Ask again."
 # How long one turn may work, well inside Vercel's 300 seconds, and the time a new model
 # call needs left (the providers' own timeout plus a margin).
 TURN_SECONDS = 200
@@ -337,14 +348,19 @@ READ_TOOLS = [
     _tool(
         "find_transactions",
         "Saved transactions between two dates (default: the last 30 days), optionally in one "
-        "category, with a merchant name containing some text, or of one kind. Gives the "
-        "count, totals per currency and the newest rows (ref, date, merchant, amount, "
+        "category or account, with a merchant name containing some text, or of one kind. Gives "
+        "the count, totals per currency and the newest rows (ref, date, merchant, amount, "
         "currency, category, kind, person_transfer).",
         {
             "start": DATE,
             "end": DATE,
             "category": {"type": "string", "maxLength": 60},
             "merchant": {"type": "string", "maxLength": 60},
+            "account": {
+                "type": "string",
+                "maxLength": 60,
+                "description": "The user's own words for it, e.g. BMO.",
+            },
             "kind": {"type": "string", "enum": list(TransactionKind.values)},
             "limit": {"type": "integer", "minimum": 1, "maximum": prompt_data.MAX_TRANSACTIONS},
         },
@@ -761,6 +777,7 @@ def run_tool(user, name, arguments, today):
             end,
             category=arguments.get("category"),
             merchant=arguments.get("merchant"),
+            account=arguments.get("account"),
             kind=arguments.get("kind"),
             limit=arguments.get("limit", 25),
         )
@@ -839,14 +856,18 @@ def _converse(user, messages, context, budget, today, on_wait=None):
     """Calls the model, runs the tools it asks for and sends their answers back, until it
     answers in text. A wait for the provider's limits is slept here while the call still has
     SECONDS_PER_CALL left after it; a longer one raises _Wait, with `messages` and `context`
-    holding everything done so far. Raises ChatError when it can't finish in MAX_ROUNDS."""
+    holding everything done so far.
+
+    The last of MAX_ROUNDS is for the answer: the results before it say so. When the model still
+    calls a tool there, what it proposed is kept and Python says so; with nothing proposed it's
+    a ChatError."""
     started = context.rounds
     while context.rounds < MAX_ROUNDS:
         if budget.remaining() < SECONDS_PER_CALL:
             if context.rounds > started:
                 # Time ran out after some progress: carry on in the next request at once.
                 raise _Wait(timezone.now())
-            break
+            raise ChatError(OUT_OF_TIME)
         try:
             result = gateway.call(
                 user,
@@ -891,7 +912,11 @@ def _converse(user, messages, context, budget, today, on_wait=None):
             content = json.dumps(data, ensure_ascii=False)
             context.texts.append(content)
             messages.append(gateway.tool_message(call, content))
-    raise ChatError("The AI couldn't finish looking that up in time. Try a narrower question.")
+        if context.rounds == MAX_ROUNDS - 1:
+            messages[-1]["content"] += LAST_STEP
+    if context.drafts:
+        return "Here's what I'd change. Nothing changes until you confirm it."
+    raise ChatError(OUT_OF_STEPS)
 
 
 def _use_tools(user, arguments, context):
