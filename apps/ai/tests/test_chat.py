@@ -176,7 +176,13 @@ def test_spending_adds_up_the_categories_asked_for(money):
         TODAY,
     )
     assert next(iter(data)) == "asked_for" and label == "Spending, October 2026"
-    assert data["asked_for"] == {
+    assert "categories" not in data and data["total_cad"] == "170.33"
+    asked = data["asked_for"]
+    # The history starts on September 10, so no month before is whole enough to compare with.
+    assert [b["left_cad"] for b in asked.pop("budgets")] == ["250.00"]
+    assert [m["merchant"] for m in asked.pop("top_merchants")][:1] == ["Loblaws"]
+    assert len(asked.pop("biggest_purchases")) == 3
+    assert asked == {
         "total_cad": "170.33",
         "share_percent": "100.0",
         "each": [
@@ -187,6 +193,60 @@ def test_spending_adds_up_the_categories_asked_for(money):
         "no_category_called": ["Restaurants"],
     }
     assert "asked_for" not in prompt_data.spending(money, month())
+
+
+def test_spending_ranks_the_merchants_and_the_biggest_purchases(money):
+    """ "Which store do I spend the most at" was guessed from the newest 50 rows."""
+    chequing = money.account_set.get(type="chequing")
+    for day in range(1, 13):
+        spend(money, chequing, "-30.00", "Groceries", date(2026, 10, day), merchant="Farm Boy")
+    spend(money, chequing, "-200.00", "Shopping", date(2026, 10, 2), merchant="Bay")
+    # Most of it was returned.
+    spend(money, chequing, "150.00", "Shopping", date(2026, 10, 9), merchant="Bay")
+    data, _ = chat.run_tool(money, "get_spending", {"period": "monthly"}, TODAY)
+    assert [(m["merchant"], m["spent_cad"], m["purchases"]) for m in data["top_merchants"]] == [
+        ("Farm Boy", "360.00", 12),
+        ("Loblaws", "120.33", 1),
+        ("Bay", "50.00", 1),
+        ("Pizza Nova", "45.67", 1),
+    ]
+    assert data["biggest_purchases"][:2] == [
+        {"date": "2026-10-02", "merchant": "Bay", "spent_cad": "200.00"},
+        {"date": "2026-10-21", "merchant": "Loblaws", "spent_cad": "120.33"},
+    ]
+    found, _ = chat.run_tool(
+        money, "find_transactions", {"start": "2026-10-01", "largest_first": True}, TODAY
+    )
+    assert [row["amount"] for row in found["transactions"]][:2] == ["2000.00", "-200.00"]
+
+
+def test_spending_says_why_a_category_is_high(money):
+    """One read: this month against the usual one, the budget, and where it went."""
+    chequing = money.account_set.get(type="chequing")
+    for day, amount in (
+        (date(2026, 7, 2), "-60.00"),
+        (date(2026, 8, 20), "-90.00"),
+        (date(2026, 9, 30), "-30.00"),
+        (date(2026, 10, 20), "-280.00"),
+    ):
+        spend(money, chequing, amount, "Dining", day, merchant="Sushi Bar")
+    data, _ = chat.run_tool(
+        money, "get_spending", {"period": "monthly", "categories": ["dining"]}, TODAY
+    )
+    asked = data["asked_for"]
+    assert asked["total_cad"] == "325.67"
+    assert asked["budgets"] == [
+        {
+            "category": "Dining",
+            "period": "monthly",
+            "amount_cad": "300.00",
+            "spent_cad": "325.67",
+            "over_by_cad": "25.67",
+        }
+    ]
+    assert (asked["usual_month_cad"], asked["usual_month_is_the_average_of"]) == ("70.00", 3)
+    assert (asked["month_before_cad"], asked["month_before_by_this_day_cad"]) == ("60.00", "30.00")
+    assert [m["merchant"] for m in asked["top_merchants"]] == ["Sushi Bar", "Pizza Nova"]
 
 
 def test_spending_since_an_earlier_day(money):

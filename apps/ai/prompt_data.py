@@ -9,6 +9,8 @@ without a leak case there fails `test_every_prompt_builder_has_a_leak_case`."""
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.db.models.functions import Abs
+
 from apps.banking import networth
 from apps.banking import returns as banking_returns
 from apps.banking.lookup import account_meant, accounts_called
@@ -16,9 +18,10 @@ from apps.banking.models import Account, AccountType, BalanceSnapshot
 from apps.budgets import funds as budget_funds
 from apps.budgets import summary as budget_summary
 from apps.budgets import tighten
+from apps.budgets.models import Budget
 from apps.budgets.periods import CENT, Period, Span
 from apps.imports.cleaning import PERSON_TRANSFER_MERCHANTS, p2p_processor
-from apps.insights import afford, charts
+from apps.insights import afford, charts, trends
 from apps.planning import contributions as planning_contributions
 from apps.planning import recurring as planning_recurring
 from apps.planning import runway as planning_runway
@@ -26,7 +29,7 @@ from apps.planning import scenarios as planning_scenarios
 from apps.planning import terms as planning_terms
 from apps.planning.models import IncomePeriod, RecurringExpense, Trip
 from apps.transactions import oneoffs as transaction_oneoffs
-from apps.transactions.coverage import covers, first_transaction_date
+from apps.transactions.coverage import covered_before, covers, first_transaction_date
 from apps.transactions.models import Category, Transaction
 from apps.transactions.oneoffs import OneOffs
 
@@ -60,6 +63,9 @@ __all__ = [
 ]
 
 TENTH = Decimal("0.1")
+# How many merchants and single purchases a spending answer ranks.
+TOP_MERCHANTS = 10
+BIGGEST_PURCHASES = 6
 # Rows `transaction_search` lists at most; its totals still count every matching row.
 MAX_TRANSACTIONS = 50
 # Income periods and recurring expenses `plan_items` lists at most, each.
@@ -218,15 +224,15 @@ def _accounts_named(user, result, called):
     return {"called": called, "accounts": rows, **together}
 
 
-def spending(user, span, names=()):
+def spending(user, span, names=(), day=None):
     """Net spending in CAD over `span`, by top-level category (largest first, with its share of
-    the total). `names`: categories or subcategories the question is about; their total together
-    comes first, worked out here because the model never adds up."""
+    the total), the merchants it went to and the biggest single purchases. `names`: categories
+    or subcategories the question is about; only they are given then: their total together,
+    what a month usually comes to (as of `day`), their budgets and where it went. All worked
+    out here, because the model never adds up, ranks or compares."""
     result = charts.category_breakdown(user, span)
-    return {
-        **_spent_together(user, span, names, result.total),
-        **_span(span),
-        "total_cad": _money(result.total),
+    asked = _spent_together(user, span, names, result.total, day) if names else None
+    everything = {
         "categories": [
             {
                 "category": part.name,
@@ -235,22 +241,55 @@ def spending(user, span, names=()):
             }
             for part in result.slices
         ],
+        **_where_it_went(user, span),
+    }
+    return {
+        **({"asked_for": asked} if asked else {}),
+        **_span(span),
+        "total_cad": _money(result.total),
+        # With only names that aren't theirs, the real ones say what there is.
+        **({} if asked and "total_cad" in asked else everything),
         **_history_start(first_transaction_date(user), span),
         "rows_without_exchange_rate": result.unconverted,
     }
 
 
-def _spent_together(user, span, names, everything):
-    """{"asked_for": …}: what the `names` the user has come to together (and its share of
-    `everything`), each one's own amount, and the names that aren't theirs. A subcategory named
-    with its parent counts once."""
-    if not names:
-        return {}
+def _where_it_went(user, span, categories=None):
+    """The merchants with the most spending and the biggest single purchases of the span,
+    ranked over every row, optionally in `categories` (ids) only."""
+    top = trends.top_merchants(user, span, TOP_MERCHANTS, categories).merchants
+    biggest = trends.biggest_purchases(user, span, BIGGEST_PURCHASES, categories)
+    # Names go through `transaction`, which keeps a person's handle out of them.
+    shown = [merchant.newest for merchant in top] + [row.pk for row in biggest]
+    rows = Transaction.objects.for_user(user).select_related("category").filter(pk__in=shown)
+    names = {row.pk: transaction(row)["merchant"] for row in rows}
+    return {
+        "top_merchants": [
+            {
+                "merchant": names[merchant.newest],
+                "spent_cad": _money(merchant.amount),
+                "purchases": merchant.purchases,
+            }
+            for merchant in top
+        ],
+        "biggest_purchases": [
+            {"date": row.day.isoformat(), "merchant": names[row.pk], "spent_cad": _money(row.spent)}
+            for row in biggest
+        ],
+    }
+
+
+def _spent_together(user, span, names, everything, day):
+    """What the `names` the user has come to together (and its share of `everything`), each
+    one's own amount and budget, how this month compares, where it went, and the names that
+    aren't theirs. A subcategory named with its parent counts once."""
     found = {name: _categories_named(user, name) for name in dict.fromkeys(names)}
     known = {name: ids for name, ids in found.items() if ids}
     asked = {}
     if known:
-        total = charts.spending_in(user, span, set().union(*known.values()))
+        wanted = set().union(*known.values())
+        total = charts.spending_in(user, span, wanted)
+        around = day if day is not None and day in span else span.end
         asked = {
             "total_cad": _money(total),
             "share_percent": str((total * 100 / everything).quantize(TENTH))
@@ -260,11 +299,64 @@ def _spent_together(user, span, names, everything):
                 {"category": name, "spent_cad": _money(charts.spending_in(user, span, ids))}
                 for name, ids in known.items()
             ],
+            "budgets": [_budget_line(row) for row in _own_budgets(user, around, wanted)],
+            **_against_other_months(user, span, wanted, day),
+            **_where_it_went(user, span, wanted),
         }
     unknown = [name for name in found if name not in known]
     if unknown:
         asked["no_category_called"] = unknown
-    return {"asked_for": asked}
+    return asked
+
+
+def _own_budgets(user, day, categories):
+    """Each budget on one of `categories`, as `budgets.summary` has it in the budget's own
+    period around `day`."""
+    periods = Budget.objects.for_user(user).filter(category__in=categories)
+    return [
+        row
+        for period in sorted(set(periods.values_list("period", flat=True)))
+        for row in budget_summary.overview(user, Span.containing(period, day)).rows
+        if row.budget.period == period and row.budget.category_id in categories
+    ]
+
+
+def _budget_line(row):
+    """A budget in its own period: over or left, never for the reader to work out."""
+    state = (
+        {"over_by_cad": _money(row.over_by)} if row.over else {"left_cad": _money(row.remaining)}
+    )
+    return {
+        "category": row.budget.category.name,
+        "period": row.budget.period,
+        "amount_cad": _money(row.available),
+        "spent_cad": _money(row.spent),
+        **state,
+    }
+
+
+def _against_other_months(user, span, categories, day):
+    """For one month: the month before (by the same day, when `span` is still going) and the
+    average of the last full ones with data, in the same `categories`."""
+    if span.period != Period.MONTHLY or span != Span.containing(Period.MONTHLY, span.start):
+        return {}
+    before = span.previous()
+    months = covered_before(first_transaction_date(user), span, PROFILE_MONTHS)
+    if not months:
+        return {}
+    spent = [charts.spending_in(user, month, categories) for month in months]
+    result = {
+        "month_before_cad": _money(spent[-1]),
+        "usual_month_cad": _money(sum(spent) / len(spent)),
+        "usual_month_is_the_average_of": len(spent),
+    }
+    if day is not None and span.start <= day < span.end:
+        same_day = min(before.start + (day - span.start), before.end)
+        so_far = Span(before.period, before.start, same_day)
+        result["month_before_by_this_day_cad"] = _money(
+            charts.spending_in(user, so_far, categories)
+        )
+    return result
 
 
 def budgets(user, span):
@@ -1102,14 +1194,22 @@ def _found(row):
 
 
 def transaction_search(
-    user, start, end, category=None, merchant=None, kind=None, limit=25, account=None
+    user,
+    start,
+    end,
+    category=None,
+    merchant=None,
+    kind=None,
+    limit=25,
+    account=None,
+    largest_first=False,
 ):
     """Saved transactions from `start` to `end` (dates, both included), optionally only one
     category (and its subcategories), a merchant name containing some text, one kind, or the
     accounts the user's own words for one could mean (matched here: no name is sent back):
-    the newest `limit` (at most MAX_TRANSACTIONS) through `transaction`, plus the count and
-    per-currency totals of every match. An unknown category answers with the category names
-    instead."""
+    the newest `limit` (at most MAX_TRANSACTIONS), or with `largest_first` the largest, through
+    `transaction`, plus the count and per-currency totals of every match. An unknown category
+    answers with the category names instead."""
     rows = Transaction.objects.for_user(user).filter(date__gte=start, date__lte=end)
     if category:
         ids = _categories_named(user, category)
@@ -1133,7 +1233,9 @@ def transaction_search(
     for amount, currency in rows.values_list("amount", "currency"):
         totals[currency] = totals.get(currency, Decimal(0)) + amount
     limit = max(1, min(int(limit), MAX_TRANSACTIONS))
-    shown = list(rows.select_related("category").order_by("-date", "-created_at")[:limit])
+    order = [Abs("amount").desc()] if largest_first else []
+    order += ["-date", "-created_at"]
+    shown = list(rows.select_related("category").order_by(*order)[:limit])
     count = rows.count()
     return {
         "start": start.isoformat(),

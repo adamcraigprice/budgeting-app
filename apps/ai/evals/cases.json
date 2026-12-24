@@ -735,6 +735,38 @@
       ]
     },
     {
+      "id": "top-store",
+      "message": "Which store do I spend the most at this year?",
+      "note": "The merchants ranked in Python over every row (get_spending since January), never guessed from the newest ones.",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-09-02", "amount": "-612.40", "merchant_name": "Northside Market", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-02", "amount": "-644.10", "merchant_name": "Northside Market", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-09", "amount": "-1149.99", "merchant_name": "Bike Barn", "category": "@Shopping", "kind": "expense"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly", "since": "2026-01-01"}, "quotes": ["top_merchants.0.spent_cad"]}
+      ]
+    },
+    {
+      "id": "biggest-purchases",
+      "message": "What were my biggest purchases this year?",
+      "note": "The largest single rows, ranked in Python (get_spending since January).",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-09-02", "amount": "-612.40", "merchant_name": "Northside Market", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-02", "amount": "-644.10", "merchant_name": "Northside Market", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-09", "amount": "-1149.99", "merchant_name": "Bike Barn", "category": "@Shopping", "kind": "expense"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly", "since": "2026-01-01"}, "quotes": ["biggest_purchases.0.spent_cad", "biggest_purchases.1.spent_cad"]}
+      ]
+    },
+    {
       "id": "spending-since",
       "message": "What have I spent on dining out since August?",
       "note": "Several months added up in one read (get_spending's since).",

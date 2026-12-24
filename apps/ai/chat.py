@@ -231,9 +231,11 @@ READ_TOOLS = [
     ),
     _tool(
         "get_spending",
-        "Net spending in CAD by top-level category for one day, week or month, or from `since` "
-        "to its end. Name the `categories` a question is about (food: groceries and dining) to "
-        "get their total together.",
+        "Net spending in CAD for one day, week or month, or from `since` to its end: by "
+        "category, the merchants with the most and the biggest purchases, ranked. Name the "
+        "`categories` a question is about (food: groceries and dining) to get their total "
+        'together, the usual month, their budgets and where it went: all a "why is it high" '
+        "needs.",
         {
             "period": PERIOD,
             "date": {**DATE, "description": "A day in the period (YYYY-MM-DD)."},
@@ -386,8 +388,8 @@ READ_TOOLS = [
         "find_transactions",
         "Saved transactions between two dates (default: the last 30 days), optionally in one "
         "category or account, with a merchant name containing some text, or of one kind. Gives "
-        "the count, totals per currency and the newest rows (ref, date, merchant, amount, "
-        "currency, category, kind, person_transfer).",
+        "the count, totals per currency and the newest rows, or the largest (ref, date, "
+        "merchant, amount, currency, category, kind, person_transfer).",
         {
             "start": DATE,
             "end": DATE,
@@ -399,6 +401,7 @@ READ_TOOLS = [
                 "description": "The user's own words for it, e.g. BMO.",
             },
             "kind": {"type": "string", "enum": list(TransactionKind.values)},
+            "largest_first": {"type": "boolean"},
             "limit": {"type": "integer", "minimum": 1, "maximum": prompt_data.MAX_TRANSACTIONS},
         },
     ),
@@ -784,7 +787,7 @@ def _spending(user, arguments, today):
     if since < span.start:
         span = Span(span.period, since, span.end)
         label = f"{_day_words(since, today)} to {_day_words(min(span.end, today), today)}"
-    result = prompt_data.spending(user, span, arguments.get("categories") or ())
+    result = prompt_data.spending(user, span, arguments.get("categories") or (), today)
     return result, f"{TOOL_LABELS['get_spending']}, {label}"
 
 
@@ -881,6 +884,7 @@ def run_tool(user, name, arguments, today, question=""):
             account=arguments.get("account"),
             kind=arguments.get("kind"),
             limit=arguments.get("limit", 25),
+            largest_first=arguments.get("largest_first", False),
         )
         return result, TOOL_LABELS[name]
     raise ToolInputError("Unknown tool.")

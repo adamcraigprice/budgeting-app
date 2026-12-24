@@ -286,6 +286,7 @@ class Merchant:
     purchases: int
     share: Decimal  # percent of the month's spending
     url: str
+    newest: object = None  # the id of its newest transaction
 
 
 @dataclass
@@ -296,12 +297,26 @@ class TopMerchants:
     unconverted: int = 0
 
 
-def top_merchants(user, span, count=TOP_MERCHANTS):
+def _in(rows, categories):
+    """The rows in any of `categories` (ids), or all of them for None."""
+    return [row for row in rows if categories is None or row.category_id in categories]
+
+
+def biggest_purchases(user, span, count, categories=None):
+    """The `count` largest single expense rows of the span, largest first (`Row`s)."""
+    rows = _in(expense_rows(user, span.start, span.end).rows, categories)
+    return sorted((r for r in rows if r.spent > 0), key=lambda r: (-r.spent, r.day))[:count]
+
+
+def top_merchants(user, span, count=TOP_MERCHANTS, categories=None):
+    """The merchants with the most net spending in the span, optionally in `categories` (ids)
+    only; `total` is then theirs."""
     found = expense_rows(user, span.start, span.end)
     spent = defaultdict(lambda: ZERO)
     purchases = defaultdict(int)
-    names = {}
-    for row in found.rows:
+    names, newest = {}, {}
+    for row in _in(found.rows, categories):
+        newest[row.merchant_key] = row.pk
         spent[row.merchant_key] += row.spent
         names[row.merchant_key] = row.merchant_name.strip()  # the newest spelling
         if row.spent > 0:
@@ -328,6 +343,7 @@ def top_merchants(user, span, count=TOP_MERCHANTS):
                 purchases[key],
                 _percent(amount, result.total),
                 f"{reverse('transaction_list')}?{query}",
+                newest[key],
             )
         )
     return result

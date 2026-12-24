@@ -621,7 +621,7 @@ BUILDER_CASES = {
     ],
     "app_help": lambda user: [prompt_data.app_help(topic) for topic in apphelp.TOPICS.values()],
     "spending": lambda user: [
-        prompt_data.spending(user, span, names)
+        prompt_data.spending(with_budgets(user), span, names, span.start)
         for span in every_span(user)
         for names in ((), ("Dining", "Groceries", "Nope"))
     ],
