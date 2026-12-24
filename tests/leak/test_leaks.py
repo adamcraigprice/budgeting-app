@@ -837,6 +837,11 @@ def every_tool_call(user):
         calls.append(("update_category", {"ref": refs.ref(found), "name": f"{found.name} 2"}))
         calls.append(("end_category", {"ref": refs.ref(found)}))
     calls.append(("end_category", {"ref": "cat-nope"}))
+    for account in manual:
+        cash = {"direction": "spent", "amount": "12.50", "merchant": "Lunch"}
+        calls.append(("add_transaction", {**cash, "account_ref": refs.ref(account)}))
+    calls.append(("add_transaction", {"direction": "spent", "amount": "4", "merchant": "Coffee"}))
+    calls.append(("add_transaction", {"direction": "spent", "amount": "x", "merchant": "Coffee"}))
     rows = list(Transaction.objects.for_user(user).order_by("date"))
     calls.append(
         (

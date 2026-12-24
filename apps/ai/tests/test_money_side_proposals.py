@@ -669,3 +669,169 @@ def test_a_chat_balance_without_a_date_is_on_the_turns_today(alice):
             [first],
             today=turn_day,
         )
+
+
+# --- Adding a transaction ---
+
+LUNCH = {
+    "direction": "spent",
+    "amount": "14.50",
+    "merchant": "Pho Dau Bo",
+    "category": "dining",
+    "date": "2026-10-23",
+}
+
+
+def wallet(user, **fields):
+    return make_account(user, **{"name": "Wallet", "type": "other", **fields})
+
+
+def test_adds_a_cash_purchase_to_the_only_account_kept_by_hand(alice):
+    account = wallet(alice)
+    plaid_account(alice)
+    make_account(alice, name="My TFSA", type="tfsa")  # no purchases in there
+    validate(proposals.KINDS["add_transaction"].tool()["parameters"], LUNCH)
+    saved = propose(alice, "add_transaction", LUNCH)
+    assert saved.summary == "Add “Pho Dau Bo” to Wallet: $14.50 spent on Oct 23, 2026"
+    assert saved.preview_data["rows"] == [
+        ["Merchant", "Pho Dau Bo"],
+        ["Spent", "$14.50 CAD"],
+        ["Date", "Oct 23, 2026"],
+        ["Category", "Dining"],
+        ["Account type", "Other"],
+    ]
+    assert not Transaction.objects.exists()
+
+    proposals.confirm(alice, saved)
+    row = Transaction.objects.get()
+    assert (row.account, row.amount, row.date) == (account, Decimal("-14.50"), date(2026, 10, 23))
+    assert (row.category.name, row.kind, row.source) == ("Dining", "expense", "manual")
+    event = AuditEvent.objects.get(object_id=str(row.pk), action="create")
+    assert event.proposal_id == saved.pk
+    # The category sticks for the merchant, as when it's picked on the page.
+    assert MerchantRule.objects.get(user=alice).category.name == "Dining"
+
+
+def test_a_transaction_defaults_to_today_and_the_merchants_usual_category(alice):
+    wallet(alice)
+    transaction_services.learn_rule(
+        Actor.for_user(alice), alice, "Barber", Category.objects.get(user=alice, name="Shopping")
+    )
+    saved = propose(
+        alice, "add_transaction", {"direction": "spent", "amount": "30", "merchant": "Barber"}
+    )
+    rows = dict(saved.preview_data["rows"])
+    assert (rows["Date"], rows["Category"]) == ("Oct 24, 2026", "Shopping")
+
+
+def test_money_received_is_saved_as_income(alice):
+    wallet(alice)
+    saved = propose(
+        alice, "add_transaction", {"direction": "received", "amount": "$40", "merchant": "Tutoring"}
+    )
+    assert dict(saved.preview_data["rows"])["Received"] == "$40.00 CAD"
+    proposals.confirm(alice, saved)
+    row = Transaction.objects.get()
+    assert (row.amount, row.kind) == (Decimal("40.00"), "income")
+
+
+def test_the_account_is_the_one_last_used_by_hand_or_the_one_named(alice):
+    first, second = wallet(alice), wallet(alice, name="Jar")
+    with pytest.raises(proposals.ProposalError, match="no one obvious account"):
+        propose(alice, "add_transaction", LUNCH)
+    named = propose(alice, "add_transaction", {**LUNCH, "account_ref": refs.ref(first)})
+    assert "to Wallet" in named.summary
+    transaction_services.create_transaction(
+        Actor.for_user(alice), account=second, merchant_name="Tip", amount=Decimal("-2"), date=TODAY
+    )
+    assert "to Jar" in propose(alice, "add_transaction", LUNCH).summary
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"amount": "0"}, "more than 0"),
+        ({"amount": "about ten"}, "digits"),
+        ({"date": "2026-10-25"}, "hasn't happened yet"),
+        ({"category": "Fun"}, "no category called"),
+        ({"merchant": "me@example.com"}, "looks like it holds"),
+        ({"account_ref": "acct-nope"}, "no manual account"),
+    ],
+)
+def test_a_transaction_that_cant_be_added_says_why(alice, changes, message):
+    wallet(alice)
+    with pytest.raises(proposals.ProposalError, match=message):
+        proposals.draft(alice, "add_transaction", {**LUNCH, **changes}, today=TODAY)
+
+
+def test_never_a_linked_account_or_anothers(alice, bob):
+    plaid_account(alice)
+    with pytest.raises(proposals.ProposalError, match="no one obvious account"):
+        propose(alice, "add_transaction", LUNCH)
+    with pytest.raises(proposals.ProposalError, match="no manual account"):
+        propose(alice, "add_transaction", {**LUNCH, "account_ref": refs.ref(wallet(bob))})
+
+
+def test_a_transaction_you_already_have_is_pointed_out(alice):
+    account = wallet(alice)
+    add_row(alice, account, "Pho Dau Bo", "-14.50", date(2026, 10, 23))
+    notes = propose(alice, "add_transaction", LUNCH).preview_data["notes"]
+    assert "already has a transaction for this amount" in notes[0]
+
+
+def test_tweaking_a_transaction(client, alice):
+    wallet(alice)
+    saved = propose(alice, "add_transaction", LUNCH)
+    jar = wallet(alice, name="Jar")
+    linked = plaid_account(alice)
+    form = proposals.tweak_form(saved)
+    assert set(form.fields["account"].queryset) == {saved_account(saved), jar}
+    assert linked not in form.fields["account"].queryset
+    data = {
+        "merchant": "Pho Tien",
+        "direction": "spent",
+        "amount": "16.00",
+        "date": "2026-10-22",
+        "category": "",
+        "account": str(jar.pk),
+    }
+    form = proposals.tweak_form(saved, data)
+    assert form.is_valid(), form.errors
+    tweaked = proposals.tweak(alice, saved, form)
+    assert tweaked.status == "pending"
+    assert tweaked.summary == "Add “Pho Tien” to Jar: $16.00 spent on Oct 22, 2026"
+
+
+def saved_account(saved):
+    return Account.objects.get(pk=saved.args_data["account"])
+
+
+def test_the_chat_adds_a_transaction_in_one_step(ai_user, fake_llm):
+    wallet(ai_user)
+    fake_llm.replies = [
+        reply("", tool_calls=[RawToolCall("1", "add_transaction", json.dumps(LUNCH))]),
+        reply("I've drafted your $14.50 lunch; confirm it to add it."),
+    ]
+    question = "I paid $14.50 cash for lunch at Pho Dau Bo yesterday"
+    answer = chat.dry_run(ai_user, question, TODAY)
+    offered = {tool["name"] for tool in fake_llm.calls[0][3].tools}
+    assert "add_transaction" in offered
+    assert [d.kind.name for d in answer.drafts] == ["add_transaction"]
+    assert answer.unverified == []
+    told = "".join(str(message) for message in fake_llm.calls[1][3].messages)
+    assert "Pho Dau Bo" in told and "Wallet" not in told  # never an account's name
+
+
+@pytest.mark.parametrize(
+    ("question", "picked"),
+    [
+        ("I spent $12 cash on lunch", True),
+        ("Log a haircut for $30", True),
+        ("Add a transaction: coffee, $4", True),
+        ("i just got $50 from tutoring", True),
+        ("How much did I spend on dining?", False),
+        ("What's my net worth?", False),
+    ],
+)
+def test_words_that_bring_the_add_transaction_tool(question, picked):
+    assert ("entries" in toolsets.from_words(question)) is picked

@@ -87,6 +87,7 @@ def test_tools_are_strict_and_named_by_their_verb():
         "add_category",
         "update_category",
         "end_category",
+        "add_transaction",
         "set_transaction_category",
         "set_merchant_label",
         "add_trip",

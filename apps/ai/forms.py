@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django import forms
 from django.core.validators import RegexValidator
 
@@ -333,6 +335,27 @@ class CategoryPickForm(ProposalForm):
         self.fields["category"].queryset = (
             Category.objects.for_user(self.user).filter(archived=False).order_by("name")
         )
+
+
+class TransactionProposalForm(ProposalForm):
+    """Tweaking a proposed transaction: everything about it (accounts kept by hand only)."""
+
+    merchant = forms.CharField(max_length=80)
+    direction = forms.ChoiceField(
+        choices=[("spent", "Spent (money out)"), ("received", "Received (money in)")],
+        widget=forms.RadioSelect,
+    )
+    amount = forms.DecimalField(**(MONEY | {"min_value": Decimal("0.01")}))
+    date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
+    category = forms.ModelChoiceField(
+        queryset=Category.objects.none(), required=False, empty_label="Uncategorized"
+    )
+    account = forms.ModelChoiceField(queryset=Account.objects.none(), empty_label=None)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["category"].queryset = category_choices(self.user)
+        self.fields["account"].queryset = _manual_accounts(self.user)
 
 
 class RecategorizeProposalForm(ProposalForm):

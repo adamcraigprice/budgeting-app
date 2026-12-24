@@ -99,6 +99,14 @@ TOOLSETS = {
             r"\b(?:put|move) (?:all|every|my|the|those|these|that)\b|\blabel",
         ),
         Toolset(
+            "entries",
+            "adding a transaction the user tells you about, like cash they spent",
+            ("add_transaction",),
+            r"\bcash\b|\blog\b|"
+            r"\bi (?:just |also )?(?:paid|spent|bought|tipped|received|got)\b[^.?!]{0,30}\$|"
+            r"\b(?:add|record|enter)\b[^.?!]{0,30}\b(?:transaction|purchase|payment)",
+        ),
+        Toolset(
             "trips",
             "trips and one-off spending",
             ("get_trips", "add_trip", "update_trip", "set_transaction_one_off"),

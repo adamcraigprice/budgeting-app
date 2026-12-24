@@ -405,7 +405,8 @@ def _compare(expected, found):
     total = len(names)
     if expected.label_words:
         total += 1
-        label = values.get("label", values.get("name"))  # a goal's label is its name
+        # A goal's label is its name, a transaction's its merchant.
+        label = values.get("label", values.get("name", values.get("merchant")))
         if label_ok(expected, label):
             right += 1
         else:
@@ -660,7 +661,7 @@ def check_case(user, case, today):
         for name in expected.accept:
             if name not in expected.arguments:
                 problems.append(f"{expected.tool}: accept names {name}, not in arguments")
-        named_by = [n for n in ("label", "name") if n in properties]
+        named_by = [n for n in ("label", "name", "merchant") if n in properties]
         wants_words = any(
             n in tool["parameters"]["required"] or n in expected.arguments for n in named_by
         )

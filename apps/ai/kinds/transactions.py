@@ -1,17 +1,22 @@
-"""Proposal kinds for saved transactions: put rows found by find_transactions in a category
-(optionally the same merchants' other rows too), and label the person on the other side of an
-e-transfer. Rows are named by their "txn-" refs from find_transactions.
+"""Proposal kinds for transactions: add one the user tells the chat about (cash they spent), put
+rows found by find_transactions in a category (optionally the same merchants' other rows too),
+and label the person on the other side of an e-transfer. Rows are named by their "txn-" refs
+from find_transactions.
 
-Only a row's category (and, for a labelled e-transfer, its merchant) ever changes: amounts and
-dates stay as they are, which keeps Plaid-synced rows' amounts and dates off limits
-(`kinds.NEVER_AVAILABLE`). The person's name in an e-transfer is never stored or sent: the label
-matches them by a blind index, as on the transaction page."""
+A new transaction only goes into an account kept by hand: a linked account's come from its
+bank, and one added here would be there twice after the next sync. On a saved row only the
+category (and, for a labelled e-transfer, its merchant) ever changes: amounts and dates stay,
+which keeps Plaid-synced rows' amounts and dates off limits (`kinds.NEVER_AVAILABLE`). The
+person's name in an e-transfer is never stored or sent: the label matches them by a blind
+index, as on the transaction page."""
 
 from dataclasses import dataclass, field
 
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
+from apps.banking.models import INVESTMENT_GROUPS, Account
+from apps.banking.models import Source as AccountSource
 from apps.imports.cleaning import p2p_processor
 from apps.transactions import labels
 from apps.transactions import services as transaction_services
@@ -20,11 +25,29 @@ from apps.transactions.models import (
     MerchantLabel,
     MerchantRule,
     Transaction,
+    TransactionSource,
     merchant_key,
 )
 
 from .. import refs
-from .base import Kind, ProposalError, any_category, cad, day_text, errors_text, typed_name
+from .banking import find_account
+from .base import (
+    DATE,
+    LABEL,
+    MONEY,
+    Kind,
+    ProposalError,
+    any_category,
+    cad,
+    day_text,
+    draft_day,
+    errors_text,
+    optional,
+    parse_date,
+    parse_money,
+    ref_property,
+    typed_name,
+)
 
 # Rows one recategorize proposal may name (find_transactions shows at most 50).
 MAX_ROWS = 50
@@ -53,6 +76,159 @@ def _merchant(row):
 
 def _row_text(row):
     return f"{day_text(row.date)} · {_merchant(row)} · {cad(row.amount)} {row.currency}"
+
+
+def usual_account(user):
+    """The account a hand-added transaction goes in when the user didn't say: the one their
+    last hand-added transaction is in, else the only one kept by hand. None when neither says."""
+    accounts = Account.objects.for_user(user).filter(source=AccountSource.MANUAL, archived=False)
+    choices = {a.pk: a for a in accounts if a.group not in INVESTMENT_GROUPS}
+    last = (
+        Transaction.objects.for_user(user)
+        .filter(source=TransactionSource.MANUAL, account__in=choices)
+        .order_by("-created_at")
+        .first()
+    )
+    if last:
+        return choices[last.account_id]
+    return next(iter(choices.values())) if len(choices) == 1 else None
+
+
+class AddTransaction(Kind):
+    name = "add_transaction"
+    label = "Add a transaction"
+    description = (
+        "Propose one purchase or payment the user says they made or got, like cash. Linked "
+        "accounts' transactions come from the bank, so this is for accounts kept by hand. It's "
+        "only a proposal: the user confirms it in the app."
+    )
+    properties = {
+        "direction": {"type": "string", "enum": ["spent", "received"]},
+        "amount": {**MONEY, "description": 'In the account\'s currency: "12.50".'},
+        "merchant": {**LABEL, "description": "Where, or what for. Never a person's name."},
+        "category": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Optional. One of the user's category names, exactly.",
+        },
+        "date": {**DATE, "description": "Optional, default today."},
+        "account_ref": {
+            **ref_property("get_accounts"),
+            "description": "Optional. A ref from get_accounts, when they say which account.",
+        },
+    }
+    required = ("direction", "amount", "merchant")
+    fields = {
+        "direction": "text",
+        "amount": "money",
+        "merchant": "text",
+        "category": "category",
+        "date": "date",
+        "account": "manual_account",
+    }
+    writes = (Transaction, MerchantRule)
+
+    def parse(self, user, arguments):
+        ref = arguments.get("account_ref")
+        account = find_account(user, ref) if ref else usual_account(user)
+        if account is None:
+            raise ProposalError(
+                "The user has no one obvious account for it. Call get_accounts and ask which "
+                "of the accounts with a ref it was paid from (a linked account's transactions "
+                "come from the bank); with none, offer to add an account of type other for cash."
+            )
+        category = arguments.get("category")
+        return {
+            "direction": arguments["direction"],
+            "amount": parse_money(arguments["amount"]),
+            "merchant": typed_name(arguments["merchant"], "transaction"),
+            "category": any_category(user, category) if category else None,
+            "date": optional(arguments, "date", parse_date, "date") or draft_day(),
+            "account": account,
+        }
+
+    def check_values(self, values, today):
+        if values["date"] > today:
+            raise ProposalError(
+                f"That day hasn't happened yet: today is {today.isoformat()}. For something "
+                "still to come, propose a planned expense or income instead."
+            )
+
+    def build(self, user, values):
+        spent = values["direction"] == "spent"
+        amount = -values["amount"] if spent else values["amount"]
+        category = values.get("category") or transaction_services.learned_category(
+            user, values["merchant"]
+        )
+        row = Transaction(
+            user=user,
+            account=values["account"],
+            currency=values["account"].currency,
+            date=values["date"],
+            merchant_name=values["merchant"],
+            amount=amount,
+            category=category,
+            kind=transaction_services.kind_for(amount, category),
+            source=TransactionSource.MANUAL,
+        )
+        row.chosen_category = values.get("category")
+        return row
+
+    def summary(self, obj):
+        return self._said(obj, f" to {obj.account.name}")
+
+    def model_summary(self, obj):
+        return self._said(obj)
+
+    def _said(self, obj, account=""):
+        way = "spent" if obj.amount < 0 else "received"
+        amount = cad(abs(obj.amount))
+        return f"Add “{obj.merchant_name}”{account}: {amount} {way} on {day_text(obj.date)}"
+
+    def preview(self, obj):
+        rows = [
+            ["Merchant", obj.merchant_name],
+            ["Spent" if obj.amount < 0 else "Received", f"{cad(abs(obj.amount))} {obj.currency}"],
+            ["Date", day_text(obj.date)],
+            ["Category", obj.category.name if obj.category else "Uncategorized"],
+            ["Account type", obj.account.get_type_display()],  # the summary names it
+        ]
+        notes = []
+        same = Transaction.objects.for_user(obj.user).filter(
+            account=obj.account, date=obj.date, amount=obj.amount
+        )
+        if same.exists():
+            notes.append(
+                "That account already has a transaction for this amount on this day. Reject "
+                "this if it's the same one."
+            )
+        notes.append("The account's balance stays as it is: record a new one if it changed.")
+        return {"rows": rows, "months": [], "notes": notes}
+
+    def apply(self, actor, user, values):
+        row = self.check(user, values)
+        saved = transaction_services.create_transaction(
+            actor,
+            account=row.account,
+            merchant_name=row.merchant_name,
+            amount=row.amount,
+            category=row.chosen_category,
+            date=row.date,
+        )
+        return [("create", saved)]
+
+    def form(self, user, obj, data=None):
+        from ..forms import TransactionProposalForm
+
+        initial = {
+            "account": obj.account,
+            "date": obj.date,
+            "merchant": obj.merchant_name,
+            "direction": "spent" if obj.amount < 0 else "received",
+            "amount": abs(obj.amount),
+            "category": obj.chosen_category,
+        }
+        return TransactionProposalForm(data, user=user, initial=initial)
 
 
 @dataclass
