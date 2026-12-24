@@ -66,6 +66,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.core.middleware.SignedOutHtmxMiddleware",
     # Every view needs a login unless marked @login_not_required (allauth marks its own).
     "django.contrib.auth.middleware.LoginRequiredMiddleware",
     # A 2FA code this session before recovery codes, 2FA, email or password pages (staff skip

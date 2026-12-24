@@ -4,11 +4,13 @@ failed updates, saved on each sync, and the warnings that follow from them."""
 from datetime import timedelta
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.banking.models import Account
 from apps.core.audit import Actor
+from apps.core.models import AuditEvent
 from apps.core.timebudget import TimeBudget
 from apps.plaid_sync import client, sync
 from apps.plaid_sync.models import ItemStatus, PlaidItem, not_updating
@@ -235,3 +237,46 @@ def test_account_page_says_when_plaid_last_updated(signed_in, alice):
     )
     html = signed_in.get(account.get_absolute_url()).content.decode()
     assert "Plaid last updated" in html and "Not updating" in html
+
+
+# --- What a sync leaves in the change log, and what it survives (ISSUE-7, ISSUE-8) ---
+
+
+def test_a_sync_with_nothing_new_adds_nothing_to_the_change_log(alice, fake_plaid):
+    item = item_with(alice)
+    sync.sync_item(Actor.system(), item, TimeBudget(60))
+    events = AuditEvent.objects.for_user(alice).filter(object_type="plaid_sync.plaiditem")
+    before = events.count()
+    fake_plaid.update_status = client.UpdateStatus(transactions_succeeded_at=NOW - HOUR)
+    sync.sync_item(Actor.system(), item, TimeBudget(60))
+    item.refresh_from_db()
+    assert item.transactions_updated_at == NOW - HOUR  # saved, only not logged
+    assert events.count() == before
+    # Something the user would care about is still logged.
+    fake_plaid.errors["accounts"] = client.PlaidError("ITEM_ERROR", "ITEM_LOGIN_REQUIRED")
+    sync.sync_item(Actor.system(), item, TimeBudget(60))
+    assert events.latest("created_at").changes == {"status": {"old": "ok", "new": "login_required"}}
+
+
+def test_an_unreadable_update_time_never_fails_the_sync(alice, fake_plaid):
+    item = item_with(alice, transactions_updated_at=NOW - DAY)
+    fake_plaid.update_status = ValueError("Invalid isoformat string")
+    result = sync.sync_item(Actor.for_user(alice), item, TimeBudget(60))
+    assert not result.error and result.caught_up
+    item.refresh_from_db()
+    assert item.transactions_updated_at == NOW - DAY
+
+
+def test_one_banks_odd_data_doesnt_stop_the_others(alice, fake_plaid, monkeypatch, caplog):
+    first, second = item_with(alice), item_with(alice, 2)
+    real = sync.sync_item
+
+    def sync_item(actor, item, budget):
+        if item.pk == first.pk:
+            raise ValidationError("Balance 1234.56 isn't valid")
+        return real(actor, item, budget)
+
+    monkeypatch.setattr(sync, "sync_item", sync_item)
+    results = sync.sync_stale(Actor.system(), alice, TimeBudget(60))
+    assert {r.item.pk: bool(r.error) for r in results} == {first.pk: True, second.pk: False}
+    assert "ValidationError" in caplog.text and "1234.56" not in caplog.text

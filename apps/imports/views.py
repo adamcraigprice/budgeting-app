@@ -249,6 +249,14 @@ def date_span(first, last):
     return f"{start} to {date_format(last, 'M j, Y')}"
 
 
+class ImportIntake(ImportUpload):
+    """The upload form alone, for the dialog that opens when a file is dropped on any other
+    page (static/js/drop.js)."""
+
+    http_method_names = ["get"]
+    template_name = "imports/partials/intake.html"
+
+
 class ImportUploadFile(ImportUpload):
     """One file of a multi-file upload, answered in JSON for the upload page's script. A file
     that needs mapping answers with the mapping form's HTML, for the script to show and send

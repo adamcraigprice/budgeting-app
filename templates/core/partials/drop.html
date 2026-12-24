@@ -1,0 +1,11 @@
+{# A statement dropped on any page (static/js/drop.js): the veil says it can be, the dialog holds the import form. #}
+{% load static ui %}
+<div id="drop-veil" class="drop-veil" hidden><p>{% icon "upload" %} Drop to import it</p></div>
+<dialog id="drop-dialog" class="drop-dialog" aria-labelledby="drop-heading" data-url="{% url 'import_intake' %}" data-page="{% url 'import_upload' %}" data-script="{% static 'js/imports.js' %}">
+  <header>
+    <h2 id="drop-heading">Import statements</h2>
+    <button type="button" class="small" data-drop-close>Close</button>
+  </header>
+  <p class="muted">You'll review every row before anything is added.</p>
+  <div data-drop-body></div>
+</dialog>

@@ -48,7 +48,14 @@ def attempts_left(request, email):
 
 @login_not_required
 def login(request, *args, **kwargs):
-    email = lockout_username(request, None) if request.method == "POST" else ""
+    signed_in = request.user.is_authenticated
+    if signed_in:
+        # The first press of a double press signed in: there's nothing left to warn about.
+        for message in messages.get_messages(request):
+            if message.message != TOO_FAST:
+                messages.add_message(request, message.level, message.message, message.extra_tags)
+    posted = request.method == "POST" and not signed_in
+    email = lockout_username(request, None) if posted else ""
     if email and not first_press(request, email):
         messages.warning(request, TOO_FAST)
         return redirect(request.get_full_path())

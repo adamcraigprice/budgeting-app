@@ -1,6 +1,6 @@
 {# Drop, pick or paste statements (static/js/imports.js). On the import page, and in the dialog that opens when a file is dropped on any other page. #}
 {% load ui %}
-<form method="post" action="{% url 'import_upload' %}" enctype="multipart/form-data" class="intake" x-data="importUpload" x-on:submit.prevent="upload" data-check-url="{% url 'import_check' %}" data-file-url="{% url 'import_upload_file' %}">
+<form method="post" action="{% url 'import_upload' %}" enctype="multipart/form-data" class="intake" x-data="importUpload" x-on:submit.prevent="upload" x-on:copia-files.window="addDropped" data-check-url="{% url 'import_check' %}" data-file-url="{% url 'import_upload_file' %}">
   {% csrf_token %}
   {{ accounts|json_script }}
   {{ form.non_field_errors }}

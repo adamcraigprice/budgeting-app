@@ -267,8 +267,11 @@ def test_without_htmx_the_panel_is_the_assistant_page(client, ai_user, fake_llm)
 
 def test_needs_a_login(client):
     for url in (PANEL, reverse("ai_panel_new")):
-        assert client.get(url, **HTMX).status_code == 302
-        assert client.post(url, {"message": "Hi"}, **HTMX).status_code == 302
+        # Nothing but "reload the page", which goes to sign-in (SignedOutHtmxMiddleware).
+        for response in (client.get(url, **HTMX), client.post(url, {"message": "Hi"}, **HTMX)):
+            assert response.status_code == 204 and not response.content
+            assert response["HX-Refresh"] == "true"
+        assert client.get(url).status_code == 302
 
 
 # --- Waiting on the provider's rate limit, in the panel ---

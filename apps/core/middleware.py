@@ -1,3 +1,8 @@
+from urllib.parse import urlsplit
+
+from django.conf import settings
+from django.http import HttpResponse
+from django.shortcuts import resolve_url
 from django.utils.cache import add_never_cache_headers
 
 
@@ -15,6 +20,23 @@ class NoStoreMiddleware:
         if not response.has_header("Cache-Control"):
             add_never_cache_headers(response)
         return response
+
+
+class SignedOutHtmxMiddleware:
+    """A part of a page asked for after the session ended (30 idle minutes) would come back as
+    the whole sign-in page, squeezed into that part. This has htmx reload the page instead,
+    which goes to sign-in and then back here."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if request.headers.get("HX-Request") != "true" or response.status_code != 302:
+            return response
+        if urlsplit(response["Location"]).path != resolve_url(settings.LOGIN_URL):
+            return response
+        return HttpResponse(status=204, headers={"HX-Refresh": "true"})
 
 
 # Browser features this app never uses, switched off for every page and anything a page

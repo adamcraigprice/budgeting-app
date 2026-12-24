@@ -3,7 +3,14 @@
 // review. Reading a file (data-check-url) saves nothing; a layout we haven't seen comes back
 // with its guessed columns, which can be changed here before it's sent. Without this script the
 // form uploads a single file.
-document.addEventListener("alpine:init", () => {
+(() => {
+  // On its own pages this script loads before Alpine; for a drop on another page (drop.js),
+  // after it has started.
+  if (window.Alpine) register();
+  else document.addEventListener("alpine:init", register);
+})();
+
+function register() {
   const MAX_BYTES = 4 * 1024 * 1024;
   const NEW = "new";
   const SIGNED_OUT =
@@ -60,6 +67,11 @@ document.addEventListener("alpine:init", () => {
         .filter((item) => item.state === "ready")
         .reduce((total, item) => total + item.found.rows, 0);
       return rows ? `Review ${plural(rows, "transaction")}` : "Review";
+    },
+
+    // Dropped on the page around this form, or on a page whose dialog holds it.
+    addDropped(event) {
+      this.add(event.detail);
     },
 
     dragOver() {
@@ -346,4 +358,4 @@ document.addEventListener("alpine:init", () => {
       return this.balances ? `Save ${plural(this.balances, "balance")}` : "Finish without importing";
     },
   }));
-});
+}

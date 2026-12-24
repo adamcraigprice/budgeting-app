@@ -31,7 +31,8 @@ def update(actor, obj, **fields):
     """Applies `fields`, validates and saves. Records an event only if something changed.
 
     The "before" values and the owner come from the stored row, not from `obj`: a bound ModelForm
-    has already copied its data onto the instance by the time the view calls this.
+    has already copied its data onto the instance by the time the view calls this. A model's
+    `UNAUDITED_FIELDS` (a sync's bookkeeping) are saved like any other but don't make an event.
     """
     if {"user", "user_id"} & fields.keys():
         raise ValueError("An object's owner never changes.")
@@ -46,7 +47,9 @@ def update(actor, obj, **fields):
             return obj
         obj.full_clean()
         obj.save()
-        audit.record(actor, stored.user, "update", obj, changes)
+        quiet = getattr(obj, "UNAUDITED_FIELDS", frozenset())
+        if told := {name: change for name, change in changes.items() if name not in quiet}:
+            audit.record(actor, stored.user, "update", obj, told)
     return obj
 
 

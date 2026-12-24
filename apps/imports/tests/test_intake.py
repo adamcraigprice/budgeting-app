@@ -458,3 +458,15 @@ def test_a_fully_masked_card_number_still_marks_a_cibc_card_file():
     result = parsers.parse(data)
     assert result.layout.name == "cibc_credit_card"
     assert result.details.last4 == ""
+
+
+def test_the_form_alone_for_a_file_dropped_on_another_page(client_alice, alice, bob):
+    from apps.banking import services as banking
+    from apps.core.audit import Actor
+
+    banking.create_account(Actor.for_user(alice), name="My chequing", type="chequing")
+    banking.create_account(Actor.for_user(bob), name="Bob's chequing", type="chequing")
+    page = client_alice.get(reverse("import_intake")).content.decode()
+    assert 'class="intake"' in page and "<html" not in page and "csrfmiddlewaretoken" in page
+    assert "My chequing" in page and "Bob" not in page
+    assert client_alice.post(reverse("import_intake")).status_code == 405

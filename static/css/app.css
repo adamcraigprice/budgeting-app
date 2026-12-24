@@ -3634,3 +3634,70 @@ td select.quiet.is-empty {
     font-size: var(--text-sm);
   }
 }
+
+/* ---------- A file dropped on any page (static/js/drop.js) ---------- */
+
+.drop-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  pointer-events: none;
+}
+
+.drop-veil[hidden] {
+  display: none;
+}
+
+.drop-veil p {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  background: var(--accent-soft);
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-lg);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.drop-dialog {
+  width: min(46rem, calc(100vw - 2 * var(--space-4)));
+  max-width: none;
+  max-height: calc(100vh - 2 * var(--space-6));
+  margin: auto;
+  padding: var(--space-5);
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+
+.drop-dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.drop-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.drop-dialog h2 {
+  margin: 0;
+}
+
+/* Under a phone's rounded corners and notch, installed or turned sideways. */
+body {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+.intake-help + .intake-files:not(:empty),
+.intake-help ~ .intake-files {
+  margin-top: var(--space-4);
+}
