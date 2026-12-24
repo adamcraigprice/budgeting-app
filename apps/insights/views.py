@@ -73,14 +73,17 @@ class Dashboard(TemplateView):
         safe = rollover.today_for(user, today)
         budgets = summary.overview(user, this_month)
         coming = today_page.coming_up(user, today, subscriptions)
+        recent = today_page.recent(user)
         headline, lines = today_page.brief(today, safe, budgets, coming)
+        if not recent and not budgets.rows:
+            headline = today_page.WELCOME
         context.update(
             date=today,
             headline=headline,
             brief=lines,
             questions=today_page.questions(budgets, coming),
             coming=coming,
-            recent=today_page.recent(user),
+            recent=recent,
             span=span,
             is_this_month=span == this_month,
             previous_url=f"{url}?month={span.previous().start:%Y-%m}",

@@ -121,6 +121,10 @@ def _days(count):
     return f"{count} day{'' if count == 1 else 's'}"
 
 
+# The headline before there's anything to say about spending.
+WELCOME = "Welcome. Let's bring in your money."
+
+
 def brief(today, safe, budgets, coming):
     """(headline, the sentences under it): the month so far against the budgets, the budget
     furthest over, then the next pay and the bills before it. `safe` is `rollover.today_for`,
