@@ -45,6 +45,7 @@ from .checkins import (
     _cents,
     _d,
     _percent,
+    budget_note,
     goals_moved,
     left_out_text,
     one_offs_note,
@@ -422,7 +423,7 @@ def _to_watch(data):
         if row["over"]:
             lines.append(
                 f"{row['category']} went over budget: {_d(row['spent'])} of "
-                f"{'≈' if row['approximate'] else ''}{_d(row['budget'])}, "
+                f"{'≈' if row['approximate'] else ''}{_d(row['budget'])}{budget_note(row)}, "
                 f"{_d(row['difference'])} over."
             )
     for row in data["categories_up"]:

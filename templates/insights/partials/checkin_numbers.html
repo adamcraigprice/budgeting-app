@@ -30,7 +30,7 @@
         <thead><tr><th>Category</th><th class="num">Spent</th><th class="num">Budget</th><th class="num">Left or over</th></tr></thead>
         <tbody>
           {% for row in data.budgets.rows %}
-            <tr><td>{{ row.category }}</td><td class="num">${{ row.spent|money }}</td><td class="num">{% if row.approximate %}≈{% endif %}${{ row.budget|money }}</td><td class="num">{% if row.over %}<span class="over">${{ row.difference|money }} over</span>{% else %}${{ row.difference|money }} left{% endif %}</td></tr>
+            <tr><td>{{ row.category }}</td><td class="num">${{ row.spent|money }}</td><td class="num">{% if row.approximate %}≈{% endif %}${{ row.budget|money }}{% if row.budget_note %} <small>{{ row.budget_note }}</small>{% endif %}</td><td class="num">{% if row.over %}<span class="over">${{ row.difference|money }} over</span>{% else %}${{ row.difference|money }} left{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>

@@ -124,6 +124,24 @@ class TestNumbers:
             "difference": "30.00",
         }
 
+    def test_a_budget_says_what_was_carried_in(self, spending, category):
+        Budget.objects.create(
+            user=spending,
+            category=category("Dining"),
+            period="weekly",
+            amount="150.00",
+            start_date=date(2026, 1, 1),
+            rollover_mode="carry_forward",
+            rollover_since=date(2026, 10, 12),
+        )
+        data = checkins.numbers(spending, WEEK, MONDAY)
+        (row,) = data["budgets"]["rows"]
+        assert (row["budget"], row["over"], row["difference"]) == ("200.00", False, "20.00")
+        assert (
+            "- Dining: $180.00 of $200.00 (incl. $50.00 carried in), $20.00 left"
+            in checkins.template_text(data)
+        )
+
     def test_a_first_week_has_no_average(self, alice, category, txn):
         txn("-20.00", category("Dining"), date(2026, 10, 21))
         data = checkins.numbers(alice, WEEK, MONDAY)

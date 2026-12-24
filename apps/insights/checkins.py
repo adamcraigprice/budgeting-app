@@ -279,6 +279,11 @@ def left_out_text(note, noun):
     return f" {noun} leaves out {_d(note['amount'])} of one-off spending ({note['made_up_of']})."
 
 
+def budget_note(row):
+    """ " (incl. $41.15 carried in)" after a budget's amount, or ""."""
+    return f" ({row['budget_note']})" if row.get("budget_note") else ""
+
+
 def template_text(data):
     """The check-in written from the numbers alone, in the chat's plain-text format."""
     lines = []
@@ -309,8 +314,8 @@ def template_text(data):
             sign = "≈" if row["approximate"] else ""
             state = "over" if row["over"] else "left"
             lines.append(
-                f"- {row['category']}: {_d(row['spent'])} of {sign}{_d(row['budget'])}, "
-                f"{_d(row['difference'])} {state}"
+                f"- {row['category']}: {_d(row['spent'])} of {sign}{_d(row['budget'])}"
+                f"{budget_note(row)}, {_d(row['difference'])} {state}"
             )
     lines += ["", f"No-spend days: {data['no_spend_days']} of 7."]
     goals = data["goals"]

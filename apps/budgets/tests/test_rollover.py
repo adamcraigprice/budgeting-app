@@ -331,7 +331,7 @@ def test_a_carried_overspend_leaves_nothing_this_week(alice, dining, spend):
         "left."
     )
     assert card.figures["budget"] == "0.00"
-    assert card.figures["budget_includes_carried_in"] == "-117.15"
+    assert card.figures["budget_note"] == "after $117.15 overspend carried in"
     [cap] = tighten.week(alice, TODAY).caps
     assert (cap.budget, cap.cap, cap.left) == (0, Decimal("10.00"), 0)
 

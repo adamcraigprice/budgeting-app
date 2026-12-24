@@ -120,11 +120,11 @@ class Card:
 
 
 def budget_figures(row):
-    """What a budget can spend in the period, and how much of that earlier periods carried in (an
-    overspend is negative), as text: cards, check-ins and summaries keep these."""
+    """What a budget can spend in the period, and what earlier periods carried into that, as
+    text: cards, check-ins and summaries keep these."""
     figures = {"budget": str(row.available)}
-    if row.carried_in:
-        figures["budget_includes_carried_in"] = str(row.carried_in)
+    if row.carry_note:
+        figures["budget_note"] = row.carry_note
     return figures
 
 
@@ -146,7 +146,7 @@ def budget_cards(user, today):
                 "spent": str(row.spent),
                 "days_left": days_left,
             }
-            budget = _dollars(row.available) + (f" ({row.carry_note})" if row.carried_in else "")
+            budget = _dollars(row.available) + (f" ({row.carry_note})" if row.carry_note else "")
             url = f"{reverse('budget_list')}?view={period}"
             key = f"{span.start.isoformat()}:{row.budget.pk}"
             if row.over:
