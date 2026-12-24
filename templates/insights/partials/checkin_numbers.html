@@ -24,13 +24,13 @@
   {% endif %}
 
   {% if data.budgets.rows %}
-    <h3>Budgets this week</h3>
+    <h3>Budgets</h3>
     <div class="table-scroll">
       <table>
         <thead><tr><th>Category</th><th class="num">Spent</th><th class="num">Budget</th><th class="num">Left or over</th></tr></thead>
         <tbody>
           {% for row in data.budgets.rows %}
-            <tr><td>{{ row.category }}</td><td class="num">${{ row.spent|money }}</td><td class="num">{% if row.approximate %}≈{% endif %}${{ row.budget|money }}{% if row.budget_note %} <small>{{ row.budget_note }}</small>{% endif %}</td><td class="num">{% if row.over %}<span class="over">${{ row.difference|money }} over</span>{% else %}${{ row.difference|money }} left{% endif %}</td></tr>
+            <tr><td>{{ row.category }}{% if row.period %} <small>{{ row.period }}</small>{% endif %}</td><td class="num">${{ row.spent|money }}</td><td class="num">{% if row.approximate %}≈{% endif %}${{ row.budget|money }}{% if row.budget_note %} <small>{{ row.budget_note }}</small>{% endif %}</td><td class="num">{% if row.over %}<span class="over">${{ row.difference|money }} over</span>{% else %}${{ row.difference|money }} left{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -41,12 +41,10 @@
     <p>{% include "insights/partials/goals_moved.html" with goals=data.goals %} this week{% if data.goals.behind %}; {{ data.goals.behind }} behind today{% endif %}.</p>
   {% endif %}
 
-  {% if data.cards %}
-    <h3>Insight cards that week</h3>
-    <ul class="insights">
-      {% for card in data.cards %}
-        <li class="insight message{% if card.severity == 3 %} error{% elif card.severity == 2 %} warning{% elif card.severity == 0 %} success{% endif %}"><p class="insight-title"><strong>{{ card.title }}</strong></p><p>{{ card.text }}</p></li>
-      {% endfor %}
+  {% if other_cards %}
+    <h3>Also worth a look</h3>
+    <ul>
+      {% for card in other_cards %}<li>{{ card.text }}</li>{% endfor %}
     </ul>
   {% endif %}
 </section>

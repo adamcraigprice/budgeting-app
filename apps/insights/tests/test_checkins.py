@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from html import unescape
 
 import pytest
 from django.db import connection
@@ -117,12 +118,28 @@ class TestNumbers:
         assert rows["over"] == 1 and rows["under"] == 0
         assert rows["rows"][0] == {
             "category": "Dining",
+            "period": "This week",
             "budget": "150.00",
             "approximate": False,
             "spent": "180.00",
             "over": True,
             "difference": "30.00",
         }
+
+    def test_a_months_budget_counts_the_month_so_far(self, spending, category):
+        # The week's $180.00 is over a week's share of it ($115.07), and the month is fine.
+        Budget.objects.create(
+            user=spending,
+            category=category("Dining"),
+            period="monthly",
+            amount="500.00",
+            start_date=date(2026, 1, 1),
+        )
+        budgets = checkins.numbers(spending, WEEK, MONDAY)["budgets"]
+        (row,) = budgets["rows"]
+        assert (row["period"], row["over"]) == ("October so far", False)
+        assert (row["spent"], row["budget"], row["difference"]) == ("380.00", "500.00", "120.00")
+        assert not row["approximate"] and (budgets["under"], budgets["over"]) == (1, 0)
 
     def test_a_budget_says_what_was_carried_in(self, spending, category):
         Budget.objects.create(
@@ -137,10 +154,8 @@ class TestNumbers:
         data = checkins.numbers(spending, WEEK, MONDAY)
         (row,) = data["budgets"]["rows"]
         assert (row["budget"], row["over"], row["difference"]) == ("200.00", False, "20.00")
-        assert (
-            "- Dining: $180.00 of $200.00 (incl. $50.00 carried in), $20.00 left"
-            in checkins.template_text(data)
-        )
+        assert row["budget_note"] == "incl. $50.00 carried in"
+        assert "Budgets: 1 on track, 0 over." in checkins.template_text(data)
 
     def test_a_first_week_has_no_average(self, alice, category, txn):
         txn("-20.00", category("Dining"), date(2026, 10, 21))
@@ -161,8 +176,25 @@ class TestTemplate:
         assert text.startswith(
             "**You spent $232.00 this week**, $82.00 more than your average week ($150.00)."
         )
-        assert "- Dining: $180.00, $80.00 more than usual ($100.00)" in text
-        assert "No-spend days: 5 of 7." in text
+
+    def test_it_doesnt_say_what_the_page_lists_below(self, client, spending, category):
+        for name, amount in (("Dining", "20.00"), ("Groceries", "10.00"), ("Shopping", "500.00")):
+            Budget.objects.create(
+                user=spending,
+                category=category(name),
+                period="monthly",
+                amount=amount,
+                start_date=date(2026, 1, 1),
+            )
+        checkin = checkins.generate(spending, MONDAY, budget())
+        cards = [card["text"] for card in checkin.numbers_data["cards"]]
+        assert len(cards) > checkins.TOP_CARDS
+        assert "Budgets: 1 on track, 2 over (Dining and Groceries)." in checkin.text
+        assert "No-spend days" not in checkin.text and "Top categories" not in checkin.text
+        client.force_login(spending)
+        html = unescape(client.get(checkin.get_absolute_url()).content.decode())
+        assert "No-spend days" in html and "Top categories" in html
+        assert [html.count(text) for text in cards] == [1] * len(cards)
 
 
 class TestAI:

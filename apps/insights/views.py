@@ -160,7 +160,9 @@ class CheckInDetail(OwnedObjectMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["data"] = self.object.numbers_data
+        context["data"] = data = self.object.numbers_data
+        text = self.object.text
+        context["other_cards"] = [c for c in data.get("cards", []) if c["text"] not in text]
         return context
 
 
