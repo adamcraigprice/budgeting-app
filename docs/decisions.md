@@ -2904,3 +2904,104 @@ still works and opens the page with that provider picked. Replace keeps its own 
 Why: Four providers made four boxes; most people connect one.
 Alternatives: a dropdown on the settings page itself (the key and guide would crowd it); keeping
 a card per provider with the guide folded away.
+
+## 2026-12-24: Statements find their own account (Milestone 17; refines "CIBC and Wealthsimple parsers, multi-file review")
+Decision: A dropped file is read twice: `/imports/new/check/` says what it is and saves nothing,
+then the upload sends it again. The account is matched by rules in this order: the last 4 digits,
+at least two transactions already there, where earlier files like it went, the only account it
+fits. Two equally likely accounts means it asks. OFX (QFX, QBO) is read by our own tag scanner,
+not an XML parser or a library. An unknown CSV shows guessed columns with the user's own rows to
+confirm, and says when the running balance proves them. The last 4 digits are saved on an account
+that has none once the user pairs a file with it (never the full number).
+Why: With Plaid failing at BMO, importing is a weekly chore; picking the bank, layout and account
+per file was most of it. OFX is one format for every bank and carries the closing balance.
+Alternatives: asking the AI to read unknown layouts (against "never send statement files to the
+LLM"); the ofxparse library (unmaintained, needs BeautifulSoup and lxml); keeping the first read
+on the server between requests (a copy of a statement at rest).
+
+## 2026-12-24: A statement's closing balance is saved as the user's own (Milestone 17; settles ISSUE-9's second point)
+Decision: The review offers the closing balance the file states, or one counted forward from the
+last known balance and what moved since, ticked unless the day already has another. Confirmed, it's
+a `MANUAL` snapshot, so Plaid's same-day or older balance never replaces it; undo deletes it only
+if this import added it. Investment accounts are left out (a statement's balance there is cash).
+Why: Net worth stayed at Plaid's last balance however many statements came in. Bank data the user
+confirmed beats a cached one.
+Alternatives: saving it without asking (a card's sign differs between banks); a third source value
+(everything that protects manual balances would have to learn it).
+
+## 2026-12-24: The "not updating" banner is one line, and not everywhere (refines "Detecting Items Plaid isn't updating")
+Decision: The banner says the bank, since when, and links to Import; the explanation and Item
+Debugger link fold under "Why?". Home says it under Needs you instead, and the import pages show
+the catch-up list: the exact dates per account, starting 3 days early, with steps for BMO, CIBC and
+Tangerine from their own help pages.
+Why: An outage at the bank lasts weeks. What helps by then is what to download, not why.
+Alternatives: dismissing the banner (it would hide that numbers are old).
+
+## 2026-12-24: Home answers "how am I doing" (refines "Home details: "Needs you" replaces the notices")
+Decision: Home opens with one sentence worked out in Python (`insights/today.py`), then an ask box
+(AI on), the key numbers, Needs you, coming up in the next days, insight cards, the latest
+transactions, and the spending donut whose table is its legend.
+Why: Four numbers with no comparison took work to read, and the latest purchases, the thing most
+often checked, needed another page.
+Alternatives: an AI-written daily brief (costs tokens on every visit, can't be checked, and is
+missing with AI off).
+
+## 2026-12-24: One press asks (refines "Assistant panel details")
+Decision: `{% ask %}` and `{% ask_about %}` buttons on six pages, insight cards, over-budget rows
+and the recap open the panel and send their fixed question at once. An empty panel's starters still
+only fill the box. Under an answer, up to three fixed follow-ups by the tools it used. Questions
+hold at most a category's name.
+Why: A button that says exactly what it asks has nothing left to confirm; a starter is a beginning
+to edit. Fixed text costs no tokens and can't suggest something the tools can't answer. "Per-page
+starters (too many to keep good)" was turned down before: this is a small set, tested against the
+toolsets.
+Alternatives: model-written follow-ups (tokens on every answer).
+
+## 2026-12-24: Ctrl K palette of plain links (Milestone 17)
+Decision: A `<dialog>` on every signed-in page lists pages and actions from `navigation.commands()`
+as ordinary links, filtered in the browser; typed text can also search transactions or be asked.
+Why: More than 30 pages in five sections. Links need no new endpoint and stay reachable by keyboard
+and screen reader.
+Alternatives: a server search endpoint (a request per key press); a JS palette library (no build
+step here).
+
+## 2026-12-24: `add_transaction` never writes to a Plaid-linked account (Milestone 17)
+Decision: The assistant can propose a transaction (cash lunch, money from a friend) into a manual
+account: the one named, else the one hand-added transactions last went to. It refuses Plaid-linked
+and investment accounts. The account's name shows on the card; the model gets its type.
+Why: Typing a purchase is what the chat is quickest at. In a synced account the same purchase would
+arrive again.
+Alternatives: any account, relying on duplicate matching (hand-typed names rarely match the bank's).
+
+## 2026-12-24: Transactions search by fixed rules (Milestone 17)
+Decision: One box reads amounts, days, kinds, "uncategorized" and names
+(`transactions/search.py`), and shows what it understood as chips that can be removed. Every other
+word must be in the merchant's, category's or account's name (account names are encrypted, so they're
+matched in Python). Quoted text is a merchant only; the app's own links quote (`search.exactly`).
+When nothing matches it offers the question to the assistant.
+Why: Instant, free, the same answer every time, and works with AI off.
+Alternatives: the AI turning text into filters (a second or more and tokens per search);
+Postgres full-text search (SQLite locally; amounts and dates still need reading).
+
+## 2026-12-24: Tables become lists on phones (Milestone 17; refines "Visual refresh details")
+Decision: Under 700px a script gives each cell of a table with 4 to 6 columns its column's heading
+and CSS lays rows out as blocks. Tables of months (7 columns or more) keep scrolling sideways with
+the first column held. Transactions, imports and Home use `.ledger`, whose rows are laid out for
+phones by hand. Amounts never break across lines.
+Why: 12 pages ran wider than a phone, with amounts cut off. One script fixes every table, also
+future ones, without touching their templates.
+Alternatives: `data-label` in every template (about 70 tables, easy to forget); hiding columns.
+
+## 2026-12-24: Installable, with no service worker (Milestone 17)
+Decision: A public manifest (`/manifest.webmanifest`), icons and theme colours make Add to Home
+Screen install Copia. No service worker, no offline copy.
+Why: Pages are `no-store` so money never stays on a device (hardening pass); a cache would undo
+that. Browsers no longer need a worker to install.
+Alternatives: an offline shell (nothing useful to show without data).
+
+## 2026-12-24: Sync bookkeeping stays out of the change log (Milestone 17; ISSUE-7)
+Decision: A model can list `UNAUDITED_FIELDS`; `core.services.update` saves them but records an
+event only when something else changed too. `PlaidItem` lists its cursors and check times.
+Why: The change log is for what changed in your finances. Nothing else gets this exemption without
+a reason next to the list.
+Alternatives: saving those fields past the services (breaks "all writes go through services").

@@ -7,6 +7,122 @@
 // The countdown is visual (aria-hidden); a polite live region says the reason and the time
 // left when the wait starts, every 15 seconds and when it's over. Without this script the
 // server's text still shows, and the hidden htmx trigger or the "Try now" button resumes.
+//
+// It also takes questions from the page itself: a [data-ask] button or a [data-ask-form] box
+// (apps/ai/templatetags/ask.py) asks in the chat on the page, or in the assistant panel, which
+// dock.js opens first. A saved chat with several questions opens at the latest one.
+(() => {
+  document.addEventListener("DOMContentLoaded", () => {
+    const asked = document.querySelectorAll(".chat-card .chat-message.user");
+    if (asked.length > 1 && !location.hash) asked[asked.length - 1].scrollIntoView();
+  });
+
+  // Puts the question in the chat's box and sends it. False while there's no box to use (the
+  // panel is still loading, or another question is being answered).
+  window.copiaAsk = (question) => {
+    const form = document.getElementById("chat-form");
+    const box = form && form.querySelector("#chat-message");
+    if (!box || box.disabled) return false;
+    box.value = question;
+    form.requestSubmit();
+    return true;
+  };
+
+  // Asks in the panel when the page has one, else in the chat on the page. False when there's
+  // no chat to ask in.
+  function ask(question, opener) {
+    if (!document.getElementById("assistant-dock")) return window.copiaAsk(question);
+    window.dispatchEvent(new CustomEvent("copia:ask", { detail: { question, opener } }));
+    return true;
+  }
+  window.copiaAskFrom = ask;
+
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-ask]");
+    if (!button || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    if (!ask(button.dataset.ask, button) && button.href) window.location.assign(button.href);
+  });
+
+  // The question box on a page (the `ask_box` template tag).
+  document.addEventListener("submit", (event) => {
+    const form = event.target.closest("[data-ask-form]");
+    if (!form) return;
+    const box = form.elements.message;
+    const question = box.value.trim();
+    event.preventDefault();
+    if (question && ask(question, box)) box.value = "";
+  });
+
+  // Enter sends, Shift+Enter starts a new line. On a touch screen Enter stays a new line: the
+  // keyboard has no Shift+Enter there.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    if (event.target.id !== "chat-message" || !window.matchMedia("(pointer: fine)").matches) return;
+    event.preventDefault();
+    if (event.target.value.trim()) event.target.form.requestSubmit();
+  });
+
+  // What was asked shows in the chat at once, with a sign the AI is on it: an answer can take a
+  // while. The answer replaces the whole panel; a request that fails puts the question back.
+  function bubble(role, who) {
+    const item = document.createElement("li");
+    item.className = `chat-message ${role}`;
+    item.dataset.sending = "";
+    const name = document.createElement("p");
+    name.className = "chat-who";
+    name.textContent = who;
+    const body = document.createElement("div");
+    body.className = "chat-body";
+    item.append(name, body);
+    return { item, body };
+  }
+
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    // (The chat's own form and the example buttons; not a proposal's Confirm, which has no message.)
+    const panel = document.getElementById("chat-panel");
+    const form = event.detail.elt;
+    if (!panel || !panel.contains(form) || !(form instanceof HTMLFormElement)) return;
+    const box = form.elements.message;
+    if (!box) return;
+    let log = panel.querySelector(".chat-log");
+    if (!log) {
+      log = document.createElement("ol");
+      log.className = "chat-log";
+      const examples = panel.querySelector(".chat-examples");
+      if (examples) {
+        examples.hidden = true;
+        examples.before(log);
+      } else {
+        panel.prepend(log);
+      }
+    }
+    const asked = bubble("user", "You");
+    asked.body.textContent = box.value;
+    const thinking = bubble("assistant thinking", "AI");
+    thinking.item.setAttribute("aria-hidden", "true"); // the form's status line says it
+    thinking.body.append(...[1, 2, 3].map(() => document.createElement("span")));
+    log.append(asked.item, thinking.item);
+    log.scrollTop = log.scrollHeight;
+    thinking.item.scrollIntoView({ block: "nearest" });
+    if (box.id === "chat-message") {
+      box.dataset.asked = box.value;
+      box.value = "";
+    }
+  });
+
+  document.addEventListener("htmx:afterRequest", (event) => {
+    if (event.detail.successful) return;
+    const panel = document.getElementById("chat-panel");
+    if (!panel || !panel.contains(event.detail.elt)) return;
+    panel.querySelectorAll("[data-sending]").forEach((item) => item.remove());
+    const examples = panel.querySelector(".chat-examples");
+    if (examples) examples.hidden = false;
+    const box = panel.querySelector("#chat-message");
+    if (box && box.dataset.asked) box.value = box.dataset.asked;
+  });
+})();
+
 document.addEventListener("alpine:init", () => {
   const POLL_MS = 2000;
   const TICK_MS = 1000;

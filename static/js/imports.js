@@ -1,144 +1,361 @@
-// The statement upload page: pick several files, give each its account, and send them one per
-// request (Vercel caps a request body at 4.5 MB) into one review. A file in a layout we don't
-// recognise comes back with a column-mapping form, shown under the table and sent with the file
-// on the next upload. Without this script the form uploads a single file.
-document.addEventListener("alpine:init", () => {
+// Statement intake: drop, pick or paste statements, see what each one is and which account it
+// belongs to, then send them one per request (Vercel caps a request body at 4.5 MB) into one
+// review. Reading a file (data-check-url) saves nothing; a layout we haven't seen comes back
+// with its guessed columns, which can be changed here before it's sent. Without this script the
+// form uploads a single file.
+(() => {
+  // On its own pages this script loads before Alpine; for a drop on another page (drop.js),
+  // after it has started.
+  if (window.Alpine) register();
+  else document.addEventListener("alpine:init", register);
+})();
+
+function register() {
   const MAX_BYTES = 4 * 1024 * 1024;
+  const NEW = "new";
+  const SIGNED_OUT =
+    "You've been signed out. Sign in in another tab, then try again: your files are still here.";
+  let panels = 0;
+
+  function plural(count, word) {
+    return `${count.toLocaleString("en-CA")} ${word}${count === 1 ? "" : "s"}`;
+  }
 
   window.Alpine.data("importUpload", () => ({
     files: [],
     accounts: [],
+    over: false,
+    pasting: false,
+    pasted: "",
     uploading: false,
     error: "",
     reviewUrl: "",
 
     init() {
-      this.accounts = JSON.parse(document.getElementById("import-accounts").textContent);
+      this.accounts = JSON.parse(this.$root.querySelector("script[type]").textContent);
       this.field("file").multiple = true;
-      // Checked here instead, since the single account picker hides once files are picked.
+      this.field("file").classList.add("visually-hidden");
+      // Checked here instead: the browser would refuse a form whose file field is empty again.
       this.$root.noValidate = true;
+      // Files dropped on another page (drop.js) wait here until this form is on the page.
+      const dropped = window.copiaDropped || [];
+      window.copiaDropped = [];
+      this.add(dropped);
     },
 
     field(name) {
       return this.$root.querySelector(`[name="${name}"]`);
     },
 
-    get single() {
+    get empty() {
       return this.files.length === 0;
     },
 
-    get several() {
-      return this.files.length > 0;
+    get reading() {
+      return this.files.some((item) => item.state === "reading");
     },
 
-    pick() {
-      const account = this.field("account").value;
+    get blocked() {
+      return this.empty || this.reading || this.uploading;
+    },
+
+    get buttonText() {
+      if (this.uploading) {
+        return "Adding to the review…";
+      }
+      const rows = this.files
+        .filter((item) => item.state === "ready")
+        .reduce((total, item) => total + item.found.rows, 0);
+      return rows ? `Review ${plural(rows, "transaction")}` : "Review";
+    },
+
+    // Dropped on the page around this form, or on a page whose dialog holds it.
+    addDropped(event) {
+      this.add(event.detail);
+    },
+
+    dragOver() {
+      this.over = true;
+    },
+
+    dragLeave() {
+      this.over = false;
+    },
+
+    drop(event) {
+      this.over = false;
+      this.add(event.dataTransfer.files);
+    },
+
+    picked() {
+      this.add(this.field("file").files);
+      // The files live in the list now, so the same one can be picked again.
+      this.field("file").value = "";
+    },
+
+    togglePaste() {
+      this.pasting = !this.pasting;
+    },
+
+    addPasted() {
+      if (!this.pasted.trim()) {
+        return;
+      }
+      this.add([new File([this.pasted], "Pasted rows.txt", { type: "text/plain" })]);
+      this.pasted = "";
+      this.pasting = false;
+    },
+
+    add(files) {
       this.error = "";
-      this.files = Array.from(this.field("file").files, (file, index) => ({
-        key: `${index}-${file.name}`,
-        panel: index,
-        file,
-        name: file.name,
-        account,
-        done: false,
-        status: file.size > MAX_BYTES ? "Too big: statement files can be at most 4 MB." : "",
-        mappingHtml: "",
-      }));
+      for (const file of files) {
+        panels += 1;
+        this.files.push({
+          key: `${panels}-${file.name}`,
+          panel: panels,
+          file,
+          name: file.name,
+          state: "reading",
+          message: "",
+          found: { rows: 0, examples: [] },
+          account: "",
+          reason: "",
+          sure: false,
+          newName: "",
+          newType: "chequing",
+          newCurrency: "CAD",
+          newInstitution: "",
+          mapped: false,
+          editing: false,
+        });
+        this.read(this.files[this.files.length - 1]);
+      }
+    },
+
+    remove(item) {
+      this.files = this.files.filter((each) => each.key !== item.key);
+    },
+
+    async read(item) {
+      if (item.file.size > MAX_BYTES) {
+        item.state = "failed";
+        item.message = "Too big: statement files can be at most 4 MB.";
+        return;
+      }
+      const answer = await this.post(this.$root.dataset.checkUrl, item);
+      if (!answer.ok) {
+        item.state = "failed";
+        item.message = answer.message;
+        return;
+      }
+      this.show(item, answer);
+      item.account = answer.account;
+      item.reason = answer.reason;
+      item.sure = answer.sure;
+      const fresh = answer.new_account;
+      if (fresh) {
+        item.newName = fresh.name;
+        item.newType = fresh.type;
+        item.newCurrency = fresh.currency;
+        item.newInstitution = fresh.institution_name;
+      }
+      if (!item.account && fresh && this.accounts.length === 0) {
+        item.account = NEW;
+      }
+      if (answer.mapping_html) {
+        item.mapped = true;
+        item.editing = answer.rows === 0;
+        // The CSP build of Alpine has no x-html, so the server's mapping form (our own escaped
+        // template, no scripts) goes into the file's panel here, once the panel has rendered.
+        await this.$nextTick();
+        this.panel(item).innerHTML = answer.mapping_html;
+      }
+    },
+
+    show(item, answer) {
+      item.found = answer;
+      item.state = "ready";
+      item.message = "";
+    },
+
+    // Every change to the columns reads the file again, so the examples always tell the truth.
+    async reread(item) {
+      const answer = await this.post(this.$root.dataset.checkUrl, item);
+      if (answer.ok) {
+        this.show(item, answer);
+      } else {
+        item.message = answer.message;
+      }
+    },
+
+    toggleColumns(item) {
+      item.editing = !item.editing;
+    },
+
+    // Money in and out are the wrong way round: flip the one amount column's sign, or swap the
+    // two columns.
+    swap(item) {
+      const control = (name) => this.panel(item).querySelector(`[name="map-${name}"]`);
+      const style = control("amount_style");
+      if (style.value === "debit_credit") {
+        const [debit, credit] = [control("debit_column"), control("credit_column")];
+        [debit.value, credit.value] = [credit.value, debit.value];
+      } else {
+        style.value = style.value === "negative_out" ? "positive_out" : "negative_out";
+      }
+      this.reread(item);
+    },
+
+    picksNew(item) {
+      return item.account === NEW;
+    },
+
+    summary(item) {
+      if (item.state === "reading") {
+        return "Reading…";
+      }
+      if (item.state === "sending") {
+        return "Adding to the review…";
+      }
+      const found = item.found;
+      const kind = found.activity ? "activity row" : "transaction";
+      return [found.label, plural(found.rows, kind), found.dates].filter(Boolean).join(" · ");
+    },
+
+    totals(item) {
+      const found = item.found;
+      const parts = [];
+      if (found.money_out) {
+        parts.push(`${found.money_out} out`, `${found.money_in} in`);
+      }
+      if (found.balance) {
+        parts.push(`closing balance ${found.balance}`);
+      }
+      return parts.join(" · ");
     },
 
     async upload() {
-      const waiting = this.files.filter((item) => !item.done);
+      const waiting = this.files.filter((item) => item.state === "ready");
       if (waiting.length === 0) {
-        this.error = "Pick at least one statement file.";
+        this.error = this.empty ? "Add at least one statement first." : "None of these can be read.";
         return;
       }
       if (waiting.some((item) => !item.account)) {
         this.error = "Pick the account for every file.";
         return;
       }
+      if (waiting.some((item) => item.account === NEW && !item.newName.trim())) {
+        this.error = "Name the new account.";
+        return;
+      }
       this.uploading = true;
       this.error = "";
-      let failed = 0;
-      let reviewUrl = "";
+      let failed = this.files.filter((item) => item.state === "failed").length;
       for (const item of waiting) {
-        if (item.file.size > MAX_BYTES) {
+        item.state = "sending";
+        const answer = await this.post(this.$root.dataset.fileUrl, item, true);
+        if (!answer.ok) {
           failed += 1;
+          item.state = "ready";
+          item.message = answer.message;
           continue;
         }
-        item.status = "Uploading…";
-        const answer = await this.send(item);
-        if (answer.ok) {
-          item.done = true;
-          item.mappingHtml = "";
-          item.status = `${answer.layout}: ${answer.rows} transaction${answer.rows === 1 ? "" : "s"}`;
-          this.field("group").value = answer.group;
-          reviewUrl = answer.review_url;
-        } else {
-          failed += 1;
-          item.status = answer.message;
-          if (answer.mappingHtml) {
-            item.mappingHtml = answer.mappingHtml;
-            await this.showMapping(item);
-          }
-        }
+        item.state = "done";
+        this.field("group").value = answer.group;
+        this.reviewUrl = answer.review_url;
+        this.useNewAccount(item, answer.account);
       }
       if (failed === 0) {
-        window.location.assign(reviewUrl);
+        window.location.assign(this.reviewUrl);
         return;
       }
       this.uploading = false;
-      // Offered only once every file has had its turn.
-      this.reviewUrl = reviewUrl;
-      this.error = reviewUrl
-        ? "Some files didn't upload. Fix them (or map their columns below) and upload again, or review the rest."
-        : "No files uploaded. Fix them (or map their columns below) and upload again.";
+      this.error = this.reviewUrl
+        ? "Some files didn't make it. Fix or remove them and carry on, or review the rest."
+        : "Nothing was added. Fix the files above, or remove them and try again.";
     },
 
-    async send(item) {
+    // Two statements of one new account open it once: the rest go into the one just opened.
+    useNewAccount(sent, account) {
+      if (sent.account !== NEW) {
+        return;
+      }
+      for (const item of this.files) {
+        const same = item.newName === sent.newName && item.newType === sent.newType;
+        if (item.state === "ready" && item.account === NEW && same) {
+          this.accounts.push({ id: account.id, name: account.name });
+          item.account = account.id;
+        }
+      }
+    },
+
+    async post(url, item, saving = false) {
       const body = new FormData();
-      body.append("account", item.account);
       body.append("file", item.file);
-      body.append("group", this.field("group").value);
       body.append("panel", String(item.panel));
-      if (item.mappingHtml) {
-        this.appendMapping(body, item);
+      if (saving) {
+        body.append("group", this.field("group").value);
+        if (item.account === NEW) {
+          body.append("new_name", item.newName.trim());
+          body.append("new_type", item.newType);
+          body.append("new_currency", item.newCurrency);
+          body.append("new_institution", item.newInstitution);
+        } else {
+          body.append("account", item.account);
+        }
+      }
+      if (item.mapped) {
+        for (const control of this.panel(item).querySelectorAll("[name]")) {
+          body.append(control.name, control.value);
+        }
       }
       try {
-        const response = await fetch(this.$root.dataset.fileUrl, {
+        const response = await fetch(url, {
           method: "POST",
           body,
           headers: { "X-CSRFToken": this.field("csrfmiddlewaretoken").value },
           credentials: "same-origin",
         });
-        const data = await response.json();
-        if (response.ok) {
-          return { ok: true, ...data };
+        if (response.redirected) {
+          return { ok: false, message: SIGNED_OUT };
         }
-        return { ok: false, message: data.errors.join(" "), mappingHtml: data.mapping_html || "" };
+        if (response.status === 403) {
+          return { ok: false, message: "This page is out of date. Refresh it and try again." };
+        }
+        const data = await response.json();
+        return response.ok ? { ok: true, ...data } : { ok: false, message: data.errors.join(" ") };
       } catch {
-        return { ok: false, message: "Upload failed. Check your connection and try again." };
+        return { ok: false, message: "That didn't go through. Check your connection and try again." };
       }
-    },
-
-    // The CSP build of Alpine has no x-html, so the server's mapping form (our own escaped
-    // template, no scripts) goes into the file's panel here, once the panel has rendered.
-    async showMapping(item) {
-      await this.$nextTick();
-      this.panel(item).querySelector("[data-mapping-fields]").innerHTML = item.mappingHtml;
     },
 
     panel(item) {
       return this.$root.querySelector(`[data-panel="${item.panel}"]`);
     },
+  }));
 
-    // The mapping form's current values, read from the panel the server's HTML went into.
-    appendMapping(body, item) {
-      for (const control of this.panel(item).querySelectorAll("[name]")) {
-        if ((control.type === "radio" || control.type === "checkbox") && !control.checked) {
-          continue;
-        }
-        body.append(control.name, control.value);
-      }
+  // The review: its button says how many rows are ticked, across every file and folded group.
+  window.Alpine.data("importReview", () => ({
+    ticked: 0,
+    balances: 0,
+
+    init() {
+      this.count();
+    },
+
+    count() {
+      const boxes = 'input[type="checkbox"][name^="include_"], input[type="checkbox"][name^="activity_"]';
+      this.ticked = this.checked(boxes);
+      this.balances = this.checked('input[type="checkbox"][name^="save_balance_"]');
+    },
+
+    checked(boxes) {
+      return [...this.$root.querySelectorAll(boxes)].filter((box) => box.checked).length;
+    },
+
+    get buttonText() {
+      if (this.ticked) return `Import ${plural(this.ticked, "row")}`;
+      return this.balances ? `Save ${plural(this.balances, "balance")}` : "Finish without importing";
     },
   }));
-});
+}

@@ -7,6 +7,7 @@ transaction ID, so applying a page twice changes nothing. Synced rows get the sa
 stripping, merchant cleanup and rules as imports before they're saved.
 """
 
+import logging
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
@@ -38,6 +39,8 @@ from apps.transactions.rules import Categorizer
 from . import balances, categories, client, investments
 from .models import INSTITUTION_CHECK_EVERY, UPDATE_FIELDS, ItemStatus, PlaidItem, Status
 
+logger = logging.getLogger(__name__)
+
 # Seconds each trigger may spend; well inside Vercel's 300.
 SYNC_NOW_SECONDS = 120
 STALE_SYNC_SECONDS = 60
@@ -58,6 +61,7 @@ FAILED = "Plaid couldn't sync ({code}). What already synced is saved."
 NEEDS_LOGIN = "Plaid needs you to log in to this bank again ({code})."
 OUT_OF_TIME = "Still syncing; sync again to continue."
 UNSAVABLE = "Plaid sent a transaction that couldn't be saved. Nothing from that page was saved."
+UNEXPECTED = "Something in Plaid's answer couldn't be read. The next sync tries again."
 CENT = Decimal("0.01")
 
 
@@ -178,10 +182,10 @@ def _sync_balances(actor, item, result):
 def _update_status_fields(item):
     """When Plaid last updated the item from the bank, from /item/get, as PlaidItem fields.
     /accounts/get has already answered, so a failure here only leaves the last known times
-    in place: it never fails the sync."""
+    in place: it never fails the sync. Neither does a date we can't read (ValueError)."""
     try:
         status = client.get_update_status(item.credentials, item.access_token)
-    except (client.Unreachable, client.PlaidError):
+    except (client.Unreachable, client.PlaidError, ValueError):
         return {}
     return {
         "transactions_updated_at": status.transactions_succeeded_at,
@@ -216,7 +220,7 @@ def _check_institution(actor, item):
         status = client.get_institution_status(item.credentials, item.institution_id)
     except client.Unreachable:
         return
-    except client.PlaidError:
+    except (client.PlaidError, ValueError):
         status = client.InstitutionStatus()
     fields = {
         "institution_checked_at": now,
@@ -302,7 +306,8 @@ def is_stale(item, now=None, after=STALE_AFTER):
 
 def sync_stale(actor, user, budget, after=STALE_AFTER):
     """Syncs the user's stale items (connected keys only; `after` as in `is_stale`), the
-    longest-waiting first, while time is left. Returns their SyncResults."""
+    longest-waiting first, while time is left. Returns their SyncResults. An item whose data
+    we can't take (Plaid sent something unexpected) doesn't stop the others."""
     services.check_can_write(actor, user)
     now = timezone.now()
     items = (
@@ -315,8 +320,14 @@ def sync_stale(actor, user, budget, after=STALE_AFTER):
     for item in items:
         if budget.expired():
             break
-        if is_stale(item, now, after):
+        if not is_stale(item, now, after):
+            continue
+        try:
             results.append(sync_item(actor, item, budget))
+        except Exception as error:
+            # The kind of error only: its text could carry account data.
+            logger.error("Syncing Plaid item %s failed: %s", item.pk, type(error).__name__)
+            results.append(SyncResult(item, error=UNEXPECTED))
     return results
 
 

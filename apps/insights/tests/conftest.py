@@ -28,7 +28,14 @@ def txn(alice, chequing):
     """txn("-12.50", category, date) saves a row in alice's chequing account. Kind follows the
     category, or the sign when uncategorized."""
 
-    def make(amount, category=None, day=date(2026, 10, 14), account=chequing, user=alice):
+    def make(
+        amount,
+        category=None,
+        day=date(2026, 10, 14),
+        account=chequing,
+        user=alice,
+        merchant="Shop",
+    ):
         amount = Decimal(amount)
         kind = category.kind if category else ("expense" if amount < 0 else "income")
         return Transaction.objects.create(
@@ -37,7 +44,7 @@ def txn(alice, chequing):
             date=day,
             amount=amount,
             currency=account.currency,
-            merchant_name="Shop",
+            merchant_name=merchant,
             category=category,
             kind=kind,
         )

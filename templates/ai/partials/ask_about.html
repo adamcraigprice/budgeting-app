@@ -1,0 +1,1 @@
+{% load ask %}{% if dock and questions %}<p class="actions ask-about">{% for question in questions %}{% ask question %}{% endfor %}</p>{% endif %}

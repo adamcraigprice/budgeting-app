@@ -109,6 +109,11 @@ document.addEventListener("alpine:init", () => {
   window.Alpine.data("categoryDonut", () =>
     chartComponent({
       config(data, colour) {
+        // The table beside the donut is its legend: each row's swatch takes its slice's colour.
+        const slices = colours(data.slices.map((slice) => slice.color), colour.dark);
+        this.$root.querySelectorAll("[data-swatch]").forEach((swatch, index) => {
+          swatch.style.backgroundColor = slices[index];
+        });
         return {
           type: "doughnut",
           data: {
@@ -116,7 +121,7 @@ document.addEventListener("alpine:init", () => {
             datasets: [
               {
                 data: data.slices.map((slice) => Number(slice.amount)),
-                backgroundColor: colours(data.slices.map((slice) => slice.color), colour.dark),
+                backgroundColor: slices,
                 borderColor: colour.surface,
               },
             ],
@@ -124,7 +129,7 @@ document.addEventListener("alpine:init", () => {
           options: {
             maintainAspectRatio: false,
             plugins: {
-              legend: { position: window.innerWidth < 600 ? "bottom" : "right" },
+              legend: { display: false },
               tooltip: {
                 callbacks: {
                   label: (item) => {

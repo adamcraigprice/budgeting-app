@@ -1,8 +1,8 @@
 """The propose tools the chat's AI may call, one `Kind` each, by area: the monthly plan
 (`planning`), budgets (`budgets`), savings goals and sinking funds (`goals`), term mode
 (`terms`), registered accounts and tuition (`registered`), manual accounts and balances
-(`banking`), categories (`categories`), saved transactions' categories and e-transfer
-labels (`transactions`), trips and one-off spending (`trips`), and deletes (`deletes`:
+(`banking`), categories (`categories`), new transactions, saved ones' categories and
+e-transfer labels (`transactions`), trips and one-off spending (`trips`), and deletes (`deletes`:
 confirmed one by one, never in Confirm all). The lifecycle (draft, save, present, confirm,
 reject, tweak, expire) is in `ai.proposals`.
 
@@ -26,7 +26,7 @@ from .planning import (
 )
 from .registered import SetContributionRoom, SetFhsaDetails, SetTuitionYear
 from .terms import AddTerm, SetTermMode, UpdateTerm
-from .transactions import SetMerchantLabel, SetTransactionCategory
+from .transactions import AddTransaction, SetMerchantLabel, SetTransactionCategory
 from .trips import AddTrip, SetTransactionOneOff, UpdateTrip
 
 KINDS = {
@@ -54,6 +54,7 @@ KINDS = {
         AddCategory(),
         UpdateCategory(),
         EndCategory(),
+        AddTransaction(),
         SetTransactionCategory(),
         SetMerchantLabel(),
         AddTrip(),

@@ -1,0 +1,136 @@
+"""Which accounts need a statement, and what to download (coverage.py)."""
+
+from datetime import date, datetime, timedelta
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.banking import services as banking
+from apps.banking.models import Account
+from apps.core.audit import Actor
+from apps.imports import coverage, services
+from apps.imports.models import ImportBatch
+from apps.plaid_sync.models import ItemStatus, PlaidItem
+from apps.plaid_sync.tests.conftest import make_credentials, make_item
+
+TODAY = date(2026, 12, 20)
+
+
+def at(day):
+    return timezone.make_aware(datetime.combine(day, datetime.min.time())) + timedelta(hours=12)
+
+
+def linked(user, updated, name="BMO Chequing", type="chequing", **fields):
+    """An account whose bank Plaid last updated on `updated`, though it answered on TODAY."""
+    item = make_item(make_credentials(user))
+    values = {
+        "institution_name": "BMO Bank of Montreal",
+        "transactions_updated_at": at(updated),
+        "update_status_checked_at": at(TODAY),
+    }
+    PlaidItem.objects.filter(pk=item.pk).update(**(values | fields))
+    item.refresh_from_db()
+    return Account.objects.create(
+        user=user, source="plaid", plaid_item=item, plaid_account_id="a1", name=name, type=type
+    )
+
+
+def imported(user, account, through):
+    data = f"{through:%Y-%m-%d},COFFEE,1.00,,4500********1234\n".encode()
+    batch = services.create_batch(Actor.for_user(user), account, data)
+    services.confirm_group(Actor.for_user(user), batch.group)
+    return batch
+
+
+def test_a_bank_plaid_stopped_updating_is_behind_since_its_last_update(alice):
+    account = linked(alice, date(2026, 12, 9))
+    (found,) = coverage.coverage(alice, TODAY)
+    assert (found.account, found.reason, found.through) == (
+        account,
+        coverage.STUCK,
+        date(2026, 12, 9),
+    )
+    assert found.is_behind and found.days == 11
+    assert found.download_from == date(2026, 12, 6)  # late-posting purchases
+    assert found.steps.bank == "BMO"
+
+
+def test_a_statement_catches_it_up(alice):
+    account = linked(alice, date(2026, 11, 1))
+    imported(alice, account, date(2026, 12, 18))
+    (found,) = coverage.coverage(alice, TODAY)
+    assert found.through == date(2026, 12, 18) and not found.is_behind
+    assert coverage.behind(alice, TODAY) == []
+
+
+def test_a_working_bank_isnt_listed(alice):
+    linked(alice, TODAY)
+    assert coverage.coverage(alice, TODAY) == []
+
+
+def test_a_consent_about_to_expire_still_syncs(alice):
+    linked(alice, TODAY, status=ItemStatus.PENDING_EXPIRATION)
+    assert coverage.coverage(alice, TODAY) == []
+
+
+def test_a_bank_to_reconnect_is_listed_as_that(alice):
+    linked(alice, date(2026, 12, 1), status=ItemStatus.LOGIN_REQUIRED)
+    (found,) = coverage.behind(alice, TODAY)
+    assert found.reason == coverage.RECONNECT
+
+
+@pytest.mark.parametrize(
+    ("through", "behind"), [(date(2026, 11, 20), False), (date(2026, 11, 10), True)]
+)
+def test_an_account_kept_up_by_importing_is_due_after_a_statement_period(alice, through, behind):
+    account = banking.create_account(
+        Actor.for_user(alice), user=alice, name="Tangerine", type="savings",
+        institution_name="Tangerine",
+    )  # fmt: skip
+    imported(alice, account, through)
+    (found,) = coverage.coverage(alice, TODAY)
+    assert found.reason == coverage.IMPORTS and found.is_behind is behind
+    assert "website (not the app)" in found.steps.text
+
+
+def test_a_hand_kept_account_and_anothers_arent_listed(alice, bob, chequing):
+    linked(bob, date(2026, 12, 1))
+    assert coverage.coverage(alice, TODAY) == []
+
+
+def test_an_archived_account_isnt_listed(alice):
+    account = linked(alice, date(2026, 12, 1))
+    Account.objects.filter(pk=account.pk).update(archived=True)
+    assert coverage.coverage(alice, TODAY) == []
+
+
+def test_unknown_banks_get_general_steps():
+    assert coverage.steps_for("Meridian") is coverage.ANY_BANK
+    assert coverage.steps_for("") is coverage.ANY_BANK
+
+
+@pytest.mark.parametrize("name", ["import_list", "import_upload"])
+def test_import_pages_say_what_to_download(client, alice, monkeypatch, name):
+    monkeypatch.setattr("django.utils.timezone.localdate", lambda *args, **kwargs: TODAY)
+    linked(alice, date(2026, 12, 9))
+    client.force_login(alice)
+    html = client.get(reverse(name)).content.decode()
+    assert "Dec 6 to Dec 20" in html
+    assert "How at BMO" in html
+    assert "Banks Plaid isn" not in html  # the panel says it instead of the banner
+
+
+def test_home_says_which_account_needs_a_statement_and_then_stops(client, alice, monkeypatch):
+    monkeypatch.setattr("django.utils.timezone.localdate", lambda *args, **kwargs: TODAY)
+    account = linked(alice, date(2026, 12, 9))
+    client.force_login(alice)
+    html = client.get(reverse("home")).content.decode()
+    assert (
+        "BMO Bank of Montreal hasn&#x27;t updated since Dec 9. A statement brings BMO Chequing up "
+        "to date." in html
+    )
+    assert "Banks Plaid isn" not in html
+    imported(alice, account, date(2026, 12, 19))
+    assert ImportBatch.objects.get().status == "committed"
+    assert 'data-need="behind"' not in client.get(reverse("home")).content.decode()

@@ -16,11 +16,19 @@ LOW_CONFIDENCE = Decimal("0.80")
 MIN_PARTIAL_KEY = 4
 
 IN, OUT = "in", "out"
+MOVE = "move"  # either way, between the user's own accounts
 
-# (keywords, default category name, direction or None for either). The first rule with a
+# (keywords, default category name, direction, MOVE, or None for either). The first rule with a
 # keyword that appears as whole words in the cleaned merchant wins, so specific ones go first.
 # A rule names a default category; if the user renamed or deleted it, the rule does nothing.
 DEFAULT_RULES = [
+    # Paying off a card is neither spending nor income, even when only the card is imported.
+    (
+        ("payment thank you", "payment - thank you", "payment received", "paiement merci",
+         "credit card payment", "card payment", "visa payment", "mastercard payment"),
+        "Transfer",
+        MOVE,
+    ),
     (("payroll", "direct deposit", "salary"), "Pay", IN),
     (("interest", "dividend", "distribution"), "Interest & dividends", IN),
     (
@@ -101,6 +109,8 @@ def _keyword_pattern(keywords):
     return re.compile(rf"(?<![\w&'+])(?:{alternatives})(?![\w&'+])")
 
 
+# The kind a rule's category must still have, by direction; spending otherwise.
+EXPECTED = {IN: CategoryKind.INCOME, MOVE: CategoryKind.TRANSFER}
 COMPILED_RULES = [
     (_keyword_pattern(keywords), name, direction) for keywords, name, direction in DEFAULT_RULES
 ]
@@ -160,9 +170,9 @@ class Categorizer:
     def default_rule(self, key, amount):
         direction = IN if amount > 0 else OUT
         for pattern, name, wanted in COMPILED_RULES:
-            if wanted not in (None, direction) or not pattern.search(key):
+            if wanted not in (None, MOVE, direction) or not pattern.search(key):
                 continue
-            expected = CategoryKind.INCOME if wanted == IN else CategoryKind.EXPENSE
+            expected = EXPECTED.get(wanted, CategoryKind.EXPENSE)
             category = self.default_category(name, expected)
             if category is not None:
                 return Suggestion(category, CategorySource.RULE, DEFAULT)

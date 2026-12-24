@@ -1,0 +1,102 @@
+"""What an import changed, shown once it's in: money in and out, where it went, budgets now over
+or nearly, and each account's new balance. Python adds it all up from the saved transactions;
+the page's Ask button hands the question, not these figures, to the assistant."""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from django.db.models import Max
+from django.utils import timezone
+
+from apps.banking.models import BalanceSnapshot
+from apps.budgets import summary
+from apps.core import fx
+from apps.core.money import Currency
+from apps.insights import charts
+from apps.transactions.models import Transaction, TransactionKind
+
+from .models import BatchKind, BatchStatus
+
+TOP_CATEGORIES = 5
+NEARLY = Decimal("0.9")  # of a budget
+
+
+@dataclass
+class Recap:
+    batches: list
+    count: int = 0
+    spent: Decimal = Decimal(0)  # CAD; refunds count against it
+    received: Decimal = Decimal(0)
+    transfers: int = 0
+    uncategorized: int = 0
+    unconverted: int = 0
+    categories: list = field(default_factory=list)  # (name, amount, percent of the biggest)
+    over: list = field(default_factory=list)  # this month's budget rows
+    nearly: list = field(default_factory=list)
+
+    @property
+    def balances(self):
+        """(batch, the date of a newer balance or None) for each closing balance saved: only an
+        account's newest balance is the one in today's net worth."""
+        saved = [batch for batch in self.batches if batch.balance_snapshot_id]
+        newest = dict(
+            BalanceSnapshot.objects.filter(account__in=[batch.account_id for batch in saved])
+            .values_list("account")
+            .annotate(newest=Max("date"))
+            .order_by()
+        )
+        return [
+            (batch, day if (day := newest[batch.account_id]) > batch.closing_date else None)
+            for batch in saved
+        ]
+
+
+def for_group(group, today=None):
+    """The group's Recap, or None when nothing in it was imported as transactions."""
+    batches = list(
+        group.batches.filter(status=BatchStatus.COMMITTED, kind=BatchKind.TRANSACTIONS)
+        .select_related("account", "balance_snapshot")
+        .order_by("created_at")
+    )
+    rows = list(
+        Transaction.objects.for_user(group.user)
+        .filter(import_batch__in=batches)
+        .select_related("category", "category__parent")
+    )
+    if not rows:
+        return None
+    recap = Recap(batches=batches, count=len(rows))
+    rates = fx.rates_for(row.date for row in rows if row.currency != Currency.CAD)
+    totals, touched = defaultdict(Decimal), set()
+    for row in rows:
+        if row.kind == TransactionKind.TRANSFER:
+            recap.transfers += 1
+            continue
+        if row.category_id is None:
+            recap.uncategorized += 1
+        cad = rates.to_cad(row.amount, row.currency, row.date)
+        if cad is None:
+            recap.unconverted += 1
+        elif row.kind == TransactionKind.INCOME:
+            recap.received += cad
+        else:
+            recap.spent -= cad
+            top = row.category and (row.category.parent or row.category)
+            totals[top.name if top else "Uncategorized"] -= cad
+            touched |= {row.category_id, top.pk} if top else set()
+    ranked = sorted(((amount, name) for name, amount in totals.items() if amount > 0), reverse=True)
+    recap.categories = [
+        (name, amount, int(amount / ranked[0][0] * 100)) for amount, name in ranked[:TOP_CATEGORIES]
+    ]
+    today = today or timezone.localdate()
+    month = charts.month_containing(today)
+    if any(month.start <= row.date <= month.end for row in rows):
+        for each in summary.overview(group.user, month).rows:
+            if each.budget.category_id not in touched:
+                continue
+            if each.over:
+                recap.over.append(each)
+            elif each.amount and each.spent >= each.amount * NEARLY:
+                recap.nearly.append(each)
+    return recap

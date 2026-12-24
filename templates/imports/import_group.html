@@ -1,38 +1,38 @@
 {% extends "base.html" %}
-{% load money %}
+{% load static money ui ask %}
 
-{% block title %}Review import · Copia{% endblock %}
+{% block title %}{% if form %}Review import{% elif recap %}Import done{% else %}Import{% endif %} · Copia{% endblock %}
+
+{% block alpine_components %}{% if form %}<script src="{% static 'js/imports.js' %}" defer></script>{% endif %}{% endblock %}
 
 {% block content %}
   <header class="page-header">
     <div>
       <p class="crumb"><a href="{% url 'import_list' %}">← All imports</a></p>
-      <h1>Review import</h1>
+      <h1>{% if form %}Review import{% elif recap %}Import done{% else %}Import{% endif %}</h1>
+      {% if form %}<p>Untick what you don't want and fix any category. What you pick is remembered for that merchant.</p>{% endif %}
     </div>
-    {% if form %}<div class="actions"><a class="button" href="{% url 'import_upload' %}?group={{ group.pk }}">Add more files to this review</a></div>{% endif %}
+    <div class="actions">
+      {% if form %}<a class="button" href="{% url 'import_upload' %}?group={{ group.pk }}">Add more files to this review</a>
+      {% elif recap %}<a class="button" href="{% url 'import_upload' %}">Import another</a><a class="button primary" href="{% url 'home' %}">Go to Home</a>{% endif %}
+    </div>
   </header>
 
   {% if form %}
-    {% if form.rows %}<p>Untick rows you don't want, and change categories if you like. A category you pick here, or a suggestion marked "check" that you keep, is remembered for that merchant.</p>{% endif %}
-    {% if ai_on and form.rows %}<p>With AI on, rows your rules couldn't settle start on the AI's suggested category, marked AI, and a tidier merchant name is offered ticked. They apply only if you import with them; a category you keep is remembered for that merchant.</p>{% endif %}
-    {% if has_activity %}<p>Brokerage activity goes into the account's investment ledger, never into budgets or spending. Rows already in the ledger are skipped. Contributions to and withdrawals from a registered account are marked: they count towards its contribution room.</p>{% endif %}
-    {% if form.rows %}<p>Rows that look already imported start unticked. Rows that look like a transfer between your accounts start in the transfer category and are linked to their other half when you import them; pick another category to leave them unlinked.</p>{% endif %}
     {% if ai_queued %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML" hx-vals='{"group": "{{ group.pk }}"}'><p class="muted" role="status">Asking the AI to suggest categories for {{ ai_queued }} row{{ ai_queued|pluralize }}…</p></div>{% endif %}
-    <form method="post">
+    <form method="post" class="review" x-data="importReview" x-on:change="count">
       {% csrf_token %}
       {{ form.non_field_errors }}
-      {% for batch, rows in form.batches %}
+      {% for file in files %}
+        {% with batch=file.batch %}
         <section class="card">
           <header class="card-header">
-            <h2>{{ batch.get_parser_display }} into {{ batch.account }}</h2>
+            <div>
+              <h2>{{ batch.account }}</h2>
+              <p class="muted">{{ batch.get_parser_display }} · {{ batch.first_date|date:"M j" }} to {{ batch.last_date|date:"M j, Y" }} · {{ batch.row_count }} {% if file.is_activity %}activity row{% else %}transaction{% endif %}{{ batch.row_count|pluralize }}{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}</p>
+            </div>
             <a class="button small" href="{% url 'import_discard' batch.pk %}">Discard this file</a>
           </header>
-          <p class="muted">
-            {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} {% if batch.kind == "activity" %}activity row{{ batch.row_count|pluralize }}{% else %}transaction{{ batch.row_count|pluralize }}{% endif %} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
-          </p>
-          {% if batch.mapping %}
-            <p>Read with <a href="{{ batch.mapping.get_absolute_url }}">your column mapping</a>. If the dates or amounts look wrong, discard this file, fix the mapping and upload it again.</p>
-          {% endif %}
           {% if batch.bank_differs_from_account %}
             <p role="alert">This looks like a {{ batch.bank }} file, but {{ batch.account }} is at {{ batch.account.institution_name }}. Discard it and upload it again if you picked the wrong account.</p>
           {% endif %}
@@ -41,67 +41,98 @@
               <p>You've uploaded this exact file before:</p>
               <ul>
                 {% for each in batch.earlier_imports %}
-                  <li><a href="{{ each.get_absolute_url }}">{{ each.created_at|date:"Y-m-d H:i" }} into {{ each.account }}</a> ({{ each.get_status_display|lower }})</li>
+                  <li><a href="{{ each.get_absolute_url }}">{{ each.created_at|date:"M j, Y H:i" }} into {{ each.account }}</a> ({{ each.get_status_display|lower }})</li>
                 {% endfor %}
               </ul>
-              <p>{% if batch.kind == "activity" %}Rows already in the ledger are skipped.{% else %}Importing it again would add the same transactions twice.{% endif %}</p>
+              <p>{% if file.is_activity %}Rows already in the ledger are skipped.{% else %}Rows that are already there start unticked.{% endif %}</p>
             </div>
           {% endif %}
-          {% if batch.kind == "activity" %}
-            {% include "imports/partials/activity_review.html" %}
+          {% if file.is_activity %}
+            <p>Brokerage activity goes into the account's investment ledger, never into budgets or spending. Rows already in the ledger are skipped. Contributions to and withdrawals from a registered account are marked: they count towards its contribution room.</p>
+            {% include "imports/partials/activity_review.html" with rows=file.rows %}
           {% else %}
-          <div class="table-scroll">
-            <table>
-              <thead>
-                <tr><th>Import</th><th>Date</th><th>Merchant</th><th class="num">Amount</th><th>Category</th></tr>
-              </thead>
-              <tbody>
-                {% for row, include, category, rename in rows %}
-                  <tr>
-                    <td>{{ include }}</td>
-                    <td>{{ row.date }}</td>
-                    <td>
-                      {{ row.merchant_name }}{% if row.raw_description and row.raw_description != row.merchant_name %}<small>{{ row.raw_description }}</small>{% endif %}
-                      {% if row.duplicate_of %}
-                        <span class="badge warning">{% if row.duplicate_of.source == "plaid" %}Already synced from Plaid{% else %}Already imported{% endif %}</span> <a href="{{ row.duplicate_of.get_absolute_url }}">{{ row.duplicate_of.date }} {{ row.duplicate_of.merchant_name }}</a>
-                      {% elif row.duplicate_of_row_id %}
-                        <span class="badge warning">Also in another file waiting for review</span> <small>into this account</small>
-                      {% endif %}
-                      {% if rename %}<small>{{ rename }} <label for="{{ rename.id_for_label }}">{{ rename.label }}</label> <span class="badge">AI</span></small>{% endif %}
-                    </td>
-                    <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ batch.account.currency }}</td>
-                    <td>
-                      {{ category.errors }}{{ category }}
-                      {% if row.transfer_match %}
-                        <small>Transfer with {{ row.transfer_match.account }} on {{ row.transfer_match.date }}</small>
-                      {% elif row.transfer_match_row %}
-                        <small>Transfer with {{ row.transfer_match_row.batch.account }} on {{ row.transfer_match_row.date }} (in this review)</small>
-                      {% elif row.ai_category %}
-                        <small><span class="badge">AI</span> suggested {{ row.ai_category }}{% if row.category %} (a {% if row.category_source == "rule" %}built-in rule{% else %}rule{% endif %} said {{ row.category }}){% endif %}; importing it keeps the pick you leave here</small>
-                      {% elif row.is_low_confidence %}
-                        <small><strong>Check:</strong> {% if row.category_source == "rule" %}suggested by a built-in rule{% else %}from a rule for a similar merchant{% endif %}</small>
-                      {% endif %}
-                    </td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
+            <ul class="review-facts">
+              <li><strong>{{ file.money_out|signed_money }}</strong> out</li>
+              <li><strong>{{ file.money_in|signed_money }}</strong> in</li>
+              {% if file.look %}<li><strong>{{ file.look|length }}</strong> worth a look</li>{% endif %}
+              {% if file.already %}<li><strong>{{ file.already|length }}</strong> already there</li>{% endif %}
+            </ul>
+            {% if file.offer %}
+              <div class="review-balance">
+                <label>{{ file.save }} <span>{% if batch.account.is_debt %}Set what you owe{% else %}Set the balance{% endif %} on {{ file.offer.date|date:"M j" }} to</span></label>
+                <span class="money-input"><span aria-hidden="true">$</span>{{ file.balance }}</span>
+                {{ file.balance.errors }}
+                <small class="muted">{{ file.offer.note }}{% if file.offer.previous is not None %} It was {{ file.offer.previous|signed_money }}.{% endif %}</small>
+              </div>
+            {% endif %}
+            {% for key, title, help, rows, open in file.groups %}
+              <details class="review-group" data-group="{{ key }}"{% if open %} open{% endif %}>
+                <summary>{{ title }} <span class="badge">{{ rows|length }}</span>{% if help %} <small class="muted">{{ help }}</small>{% endif %}</summary>
+                <table class="ledger">
+                  <thead><tr><th class="c-pick">Import</th><th class="c-date">Date</th><th class="c-what">Merchant</th><th class="c-category">Category</th><th class="c-amount num">Amount</th></tr></thead>
+                  <tbody>
+                    {% for row, include, category, rename in rows %}{% include "imports/partials/review_row.html" with currency=batch.account.currency %}{% endfor %}
+                  </tbody>
+                </table>
+              </details>
+            {% endfor %}
           {% endif %}
+          {% if batch.mapping %}<p class="note">Read with <a href="{{ batch.mapping.get_absolute_url }}">your column mapping</a>. If the dates or amounts look wrong, discard this file, fix the mapping and upload it again.</p>{% endif %}
         </section>
+        {% endwith %}
       {% endfor %}
-      <div class="form-actions"><button type="submit" class="primary">Import ticked rows</button></div>
+      <div class="form-actions sticky-actions"><button type="submit" class="primary" x-text="buttonText">Import ticked rows</button></div>
     </form>
+  {% elif recap %}
+    <dl class="stats">
+      <div class="stat"><dt>Added</dt><dd>{{ recap.count }}</dd><dd class="stat-note">transaction{{ recap.count|pluralize }}{% if recap.transfers %}, {{ recap.transfers }} between your accounts{% endif %}</dd></div>
+      <div class="stat"><dt>Spent</dt><dd>{{ recap.spent|signed_money }}</dd><dd class="stat-note">after refunds, in CAD</dd></div>
+      <div class="stat"><dt>Came in</dt><dd>{{ recap.received|signed_money }}</dd><dd class="stat-note">income, not transfers</dd></div>
+    </dl>
+    {% if recap.unconverted %}<p class="note">{{ recap.unconverted }} USD transaction{{ recap.unconverted|pluralize }} {{ recap.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ recap.unconverted|pluralize:"isn't,aren't" }} in these totals.</p>{% endif %}
+    <div class="grid">
+      {% if recap.categories %}
+        <section class="card">
+          <h2>Where it went</h2>
+          <ul class="bars">
+            {% for name, amount, percent in recap.categories %}
+              <li><span>{{ name }}</span><span class="num">{{ amount|signed_money }}</span><progress max="100" value="{{ percent }}" aria-hidden="true"></progress></li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+      <section class="card">
+        <h2>What changed</h2>
+        <ul class="changes">
+          {% for batch, newer in recap.balances %}
+            <li>{% icon "wallet" %}<span>{{ batch.account }}: <strong>{{ batch.closing_balance|signed_money }}</strong>{% if batch.account.is_debt %} owed{% endif %} on {{ batch.closing_date|date:"M j" }}{% if newer %}, added to its history. Your newer balance from {{ newer|date:"M j" }} still counts today{% else %}, in your <a href="{% url 'net_worth' %}">net worth</a>{% endif %}.</span></li>
+          {% endfor %}
+          {% for row in recap.over %}
+            <li class="error">{% icon "triangle-alert" %}<span><a href="{% url 'budget_list' %}">{{ row.budget.category }}</a> is {{ row.over_by|signed_money }} over its budget this month.</span></li>
+          {% endfor %}
+          {% for row in recap.nearly %}
+            <li class="warning">{% icon "triangle-alert" %}<span><a href="{% url 'budget_list' %}">{{ row.budget.category }}</a> has {{ row.remaining|signed_money }} left this month.</span></li>
+          {% endfor %}
+          {% if recap.uncategorized %}<li>{% icon "receipt" %}<span>{{ recap.uncategorized }} transaction{{ recap.uncategorized|pluralize }} still {{ recap.uncategorized|pluralize:"needs,need" }} a category. <a href="{% url 'transaction_list' %}?category=none">Sort {{ recap.uncategorized|pluralize:"it,them" }}</a></span></li>{% endif %}
+          <li>{% icon "circle-check" %}<span>Changed your mind? <a href="#files">Undo a file</a> and its transactions go too.</span></li>
+        </ul>
+        <p class="actions">{% ask "What stands out in my spending this month compared with last month?" %}</p>
+      </section>
+    </div>
   {% else %}
     <div class="empty"><p>Nothing here is waiting for review.</p></div>
   {% endif %}
 
-  {% if batches %}
-    <section class="card">
+  {% if batches and not form or batches|length > files|length %}
+    <section class="card" id="files">
       <h2>Files in this import</h2>
-      <ul>
+      <ul class="file-list">
         {% for batch in batches %}
-          <li><a href="{{ batch.get_absolute_url }}">{{ batch.get_parser_display }} into {{ batch.account }}</a>, {{ batch.first_date }} to {{ batch.last_date }}: {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }}){% endif %}</li>
+          <li>
+            <a href="{{ batch.get_absolute_url }}">{{ batch.get_parser_display }} into {{ batch.account }}</a>
+            <span class="muted">{{ batch.first_date|date:"M j" }} to {{ batch.last_date|date:"M j, Y" }} · {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }}){% endif %}</span>
+            {% if batch.status == "committed" %}<a href="{% url 'import_undo' batch.pk %}">Undo</a>{% endif %}
+          </li>
         {% endfor %}
       </ul>
     </section>

@@ -1,0 +1,14 @@
+{% load ui ask %}{% if dock %}
+{# Asks in the assistant panel (static/js/chat.js); without JS it posts to the Assistant page. #}
+<section class="ask-box" aria-label="Ask the assistant">
+  <form method="post" action="{% url 'ai_chat' %}" data-ask-form>
+    {% csrf_token %}
+    {% if page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
+    {% icon "sparkles" %}
+    <label for="ask-box-message" class="visually-hidden">Ask about your money, or say what to change</label>
+    <input id="ask-box-message" type="text" name="message" maxlength="{{ max_question }}" required autocomplete="off" placeholder="Ask about your money, or say what to change">
+    <button type="submit" class="primary icon-only" aria-label="Ask">{% icon "arrow-right" %}</button>
+  </form>
+  {% if questions %}<p class="actions">{% for question in questions %}{% ask question %}{% endfor %}</p>{% endif %}
+</section>
+{% endif %}

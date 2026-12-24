@@ -40,7 +40,7 @@ class TestTrendsPage:
         html = response.content.decode()
         assert "Spent $30.00 in October 2026, up $10.00 (50.0%) on September 2026." in html
         assert "98.5%" in html  # savings rate
-        assert '<a href="/transactions/?q=Shop' in html
+        assert '<a href="/transactions/?q=%22Shop%22' in html
         assert 'class="heatmap"' in html and "heat-4" in html
         assert f'data-url="{reverse("chart_projection")}?month=2026-10"' in html
         for name in API:
@@ -118,7 +118,7 @@ class TestApi:
                 "amount": "30.00",
                 "purchases": 1,
                 "share": "100.0",
-                "url": "/transactions/?q=Shop&kind=expense&start=2026-10-01&end=2026-10-31",
+                "url": "/transactions/?q=%22Shop%22&kind=expense&start=2026-10-01&end=2026-10-31",
             }
         ]
 

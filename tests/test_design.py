@@ -177,10 +177,16 @@ def test_stylesheet_keeps_surfaces_borderless():
         assert "border:" not in block and "box-shadow" not in block, selector
 
 
-def test_icon_sprite_holds_the_navigation_icons():
+def test_icon_sprite_holds_the_icons_in_use():
+    """The navigation's, the palette's, and every {% icon "name" %} in the templates: nothing
+    missing (it would draw as a blank) and nothing extra."""
+    used = {section.icon for section in navigation.NAV}
+    used |= {command["icon"] for command in navigation.commands(frozenset({"term_mode"}))}
+    for template in (ROOT / "templates").rglob("*.html"):
+        used |= set(re.findall(r'{% icon "([a-z0-9-]+)" %}', template.read_text()))
     sprite = Path(finders.find("vendor/icons.svg")).read_text()
     symbols = re.findall(r'<symbol id="([a-z0-9-]+)"', sprite)
-    assert sorted(symbols) == sorted({section.icon for section in navigation.NAV})
+    assert sorted(symbols) == sorted(used)
     # Shapes only: nothing in the sprite can run or load anything.
     assert not re.search(r"<script|\son[a-z]+\s*=|href\s*=|<style|<foreignObject", sprite, re.I)
     script = (ROOT / "scripts" / "vendor_assets.sh").read_text()

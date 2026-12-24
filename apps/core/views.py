@@ -10,6 +10,8 @@ from django.http import (
 )
 from django.shortcuts import redirect
 from django.template import loader
+from django.templatetags.static import static
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import ListView
@@ -43,6 +45,57 @@ def cron_daily(request):
         return HttpResponse(status=429)
     result = cron.run_daily(TimeBudget(settings.CRON_TIME_BUDGET_SECONDS))
     return JsonResponse(result.as_dict())
+
+
+@login_not_required
+@require_GET
+def manifest(request):
+    """The web app manifest: what makes "Add to Home Screen" install Copia as an app, with its
+    icon, no browser bars and the everyday actions on a long press. No service worker: money
+    pages are never kept on the device (NoStoreMiddleware), so there is nothing to show
+    offline."""
+
+    def icon(name, size, purpose="any"):
+        src = static(f"icons/{name}.png")
+        return {
+            "src": src,
+            "sizes": f"{size}x{size}",
+            "type": "image/png",
+            "purpose": purpose,
+        }
+
+    data = {
+        "name": "Copia",
+        "short_name": "Copia",
+        "description": "Your budget, net worth and plan, with an assistant that knows them.",
+        "id": "/",
+        "start_url": reverse("home"),
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#f6f6f4",
+        "theme_color": "#f6f6f4",
+        "icons": [
+            icon("icon-192", 192),
+            icon("icon-512", 512),
+            icon("icon-maskable-512", 512, "maskable"),
+        ],
+        "shortcuts": [
+            {"name": "Ask the assistant", "short_name": "Ask", "url": reverse("ai_chat")},
+            {
+                "name": "Import a statement",
+                "short_name": "Import",
+                "url": reverse("import_upload"),
+            },
+            {
+                "name": "Add a transaction",
+                "short_name": "Add",
+                "url": reverse("transaction_create"),
+            },
+        ],
+    }
+    response = JsonResponse(data, content_type="application/manifest+json")
+    response["Cache-Control"] = "public, max-age=86400"
+    return response
 
 
 def server_error(request):

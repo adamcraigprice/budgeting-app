@@ -41,6 +41,11 @@ class BudgetRow:
     def over_by(self):
         return self.spent - self.amount
 
+    @property
+    def why(self):
+        """The question an over budget offers the assistant (a category's name, nothing else)."""
+        return f"Why is {self.budget.category.name} over budget this month?"
+
     # <meter> bounds: amber from 80%, red once the budget is used up.
     @property
     def meter_value(self):

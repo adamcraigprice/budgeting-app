@@ -8,7 +8,7 @@ from allauth.account.models import EmailAddress
 from allauth.core.context import request_context
 from axes.models import AccessAttempt
 from django.core.cache import cache
-from django.test import RequestFactory
+from django.test import Client, RequestFactory
 
 from apps.users import services
 from apps.users.login import TOO_FAST
@@ -178,3 +178,33 @@ def test_the_lockout_page_says_what_happened_and_how_long(client, alice_user):
 
 def test_the_waiting_page_says_signing_in_doesnt_count(client):
     assert "doesn't count against you" in client.get("/signup/pending/").content.decode()
+
+
+def test_a_double_press_that_signed_in_says_nothing(client, guard_on, alice_user):
+    # The first press signs in while the second, sent before its answer, is refused.
+    second = Client()
+    assert login(client, "alice@example.com").url == "/"
+    assert login(second, "alice@example.com").url == "/accounts/login/"
+    # The browser now holds the first press's session and the second's message.
+    client.cookies["messages"] = second.cookies["messages"].value
+    page = client.get("/accounts/login/", follow=True)
+    assert page.redirect_chain[-1][0] == "/"
+    assert TOO_FAST not in page.content.decode()
+
+
+def test_signing_in_again_while_signed_in_isnt_refused(client, guard_on, alice_user):
+    login(client, "alice@example.com")
+    assert login(client, "alice@example.com").url == "/"
+
+
+def test_approval_clears_a_lockout_kept_under_the_lowercase_address(client):
+    admin = User.objects.create_superuser("boss@example.com", PASSWORD)
+    waiting = pending_user()
+    User.objects.filter(pk=waiting.pk).update(email="Waiting@Example.com")
+    for _ in range(5):
+        login(client, password="wrong-password")
+    assert failures() == 5
+    request = RequestFactory().post("/")
+    with request_context(request):
+        services.approve_signup(request, waiting.pk, admin_id=admin.pk)
+    assert failures() == 0

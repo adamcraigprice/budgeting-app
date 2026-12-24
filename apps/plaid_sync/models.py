@@ -182,6 +182,27 @@ class PlaidItem(OwnedModel):
     institution_update_status = models.CharField(max_length=20, blank=True)
     institution_refresh_interval = models.CharField(max_length=20, blank=True)
 
+    # A sync's own bookkeeping, changed by almost every sync: not worth a line in the change
+    # log (core/services.py, update). `status` and what a sync adds still are.
+    UNAUDITED_FIELDS = frozenset(
+        {
+            "transactions_cursor",
+            "pagination_cursor",
+            "last_synced_at",
+            "sync_requested_at",
+            "transactions_updated_at",
+            "transactions_update_failed_at",
+            "investments_updated_at",
+            "investments_update_failed_at",
+            "investments_synced_through",
+            "update_status_checked_at",
+            "institution_checked_at",
+            "institution_update_success",
+            "institution_update_status",
+            "institution_refresh_interval",
+        }
+    )
+
     class Meta:
         ordering = ["institution_name", "created_at"]
 

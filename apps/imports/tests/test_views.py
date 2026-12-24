@@ -68,7 +68,7 @@ def test_unrecognised_file_asks_for_its_columns(client_alice, chequing):
     response = upload(client_alice, chequing, b"Date,Amount\n2026-10-01,1\n")
     assert response.status_code == 200
     assert response.context["mapping_form"].names == ["Date", "Amount"]
-    assert b"recognise this file" in response.content
+    assert b"seen this layout before" in response.content
     assert not ImportBatch.objects.exists()
 
 
@@ -254,7 +254,7 @@ def test_upload_page_has_the_multi_file_picker(client_alice, chequing):
     page = client_alice.get(reverse("import_upload"))
     assert b'x-data="importUpload"' in page.content
     assert b"js/imports.js" in page.content
-    assert b'id="import-accounts"' in page.content
+    assert b'<script type="application/json">' in page.content
     assert page.context["accounts"] == [{"id": str(chequing.pk), "name": "Chequing"}]
 
 
@@ -267,8 +267,12 @@ def card_batch(alice, mastercard, batch, cibc_credit_card_csv):
 
 def test_group_review_shows_every_file(client_alice, batch, card_batch):
     page = client_alice.get(batch.group.get_absolute_url())
-    assert b"BMO bank account CSV into Chequing" in page.content
-    assert b"CIBC credit card CSV into Mastercard" in page.content
+    assert [str(file.batch.account) for file in page.context["files"]] == [
+        "Chequing",
+        "Mastercard ····1234",
+    ]
+    assert b"BMO bank account CSV" in page.content
+    assert b"CIBC credit card CSV" in page.content
     assert b"4500********1234" not in page.content
     assert len(page.context["form"].batches()) == 2
 

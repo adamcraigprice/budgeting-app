@@ -66,6 +66,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.core.middleware.SignedOutHtmxMiddleware",
     # Every view needs a login unless marked @login_not_required (allauth marks its own).
     "django.contrib.auth.middleware.LoginRequiredMiddleware",
     # A 2FA code this session before recovery codes, 2FA, email or password pages (staff skip
@@ -159,6 +160,8 @@ ACCOUNT_RATE_LIMITS = {
     "login_failed": "10/m/ip",
     "delete_account": "5/15m/user",
     "import_upload": "60/m/user,300/h/user",
+    # Reading a file to say what it is, before it's uploaded (each column change reads it again).
+    "import_check": "120/m/user,900/h/user",
     "data_export": "10/h/user",
     "plaid_webhook": "120/m/ip",
     "cron_run": "6/h/key",

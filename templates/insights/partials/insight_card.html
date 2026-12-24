@@ -1,8 +1,9 @@
-<li class="insight message{% if card.style %} {{ card.style }}{% endif %}">
+{% load ask %}<li class="insight{% if card.style %} {{ card.style }}{% endif %}">
   <p class="insight-title"><strong>{{ card.title }}</strong></p>
   <p>{{ card.text }}</p>
   {% if card.url or dismissable %}
     <div class="insight-actions">
+      {% if card.question %}{% ask card.question "Ask about this" %}{% endif %}
       {% if card.url %}<a href="{{ card.url }}">{{ card.link_label }}</a>{% endif %}
       {% if dismissable %}
         <form method="post" action="{% url 'insight_dismiss' %}" hx-post="{% url 'insight_dismiss' %}" hx-target="closest li" hx-swap="outerHTML">

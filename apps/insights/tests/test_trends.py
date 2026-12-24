@@ -146,7 +146,7 @@ class TestTopMerchants:
             ("CAFE", Decimal("25.00"), 2, Decimal("33.3")),
         ]
         assert result.total == Decimal("75.00")
-        assert "q=Grocer" in result.merchants[0].url
+        assert "q=%22Grocer" in result.merchants[0].url
         assert "start=2026-10-01" in result.merchants[0].url
 
     def test_only_the_top_ten(self, alice, category, buy):

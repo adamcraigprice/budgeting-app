@@ -11,6 +11,8 @@
     </div>
   </header>
 
+  {% include "imports/partials/catch_up.html" %}
+
   {% if object_list %}
     <div class="table-scroll">
       <table>
@@ -33,7 +35,7 @@
     </div>
   {% else %}
     <div class="empty">
-      <p>No imports yet. Upload a CSV or PDF statement from BMO, CIBC or Wealthsimple, or any bank's CSV or PDF.</p>
+      <p>No imports yet. Drop in a file from any bank: Quicken (QFX), OFX, CSV or the PDF statement.</p>
       <a class="button primary" href="{% url 'import_upload' %}">Import a statement</a>
     </div>
   {% endif %}

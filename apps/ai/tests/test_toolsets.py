@@ -3,6 +3,7 @@ in Python (the question's words, the page the chat was opened from, toolsets use
 within 6,500 estimated tokens with Groq's max_tokens; `use_tools` loads another. The model is
 `fake_llm`; nothing reaches a provider."""
 
+import functools
 import itertools
 import json
 from datetime import date
@@ -156,7 +157,8 @@ def test_the_budget_leaves_a_follow_up_room_in_a_free_minute():
 def test_every_combination_the_picker_can_produce_fits_the_budget(heavy, monkeypatch):
     """Any toolsets used earlier, in any order of the first two, and any one asked for with
     use_tools: the call stays under 6,500 estimated tokens with Groq's 2,000 max_tokens.
-    (A set of toolsets sends the same tools in any order, so each set is estimated once.)"""
+    (A set of toolsets sends the same tools in any order, so each set is estimated once; the
+    question never changes, so its words are matched once.)"""
     user, profile, question = heavy
     messages, _ = chat._first_messages(user, None, question, TODAY, profile)
     prompt = gateway.estimate_tokens({"messages": messages})
@@ -169,6 +171,7 @@ def test_every_combination_the_picker_can_produce_fits_the_budget(heavy, monkeyp
         return estimated[key]
 
     monkeypatch.setattr(chat, "_tokens_with", cached)
+    monkeypatch.setattr(toolsets, "from_words", functools.cache(toolsets.from_words))
     sets_checked = {}
     keys = list(toolsets.TOOLSETS)
     checked = 0
@@ -308,3 +311,33 @@ def test_the_chat_page_carries_the_opening_page(client, ai_user, fake_llm):
     fake_llm.replies = [reply("Which category?")]
     client.post(reverse("ai_chat"), {"message": "Change it", "page": "budgets"})
     assert "set_category_budget" in offered(fake_llm)
+
+
+# --- Questions the app offers ---
+
+
+def test_offered_questions_are_ones_the_chat_can_take():
+    offered = [q for questions in toolsets.PAGE_QUESTIONS.values() for q in questions]
+    offered += [q for questions in toolsets.FOLLOW_UPS.values() for q in questions]
+    for question in offered:
+        assert len(question) <= chat.MAX_QUESTION
+        assert not scanner.scan(question), question
+    assert set(toolsets.PAGE_QUESTIONS) <= set(toolsets.PAGES)
+    # Every one is under a read tool that exists, told apart by its label in a saved answer.
+    reads = {name for name in chat.TOOL_LABELS if name.startswith(("get_", "find_"))}
+    assert set(toolsets.FOLLOW_UPS) <= reads
+    assert len({chat.TOOL_LABELS[name] for name in reads}) == len(reads)
+
+
+def test_follow_ups_come_from_what_the_answer_looked_at():
+    found = toolsets.follow_ups(["get_spending", "get_budgets"])
+    assert found[0] == "How does that compare with last month?"
+    assert len(found) == toolsets.MAX_FOLLOW_UPS
+    assert toolsets.follow_ups([None, "use_tools"]) == []
+
+
+def test_a_question_already_asked_isnt_offered_again():
+    asked = ["how does that  compare with LAST month?"]
+    assert "How does that compare with last month?" not in toolsets.follow_ups(
+        ["get_spending"], asked
+    )

@@ -1,0 +1,228 @@
+"""Closing balances on the review (balances.py) and what an import changed (recap.py)."""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from django.urls import reverse
+
+from apps.banking import services as banking
+from apps.banking.models import BalanceSnapshot, Source
+from apps.budgets import services as budgets
+from apps.core.audit import Actor
+from apps.imports import balances, recap, services
+from apps.imports.models import BatchStatus, ImportBatch
+from apps.transactions.models import Category, Transaction, TransactionKind
+
+from .conftest import fixture_bytes
+
+OCT = date(2026, 10, 1)
+
+
+@pytest.fixture
+def actor(alice):
+    return Actor.for_user(alice)
+
+
+@pytest.fixture
+def client_alice(client, alice):
+    client.force_login(alice)
+    return client
+
+
+@pytest.fixture
+def card(actor, alice):
+    return banking.create_account(actor, user=alice, name="Visa", type="credit_card")
+
+
+@pytest.fixture
+def stated(actor, card):
+    """A QFX that says $844.67 was owed on Oct 15."""
+    return services.create_batch(actor, card, fixture_bytes("cibc_visa.qfx"))
+
+
+@pytest.fixture
+def silent(actor, chequing, bmo_bank_csv):
+    """A BMO CSV, which has no balance."""
+    return services.create_batch(actor, chequing, bmo_bank_csv)
+
+
+def offers(group):
+    batches = list(group.pending_batches())
+    rows = [row for batch in batches for row in batch.rows.all()]
+    return balances.offers(batches, rows)
+
+
+def review(batch, **extra):
+    data = {}
+    for row in batch.rows.all():
+        data[f"include_{row.pk}"] = "on"
+        data[f"category_{row.pk}"] = str(row.category_id or "")
+    offer = offers(batch.group).get(batch.pk)
+    if offer and offer.ticked:
+        data[f"save_balance_{batch.pk}"] = "on"
+    if offer:
+        data[f"balance_{batch.pk}"] = "" if offer.amount is None else str(offer.amount)
+    return {**data, **extra}
+
+
+# --- What the review offers ---------------------------------------------------------------------
+
+
+def test_offers_the_balance_the_file_states(stated):
+    offer = offers(stated.group)[stated.pk]
+    assert (offer.amount, offer.date, offer.counted) == (
+        Decimal("844.67"),
+        date(2026, 10, 15),
+        False,
+    )
+    assert offer.ticked
+
+
+def test_counts_forward_when_the_file_is_silent(actor, silent):
+    account = silent.account
+    banking.record_balance(actor, account, date(2026, 9, 1), Decimal("1000.00"))
+    offer = offers(silent.group)[silent.pk]
+    moved = sum(row.amount for row in silent.rows.all())
+    assert offer.counted and offer.ticked
+    assert offer.amount == Decimal("1000.00") + moved
+    assert offer.date == silent.last_date
+    assert offer.previous == Decimal("1000.00")
+
+
+def test_a_payment_lowers_what_is_owed_when_counting(actor, card):
+    banking.record_balance(actor, card, date(2026, 9, 1), Decimal("200.00"))
+    amount, since = balances.counted(card, date(2026, 10, 1), Decimal("50.00"))
+    assert (amount, since) == (Decimal("150.00"), date(2026, 9, 1))
+
+
+def test_nothing_to_count_from_leaves_the_box_empty(silent):
+    offer = offers(silent.group)[silent.pk]
+    assert offer.amount is None and not offer.ticked
+
+
+def test_no_offer_once_a_later_balance_is_known(actor, silent):
+    banking.record_balance(actor, silent.account, date(2027, 1, 1), Decimal("5.00"))
+    assert offers(silent.group) == {}
+
+
+def test_no_offer_when_the_balance_is_already_right(actor, card, stated):
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("844.67"))
+    assert offers(stated.group) == {}
+
+
+def test_an_older_balance_says_the_newer_one_still_counts(client_alice, actor, card, stated):
+    banking.record_balance(actor, card, date(2026, 10, 20), Decimal("90.00"))
+    offer = offers(stated.group)[stated.pk]
+    assert offer.ticked and "newer balance from Oct 20, which still counts today" in offer.note
+    client_alice.post(stated.group.get_absolute_url(), review(stated))
+    page = client_alice.get(stated.group.get_absolute_url()).content.decode()
+    assert "Your newer balance from Oct 20 still counts today" in page
+
+
+def test_a_different_balance_that_day_is_only_replaced_when_ticked(actor, card, stated):
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    offer = offers(stated.group)[stated.pk]
+    assert not offer.ticked and offer.previous == Decimal("800.00")
+
+
+# --- Confirming and undoing ---------------------------------------------------------------------
+
+
+def test_import_saves_the_balance_and_undo_takes_it_back(client_alice, stated):
+    page = client_alice.post(stated.group.get_absolute_url(), review(stated), follow=True)
+    assert b"Updated 1 balance." in page.content
+    snapshot = BalanceSnapshot.objects.get(account=stated.account)
+    assert (snapshot.balance, snapshot.source) == (Decimal("844.67"), Source.MANUAL)
+    assert b"<strong>$844.67</strong> owed on Oct 15" in page.content
+
+    client_alice.post(reverse("import_undo", kwargs={"pk": stated.pk}))
+    assert not BalanceSnapshot.objects.filter(account=stated.account).exists()
+    assert not Transaction.objects.exists()
+
+
+def test_undo_keeps_a_balance_changed_since(actor, stated):
+    services.confirm_group(actor, stated.group, closing={stated.pk: Decimal("844.67")})
+    banking.record_balance(actor, stated.account, date(2026, 10, 15), Decimal("900.00"))
+    services.undo_batch(actor, ImportBatch.objects.get(pk=stated.pk))
+    assert BalanceSnapshot.objects.get(account=stated.account).balance == Decimal("900.00")
+
+
+def test_unticked_balance_is_not_saved(client_alice, stated):
+    data = review(stated)
+    del data[f"save_balance_{stated.pk}"]
+    client_alice.post(stated.group.get_absolute_url(), data)
+    assert not BalanceSnapshot.objects.exists()
+
+
+def test_an_edited_balance_is_saved_as_typed(client_alice, stated):
+    data = review(stated, **{f"balance_{stated.pk}": "812.00"})
+    client_alice.post(stated.group.get_absolute_url(), data)
+    assert BalanceSnapshot.objects.get().balance == Decimal("812.00")
+
+
+def test_a_counted_balance_leaves_out_unticked_rows(client_alice, actor, silent):
+    banking.record_balance(actor, silent.account, date(2026, 9, 1), Decimal("1000.00"))
+    data = review(silent)
+    skipped = silent.rows.first()
+    del data[f"include_{skipped.pk}"]
+    total = sum(row.amount for row in silent.rows.all()) - skipped.amount
+    page = client_alice.post(silent.group.get_absolute_url(), data)
+    assert page.status_code == 302, page.context["form"].errors
+    latest = BalanceSnapshot.objects.order_by("-date").first()
+    assert latest.balance == Decimal("1000.00") + total
+
+
+def test_a_ticked_balance_needs_an_amount(client_alice, silent):
+    data = review(silent, **{f"save_balance_{silent.pk}": "on"})
+    page = client_alice.post(silent.group.get_absolute_url(), data)
+    assert page.status_code == 200
+    assert page.context["form"].errors
+    assert ImportBatch.objects.get().status == BatchStatus.PARSED
+
+
+# --- The review's groups and the recap ----------------------------------------------------------
+
+
+def test_review_sorts_rows_by_what_they_need(client_alice, stated):
+    page = client_alice.get(stated.group.get_absolute_url())
+    (file,) = page.context["files"]
+    groups = {key: [row.merchant_name for row, *_ in rows] for key, _, _, rows, _ in file.groups}
+    # A built-in match and the card payment need nothing; every row is in exactly one group.
+    assert any("Payment" in name for name in groups["ready"])
+    assert sum(len(names) for names in groups.values()) == stated.row_count
+    assert "Transfer 1" in file.ready_summary
+
+
+def test_card_payment_is_a_transfer_not_income(actor, stated):
+    services.confirm_group(actor, stated.group)
+    payment = Transaction.objects.get(amount=Decimal("500.00"))
+    assert payment.kind == TransactionKind.TRANSFER
+
+
+def test_recap_adds_up_the_import(actor, alice, stated):
+    dining = Category.objects.for_user(alice).get(name="Dining")
+    budgets.create_budget(
+        actor, user=alice, category=dining, amount=Decimal("40.00"), start_date=OCT
+    )
+    services.confirm_group(actor, stated.group, closing={stated.pk: Decimal("844.67")})
+    found = recap.for_group(stated.group, today=date(2026, 10, 20))
+    assert found.count == 3
+    assert found.spent == Decimal("1344.67")
+    assert found.received == 0
+    assert found.transfers == 1
+    assert found.categories[0][1:] == (Decimal("1299.00"), 100)
+    assert [str(row.budget.category) for row in found.over] == ["Dining"]
+    assert [(batch.pk, newer) for batch, newer in found.balances] == [(stated.pk, None)]
+
+
+def test_recap_is_none_without_transactions(stated):
+    assert recap.for_group(stated.group) is None
+
+
+def test_recap_page_reads_well(client_alice, stated):
+    page = client_alice.post(stated.group.get_absolute_url(), review(stated), follow=True)
+    content = page.content.decode()
+    assert "Import done" in content
+    assert "Where it went" in content
+    assert "data-ask" not in content  # AI is off

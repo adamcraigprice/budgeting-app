@@ -1,20 +1,29 @@
+from dataclasses import asdict
+
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.defaultfilters import pluralize
 from django.template.loader import render_to_string
 from django.urls import reverse_lazy
-from django.views.generic import DeleteView, DetailView, FormView, ListView
+from django.utils import timezone
+from django.utils.dateformat import format as date_format
+from django.views.generic import DeleteView, DetailView, FormView, ListView, View
 from django.views.generic.detail import SingleObjectMixin
 
 from apps.ai import suggestions
+from apps.banking import services as banking
+from apps.banking.models import AccountType
 from apps.core import ratelimit
 from apps.core.audit import Actor
+from apps.core.money import Currency
+from apps.core.templatetags.money import signed_money
 from apps.core.views import OwnedObjectMixin
 
-from . import parsers, services
-from .forms import MappingForm, ReviewForm, UploadForm
+from . import balances, coverage, intake, parsers, recap, services
+from .forms import CheckForm, MappingForm, ReviewForm, UploadForm
 from .models import (
     BatchKind,
     BatchStatus,
@@ -28,16 +37,26 @@ from .models import (
 TOO_MANY_UPLOADS = "That's a lot of files at once. Wait a minute, then upload the rest."
 
 
+def catch_up(user):
+    """What partials/catch_up.html shows."""
+    found = coverage.coverage(user, timezone.localdate())
+    return {"coverage": found, "behind": [each for each in found if each.is_behind]}
+
+
 class ImportList(ListView):
     template_name = "imports/import_list.html"
 
     def get_queryset(self):
         return ImportBatch.objects.for_user(self.request.user).select_related("account")
 
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(**kwargs) | catch_up(self.request.user)
+
 
 class ImportUpload(FormView):
     """Uploads one file into a new review, or into an earlier one (`?group=`). With JavaScript,
-    the page picks several files and sends each to ImportUploadFile instead."""
+    the page reads several files with ImportCheck, shows which account each belongs to, and
+    sends each to ImportUploadFile instead."""
 
     form_class = UploadForm
     template_name = "imports/import_upload.html"
@@ -71,7 +90,22 @@ class ImportUpload(FormView):
             {"id": str(account.pk), "name": str(account)}
             for account in context["form"].fields["account"].queryset
         ]
-        return context
+        context["account_types"] = AccountType.choices
+        context["currencies"] = Currency.choices
+        return context | catch_up(self.request.user)
+
+    def account_for(self, form, data, mapping):
+        """The picked account, the new one the form describes, or the one the file plainly
+        belongs to; a ValidationError when it could be more than one."""
+        if form.cleaned_data["account"]:
+            return form.cleaned_data["account"]
+        if fields := form.new_account():
+            user = self.request.user
+            return banking.create_account(Actor.for_user(user), user=user, **fields)
+        match = intake.inspect(self.request.user, data, mapping).match
+        if match.account and match.sure:
+            return match.account
+        raise ValidationError("Pick the account this statement is for.", code="account")
 
     def form_valid(self, form):
         """Reads the file with a known layout, or with the mapping posted beside it. A file no
@@ -88,17 +122,23 @@ class ImportUpload(FormView):
             mapping_form = self.mapping_form(preview, self.request.POST)
             if not mapping_form.is_valid():
                 return self.needs_mapping(form, mapping_form)
+        mapping = mapping_form.mapping_values() if mapping_form else None
         try:
-            batch = services.create_batch(
-                Actor.for_user(self.request.user),
-                form.cleaned_data["account"],
-                data,
-                group=form.cleaned_data["group"],
-                mapping=mapping_form.mapping_values() if mapping_form else None,
-            )
+            # All or nothing: a file that can't be read leaves no new account behind.
+            with transaction.atomic():
+                batch = services.create_batch(
+                    Actor.for_user(self.request.user),
+                    self.account_for(form, data, mapping),
+                    data,
+                    group=form.cleaned_data["group"],
+                    mapping=mapping,
+                )
         except parsers.UnknownLayout as unknown:
             return self.needs_mapping(form, self.mapping_form(unknown.preview))
         except ValidationError as error:
+            if getattr(error, "code", None) == "account":
+                form.add_error("account", error)
+                return self.form_invalid(form)
             if mapping_form is None:
                 form.add_error("file", error)
                 return self.form_invalid(form)
@@ -116,6 +156,107 @@ class ImportUpload(FormView):
         return self.render_to_response(self.get_context_data(form=form, mapping_form=mapping_form))
 
 
+class ImportCheck(View):
+    """Says what a dropped file is before anything is saved (intake.inspect), in JSON for the
+    upload page's script: its layout, dates, totals and closing balance, the account it matches
+    and why, and for a layout we haven't seen, how its columns read. The file is read in memory
+    and dropped; the upload sends it again."""
+
+    http_method_names = ["post"]
+
+    def post(self, request):
+        if not ratelimit.allow(request, "import_check"):
+            return JsonResponse({"errors": [TOO_MANY_UPLOADS]}, status=429)
+        form = CheckForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return JsonResponse({"errors": all_errors(form)}, status=400)
+        data = form.cleaned_data["file"].read()
+        mapping_form = None
+        try:
+            if request.POST.get("mapping") == "1":
+                mapping_form = panel_mapping_form(request, parsers.preview_of(data), request.POST)
+                if not mapping_form.is_valid():
+                    return JsonResponse({"errors": all_errors(mapping_form)}, status=400)
+            found = intake.inspect(
+                request.user, data, mapping_form.mapping_values() if mapping_form else None
+            )
+        except ValidationError as error:
+            return JsonResponse({"errors": error.messages}, status=400)
+        answer = describe(found)
+        if found.needs_mapping and mapping_form is None:
+            answer["mapping_html"] = render_to_string(
+                "imports/partials/mapping_fields.html",
+                {"mapping_form": panel_mapping_form(request, found.preview, initial=found.guess)},
+                request=request,
+            )
+        return JsonResponse(answer)
+
+
+def all_errors(form):
+    return [message for messages in form.errors.values() for message in messages]
+
+
+def panel_mapping_form(request, preview, data=None, **kwargs):
+    # Each file's form gets its own element IDs, since several can be on the page at once.
+    panel = request.POST.get("panel", "")
+    auto_id = f"id_map{panel}_%s" if panel.isdigit() else "id_%s"
+    return MappingForm.for_preview(preview, data, auto_id=auto_id, **kwargs)
+
+
+def describe(found):
+    """An Inspection as the upload page shows it: text ready to print, and never more of an
+    account number than its last 4 digits."""
+    match, details = found.match, found.details
+    answer = {
+        "label": found.label,
+        "activity": found.kind == BatchKind.INVESTMENT_ACTIVITY,
+        "rows": len(found.rows),
+        "dates": date_span(found.first_date, found.last_date) if found.rows else "",
+        "bank": details.bank,
+        "last4": details.last4,
+        "account": str(match.account.pk) if match.account else "",
+        "reason": match.reason,
+        "sure": match.sure,
+        "already": found.already,
+        "needs_mapping": found.needs_mapping,
+        "proven": found.proven,
+        "new_account": asdict(found.new_account) if found.new_account else None,
+        "balance": "",
+        "examples": [],
+        "money_in": "",
+        "money_out": "",
+    }
+    if found.kind == BatchKind.TRANSACTIONS:
+        answer["money_in"], answer["money_out"] = (
+            signed_money(found.money_in),
+            signed_money(found.money_out),
+        )
+        answer["examples"] = [
+            {"date": date_format(day, "M j, Y"), "text": text, "amount": signed_money(amount)}
+            for day, text, amount in found.examples()
+        ]
+    if details.balance is not None and details.balance_date:
+        answer["balance"] = (
+            f"{signed_money(details.balance)} on {date_format(details.balance_date, 'M j')}"
+        )
+    return answer
+
+
+def date_span(first, last):
+    if first == last:
+        return date_format(first, "M j, Y")
+    start = date_format(first, "M j" if first.year == last.year else "M j, Y")
+    return f"{start} to {date_format(last, 'M j, Y')}"
+
+
+class ImportIntake(ImportUpload):
+    """The upload form alone, for the dialog that opens when a file is dropped on any other
+    page (static/js/drop.js)."""
+
+    http_method_names = ["get"]
+    template_name = "imports/partials/intake.html"
+
+
 class ImportUploadFile(ImportUpload):
     """One file of a multi-file upload, answered in JSON for the upload page's script. A file
     that needs mapping answers with the mapping form's HTML, for the script to show and send
@@ -127,10 +268,7 @@ class ImportUploadFile(ImportUpload):
         return JsonResponse({"errors": [TOO_MANY_UPLOADS]}, status=429)
 
     def mapping_form(self, preview, data=None):
-        # Each file's form gets its own element IDs, since several can be on the page at once.
-        panel = self.request.POST.get("panel", "")
-        auto_id = f"id_map{panel}_%s" if panel.isdigit() else "id_%s"
-        return MappingForm.for_preview(preview, data, auto_id=auto_id)
+        return panel_mapping_form(self.request, preview, data)
 
     def uploaded(self, batch):
         return JsonResponse(
@@ -139,6 +277,8 @@ class ImportUploadFile(ImportUpload):
                 "review_url": batch.group.get_absolute_url(),
                 "rows": batch.row_count,
                 "layout": batch.get_parser_display(),
+                # So the next file for an account just opened goes into the same one.
+                "account": {"id": str(batch.account_id), "name": str(batch.account)},
             }
         )
 
@@ -157,8 +297,7 @@ class ImportUploadFile(ImportUpload):
         return JsonResponse({"errors": [message], "mapping_html": html}, status=400)
 
     def form_invalid(self, form):
-        errors = [message for messages in form.errors.values() for message in messages]
-        return JsonResponse({"errors": errors}, status=400)
+        return JsonResponse({"errors": all_errors(form)}, status=400)
 
 
 class ImportGroupReview(OwnedObjectMixin, DetailView):
@@ -192,7 +331,13 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             if row.batch_id not in earlier:
                 earlier[row.batch_id] = list(row.batch.earlier_imports_of_same_file())
             row.batch.earlier_imports = earlier[row.batch_id]
-        return ReviewForm(data, user=self.object.user, rows=rows, activity_rows=activity_rows)
+        return ReviewForm(
+            data,
+            user=self.object.user,
+            rows=rows,
+            activity_rows=activity_rows,
+            offers=balances.offers(list(self.object.pending_batches()), rows),
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -200,7 +345,9 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
         if "form" not in context and self.object.pending_batches().exists():
             context["form"] = self.review_form()
         if "form" in context:
-            context["has_activity"] = bool(context["form"].activity_rows)
+            context["files"] = context["form"].review_files()
+        else:
+            context["recap"] = recap.for_group(self.object)
         context["ai_on"] = suggestions.is_ready(self.object.user)
         if context["ai_on"] and "form" in context:
             context["ai_queued"] = suggestions.queued_import_rows(
@@ -223,12 +370,19 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
                 excluded=form.excluded(),
                 categories=form.chosen_categories(),
                 renames=form.renames(),
+                closing=form.closing(),
             )
         except ValidationError as error:
             messages.error(request, " ".join(error.messages))
             return redirect(self.object)
         count = sum(batch.committed_count for batch in batches)
-        messages.success(request, f"Imported {count} transaction{pluralize(count)}.")
+        saved = sum(1 for batch in batches if batch.balance_snapshot_id)
+        text = f"Imported {count} transaction{pluralize(count)}."
+        if not count:
+            text = "Nothing new to import."
+        if saved:
+            text += f" Updated {saved} balance{pluralize(saved)}."
+        messages.success(request, text)
         return redirect(self.object)
 
 

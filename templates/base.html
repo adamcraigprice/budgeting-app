@@ -2,16 +2,23 @@
 <html lang="en"{% if theme != "system" %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {# The CSP allows only our own scripts: no eval in htmx, and Alpine is the CSP build. #}
   {# htmx never copies a style attribute when it settles a swap: the CSP refuses inline styles. #}
   <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false, "attributesToSettle": ["class", "width", "height"]}'>
   <title>{% block title %}Copia{% endblock %}</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="{% static 'icons/icon.svg' %}" type="image/svg+xml">
+  {# Installable as an app ("Add to Home Screen"); core/views.py, manifest. #}
+  <link rel="manifest" href="{% url 'manifest' %}">
+  <link rel="apple-touch-icon" href="{% static 'icons/apple-touch-icon.png' %}">
+  <meta name="apple-mobile-web-app-title" content="Copia">
+  <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
   {# Alpine components register on alpine:init, so their scripts load before Alpine. #}
   <script src="{% static 'js/layout.js' %}" defer></script>
+  {% if user.is_authenticated %}<script src="{% static 'js/palette.js' %}" defer></script><script src="{% static 'js/drop.js' %}" defer></script>{% endif %}
   {# The assistant panel (AI on; not on the chat pages, which hold the chat themselves). #}
   {% if dock %}<script src="{% static 'js/chat.js' %}" defer></script><script src="{% static 'js/dock.js' %}" defer></script>{% endif %}
   {% block alpine_components %}{% endblock %}
@@ -25,6 +32,8 @@
     {% if user.is_authenticated %}
       <aside class="sidebar">
         <a class="brand" href="{% url 'home' %}">Copia</a>
+        {# Hidden until its script can open it (static/js/palette.js). #}
+        <button type="button" class="palette-open" data-palette-open aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="{% static 'vendor/icons.svg' %}#search"></use></svg><span>{% if assistant_waiting is not None %}Search or ask{% else %}Search{% endif %}</span><kbd>Ctrl K</kbd></button>
         <nav class="site-nav" aria-label="Main">
           <ul>
             {% for item in nav.sections %}
@@ -105,12 +114,17 @@
           </ul>
         </section>
       {% endif %}
-      {% if not_updating_items and request.resolver_match.url_name != "plaid_guide" %}
+      {# Home says it under "Needs you", and the import pages list what to download. #}
+      {% if not_updating_items and nav.page != "home" and nav.page != "imports" and request.resolver_match.url_name != "plaid_guide" %}
         <section aria-label="Banks Plaid isn't updating">
           <ul class="messages">
             {% for item in not_updating_items %}
               <li class="message warning">
-                Plaid hasn't updated {{ item }} from the bank{% if item.plaid_updated_at %} since {{ item.plaid_updated_at|date:"N j" }}{% endif %}, so its balances and transactions may be out of date. {% if item.institution_failing %}Plaid reports {% if item.institution_success_percent is not None %}that only {{ item.institution_success_percent }}% of its updates from this bank are succeeding{% else %}that its updates from this bank are {{ item.institution_update_status|default:item.institution_refresh_interval|lower }}{% endif %} for everyone (as of {{ item.institution_checked_at|date:"N j" }}), so it's on Plaid's or the bank's side, not your login: there's nothing to fix here. Follow it in{% else %}Plaid hasn't asked you to sign in again, so this is usually on Plaid's or the bank's side: check the bank in{% endif %} Plaid's <a href="https://dashboard.plaid.com/activity/debugger" rel="noopener noreferrer" target="_blank">Item Debugger</a>, and see <a href="{% url 'plaid_guide' %}#guide-stale">what to do meanwhile</a>.
+                <strong>{{ item }} hasn't updated{% if item.plaid_updated_at %} since {{ item.plaid_updated_at|date:"N j" }}{% endif %}.</strong> <a href="{% url 'import_upload' %}">Import a statement</a> to catch up.
+                <details>
+                  <summary>Why?</summary>
+                  <p>{% if item.institution_failing %}Plaid reports {% if item.institution_success_percent is not None %}that only {{ item.institution_success_percent }}% of its updates from this bank are succeeding{% else %}that its updates from this bank are {{ item.institution_update_status|default:item.institution_refresh_interval|lower }}{% endif %} for everyone (as of {{ item.institution_checked_at|date:"N j" }}), so it's on Plaid's or the bank's side, not your login: there's nothing to fix here. Follow it in{% else %}Plaid hasn't asked you to sign in again, so this is usually on Plaid's or the bank's side: check the bank in{% endif %} Plaid's <a href="https://dashboard.plaid.com/activity/debugger" rel="noopener noreferrer" target="_blank">Item Debugger</a>, and see <a href="{% url 'plaid_guide' %}#guide-stale">what to do meanwhile</a>.</p>
+                </details>
               </li>
             {% endfor %}
           </ul>
@@ -136,6 +150,7 @@
       </aside>
     {% endif %}
   </div>
+  {% if user.is_authenticated %}{% include "core/partials/palette.html" %}{% include "core/partials/drop.html" %}{% endif %}
   {% block body_end %}{% endblock %}
 </body>
 </html>

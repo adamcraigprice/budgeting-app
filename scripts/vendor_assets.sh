@@ -21,7 +21,11 @@ ASSETS=(
 
 # The icon package, and the icons the sprite holds (file names under package/icons/).
 ICON_PACKAGE="lucide-static@1.73.0"
-ICONS=(house sparkles receipt target landmark)
+ICONS=(
+  house sparkles receipt target landmark
+  upload clipboard-paste file-text circle-check triangle-alert loader-circle x wallet arrow-right search
+  plus settings
+)
 SPRITE=icons.svg
 
 OUT=static/vendor

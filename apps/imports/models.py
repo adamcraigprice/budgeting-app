@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
 
-from apps.banking.models import Account, InvestmentType, quantity_field
+from apps.banking.models import Account, BalanceSnapshot, InvestmentType, quantity_field
 from apps.core.fields import BlindIndexField, EncryptedTextField
 from apps.core.models import OwnedModel
 from apps.core.money import currency_field, money_field
@@ -26,6 +26,7 @@ class Parser(models.TextChoices):
     CIBC_PDF = "cibc_pdf", "CIBC PDF statement"
     WEALTHSIMPLE_PDF = "wealthsimple_pdf", "Wealthsimple PDF statement"
     PDF_STATEMENT = "pdf_statement", "PDF statement"
+    OFX = "ofx", "OFX, QFX or QBO file"
     COLUMN_MAPPING = "column_mapping", "Read with your column mapping"
     # Brokerage activity exports (BatchKind.INVESTMENT_ACTIVITY), Milestone 12.
     WEALTHSIMPLE_ACTIVITY = "wealthsimple_activity", "Wealthsimple activity export"
@@ -71,6 +72,8 @@ class ColumnMapping(OwnedModel):
     debit_column = models.PositiveSmallIntegerField(null=True, blank=True)
     credit_column = models.PositiveSmallIntegerField(null=True, blank=True)
     currency_column = models.PositiveSmallIntegerField(null=True, blank=True)
+    # The running balance after each row: proves the amounts and gives the closing balance.
+    balance_column = models.PositiveSmallIntegerField(null=True, blank=True)
 
     COLUMN_FIELDS = (
         "date_column",
@@ -79,6 +82,7 @@ class ColumnMapping(OwnedModel):
         "debit_column",
         "credit_column",
         "currency_column",
+        "balance_column",
     )
 
     class Meta:
@@ -185,6 +189,8 @@ class ImportBatch(OwnedModel):
     group = models.ForeignKey(ImportGroup, on_delete=models.CASCADE, related_name="batches")
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="import_batches")
     parser = models.CharField(max_length=30, choices=Parser.choices)
+    # The bank the file names itself, when it does (an OFX file, a PDF's letterhead).
+    bank_name = models.CharField(max_length=40, blank=True)
     # Activity batches stage PendingInvestmentRows and confirm into the investment ledger.
     kind = models.CharField(
         max_length=12, choices=BatchKind.choices, default=BatchKind.TRANSACTIONS
@@ -206,6 +212,13 @@ class ImportBatch(OwnedModel):
     committed_count = models.PositiveIntegerField(default=0)  # transactions created
     first_date = models.DateField(null=True, blank=True)
     last_date = models.DateField(null=True, blank=True)
+    # What the account held (or owed) at the end of the file, when the file says.
+    closing_balance = money_field(null=True, blank=True)
+    closing_date = models.DateField(null=True, blank=True)
+    # The balance confirming this import saved, which undoing it removes.
+    balance_snapshot = models.ForeignKey(
+        BalanceSnapshot, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     committed_at = models.DateTimeField(null=True, blank=True)
     undone_at = models.DateTimeField(null=True, blank=True)
 
@@ -228,7 +241,7 @@ class ImportBatch(OwnedModel):
     def bank(self):
         from .parsers import bank_for
 
-        return bank_for(self.parser)
+        return self.bank_name or bank_for(self.parser)
 
     def bank_differs_from_account(self):
         """True when the account names an institution and this file's bank isn't it."""

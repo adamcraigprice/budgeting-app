@@ -184,7 +184,7 @@ def test_banner_says_when_plaid_reports_a_bank_wide_problem(signed_in, alice):
         institution_checked_at=NOW - HOUR,
         institution_update_success=Decimal("0.42"),
     )
-    shown = banner(signed_in.get(reverse("home")))
+    shown = banner(signed_in.get(reverse("account_list")))
     assert "only 42% of its updates from this bank are succeeding for everyone" in shown
     assert "not your login" in shown
     assert "https://dashboard.plaid.com/activity/debugger" in shown
@@ -199,7 +199,7 @@ def test_banner_names_plaids_status_without_a_rate(signed_in, alice):
         institution_checked_at=NOW - HOUR,
         institution_update_status="DOWN",
     )
-    shown = banner(signed_in.get(reverse("home")))
+    shown = banner(signed_in.get(reverse("account_list")))
     assert "its updates from this bank are down for everyone" in shown
 
 
@@ -210,6 +210,6 @@ def test_banner_without_a_bank_wide_problem(signed_in, alice):
         institution_checked_at=NOW - HOUR,
         institution_update_success=Decimal("0.95"),
     )
-    shown = banner(signed_in.get(reverse("home")))
+    shown = banner(signed_in.get(reverse("account_list")))
     assert "Plaid hasn" in shown and "for everyone" not in shown
     assert "usually on Plaid" in shown

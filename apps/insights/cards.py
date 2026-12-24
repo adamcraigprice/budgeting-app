@@ -53,6 +53,17 @@ DASHBOARD_CARDS = 3
 
 REF_PURPOSE = "insights.card"
 
+# The question each kind of card offers to ask. A category's name is the only thing of the
+# user's that goes in: no merchant, fund, goal, account or institution.
+QUESTIONS = {
+    CardKind.BUDGET_PACE: "Why is {category} so high this month, and what could I change?",
+    CardKind.CATEGORY_UP: "What's behind my {category} spending this month?",
+    CardKind.PROJECTION: "What's pushing this month over my plan?",
+    CardKind.RECURRING: "Which subscriptions are new or went up, and what do they cost a year?",
+    CardKind.GOAL_BEHIND: "What would it take to catch up on my goals?",
+    CardKind.ROOM: "How much contribution room do I have left?",
+}
+
 
 def _dollars(amount):
     return f"${amount:,.2f}"
@@ -89,6 +100,11 @@ class Card:
     @property
     def good(self):
         return self.severity == GOOD
+
+    @property
+    def question(self):
+        """What Ask about this asks the assistant, or "" for a card with nothing to ask."""
+        return QUESTIONS.get(self.kind, "").format(category=self.figures.get("category", ""))
 
     def as_dict(self):
         """What a check-in keeps of the card (shown to the user only)."""

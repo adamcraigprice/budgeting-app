@@ -49,6 +49,7 @@ HEADERLESS_MAPPING = {
     "debit_column": None,
     "credit_column": None,
     "currency_column": 3,
+    "balance_column": None,
     "names": ["Date", "What", "Amount", "Currency"],
 }
 
@@ -119,6 +120,7 @@ def test_guess_from_header_names():
         "amount_style": "debit_credit",
         "debit_column": 2,
         "credit_column": 3,
+        "balance_column": 4,
     }
 
 

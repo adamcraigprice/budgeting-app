@@ -6,7 +6,9 @@
     <dl class="stats">
       <div class="stat"><dt>Across your budgets</dt><dd>${{ today.total_per_day|money }}</dd>{% if today.funds_per_day %}<dd class="stat-note">after ${{ today.funds_per_day|money }} a day for <a href="{% url 'fund_list' %}">sinking funds</a> and <a href="{% url 'goal_list' %}">goals</a></dd>{% endif %}</div>
     </dl>
-    <p class="muted">What's left of each budget's current period (with any carry), spread over the days left in it, today included{% if today.funds_per_day %}, less the ${{ today.funds_this_month|money }} your sinking funds and goals still need this month spread over the days left in the month (${{ today.budgets_per_day|money }} before that){% endif %}.</p>
+    <details>
+      <summary>How it's worked out</summary>
+      <p class="muted">What's left of each budget's current period (with any carry), spread over the days left in it, today included{% if today.funds_per_day %}, less the ${{ today.funds_this_month|money }} your sinking funds and goals still need this month spread over the days left in the month (${{ today.budgets_per_day|money }} before that){% endif %}.</p>
     <div class="table-scroll">
       <table>
         <thead>
@@ -28,6 +30,7 @@
         </tbody>
       </table>
     </div>
+    </details>
     {% if today.unconverted %}<p class="note">{{ today.unconverted }} USD expense transaction{{ today.unconverted|pluralize }} {{ today.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ today.unconverted|pluralize:"is,are" }} left out.</p>{% endif %}
   </section>
 {% endif %}

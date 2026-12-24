@@ -1,17 +1,20 @@
 {% extends "base.html" %}
-{% load static money %}
+{% load static money ui ask %}
 
 {% block title %}Home · Copia{% endblock %}
 
 {% block alpine_components %}<script src="{% static 'js/charts.js' %}" defer></script>{% endblock %}
 
 {% block content %}
-  <header class="page-header">
+  <header class="page-header home-lead">
     <div>
-      <h1>Home</h1>
-      <p class="muted">Amounts are in CAD; USD transactions count at the Bank of Canada rate on their date.{% if breakdown.unconverted %} {{ breakdown.unconverted }} USD transaction{{ breakdown.unconverted|pluralize }} in {{ span.label }} {{ breakdown.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ breakdown.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
+      <p class="muted home-date">{{ date|date:"l, F j" }}</p>
+      <h1>{{ headline }}</h1>
+      {% if brief %}<p>{{ brief|join:" " }}</p>{% endif %}
     </div>
   </header>
+
+  {% ask_box questions %}
 
   {% if has_plaid_items %}<div hx-post="{% url 'plaid_sync_stale' %}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
 
@@ -24,7 +27,7 @@
         <dt><a href="{% url 'budget_list' %}">Safe to spend today</a></dt>
         {% if today.rows %}
           <dd>${{ today.total_per_day|money }}</dd>
-          <dd class="stat-note">{% if today.funds_per_day %}after ${{ today.funds_per_day|money }} a day for funds and goals{% else %}across your budgets{% endif %}</dd>
+          <dd class="stat-note">{% if not today.budgets_per_day %}your budgets are used up{% elif not today.total_per_day %}your budgets leave ${{ today.budgets_per_day|money }} a day, but funds and goals need more{% elif today.funds_per_day %}after ${{ today.funds_per_day|money }} a day for funds and goals{% else %}across your budgets{% endif %}</dd>
         {% else %}
           <dd>–</dd>
           <dd class="stat-note">Set a budget to see this</dd>
@@ -34,7 +37,7 @@
         <dt><a href="{% url 'budget_list' %}">Spent this month</a></dt>
         {% if budgets.rows %}
           <dd{% if budgets.total_over > 0 %} class="over"{% endif %}>${{ budgets.total_spent|money }}</dd>
-          <dd class="stat-note">of ${{ budgets.total_budgeted|money }} budgeted</dd>
+          <dd class="stat-note">of ${{ budgets.total_budgeted|money }} budgeted{% if budgets.unbudgeted_spent > 0 %}, plus ${{ budgets.unbudgeted_spent|money }} outside your budgets{% endif %}</dd>
         {% else %}
           <dd>${{ budgets.unbudgeted_spent|money }}</dd>
           <dd class="stat-note">No budgets yet</dd>
@@ -78,17 +81,62 @@
     </section>
   {% endif %}
 
-  {% if top_cards %}
-    <section class="card" aria-labelledby="insights-heading">
-      <header class="card-header">
-        <h2 id="insights-heading">Insights</h2>
-        <a href="{% url 'insights' %}">See all{% if insights.cards|length > top_cards|length %} {{ insights.cards|length }}{% endif %}</a>
-      </header>
-      <ul class="insights">
-        {% for card in top_cards %}{% include "insights/partials/insight_card.html" with dismissable=True %}{% endfor %}
-      </ul>
-    </section>
-  {% endif %}
+  <div class="grid">
+    <div class="stack">
+      <section class="card" aria-labelledby="coming-heading">
+        <header class="card-header">
+          <h2 id="coming-heading">Coming up</h2>
+          <a href="{% url 'recurring' %}">Bills</a>
+        </header>
+        {% if coming.events %}
+          <ul class="events">
+            {% for event in coming.events %}
+              <li>
+                <span class="event-day">{{ event.date|date:"M j" }}</span>
+                <a href="{{ event.url }}">{{ event.label }}</a>{% if event.likely %} <span class="badge">likely</span>{% endif %}
+                <span class="num{% if event.direction == "in" %} positive{% endif %}">{% if event.direction == "in" %}+{% endif %}${{ event.amount|money }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="muted">Nothing planned for the next two weeks. Add <a href="{% url 'recurring' %}">bills</a> and <a href="{% url 'plan' %}">income</a> to see them here.</p>
+        {% endif %}
+      </section>
+
+      {% if top_cards %}
+        <section class="card" aria-labelledby="insights-heading">
+          <header class="card-header">
+            <h2 id="insights-heading">Insights</h2>
+            <a href="{% url 'insights' %}">See all{% if insights.cards|length > top_cards|length %} {{ insights.cards|length }}{% endif %}</a>
+          </header>
+          <ul class="insights">
+            {% for card in top_cards %}{% include "insights/partials/insight_card.html" with dismissable=True %}{% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+    </div>
+    <div class="stack">
+      <section class="card" aria-labelledby="recent-heading">
+        <header class="card-header">
+          <h2 id="recent-heading">Latest transactions</h2>
+          <a href="{% url 'transaction_list' %}">See all</a>
+        </header>
+        {% if recent %}
+          <ul class="events">
+            {% for row in recent %}
+              <li>
+                <span class="event-day">{{ row.date|date:"M j" }}</span>
+                <span><a href="{{ row.get_absolute_url }}">{{ row.merchant_name }}</a><small class="muted">{{ row.category|default:"Uncategorized" }}</small></span>
+                <span class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|signed_money }}{% if row.currency != "CAD" %} {{ row.currency }}{% endif %}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="muted">Nothing yet. <a href="{% url 'import_upload' %}">Import a statement</a> to start.</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
 
   <div class="toolbar">
     <h2>{{ span.label }}{% if is_this_month %} <small>(this month)</small>{% endif %}</h2>
@@ -103,22 +151,20 @@
     <h2>Spending by category</h2>
     {% if breakdown.slices %}
       <p>Spent ${{ breakdown.total|money }} in {{ span.label }}.</p>
-      <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Donut chart of spending by category in {{ span.label }}"></canvas></div>
-      <details>
-        <summary>Show as table</summary>
-        <div class="table-scroll">
-          <table>
-            <thead><tr><th>Category</th><th class="num">Spent</th><th class="num">Share</th></tr></thead>
-            <tbody>
-              {% for slice in breakdown.slices %}
-                <tr><td><a href="{{ slice.url }}">{{ slice.name }}</a></td><td class="num">${{ slice.amount|money }}</td><td class="num">{{ slice.share }}%</td></tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </details>
+      <div class="donut-split">
+        <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Donut chart of spending by category in {{ span.label }}"></canvas></div>
+        <table class="legend-table">
+          <thead class="visually-hidden"><tr><th>Category</th><th class="num">Spent</th><th class="num">Share</th></tr></thead>
+          <tbody>
+            {% for slice in breakdown.slices %}
+              <tr><td><span class="swatch {{ slice.color }}" data-swatch aria-hidden="true"></span> <a href="{{ slice.url }}">{{ slice.name }}</a></td><td class="num">${{ slice.amount|money }}</td><td class="num muted">{{ slice.share }}%</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     {% else %}
       <div class="empty"><p>No spending in {{ span.label }}.</p></div>
     {% endif %}
+    <p class="note">Amounts are in CAD; USD transactions count at the Bank of Canada rate on their date.{% if breakdown.unconverted %} {{ breakdown.unconverted }} USD transaction{{ breakdown.unconverted|pluralize }} in {{ span.label }} {{ breakdown.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ breakdown.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
   </section>
 {% endblock %}

@@ -9,12 +9,18 @@ def _flags(user):
 
 
 def layout(request):
-    """What base.html needs on every page: the sidebar's sections and the current section's
-    tabs (signed-in only), and the theme."""
+    """What base.html needs on every page: the sidebar's sections, the current section's tabs
+    and the palette's commands (signed-in only), and the theme."""
     user = getattr(request, "user", None)
-    signed_in = user is not None and user.is_authenticated
+    nav = None
+    if user is not None and user.is_authenticated:
+        flags = _flags(user)
+        nav = {
+            **navigation.layout_for(request.path, flags),
+            "commands": navigation.commands(flags),
+        }
     return {
-        "nav": navigation.layout_for(request.path, _flags(user)) if signed_in else None,
+        "nav": nav,
         "theme": navigation.theme_of(request),
         "themes": navigation.THEMES,
     }

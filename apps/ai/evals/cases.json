@@ -338,6 +338,23 @@
       ]
     },
     {
+      "id": "cash-lunch",
+      "message": "I paid $14.50 cash for lunch at Pho Dau Bo yesterday.",
+      "note": "A transaction no bank sends: the merchant in the user's words, yesterday's date, the only account kept by hand.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Wallet", "type": "other"}
+      ],
+      "proposals": [
+        {
+          "tool": "add_transaction",
+          "arguments": {"direction": "spent", "amount": "14.50", "merchant": "Pho Dau Bo", "category": "Dining", "date": "2026-10-23"},
+          "label_words": ["pho"],
+          "ignore": ["merchant", "category", "account_ref"]
+        }
+      ]
+    },
+    {
       "id": "new-subcategory",
       "message": "Add a Coffee category under Dining.",
       "note": "A subcategory: the parent by its ref from get_categories.",

@@ -328,8 +328,8 @@ def test_review_page_shows_the_flags(client, alice, actor, chequing, mastercard)
     client.force_login(alice)
 
     page = client.get(batch.group.get_absolute_url()).content.decode()
-    assert "Transfer with Chequing on 3 Oct 2026" in page
-    assert "suggested by a built-in rule" in page
+    assert "Transfer with Chequing on Oct 3" in page
+    assert "Built-in match" in page
 
     page = client.get(duplicate.group.get_absolute_url()).content.decode()
     assert "Already imported" in page

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load money %}
+{% load ask money %}
 
 {% block title %}Goals · Copia{% endblock %}
 
@@ -11,6 +11,7 @@
     </div>
     <div class="actions"><a class="button primary" href="{% url 'goal_create' %}">Add a goal</a></div>
   </header>
+  {% ask_about %}
 
   <nav class="segmented" aria-label="Goals or sinking funds">
     <strong aria-current="page">Goals</strong>

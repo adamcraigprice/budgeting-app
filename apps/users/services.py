@@ -228,7 +228,7 @@ def approve_signup(request, user_id, *, admin_id=None):
         audit.record(audit.Actor.system(), user, "approve_signup", user, changes)
     # Failed sign-ins from before approval (wrong passwords while waiting) never lock out a
     # newly opened account: its lockout records go, from every address.
-    reset_lockouts(username=user.email)
+    reset_lockouts(username=user.email.lower())
     context = {"login_url": _absolute(reverse("account_login"))}
     _send_quietly(request, "users/email/signup_approved", user.email, context)
     return user

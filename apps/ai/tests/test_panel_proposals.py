@@ -248,7 +248,8 @@ def test_the_panels_routes_need_a_login(client, alice):
         reverse("ai_panel_proposal", kwargs={"pk": saved[0].pk}),
     ):
         response = client.post(url, {"decision": "confirm"}, **HTMX)
-        assert response.status_code in (302, 401, 403)
+        # Reloads the page, which goes to sign-in (SignedOutHtmxMiddleware).
+        assert response.status_code == 204 and response["HX-Refresh"] == "true"
     assert AIProposal.objects.get().status == ProposalStatus.PENDING
 
 

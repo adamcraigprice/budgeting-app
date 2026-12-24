@@ -13,78 +13,8 @@
     </div>
     <div class="actions"><a class="button" href="{% url 'column_mapping_list' %}">Your column mappings</a></div>
   </header>
-  {% if form.fields.account.queryset.exists %}
-    <p>Supported so far: {{ supported }}. Pick one or more files; you'll review every row before anything is added.</p>
-    {% if form.initial.group %}<p>These files join <a href="{% url 'import_group' form.initial.group %}">your earlier upload's review</a>.</p>{% endif %}
-    {{ accounts|json_script:"import-accounts" }}
-    <form method="post" enctype="multipart/form-data" class="card upload" x-data="importUpload" x-on:submit.prevent="upload" data-file-url="{% url 'import_upload_file' %}">
-      {% csrf_token %}
-      {{ form.non_field_errors }}
-      {{ form.group }}
-      <div x-show="single">
-        {{ form.account.errors }}
-        {{ form.account.label_tag }} {{ form.account }}
-        <small class="helptext">{{ form.account.help_text }}</small>
-      </div>
-      <div>
-        {{ form.file.errors }}
-        {{ form.file.label_tag }} {{ form.file }}
-        <small class="helptext">{{ form.file.help_text }}</small>
-      </div>
-      {% if mapping_form %}
-        <section>
-          <h2>Map this file's columns</h2>
-          <p role="alert">We don't recognise this file's layout yet. Say which column is which, then pick the same file again: it isn't kept between steps. Files in this layout are read the same way from now on.</p>
-          {% include "imports/partials/mapping_fields.html" %}
-        </section>
-      {% endif %}
-      <template x-if="several">
-        <div class="table-scroll"><table>
-          <thead>
-            <tr><th>File</th><th>Account</th><th>Status</th></tr>
-          </thead>
-          <tbody>
-            <template x-for="item in files" x-bind:key="item.key">
-              <tr>
-                <td x-text="item.name"></td>
-                <td>
-                  <select x-model="item.account" x-bind:disabled="item.done" aria-label="Account">
-                    <option value="">Pick an account</option>
-                    <template x-for="account in accounts" x-bind:key="account.id">
-                      <option x-bind:value="account.id" x-text="account.name"></option>
-                    </template>
-                  </select>
-                </td>
-                <td x-text="item.status"></td>
-              </tr>
-            </template>
-          </tbody>
-        </table></div>
-      </template>
-      <template x-if="several">
-        <div>
-          <template x-for="item in files" x-bind:key="item.key">
-            <section x-show="item.mappingHtml" x-bind:data-panel="item.panel">
-              <h2>Map the columns of <span x-text="item.name"></span></h2>
-              <p>Files in this layout are read the same way from now on.</p>
-              <div data-mapping-fields></div>
-            </section>
-          </template>
-        </div>
-      </template>
-      <p role="alert" x-show="error" x-text="error"></p>
-      <template x-if="reviewUrl">
-        <p><a x-bind:href="reviewUrl">Review the files that uploaded</a></p>
-      </template>
-      <div class="form-actions">
-        <button type="submit" class="primary" x-bind:disabled="uploading">Upload and review</button>
-        <a href="{% url 'import_list' %}">Cancel</a>
-      </div>
-    </form>
-  {% else %}
-    <div class="empty">
-      <p>Add an account first, then import its statements.</p>
-      <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
-    </div>
-  {% endif %}
+  <p>Each file is matched to its account by itself. You'll review every row before anything is added.</p>
+  {% if form.initial.group %}<p>These files join <a href="{% url 'import_group' form.initial.group %}">your earlier upload's review</a>.</p>{% endif %}
+  {% include "imports/partials/intake.html" %}
+  {% include "imports/partials/catch_up.html" %}
 {% endblock %}

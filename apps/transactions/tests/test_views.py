@@ -1,3 +1,5 @@
+import re
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -122,7 +124,7 @@ def test_list_shows_only_mine_with_totals(signed_in, alice, bob, chequing):
     add(bob, bobs, "Bob's lunch")
     page = signed_in.get(reverse("transaction_list")).content.decode()
     assert "Pizza Nova" in page and "Employer" in page and "Bob&#x27;s lunch" not in page
-    assert "2 transactions in CAD, net 987.50 CAD" in page
+    assert "2 transactions, net $987.50<" in page
 
 
 def test_list_filters(signed_in, alice, chequing, visa):
@@ -144,6 +146,12 @@ def test_list_filters(signed_in, alice, chequing, visa):
     assert merchants(kind="income") == {"Employer"}
     assert merchants(start="2026-10-05", end="2026-10-09") == {"Balzac's", "Mystery"}
     assert merchants(q="nova") == {"Pizza Nova"}
+    # The box looks in categories and accounts too, and reads amounts, days and kinds.
+    assert merchants(q="coffee") == {"Balzac's"}
+    assert merchants(q="visa") == {"Balzac's"}
+    assert merchants(q="over $100") == {"Employer"}
+    assert merchants(q="uncategorized expenses") == {"Mystery"}
+    assert merchants(q="dining", account=chequing.pk) == {"Pizza Nova"}
     assert merchants(account="not-a-uuid") == {"Pizza Nova", "Balzac's", "Mystery", "Employer"}
 
 
@@ -409,3 +417,42 @@ def test_rename_and_delete_label(signed_in, alice, chequing):
     )
     signed_in.post(reverse("label_delete", args=[label.pk]))
     assert Transaction.objects.get(pk=row.pk).merchant_name == "E-transfer (sent)"
+
+
+def test_list_says_what_narrows_it_and_how_to_take_it_away(signed_in, alice, chequing):
+    add(alice, chequing, "Pizza Nova", "-60.00", day=3)
+    params = {"q": "pizza over $50", "account": chequing.pk, "page": 1}
+    response = signed_in.get(reverse("transaction_list"), params)
+    account = f"account={chequing.pk}"
+    assert response.context["active_filters"] == [
+        ("over $50", f"/transactions/?q=pizza&{account}"),
+        (chequing.name, "/transactions/?q=pizza+over+%2450"),
+    ]
+    page = response.content.decode()
+    assert 'aria-label="Remove over $50"' in page and "Searches to try" not in page
+    # Nothing narrowed: searches to try instead.
+    assert "?q=over%20%24100" in signed_in.get(reverse("transaction_list")).content.decode()
+
+
+def test_list_groups_by_day(signed_in, alice, chequing, monkeypatch):
+    monkeypatch.setattr("django.utils.timezone.localdate", lambda *args: date(2026, 10, 9))
+    add(alice, chequing, "Later", day=9)
+    add(alice, chequing, "Earlier", day=8)
+    add(alice, chequing, "Pizza Nova", day=5)
+    add(alice, chequing, "Pizza Nova", day=5)
+    page = signed_in.get(reverse("transaction_list")).content.decode()
+    days = re.findall(r'<tr class="day"><th colspan="3" scope="rowgroup">([^<]+)</th>', page)
+    assert days == ["Today", "Yesterday", "Monday, October 5"]
+
+
+def test_a_search_with_no_matches_offers_the_assistant_with_ai_on(signed_in, alice, chequing):
+    from apps.ai.tests.conftest import make_key, make_settings
+
+    add(alice, chequing)
+    url = reverse("transaction_list")
+    page = signed_in.get(url, {"q": "biggest splurge"}).content.decode()
+    assert "No transactions match." in page and "data-ask" not in page.split("<main")[1]
+    make_key(alice)
+    make_settings(alice, enabled=True)
+    page = signed_in.get(url, {"q": "biggest splurge"}).content.decode()
+    assert 'data-ask="biggest splurge"' in page

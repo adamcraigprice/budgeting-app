@@ -374,8 +374,8 @@ def test_upload_page_reviews_activity(client_alice, tfsa, wealthsimple_activity_
     page = client_alice.get(batch.group.get_absolute_url())
     assert page.status_code == 200
     content = page.content.decode()
-    assert "Wealthsimple activity export into TFSA" in content
-    assert "12 activity rows found" in content
+    assert "Wealthsimple activity export" in content
+    assert "12 activity rows" in content
     assert "XEQT.TO" in content
     assert "Contribution" in content and "Withdrawal" in content
     assert "50.0125" in content

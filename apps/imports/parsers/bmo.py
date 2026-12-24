@@ -5,7 +5,10 @@ Both start with a "Following data is valid as of ..." line and blank lines befor
 """
 
 from .base import CSVLayout
+from .details import CREDIT_CARD
 
+# "First Bank Card" is the debit card, shared by every account it opens, so it says nothing about
+# which account this is and is never read.
 # First Bank Card,Transaction Type,Date Posted, Transaction Amount,Description
 # 'XXXXXXXXXXXXXXXX',DEBIT,20261002,-45.67,[DN]PIZZA NOVA #123
 BMO_BANK = CSVLayout(
@@ -41,4 +44,6 @@ BMO_CREDIT_CARD = CSVLayout(
     amount_column="transaction amount",
     description_column="description",
     flip_sign=True,
+    number_column="card #",
+    account_type=CREDIT_CARD,
 )
