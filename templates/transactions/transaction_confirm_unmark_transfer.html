@@ -6,7 +6,7 @@
   <section class="card confirm">
     {% if transaction.kind == "transfer" %}
       <h1>{{ transaction.merchant_name }} isn't a transfer?</h1>
-      <p>It becomes uncategorized and counts as {% if transaction.amount < 0 %}spending{% else %}income{% endif %} again{% if transaction.transfer_pair_id %}, and so does its linked other half{% endif %}.</p>
+      <p>It becomes uncategorized and counts as {% if transaction.amount < 0 %}spending{% else %}income{% endif %} again.{% if transaction.transfer_pair_id %} Its other half in {{ transaction.transfer_pair.account }} counts as {% if transaction.amount < 0 %}income{% else %}spending{% endif %} again too.{% endif %}</p>
       <form method="post" class="form-actions">
         {% csrf_token %}
         <button type="submit" class="primary">Not a transfer</button>

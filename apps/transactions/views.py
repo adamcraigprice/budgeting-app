@@ -476,15 +476,24 @@ class TransactionTransfer(OwnedObjectMixin, SingleObjectMixin, FormView):
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "candidates": transfer_candidates(self.object)}
 
+    def get_initial(self):
+        likely = transfers.likely_half(self.object, transfer_candidates(self.object))
+        return {**super().get_initial(), "pair": likely}
+
     def form_valid(self, form):
+        pair = form.cleaned_data["pair"]
+        left = pair is None and transfer_candidates(self.object).exists()
         try:
-            services.mark_transfer(
-                Actor.for_user(self.request.user), self.object, form.cleaned_data["pair"]
-            )
+            services.mark_transfer(Actor.for_user(self.request.user), self.object, pair)
         except ValidationError as error:
             form.add_error(None, error)
             return self.form_invalid(form)
-        messages.success(self.request, "Marked as a transfer.")
+        text = "Marked as a transfer."
+        if pair is not None:
+            text = f"Marked as a transfer, and so is its other half in {pair.account}."
+        elif left:
+            text += " Nothing was linked to it, so its other half still counts."
+        messages.success(self.request, text)
         return redirect(self.object)
 
 

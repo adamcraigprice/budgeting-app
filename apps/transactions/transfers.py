@@ -217,6 +217,18 @@ def possible(user, today=None):
     return [pair for pair in _found(user, today) if not pair.already_transfers]
 
 
+def likely_half(transaction, candidates):
+    """The one of `candidates` (`models.transfer_candidates`) to start from when the user marks
+    `transaction` as a transfer: the nearest in days that isn't known to be something else.
+    None when there's none, or when two are as near."""
+    near = defaultdict(list)
+    for each in candidates:
+        if _look(each) != OTHER:
+            near[abs((each.date - transaction.date).days)].append(each)
+    closest = near[min(near)] if near else []
+    return closest[0] if len(closest) == 1 else None
+
+
 def undecided_ids(user):
     """The transactions in `possible`'s pairs: the AI isn't asked what they are."""
     return {pk for pair in possible(user) for pk in pair.ids}

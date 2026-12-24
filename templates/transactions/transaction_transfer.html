@@ -15,7 +15,7 @@
   <form method="post" class="card">
     {% csrf_token %}
     {% if form.pair.field.queryset.exists %}
-      <p>If its other half is one of these, pick it and both are marked.</p>
+      <p>Pick its other half and both are marked. With none picked, the other half goes on counting as {% if transaction.amount < 0 %}income{% else %}spending{% endif %}.</p>
     {% else %}
       <p>No transaction in another account has the opposite amount within 5 days, so only this one is marked.</p>
     {% endif %}

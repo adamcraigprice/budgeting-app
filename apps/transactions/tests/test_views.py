@@ -336,6 +336,35 @@ def test_mark_and_unmark_transfer_pages(signed_in, alice, chequing, visa):
     assert (payment.kind, payment.transfer_pair) == ("expense", None)
 
 
+def test_marking_it_again_starts_from_its_other_half(signed_in, alice, chequing, visa):
+    payment = add(alice, chequing, "CIBC Visa", "-560.64", day=12)
+    received = add(alice, visa, "Payment Thank You", "560.64", day=12)
+    add(alice, visa, "Refund", "560.64", day=15)  # farther away
+    url = reverse("transaction_transfer", args=[payment.pk])
+    form = signed_in.get(url).context["form"]
+    assert form["pair"].value() == received.pk
+    page = signed_in.get(url).content.decode()
+    assert "the other half goes on counting as income" in page and "$560.64" in page
+    done = signed_in.post(url, {"pair": received.pk}, follow=True).content.decode()
+    assert "Marked as a transfer, and so is its other half in" in done
+    ask = signed_in.get(reverse("transaction_unmark_transfer", args=[payment.pk])).content.decode()
+    assert "counts as spending again." in ask and "counts as income again too." in ask
+
+    signed_in.post(reverse("transaction_unmark_transfer", args=[payment.pk]))
+    alone = signed_in.post(url, {"pair": ""}, follow=True).content.decode()
+    assert "Nothing was linked to it, so its other half still counts." in alone
+    received.refresh_from_db()
+    assert received.kind == "income"
+
+
+def test_two_equal_halves_are_left_to_pick(signed_in, alice, chequing, visa):
+    payment = add(alice, chequing, "Visa payment", "-50.00", day=10)
+    for name in ("Payment one", "Payment two"):
+        add(alice, visa, name, "50.00", day=11)
+    form = signed_in.get(reverse("transaction_transfer", args=[payment.pk])).context["form"]
+    assert form["pair"].value() is None
+
+
 def test_transfer_pair_must_be_a_candidate(signed_in, alice, bob, chequing):
     payment = add(alice, chequing, "Visa payment", "-500.00")
     bobs = banking.create_account(Actor.for_user(bob), name="Bob's", type="chequing")

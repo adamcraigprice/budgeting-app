@@ -5,6 +5,7 @@ from django.utils import timezone
 from apps.banking.models import Account
 from apps.core import dates
 from apps.core.forms import OwnedModelForm
+from apps.core.templatetags.money import in_currency
 from apps.core.validators import no_account_numbers
 
 from . import search
@@ -196,7 +197,8 @@ class TransferForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["pair"].queryset = candidates
         self.fields["pair"].label_from_instance = lambda t: (
-            f"{t.date} · {t.account} · {t.merchant_name} · {t.amount:,} {t.currency}"
+            f"{dates.full(t.date)} · {t.account} · {t.merchant_name} · "
+            f"{in_currency(t.amount, t.currency)}"
         )
 
 
