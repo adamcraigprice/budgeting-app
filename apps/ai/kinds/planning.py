@@ -538,8 +538,8 @@ class EndPlanItem(Kind):
             ["Each payment", f"{cad(obj.amount)} {obj.get_frequency_display().lower()}"],
         ]
         after = obj.end_date + timedelta(days=1)
-        window = after + timedelta(days=365)
-        dropped = dates_between(obj.frequency, obj.start_date, obj.current, after, window)
+        year = on_year(after, after.year + 1) - timedelta(days=1)  # its last day: 12 months, not 13
+        dropped = dates_between(obj.frequency, obj.start_date, obj.current, after, year)
         if dropped:
             plural = "s" * (len(dropped) != 1)
             rows.append(
