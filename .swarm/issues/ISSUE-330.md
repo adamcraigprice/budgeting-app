@@ -1,5 +1,5 @@
 # ISSUE-330: Importing while the AI is still suggesting categories causes a server error
-Status: IN_PROGRESS
+Status: OPEN
 Severity: S2
 Owner: fixer-ai
 Area: Import review, suggestions
@@ -24,4 +24,6 @@ Happened, twice: POST /ai/suggestions/run/ answers 500 with `ImportRow.NotUpdate
 ## History
 - triage: raised to S2, an answer the person paid for is thrown away and a 500 is logged
 - cycle 1: logged
-- fixer 5: taken
+
+## Also seen
+- tester 2, cycle 1 (1280, light): with 2,000 rows, POST /ai/suggestions/run/ also answered 500 when I pressed Import right after Review. In my log that one was "database is locked", which is SQLite in this sandbox, not the cause above.

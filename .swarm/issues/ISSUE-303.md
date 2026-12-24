@@ -1,5 +1,5 @@
 # ISSUE-303: With a keyboard, one press of the down arrow saves a wrong category
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-shell
 Area: Transactions list, category picker on a row
@@ -24,3 +24,6 @@ Happened, twice: the first press already saved the next category in the list (Sh
 
 ## History
 - cycle 1: logged
+
+## Also seen
+- tester 2, cycle 1 (1280, light, twice): typing to jump does it too. On Spotify, "Gr" (for Groceries) saved "Gifts & donations" at the G. The down arrow on Netflix (Subscriptions) saved Transfer.

@@ -1,5 +1,5 @@
 # ISSUE-312: The field I forgot is hidden behind the top bar
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-shell
 Area: All add forms on a phone

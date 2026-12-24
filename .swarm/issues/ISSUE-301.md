@@ -1,5 +1,5 @@
 # ISSUE-301: On a bad connection, a category change looks saved when it wasn't
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S1
 Owner: fixer-shell
 Area: Transactions list, category picker on a row
@@ -25,3 +25,6 @@ Happened: all three times the picker kept showing the new category and nothing w
 
 ## History
 - cycle 1: logged
+
+## Also seen
+- tester 2, cycle 1 (1280, light, twice): the same on a desktop with the request aborted, and with a 500. Steam Purchase showed Travel, nothing was said, and after a reload it was Entertainment. Screenshot: t2/shots/re_fail.png.

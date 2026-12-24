@@ -1,0 +1,29 @@
+# ISSUE-214: Very large amounts break in the middle, and one long name pushes Home wider than the screen
+Status: OPEN
+Severity: S3
+Owner: fixer-phone
+Area: Home, Budgets, Monthly plan, Goals
+Tester: 2, cycle 1
+Rubric: 11, 4
+
+## Persona and goal
+Someone buying a home enters real amounts, or a bank sends a long merchant name with no spaces.
+
+## Steps to reproduce
+1. demo@example.com, 1280 wide, light (script: t2/names.js).
+2. Add a budget and a goal of 1000000, and a purchase of 999999.99 whose merchant and category are one long word (60 letters or more).
+3. Open Home, Budgets, Monthly plan, Goals.
+
+## Expected, and what happened
+Expected: an amount stays on one line (smaller if it must), and a long name wraps or is cut with "...".
+Happened, twice:
+- Budgets and Monthly plan: "$1,000,623.5" with the last "7" on the next line, the same for four other tiles.
+- Home is 1,375 px wide on a 1,280 screen. The latest-transactions card covers the right side of "Coming up", so its amounts read "+$618.40" cut in half. The merchant wraps; the category under it doesn't.
+- Goals: the name takes the whole table and Per month, Per week and Status are gone.
+Amounts above $1,000,000 on the tiles are the likelier half of this. Screenshots: t2/shots/w_home.png, w_bud.png, w_plan.png, w_goal.png.
+
+## Suspected files and cause
+`static/css/app.css`: the tiles' amount allows breaking anywhere (the 2026-12-24 decision "Tables become lists on phones" says amounts never break), the `.ledger` small line has no wrapping rule, and Home's grid columns need `minmax(0, 1fr)`.
+
+## History
+- cycle 1: logged

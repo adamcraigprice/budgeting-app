@@ -1,5 +1,5 @@
 # ISSUE-119: A new person's first button is "Plaid setup guide", and the easy way in isn't mentioned
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-shell
 Area: Home, Getting started
@@ -24,3 +24,4 @@ After the first import the list still fills the whole first screen (1,000 px on 
 ## History
 - cycle 1: logged
 - fixer 7: taken
+- fixer 7: the checklist shows one step with one filled button (first "Bring in a statement from your bank", then income, then a budget), the rest folded under "All 7 steps, in any order"; Plaid is the second choice for accounts; a Home with nothing in it says "Welcome. Let's bring in your money."; the key numbers are on the first screen at 1280 and just under the card at 390. Commit d168d10

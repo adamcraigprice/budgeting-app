@@ -21,3 +21,6 @@ Django's default `MinValueValidator` and `MaxValueValidator` messages. One place
 
 ## History
 - cycle 1: logged
+
+## Also seen
+- tester 2, cycle 1 (1280, light): the scenario form says "Ensure this value is less than or equal to 100." for a cut of 150%.

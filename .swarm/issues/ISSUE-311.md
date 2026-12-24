@@ -1,5 +1,5 @@
 # ISSUE-311: A save that fails looks like nothing happened
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-shell
 Area: All forms with a mistake only the server finds

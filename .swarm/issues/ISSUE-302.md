@@ -1,5 +1,5 @@
 # ISSUE-302: Pressing Save twice on a slow connection adds the thing twice
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S1
 Owner: fixer-shell
 Area: Every add form: transaction, goal, trip
@@ -24,3 +24,6 @@ Happened: two transactions, two goals and two trips ("Added Twice tapped." shown
 
 ## History
 - cycle 1: logged
+
+## Also seen
+- tester 2, cycle 1 (1280, light, 400 ms network delay, script t2/dbl2.js, three runs): two clicks 250 ms apart make two transactions, two goals and two incomes. Pressing Enter twice in the Add a transaction form does the same, so disabling the button alone may not be enough: check the second submit too. An instant double click with no delay makes only one, on all 11 add forms I tried.

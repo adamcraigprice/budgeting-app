@@ -1,5 +1,5 @@
 # ISSUE-307: The assistant sheet on a phone leaves a third of the screen for the answer
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-phone
 Area: Assistant sheet, Chat page

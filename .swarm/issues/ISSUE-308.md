@@ -1,5 +1,5 @@
 # ISSUE-308: The phone's Back button leaves the page instead of closing the assistant
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-phone
 Area: Assistant sheet

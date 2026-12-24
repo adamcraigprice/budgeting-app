@@ -1,5 +1,5 @@
 # ISSUE-314: If the connection drops on Save, going back loses everything I typed
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-shell
 Area: Any form

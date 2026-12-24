@@ -76,6 +76,8 @@ Only fixers change application code, each in the area they were given. Your numb
 copy ($W/tN/app), server (port 300N) and database, with the same scripts as a tester's. Edit only there.
 - `KEEP=1 bash $W/up.sh N` restarts your server on your own code (without KEEP it jumps to the shared branch).
 - `bash $W/check.sh N apps/imports tests/test_design.py` runs those tests, ruff and formatting.
+  Always test through it, never plain pytest: it holds the machine to two test runs at once (it may wait
+  for a slot). While you work, run the few tests that matter; the apps' full tests once, before landing.
 - `bash $W/land.sh N` puts your commits on the shared integration branch. Land after each ticket.
 Tickets live in /home/user/budgeting-app/.swarm/issues (never in your copy, never commit them).
 
