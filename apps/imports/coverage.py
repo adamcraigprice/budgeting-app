@@ -119,12 +119,12 @@ def coverage(user, today):
         for item in PlaidItem.objects.for_user(user).filter(needs_reconnect() | not_updating())
     }
     imported = {}
-    for account_id, closing, last in (
+    for account_id, covers_to, last in (
         ImportBatch.objects.for_user(user)
         .filter(status=BatchStatus.COMMITTED, kind=BatchKind.TRANSACTIONS)
-        .values_list("account_id", "closing_date", "last_date")
+        .values_list("account_id", "covers_to", "last_date")
     ):
-        end = max(filter(None, (closing, last, imported.get(account_id))), default=None)
+        end = max(filter(None, (covers_to, last, imported.get(account_id))), default=None)
         imported[account_id] = end
     found = []
     for account in accounts:

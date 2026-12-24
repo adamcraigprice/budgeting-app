@@ -77,7 +77,31 @@ Workaround: none needed: nothing visible breaks.
 Fix: none yet. Allowing it means loosening `style-src` on the Link page, which needs your
 approval; leaving it as is costs only the console line.
 
+### ISSUE-16: A card you've overpaid can be offered as money owed
+Reported: 2026-12-24, by Claude (release review for v1.5).
+Status: open
+Area: imports (OFX closing balance)
+Symptom: an OFX file from a card with a credit of $50 offers a closing balance of $50 owed.
+Cause: banks differ on the sign of a card's balance in OFX, so `parsers/ofx.py` takes its size.
+Workaround: change the amount on the review before importing (it's shown there), or untick it.
+Fix: none yet. A real file from your card's bank would show which sign it uses.
+
 ## Resolved
+
+### ISSUE-15: A statement could go to the wrong account, or never finish reading
+Reported: 2026-12-24, by Claude (release review for v1.5; never in production).
+Status: resolved 2026-12-24
+Area: imports
+Symptom: two new accounts at one bank became one; a file discarded from the wrong account went back
+there, marked certain; a chequing PDF that mentions savings went to savings; a PDF with a row of
+asterisks could take minutes; an old month downloaded today hid the months after it.
+Cause: new accounts compared by name and type only; the last 4 digits saved at upload; a PDF's type
+guessed from words before its number was compared; patterns that tried every split of a long line;
+coverage read the balance's date.
+Workaround: none needed: fixed before the deploy.
+Fix: decision "A weak statement match asks, and nothing sticks before confirming"; imports 0011.
+Resolution: each has a test that failed before the fix (the new accounts were checked in the
+browser: imports.js has no test runner). Lines of 20,000 characters now read in milliseconds.
 
 ### ISSUE-11: Importing a statement never updated the account's balance
 Reported: 2026-12-24, by Claude (going through the app as you would use it).

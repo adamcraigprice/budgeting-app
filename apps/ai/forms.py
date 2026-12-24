@@ -2,9 +2,10 @@ from decimal import Decimal
 
 from django import forms
 from django.core.validators import RegexValidator
+from django.utils import timezone
 
 from apps.banking.forms import AccountForm, BalanceForm, NewAccountForm
-from apps.banking.models import Account
+from apps.banking.models import INVESTMENT_GROUPS, TYPE_GROUPS, Account
 from apps.banking.models import Source as AccountSource
 from apps.budgets.models import Budget, SinkingFund
 from apps.core.forms import OwnedModelForm
@@ -355,7 +356,14 @@ class TransactionProposalForm(ProposalForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["category"].queryset = category_choices(self.user)
-        self.fields["account"].queryset = _manual_accounts(self.user)
+        investments = [each for each, group in TYPE_GROUPS.items() if group in INVESTMENT_GROUPS]
+        self.fields["account"].queryset = _manual_accounts(self.user).exclude(type__in=investments)
+
+    def clean_date(self):
+        day = self.cleaned_data["date"]
+        if day > timezone.localdate():
+            raise forms.ValidationError("That day hasn't happened yet.")
+        return day
 
 
 class RecategorizeProposalForm(ProposalForm):

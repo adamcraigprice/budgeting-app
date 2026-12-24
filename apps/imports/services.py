@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 from django.utils import timezone
 
-from apps.banking.models import INVESTMENT_GROUPS
+from apps.banking.models import INVESTMENT_GROUPS, Account
 from apps.core import services
 from apps.transactions import services as transactions
 from apps.transactions.aliases import AliasBook
@@ -83,7 +83,6 @@ def create_batch(actor, account, data, group=None, mapping=None):
         group = _with_room(group, len(result.rows))
     dates = [row.date for row in result.rows]
     details = result.details
-    remember_last4(actor, account, details)
     batch = services.create(
         actor,
         ImportBatch,
@@ -98,6 +97,8 @@ def create_batch(actor, account, data, group=None, mapping=None):
         first_date=min(dates),
         last_date=max(dates),
         bank_name=details.bank,
+        last4=None if account.last4 or account.is_plaid else details.last4 or None,
+        covers_to=details.covers_to and min(details.covers_to, timezone.localdate()),
         **closing_fields(account, details),
     )
     rows = []
@@ -129,11 +130,22 @@ def create_batch(actor, account, data, group=None, mapping=None):
     return batch
 
 
-def remember_last4(actor, account, details):
+def remember_last4(actor, batch):
     """Saves the last 4 digits the file says on an account that has none, now that the user has
-    paired them, so the next file finds the account by itself."""
-    if details.last4 and not account.last4 and not account.is_plaid:
-        services.update(actor, account, last4=details.last4)
+    confirmed they belong together, so the next file finds the account by itself. Returns the
+    digits saved, or None."""
+    account = Account.objects.get(pk=batch.account_id)
+    if not batch.last4 or account.last4 or account.is_plaid:
+        return None
+    services.update(actor, account, last4=batch.last4)
+    return batch.last4
+
+
+def forget_last4(actor, batch):
+    """Undo's half: takes back the digits this import saved, unless they've been changed since."""
+    account = Account.objects.get(pk=batch.account_id)
+    if batch.last4 and account.last4 == batch.last4:
+        services.update(actor, account, last4="")
 
 
 def closing_fields(account, details):
@@ -317,6 +329,7 @@ def confirm_batch(actor, batch, excluded=(), categories=None, transfers=None, re
         status=BatchStatus.COMMITTED,
         committed_count=created,
         committed_at=timezone.now(),
+        last4=remember_last4(actor, batch),
     )
 
 
@@ -359,19 +372,23 @@ def discard_batch(actor, batch):
     intelligence.release_transfer_matches(batch)
     batch.rows.all().delete()
     batch.investment_rows.all().delete()
-    return services.update(actor, batch, status=BatchStatus.DISCARDED)
+    return services.update(actor, batch, status=BatchStatus.DISCARDED, last4=None)
 
 
 @db_transaction.atomic
 def undo_batch(actor, batch):
     """Deletes the transactions this import created, including any you've edited since (for a
-    brokerage activity file, its investment transactions), and the closing balance it added."""
+    brokerage activity file, its investment transactions), the closing balance it added and the
+    last 4 digits it saved on the account."""
     batch = _locked(actor, batch, BatchStatus.COMMITTED, "Only an imported batch can be undone.")
     for transaction in batch.transactions.all():
         transactions.delete_imported_transaction(actor, transaction)
     activity.delete_imported(actor, batch)
+    forget_last4(actor, batch)
     batch = balances.take_back(actor, batch)
-    return services.update(actor, batch, status=BatchStatus.UNDONE, undone_at=timezone.now())
+    return services.update(
+        actor, batch, status=BatchStatus.UNDONE, undone_at=timezone.now(), last4=None
+    )
 
 
 def purge_stale_batches(actor, user, older_than):

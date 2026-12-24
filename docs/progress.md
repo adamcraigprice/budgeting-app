@@ -2445,7 +2445,22 @@ Transactions: one search box ("coffee over $5 last month"). Phones: tables read 
 installs as an app. ISSUE-5, 7, 8, 9 fixed, 11 to 14 found and fixed. Migration that runs in the
 build: imports 0009 (new columns and choices only). No new dependency.
 You looked at the before/after summary
-and kept all eight changes; not deployed. Not checked: live AI (no key or network here), files
+and kept all eight changes; deployed as v1.5. Not checked: live AI (no key or network here), files
 from your real banks, a real phone.
 Files: apps/{imports,insights,ai,transactions,core,plaid_sync,users}/, static/, templates/, docs/
 Next: the three "Yours" tasks in Milestone 17 (real bank files first), then /ship.
+
+## 2026-12-24: Release v1.5
+Changed: /ship of Milestone 17 (Everyday Copia). Release review: nothing critical; 4 high (all in
+the statement import, ISSUE-15) and 8 medium fixed, with tests that failed before each fix, and
+all but one of the lows; you approved fixing them before the deploy. What changed for you: a
+statement match that isn't certain asks you to check, and an account learns its last 4 digits when
+you confirm an import, not when you upload it. Left open: ISSUE-16 (the sign of an overpaid card's
+balance). Checks: 4,235 tests pass, preflight OK, ruff clean, no missing migrations,
+`check --deploy` clean (stand-in production values), CRON_SECRET rejection tests pass, 63 pages in
+Chromium on desktop and phone with no errors, and the deploy rehearsed on Postgres (v1.4 can
+still import on the new schema, so a rollback is safe). Migrations that run in the build: imports
+0009 to 0011 (new columns only). Skills: none stale. Not checked live: the AI, files from your
+real banks, a real phone.
+Files: apps/{imports,transactions,insights,planning,ai,users,core}/, static/, templates/, docs/
+Next: the three "Yours" tasks in Milestone 17, a real bank file first.

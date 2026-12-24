@@ -1,6 +1,7 @@
 """What a dropped file is and which account it belongs to (intake.py), the details files give
 about their account, and guessing an unknown layout's columns."""
 
+import time
 from datetime import date
 from decimal import Decimal
 
@@ -98,10 +99,29 @@ def test_last4(number, last4):
         ("Your Visa ending ****9876", "9876"),
         ("Statement period Sep 1 to Sep 30, 2026", ""),
         ("Account summary 2,345.10", ""),
+        ("Account 2026-10-31", ""),  # a date
     ],
 )
 def test_printed_last4(line, last4):
     assert details.printed_last4([line]) == last4
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "*" * 20_000,
+        "** " * 7_000,
+        "Card number " + "1" * 20_000 + " -",
+        "Card number " + "1 " * 10_000 + "-",
+        "Account" + " " * 20_000 + "!",
+        "Account " * 2_500,
+    ],
+)
+def test_a_long_line_is_read_at_once(line):
+    # A row of asterisks used to take minutes: every way to split it was tried.
+    started = time.perf_counter()
+    assert details.printed_last4([line]) == ""
+    assert time.perf_counter() - started < 2
 
 
 def steps(*rows):
@@ -208,6 +228,33 @@ def test_a_transfer_from_another_bank_doesnt_name_the_statements_bank():
     footer = [transfer, None, [(200, "Wealthsimple Payments Inc.")]]
     data = pdfs.pdf_bytes(pdfs.bank_statement(footer, [[(40, "October 31, 2026")], None]))
     assert pdf.read(data).parser == "wealthsimple_pdf"
+
+
+def test_a_pdf_naming_both_kinds_of_account_says_neither():
+    letterhead = [
+        [(40, "Tangerine Chequing Account")],
+        [(40, "Ask about our savings rates")],
+        [(40, "October 31, 2026")],
+        None,
+    ]
+    data = pdfs.pdf_bytes(
+        pdfs.bank_statement([row("Oct 02", "Interest paid", into="5.00")], letterhead)
+    )
+    assert parsers.parse(data).details.account_type == ""
+
+
+@pytest.mark.parametrize(
+    ("line", "amount"),
+    [
+        ("New balance 1234.56 Minimum payment 25.00", "1234.56"),
+        ("New balance $1,234.56 Minimum payment $25.00", "1234.56"),
+        ("Closing balance -1234.56", "-1234.56"),
+        ("New balance on Oct 31 12.00", "12.00"),
+        ("New balance see page 2", None),
+    ],
+)
+def test_the_printed_balance_is_the_amount_after_its_name(line, amount):
+    assert pdf.printed_balance([line]) == (Decimal(amount) if amount else None)
 
 
 def test_a_pdf_from_another_bank_keeps_its_name():
@@ -338,12 +385,87 @@ def test_transactions_already_there_say_which_account(alice, actor, bmo_bank_csv
 
 @pytest.mark.django_db
 def test_the_last_file_like_it_says_which_account(alice, actor, bmo_bank_csv):
-    make_account(alice, "Chequing", institution_name="BMO")
+    chequing = make_account(alice, "Chequing", institution_name="BMO")
     bills = make_account(alice, "Bills", institution_name="BMO")
     services.create_batch(actor, bills, bmo_bank_csv)
     later = bmo_bank_csv.replace(b"202610", b"202611")
     match = intake.inspect(alice, later).match
-    assert match.account == bills and match.reason == "Your last file like this went here"
+    assert match.account == bills and not match.sure  # Chequing's files look the same
+    assert match.reason == "Your last file like this went here. Check it's the right one"
+    banking.set_archived(actor, chequing, True)
+    match = intake.inspect(alice, later).match
+    assert (match.account, match.sure) == (bills, True)
+
+
+def file_says(**fields):
+    return details.Details(**{"bank": "BMO", "currency": "CAD", **fields})
+
+
+@pytest.mark.django_db
+def test_the_number_outranks_the_type_a_pdf_seems_to_be(alice):
+    chequing = make_account(alice, "Chequing", last4="1111", institution_name="BMO")
+    make_account(alice, "Savings", "savings", institution_name="BMO")
+    match = intake.match_account(alice, [], file_says(account_type="savings", last4="1111"))
+    assert match.account == chequing and not match.sure
+    assert match.reason == "The number ends in 1111. Check it's the right one"
+    match = intake.match_account(alice, [], file_says(last4="1111"))
+    assert (match.account, match.sure) == (chequing, True)
+
+
+@pytest.mark.django_db
+def test_a_card_file_never_goes_to_a_loan(alice):
+    make_account(alice, "Mortgage", "loan", institution_name="BMO")
+    card = file_says(account_type="credit_card")
+    assert intake.match_account(alice, [], card).account is None
+    line = make_account(alice, "Line", "line_of_credit", institution_name="BMO")
+    match = intake.match_account(alice, [], card)
+    assert match.account == line and not match.sure
+
+
+@pytest.mark.django_db
+def test_a_file_waiting_for_review_says_its_accounts_number(alice, actor):
+    visa = make_account(alice, "Visa", "credit_card", institution_name="CIBC")
+    data = fixture_bytes("cibc_visa.qfx")
+    services.create_batch(actor, visa, data)
+    same = intake.inspect(alice, data).match
+    assert same.account == visa and not same.sure and "1234" in same.reason
+    # Another card's file isn't for this account, whatever went there last.
+    other = intake.inspect(alice, data.replace(b"4500123412341234", b"4500123412349999")).match
+    assert other.account is None
+
+
+@pytest.mark.django_db
+def test_a_discarded_or_undone_file_leaves_no_number_behind(alice, actor):
+    wrong = make_account(alice, "Old Visa", "credit_card", institution_name="CIBC")
+    right = make_account(alice, "Visa", "credit_card", institution_name="CIBC")
+    data = fixture_bytes("cibc_visa.qfx")
+
+    def number(account):
+        return Account.objects.get(pk=account.pk).last4
+
+    services.discard_batch(actor, services.create_batch(actor, wrong, data))
+    assert number(wrong) == "" and intake.inspect(alice, data).match.account is None
+
+    batch = services.create_batch(actor, wrong, data)
+    services.confirm_group(actor, batch.group)
+    assert number(wrong) == "1234"
+    batch.refresh_from_db()
+    services.undo_batch(actor, batch)
+    assert number(wrong) == "" and intake.inspect(alice, data).match.account is None
+
+    services.confirm_group(actor, services.create_batch(actor, right, data).group)
+    match = intake.inspect(alice, data).match
+    assert (match.account, match.sure) == (right, True)
+
+
+@pytest.mark.django_db
+def test_undo_keeps_a_number_the_user_typed(alice, actor):
+    visa = make_account(alice, "Visa", "credit_card", last4="1234", institution_name="CIBC")
+    batch = services.create_batch(actor, visa, fixture_bytes("cibc_visa.qfx"))
+    services.confirm_group(actor, batch.group)
+    services.undo_batch(actor, batch)
+    visa.refresh_from_db()
+    assert visa.last4 == "1234"
 
 
 @pytest.mark.django_db
@@ -420,7 +542,10 @@ def test_upload_with_no_account_goes_where_it_plainly_belongs(client_alice, alic
     assert response.status_code == 200, response.json()
     batch = ImportBatch.objects.get()
     assert batch.account == visa and batch.parser == "ofx" and batch.bank == "CIBC"
-    # The pairing is the user's now, so the next file finds the account by its number.
+    # Confirmed, the pairing is the user's, so the next file finds the account by its number.
+    visa.refresh_from_db()
+    assert visa.last4 == ""
+    services.confirm_group(Actor.for_user(alice), batch.group)
     visa.refresh_from_db()
     assert visa.last4 == "1234"
 
@@ -440,10 +565,11 @@ NEW = {"new_name": "Everyday Visa", "new_type": "credit_card", "new_institution"
 def test_upload_can_open_a_new_account(client_alice, alice):
     answer = post(client_alice, "import_upload_file", fixture_bytes("cibc_visa.qfx"), **NEW).json()
     account = Account.objects.get()
-    assert account.user == alice and account.name == "Everyday Visa" and account.last4 == "1234"
+    assert account.user == alice and account.name == "Everyday Visa"
     assert answer["account"] == {"id": str(account.pk), "name": str(account)}
     batch = ImportBatch.objects.get()
     assert (batch.closing_balance, batch.closing_date) == (Decimal("844.67"), date(2026, 10, 15))
+    assert (batch.last4, batch.covers_to) == ("1234", date(2026, 10, 15))
 
 
 def test_a_file_that_cant_be_read_opens_no_account(client_alice):

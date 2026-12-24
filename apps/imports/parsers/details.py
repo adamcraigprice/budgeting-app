@@ -29,14 +29,19 @@ BANKS = (
     ("American Express", re.compile(r"\bAmerican Express\b|\bAmex\b", re.IGNORECASE)),
 )
 # A number as a statement prints it: digits, X, * or bullets in groups split by spaces or dashes.
-_NUMBER = r"[\dX*•]+(?:[ -]?[\dX*•]+){0,8}"
+# Every repeat is possessive (`++`): a row of asterisks used as a line must not be tried in every
+# possible split.
+_NUMBER = r"[\dX*•]++(?:[ -][\dX*•]++){0,8}+"
 CARD_NUMBER = re.compile(r"[\dXx*•]{12,19}")
 LABELLED_NUMBER = re.compile(
-    r"\b(?:card|account|acct)\b\.?\s*(?:number|no|num|#)?\s*[.:#]*\s*"
-    rf"\x1f?\s*(?P<number>{_NUMBER})(?=\s*(?:\x1f|$|[^\dX*•\s-]))",
+    r"\b(?:card|account|acct)\b\.?+\s*+(?:number|no|num|#)?+\s*+[.:#]*+\s*+"
+    rf"\x1f?+\s*+(?P<number>{_NUMBER})(?=\s*+(?:\x1f|$|[^\dX*•\s-]))",
     re.IGNORECASE,
 )
-MASKED_NUMBER = re.compile(r"(?:[X*•]{2,}[ -]?)+(?P<last>\d{4})(?!\d)", re.IGNORECASE)
+MASKED_NUMBER = re.compile(
+    r"(?<![X*•])(?<![X*•][ -])(?:[X*•]{2,}+[ -]?)++(?P<last>\d{4})(?!\d)", re.IGNORECASE
+)
+DATE_SHAPE = re.compile(r"(?:19|20)\d{2}[ -]\d{2}[ -]\d{2}")
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,9 @@ class Details:
     # As the app stores it: what the account holds, or what's owed on a debt account.
     balance: Decimal | None = None
     balance_date: date | None = None
+    # The last day the file covers, when it says: later than its last transaction when nothing
+    # happened after that, and not the balance's date (an old month downloaded today has today's).
+    covers_to: date | None = None
 
 
 def bank_named(lines):
@@ -78,6 +86,8 @@ def printed_last4(lines):
     cells are joined by \\x1f, so two columns' digits are never read as one number)."""
     for line in lines:
         for match in LABELLED_NUMBER.finditer(line):
+            if DATE_SHAPE.fullmatch(match["number"]):
+                continue  # "Account 2026-10-31"
             if found := last4(match["number"]):
                 return found
     for line in lines:

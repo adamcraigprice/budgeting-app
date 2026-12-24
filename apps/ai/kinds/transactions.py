@@ -155,6 +155,11 @@ class AddTransaction(Kind):
             )
 
     def build(self, user, values):
+        if values["account"].group in INVESTMENT_GROUPS:
+            raise ProposalError(
+                "That's an investment account, and purchases aren't recorded in one. Use the "
+                "everyday account it was paid from."
+            )
         spent = values["direction"] == "spent"
         amount = -values["amount"] if spent else values["amount"]
         category = values.get("category") or transaction_services.learned_category(
@@ -173,6 +178,18 @@ class AddTransaction(Kind):
         )
         row.chosen_category = values.get("category")
         return row
+
+    def check_draft(self, obj, earlier, today):
+        fields = ("account_id", "date", "amount", "merchant_key")
+        if any(
+            isinstance(draft.obj, Transaction)
+            and all(getattr(draft.obj, name) == getattr(obj, name) for name in fields)
+            for draft in earlier
+        ):
+            raise ProposalError(
+                "You already proposed this transaction in this answer. Propose each one once; "
+                "for two alike, propose their total."
+            )
 
     def summary(self, obj):
         return self._said(obj, f" to {obj.account.name}")

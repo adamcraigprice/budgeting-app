@@ -1,4 +1,5 @@
 import hashlib
+import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -501,3 +502,17 @@ def test_a_label_set_during_review_applies_on_confirm(alice, chequing, batch):
     imported = Transaction.objects.filter(import_batch=batch)
     assert imported.filter(merchant_name="Rent").count() == 1
     assert imported.get(merchant_name="Rent").counterparty_hash
+
+
+def test_the_release_before_bank_name_can_still_save_a_batch(batch):
+    """Its INSERT leaves the column out, during a deploy or after a rollback."""
+    quote = connection.ops.quote_name
+    columns = [field.column for field in ImportBatch._meta.local_fields]
+    others = ", ".join(quote(name) for name in columns if name not in ("id", "bank_name"))
+    table = quote(ImportBatch._meta.db_table)
+    new_id = ImportBatch._meta.pk.get_db_prep_value(uuid.uuid4(), connection)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {table} (id, {others}) SELECT %s, {others} FROM {table}", [new_id]
+        )
+    assert ImportBatch.objects.exclude(pk=batch.pk).get().bank_name == ""

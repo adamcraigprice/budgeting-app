@@ -7,6 +7,7 @@ import hashlib
 import hmac
 
 from allauth.account import views as allauth_views
+from allauth.account.internal.stagekit import LOGIN_SESSION_KEY
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
@@ -49,8 +50,9 @@ def attempts_left(request, email):
 @login_not_required
 def login(request, *args, **kwargs):
     signed_in = request.user.is_authenticated
-    if signed_in:
-        # The first press of a double press signed in: there's nothing left to warn about.
+    if signed_in or LOGIN_SESSION_KEY in request.session:
+        # The first press of a double press signed in, or got as far as the 2FA code: there's
+        # nothing left to warn about.
         for message in messages.get_messages(request):
             if message.message != TOO_FAST:
                 messages.add_message(request, message.level, message.message, message.extra_tags)

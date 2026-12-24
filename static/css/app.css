@@ -3606,7 +3606,7 @@ td select.quiet.is-empty {
   }
 
   /* A table that keeps its columns keeps its first one in view. */
-  .table-scroll > table:not(.stacks, .ledger, .heatmap) :is(td, th):first-child {
+  .table-scroll > table:not(.stacks, .ledger, .heatmap) tr:not(thead tr + tr) > :first-child {
     position: sticky;
     left: 0;
     z-index: 1;

@@ -440,6 +440,9 @@ out. Every amount carries a currency code (CAD or USD).
   bmo_bank|bmo_credit_card|cibc_bank|cibc_credit_card|wealthsimple_cash|wealthsimple_investment|
   bmo_pdf|cibc_pdf|wealthsimple_pdf|pdf_statement|column_mapping|wealthsimple_activity|
   qtrade_activity|disnat_activity|ofx, bank_name (the bank an OFX file or PDF names, else empty),
+  last4 (enc, nullable: the file's own number while it waits for review; kept after confirming only
+  when this import saved it on the account, so undo can take it back), covers_to (the last day the
+  file says it covers),
   kind transactions|activity (default transactions), mapping (nullable FK, set null),
   closing_balance and closing_date (from the file, or as confirmed), balance_snapshot (the
   balance confirming it added, nullable, set null), file SHA-256, status parsed|committed|undone|discarded,
@@ -961,7 +964,8 @@ Planned patterns get an example file path once they're built.
   reviews with parsed batches, pending proposals not yet stale and pending suggestions (both
   only with AI on), the latest unread check-in, contribution room warnings, detected
   subscriptions; the section is absent when the list is empty. Then coming up (`today.coming_up`:
-  dated pay and bills) and the top 3 insight cards (`home.top_cards` skips reconnect and room
+  dated pay and bills; a bill already charged within 4 days before, for about its amount, is left
+  out) and the top 3 insight cards (`home.top_cards` skips reconnect and room
   cards, which "Needs you" already lists) beside the latest transactions, and the
   spending-by-category donut with the month pager (`?month=YYYY-MM`), its table the legend
   (`[data-swatch]`, coloured by charts.js). base.html leaves its reconnect and "not updating"
@@ -1321,7 +1325,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   "/" or `[data-palette-open]`. Its rows are links from `navigation.commands()` (`ACTIONS`, each
   tab, Settings pages; a new tab appears by itself, `PAGE_WORDS` adds search words), plus "Find" (the
   transactions search) and, with AI on, "Ask".
-- **Installed app:** `/manifest.webmanifest` (`core.views.manifest`, public, cached a day) with
+- **Installed app:** `/manifest.webmanifest` (`core.views.manifest`, no sign-in, cached a day in the browser only) with
   shortcuts to Ask, Import and Add; icons in `static/icons/`; `viewport-fit=cover` with safe-area
   padding. No service worker (decision "Installable, with no service worker").
   `SignedOutHtmxMiddleware` turns a sign-in redirect answering an htmx request into a 204 with
@@ -1437,7 +1441,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   first posted to `/imports/new/check/` (`ImportCheck`), which saves nothing and answers what
   `intake.inspect` found: layout, dates, totals, closing balance, the account and why
   (`match_account`: last 4 digits, 2+ transactions already there, earlier files like it, the only
-  account it fits; `sure` False or no account asks the user), a new account's details, and for an
+  account it fits; `sure` False or no account asks the user). Bank and currency must agree first;
+  the number is compared before the account type (a PDF's type is read from its words), and a file
+  waiting for review counts as its account's number. It isn't sure when several accounts fit and
+  only an earlier file points at one, or when the types differ. It also gives a new account's
+  details (imports.js opens one account per different number, currency or bank), and for an
   unknown layout the guessed columns (`Preview.guess`; `proves` when the running balance adds up)
   with example rows. `ImportUpload.account_for` repeats the match when a file comes with no
   account (no JS). `parsers/ofx.py` reads OFX 1 (SGML) and 2 (XML) with one tag scanner; several
@@ -1450,7 +1458,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   as MANUAL snapshots, `undo_batch` takes back one it added. `ReviewForm.review_files` sorts rows
   into worth a look, ready (folded past 8) and already there; after confirming, `recap.for_group`
   shows what changed. Catch-up (`coverage.py`): an account is behind after 3 days when Plaid can't
-  read its bank, 35 days when it's kept by importing; `BANK_STEPS` holds each bank's download steps.
+  read its bank, 35 days when it's kept by importing, counted from the last transaction or the day
+  the file says it covers (never the balance's date: an old month downloaded today has today's);
+  `BANK_STEPS` holds each bank's download steps.
   Import intelligence (`apps/imports/intelligence.py`, run by `create_batch` before the rows are
   bulk-created): `transactions.rules.Categorizer(user)` suggests a category per row: an exact
   learned rule (source learned, confidence 1.00), else a learned rule whose key is a whole-word
@@ -2449,7 +2459,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   builds (`VERCEL_ENV=production`) only, `migrate --noinput` and `createcachetable` with
   `DATABASE_URL` swapped for `DIRECT_DATABASE_URL`; a failure fails the build, so the old
   deployment keeps serving. The new code goes live only after its migrations, so a migration must
-  still work with the code before it (add, backfill, then require; never drop a column in use).
+  still work with the code before it (add, backfill, then require; never drop a column in use; a
+  new NOT NULL column needs `db_default`, as the old code saves rows without it).
   `production.py` adds the DatabaseCache (`django_cache`) and `sslmode=require` for Postgres
   (a stricter mode in the URL wins). The daily cron is `0 10 * * *` (UTC, about 6am Eastern,
   any time in that hour on Hobby) at `/cron/daily/` exactly (Vercel's cron doesn't follow

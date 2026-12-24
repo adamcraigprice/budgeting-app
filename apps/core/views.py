@@ -94,7 +94,8 @@ def manifest(request):
         ],
     }
     response = JsonResponse(data, content_type="application/manifest+json")
-    response["Cache-Control"] = "public, max-age=86400"
+    # Private: a signed-in request for it can come back with the session's cookie.
+    response["Cache-Control"] = "private, max-age=86400"
     return response
 
 

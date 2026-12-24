@@ -21,7 +21,7 @@ from .base import ParsedRow, parse_amount
 
 NAME = "ofx"
 LABEL = "OFX, QFX or QBO file"
-TAG = re.compile(r"<(?P<end>/?)(?P<name>[A-Za-z0-9_.]+)[^<>]*>(?P<value>[^<]*)")
+TAG = re.compile(r"<(?P<end>/?)(?P<name>[A-Za-z0-9_.]++)[^<>]*+>(?P<value>[^<]*)")
 
 ACCOUNT_TYPES = {
     "CHECKING": details.CHEQUING,
@@ -156,5 +156,6 @@ def parse(text, max_rows):
             last4=details.last4(statement.fields.get("ACCTID", "")),
             balance=balance,
             balance_date=parse_date(statement.fields.get("LEDGERBAL.DTASOF", "")),
+            covers_to=parse_date(statement.fields.get("DTEND", "")),
         ),
     )

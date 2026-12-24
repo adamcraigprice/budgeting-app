@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from apps.planning.models import Basis, IncomePeriod, RecurringExpense
 from apps.planning.netpay import NetPay
+from apps.planning.recurring import is_about
 from apps.transactions.models import Transaction
 
 DAYS_AHEAD = 14
@@ -72,11 +73,16 @@ def coming_up(user, today, audit):
                 net_pay = net_pay or NetPay(user, incomes)
                 amount = net_pay.net_of(amount, day.year)
             result.events.append(Event(day, income.label, amount, IN, income.get_absolute_url()))
-    charged = {item.expense.pk: item.last_charge for item in audit.items}
+    charges = {item.expense.pk: item.charges for item in audit.items}
     for expense in RecurringExpense.objects.for_user(user).select_related("term"):
-        last = charged.get(expense.pk)
+        # The bill itself, a little early: not something small from the same company.
+        paid = [
+            charge.date
+            for charge in charges.get(expense.pk, [])
+            if charge.date <= today and is_about(charge.cad, expense.amount)
+        ]
         for day in expense.payment_dates(today, result.until):
-            if last and last.date <= today and (day - last.date).days <= EARLY_DAYS:
+            if any((day - each).days <= EARLY_DAYS for each in paid):
                 continue
             result.events.append(
                 Event(day, expense.label, expense.amount, OUT, expense.get_absolute_url())
@@ -125,6 +131,8 @@ def brief(today, safe, budgets, coming):
     if not budgets.rows:
         spent = budgets.unbudgeted_spent
         headline = f"You've spent {_money(spent)} so far this month."
+        if spent < 0:
+            headline = f"You've had {_money(-spent)} more back than you've spent this month."
     elif budgets.total_over > 0:
         headline = f"You're {_money(budgets.total_over)} over this month's budgets {to_go}."
     elif safe.total_per_day > 0:

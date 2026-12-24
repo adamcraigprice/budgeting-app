@@ -107,7 +107,8 @@ CLOSING_BALANCE = re.compile(
     re.IGNORECASE,
 )
 PRINTED_AMOUNT = re.compile(
-    r"(?:-\s?)?\$?\s?(?<![\d,.])\d{1,3}(?:,\d{3})*\.\d{2}(?!\d)(?:\s?CR\b|-(?!\d))?", re.IGNORECASE
+    r"(?:-\s?)?\$?\s?(?<![\d,.])(?:\d{1,3}(?:,\d{3})+|\d++)\.\d{2}(?!\d)(?:\s?CR\b|-(?!\d))?",
+    re.IGNORECASE,
 )
 CARD_WORDS = re.compile(r"\b(?:minimum payment|credit limit|available credit)\b", re.IGNORECASE)
 # A statement's end is at most this long after its last transaction (a due date is later).
@@ -494,21 +495,27 @@ def details(table, rows):
     """The Details the statement prints about its account: its bank, type, the last 4 digits of
     its number, and the closing balance on the statement's own date."""
     text = "\n".join(table.printed)
+    savings = re.search(r"\bsavings\b", text, re.IGNORECASE)
+    chequing = re.search(r"\bchequing\b", text, re.IGNORECASE)
     if CARD_WORDS.search(text):
         account_type = account_details.CREDIT_CARD
-    elif re.search(r"\bsavings\b", text, re.IGNORECASE):
+    elif savings and chequing:
+        account_type = ""  # "Ask about our savings rates" on a chequing statement: no telling
+    elif savings:
         account_type = account_details.SAVINGS
-    elif re.search(r"\bchequing\b", text, re.IGNORECASE):
+    elif chequing:
         account_type = account_details.CHEQUING
     else:
         account_type = ""
     balance = printed_balance(table.printed)
+    ends = statement_date(text, rows) if balance is not None else None
     return account_details.Details(
         bank=table.bank,
         account_type=account_type,
         last4=account_details.printed_last4(table.printed),
         balance=balance,
-        balance_date=statement_date(text, rows) if balance is not None else None,
+        balance_date=ends,
+        covers_to=ends,
     )
 
 

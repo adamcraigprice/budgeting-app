@@ -214,7 +214,12 @@ class TransactionFilterForm(forms.Form):
     end = forms.DateField(
         label="To", required=False, widget=forms.DateInput(attrs={"type": "date"})
     )
-    q = forms.CharField(label="Search", required=False, max_length=200)
+    q = forms.CharField(
+        label="Search",
+        required=False,
+        max_length=200,
+        error_messages={"max_length": "That search is too long: use at most 200 characters."},
+    )
 
     # The fields under "Filters"; the search box is on its own above them.
     FILTERS = ("account", "category", "kind", "start", "end")

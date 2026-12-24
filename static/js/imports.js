@@ -154,7 +154,7 @@ function register() {
       item.sure = answer.sure;
       const fresh = answer.new_account;
       if (fresh) {
-        item.newName = fresh.name;
+        item.newName = this.freshName(item, fresh, answer.last4);
         item.newType = fresh.type;
         item.newCurrency = fresh.currency;
         item.newInstitution = fresh.institution_name;
@@ -170,6 +170,21 @@ function register() {
         await this.$nextTick();
         this.panel(item).innerHTML = answer.mapping_html;
       }
+    },
+
+    // A second new account at the same bank gets a name of its own: its last 4 digits, else its
+    // currency.
+    freshName(item, fresh, last4) {
+      const others = this.files.filter(
+        (each) => each.key !== item.key && fresh.name && each.newName === fresh.name,
+      );
+      if (others.some((each) => each.found.last4 && last4 && each.found.last4 !== last4)) {
+        return `${fresh.name} ${last4}`;
+      }
+      if (others.some((each) => each.newCurrency !== fresh.currency)) {
+        return `${fresh.name} ${fresh.currency}`;
+      }
+      return fresh.name;
     },
 
     show(item, answer) {
@@ -275,14 +290,22 @@ function register() {
         : "Nothing was added. Fix the files above, or remove them and try again.";
     },
 
+    // The same new account: the files' own numbers don't differ, and the rest is the same.
+    sameNew(a, b) {
+      if (a.found.last4 && b.found.last4 && a.found.last4 !== b.found.last4) {
+        return false;
+      }
+      const fields = ["newName", "newType", "newCurrency", "newInstitution"];
+      return fields.every((name) => a[name].trim() === b[name].trim());
+    },
+
     // Two statements of one new account open it once: the rest go into the one just opened.
     useNewAccount(sent, account) {
       if (sent.account !== NEW) {
         return;
       }
       for (const item of this.files) {
-        const same = item.newName === sent.newName && item.newType === sent.newType;
-        if (item.state === "ready" && item.account === NEW && same) {
+        if (item.state === "ready" && item.account === NEW && this.sameNew(item, sent)) {
           this.accounts.push({ id: account.id, name: account.name });
           item.account = account.id;
         }

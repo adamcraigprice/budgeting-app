@@ -3005,3 +3005,15 @@ event only when something else changed too. `PlaidItem` lists its cursors and ch
 Why: The change log is for what changed in your finances. Nothing else gets this exemption without
 a reason next to the list.
 Alternatives: saving those fields past the services (breaks "all writes go through services").
+
+## 2026-12-24: A weak statement match asks, and nothing sticks before confirming (Milestone 17; refines "Statements find their own account")
+Decision: The matching order stays, but a match is only "sure" when it can't as well be another
+account: "your last file like this went here" asks to check when more than one account fits, and so
+does a number that matches an account of another type. The number is compared before the type. A
+file's last 4 digits are saved on the account when the import is confirmed, not when it's uploaded,
+and undo takes them back; until then they're on the batch (encrypted, nullable because an encrypted
+column can't have a database default). You approved this before the v1.5 deploy.
+Why: The release review showed a discarded or mistyped pairing teaching the app the wrong account,
+which it then called certain. A wrong account costs far more than one extra look.
+Alternatives: always asking (the weekly chore again); telling the digits from a discarded file apart
+by the change log (fragile).

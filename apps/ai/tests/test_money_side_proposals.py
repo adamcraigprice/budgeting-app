@@ -11,6 +11,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from django.core.exceptions import ValidationError
 
 from apps.ai import chat, prompt_data, proposals, refs, toolsets
 from apps.ai.providers import RawToolCall
@@ -770,6 +771,29 @@ def test_never_a_linked_account_or_anothers(alice, bob):
         propose(alice, "add_transaction", LUNCH)
     with pytest.raises(proposals.ProposalError, match="no manual account"):
         propose(alice, "add_transaction", {**LUNCH, "account_ref": refs.ref(wallet(bob))})
+
+
+def test_never_an_investment_account(alice):
+    account = wallet(alice)
+    tfsa = make_account(alice, name="My TFSA", type="tfsa")
+    with pytest.raises(proposals.ProposalError, match="investment account"):
+        propose(alice, "add_transaction", {**LUNCH, "account_ref": refs.ref(tfsa)})
+    saved = propose(alice, "add_transaction", LUNCH)
+    assert set(proposals.tweak_form(saved).fields["account"].queryset) == {account}
+    # Turned into one before it's confirmed.
+    Account.objects.filter(pk=account.pk).update(type="tfsa")
+    with pytest.raises(ValidationError, match="investment account"):
+        proposals.confirm(alice, saved)
+    assert not Transaction.objects.exists()
+
+
+def test_a_transaction_is_proposed_once_an_answer(alice):
+    wallet(alice)
+    first = proposals.draft(alice, "add_transaction", LUNCH, today=TODAY)
+    with pytest.raises(proposals.ProposalError, match="already proposed"):
+        proposals.draft(alice, "add_transaction", LUNCH, earlier=[first], today=TODAY)
+    other = {**LUNCH, "amount": "3.00"}
+    proposals.draft(alice, "add_transaction", other, earlier=[first], today=TODAY)
 
 
 def test_a_transaction_you_already_have_is_pointed_out(alice):

@@ -269,7 +269,7 @@ def test_group_review_shows_every_file(client_alice, batch, card_batch):
     page = client_alice.get(batch.group.get_absolute_url())
     assert [str(file.batch.account) for file in page.context["files"]] == [
         "Chequing",
-        "Mastercard ····1234",
+        "Mastercard",  # its number is saved when the import is confirmed
     ]
     assert b"BMO bank account CSV" in page.content
     assert b"CIBC credit card CSV" in page.content
