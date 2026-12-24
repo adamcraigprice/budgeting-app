@@ -24,7 +24,7 @@ from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 from apps.planning.recurring import months_before
 
-from . import labels, oneoffs, search, services
+from . import labels, oneoffs, search, services, transfers
 from .forms import (
     CategoryDeleteForm,
     CategoryForm,
@@ -189,7 +189,8 @@ class TransactionList(ListView):
         context["shortcuts"] = SEARCH_SHORTCUTS
         context["has_accounts"] = Account.objects.for_user(self.request.user).exists()
         user = self.request.user
-        context["ai_suggestion_count"] = suggestions.pending(user).count()
+        context["ai_suggestion_count"] = suggestions.pending_count(user)
+        context["transfer_count"] = len(transfers.possible(user))
         context["ai_queued"] = (
             suggestions.is_ready(user) and suggestions.queued_transactions(user).exists()
         )
@@ -285,6 +286,10 @@ class TransactionDetail(OwnedObjectMixin, DetailView):
         context["similar_count"] = services.similar_transactions(self.object).count()
         context.update(label_context(self.object))
         mark_one_offs(self.request.user, [self.object])
+        context["possible_transfer"] = next(
+            (pair for pair in transfers.possible(self.request.user) if self.object.pk in pair.ids),
+            None,
+        )
         return context
 
 
@@ -481,6 +486,42 @@ class TransactionTransfer(OwnedObjectMixin, SingleObjectMixin, FormView):
             return self.form_invalid(form)
         messages.success(self.request, "Marked as a transfer.")
         return redirect(self.object)
+
+
+class TransferList(TemplateView):
+    """Money that left one of request.user's accounts and reached another, found by
+    `transfers.possible`: mark one, mark them all, or say it isn't a transfer. A POST names pairs
+    by both IDs and only ever acts on pairs still in that list, so nobody else's rows or a stale
+    page can change anything."""
+
+    template_name = "transactions/transfer_list.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["pairs"] = transfers.possible(self.request.user)
+        context["days"] = transfers.TRANSFER_DAYS
+        return context
+
+    def post(self, request):
+        waiting = {pair.key: pair for pair in transfers.possible(request.user)}
+        actor = Actor.for_user(request.user)
+        dismissed = waiting.get(request.POST.get("dismiss"))
+        chosen = request.POST.get("mark")
+        shown = request.POST.getlist("pair") if chosen == "all" else [chosen]
+        pairs = [waiting[key] for key in dict.fromkeys(shown) if key in waiting]
+        if dismissed:
+            services.dismiss_transfer(actor, dismissed.out, dismissed.into)
+            messages.success(request, "Not a transfer. The app won't suggest those two again.")
+        elif pairs:
+            count = transfers.mark(actor, pairs)
+            messages.success(
+                request,
+                f"{count} transfer{'s' if count != 1 else ''} marked. Neither side counts as "
+                "spending or income.",
+            )
+        else:
+            messages.info(request, "That one isn't waiting any more.")
+        return redirect(safe_next(request, reverse("transfer_list")))
 
 
 class TransactionUnmarkTransfer(OwnedObjectMixin, DetailView):

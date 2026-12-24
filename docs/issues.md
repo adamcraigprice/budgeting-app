@@ -88,6 +88,53 @@ Fix: none yet. A real file from your card's bank would show which sign it uses.
 
 ## Resolved
 
+### ISSUE-19: The chat gave up on "my e-transfers from BMO to CIBC"
+Reported: 2026-12-24, by you (screenshot, after switching to the OpenCode Go key).
+Status: resolved 2026-12-24
+Area: AI chat
+Symptom: a plain request to mark e-transfers between two of your accounts ended in "The AI couldn't
+finish looking that up in time. Try a narrower question."
+Cause: ours, not the key's or the model's. The AI is never told account names, so "BMO" and "CIBC"
+meant nothing to it; its search didn't say which account a row was in or take one to look in; and no
+tool marked two rows as one transfer. So it kept searching until its 5 steps were used, and a turn
+that ran out of steps threw away what it had found and blamed time. (One message covered both steps
+and time, and production's logs can't be read from here, so "steps" is read from the code.)
+Workaround: open one of the two and press Mark as a transfer.
+Fix: Milestone 18; decisions "The user's words for an account are matched in Python" and "The last
+step of a chat turn is for the answer".
+Resolution: the exact message is a test: two AI calls, one proposal naming the transfers, confirmed
+with one press. Also an eval case (`own-transfers`), not yet run against a live model.
+
+### ISSUE-18: Money moved between your own accounts was suggested as pay
+Reported: 2026-12-24, by you (you declined the suggestions).
+Status: resolved 2026-12-24
+Area: AI suggestions, transfers
+Symptom: an e-transfer you sent yourself was suggested as income where it arrived, and stayed as
+spending where it left.
+Cause: the app linked two halves only when one was already labelled a transfer or your bank said so.
+A bare "E-transfer (received)" went to the AI, which saw money coming in and nothing else.
+Workaround: Mark as a transfer, one at a time.
+Fix: Milestone 18; decision "Transfers between your own accounts are found and asked about".
+Resolution: tests with a -500 and a +500 on the same day in two accounts, and checked in the browser.
+Pairs already in your data show on Home and in Transactions after the deploy.
+
+### ISSUE-17: Couldn't find where to add or switch an AI key, and the assistant didn't know either
+Reported: 2026-12-24, by you (screenshot: "add opencodego key" answered with questions about an
+expense).
+Status: resolved 2026-12-24
+Area: AI settings, AI chat
+Symptom: with a Groq key saved, adding an OpenCode Go key and switching to it was hard to find, and
+the assistant took the request for a subscription.
+Cause: the page led with provider details and hid adding behind one button; "default provider" was a
+dropdown lower down; and the assistant had no information about the app, only about money. Also
+found: a first key from any provider but Groq couldn't turn the AI on.
+Workaround: AI settings, Connect your AI, then the default provider.
+Fix: Milestone 18; decisions "The best model your key offers, for every task" and "The assistant
+helps with the app itself".
+Resolution: a button per provider, "Switch to ..." beside each saved key, "Connect and use it" on the
+key form, the palette finds them by provider name, and your exact message now answers with an "Add an
+OpenCode Go key" button. Checked in the browser on desktop and phone.
+
 ### ISSUE-15: A statement could go to the wrong account, or never finish reading
 Reported: 2026-12-24, by Claude (release review for v1.5; never in production).
 Status: resolved 2026-12-24

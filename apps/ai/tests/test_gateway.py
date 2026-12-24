@@ -24,20 +24,22 @@ TOOL = {
 }
 
 
-def test_sends_with_the_users_own_key_and_the_tasks_default_model(ai_user, fake_llm):
+def test_sends_with_the_users_own_key_and_its_best_model(ai_user, fake_llm):
     result = gateway.call(ai_user, "categorize", USER)
     provider, api_key, account_id, request = fake_llm.calls[0]
     assert (provider, api_key, account_id) == ("groq", GROQ_KEY, "")
-    assert request.model == "openai/gpt-oss-20b"
+    assert request.model == "openai/gpt-oss-120b"
     assert request.messages == USER
-    assert request.max_tokens == routing.TASKS_BY_KEY["categorize"].max_tokens
-    assert (result.text, result.provider, result.model) == ("ok", "groq", "openai/gpt-oss-20b")
+    assert request.max_tokens == routing.TASKS_BY_KEY["categorize"].cap_for("groq")
+    assert (result.text, result.provider, result.model) == ("ok", "groq", "openai/gpt-oss-120b")
     assert (result.tokens_in, result.tokens_out) == (10, 5)
 
 
-def test_large_tasks_use_the_large_model(ai_user, fake_llm):
-    gateway.call(ai_user, "chat", USER)
-    assert fake_llm.calls[0][3].model == "openai/gpt-oss-120b"
+def test_a_key_without_the_top_model_uses_the_best_it_has(alice, fake_llm):
+    make_key(alice, offered_models=["qwen/qwen3.8-27b", "openai/gpt-oss-20b"])
+    make_settings(alice, enabled=True)
+    gateway.call(alice, "chat", USER)
+    assert fake_llm.calls[0][3].model == "qwen/qwen3.8-27b"
 
 
 def test_a_user_pick_wins(alice, fake_llm):
@@ -55,7 +57,7 @@ def test_cloudflare_gets_its_account_id(alice, fake_llm):
     gateway.call(alice, "categorize", USER)
     provider, api_key, account_id, request = fake_llm.calls[0]
     assert (provider, api_key, account_id) == ("cloudflare", CF_TOKEN, CF_ACCOUNT)
-    assert request.model == routing.DEFAULTS["cloudflare"]["small"]
+    assert request.model == "@cf/openai/gpt-oss-120b"
 
 
 def test_a_pick_whose_key_is_gone_falls_back_to_the_default_provider(alice, fake_llm):
@@ -127,7 +129,7 @@ def test_the_scanner_also_checks_the_system_prompt_and_tools(ai_user, fake_llm):
 
 
 def test_max_tokens_never_goes_above_the_tasks_cap(ai_user, fake_llm):
-    cap = routing.TASKS_BY_KEY["categorize"].max_tokens
+    cap = routing.TASKS_BY_KEY["categorize"].cap_for("groq")
     gateway.call(ai_user, "categorize", USER, max_tokens=cap * 10)
     gateway.call(ai_user, "categorize", USER, max_tokens=100)
     assert [call[3].max_tokens for call in fake_llm.calls] == [cap, 100]
@@ -529,7 +531,7 @@ def test_reasoning_effort_goes_only_where_the_provider_takes_it(alice, fake_llm)
 
 
 def test_route_names_the_provider_and_model(alice, ai_user):
-    assert gateway.route(ai_user, "categorize") == ("groq", "openai/gpt-oss-20b")
+    assert gateway.route(ai_user, "categorize") == ("groq", "openai/gpt-oss-120b")
     assert gateway.route(alice, "chat") == ("groq", "openai/gpt-oss-120b")
     AISettings.objects.filter(user=alice).update(enabled=False)
     assert gateway.route(alice, "chat") is None

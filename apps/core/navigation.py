@@ -151,11 +151,44 @@ PAGE_WORDS = {
     "plaid_connections": "plaid banks sync link",
     "investment_returns": "investments holdings",
 }
-SETTINGS_COMMANDS = (
+# Pages with no tab of their own.
+MORE_COMMANDS = (
+    Command(
+        "Transfers between your accounts",
+        "transfer_list",
+        "e-transfer moved money own accounts match pair",
+        "receipt",
+        "Spending",
+    ),
     Command("Settings", "settings", "theme dark light term mode password", "settings"),
     Command("Categories", "category_list", "rename", "settings", "Settings"),
     Command("Labels", "label_list", "merchant names e-transfer", "settings", "Settings"),
-    Command("AI settings", "ai_settings", "key provider model groq", "settings", "Settings"),
+    Command(
+        "AI settings",
+        "ai_settings",
+        "api key provider switch default model groq cloudflare anthropic claude opencode go",
+        "settings",
+        "Settings",
+    ),
+    Command(
+        "Add an AI key",
+        "ai_key_connect",
+        "connect new api key provider groq cloudflare anthropic claude opencode go",
+        "sparkles",
+        "AI settings",
+    ),
+    Command(
+        "Choose AI models per task", "ai_models", "advanced best model", "settings", "AI settings"
+    ),
+    Command(
+        "Two-factor authentication",
+        "mfa_index",
+        "2fa security authenticator",
+        "settings",
+        "Settings",
+    ),
+    Command("Your data", "your_data", "export download delete backup", "settings", "Settings"),
+    Command("Plaid setup guide", "plaid_guide", "link bank keys help", "landmark", "Accounts"),
 )
 # Shown before anything is typed: the actions and the first pages of each section with money in
 # it (the Assistant is one press away on every page).
@@ -185,12 +218,17 @@ def commands(flags=frozenset()):
             words = PAGE_WORDS.get(tab.url_name, "")
             found = Command(tab.label, tab.url_name, words, section.icon, hint)
             rows.append(row(found, section.show_tabs and tab.page != "" and index < PAGES_FIRST))
-    return rows + [row(found, False) for found in SETTINGS_COMMANDS]
+    return rows + [row(found, False) for found in MORE_COMMANDS]
 
 
-# Pages under Settings that have a key of their own for the assistant panel (the rest of
-# Settings sends none).
-SETTINGS_PAGES = (("/categories/", "categories"), ("/labels/", "labels"))
+# Pages under Settings and their key for the assistant panel (the sign-in pages send none).
+SETTINGS_PAGES = (
+    ("/categories/", "categories"),
+    ("/labels/", "labels"),
+    ("/settings/", "settings"),
+    ("/ai/", "settings"),
+    ("/privacy/", "settings"),
+)
 
 
 def current(path, url, prefixes=()):

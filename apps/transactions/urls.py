@@ -11,6 +11,7 @@ urlpatterns = [
     path("transactions/", views.TransactionList.as_view(), name="transaction_list"),
     path("transactions/new/", views.TransactionCreate.as_view(), name="transaction_create"),
     path("transactions/one-offs/", views.OneOffList.as_view(), name="one_off_list"),
+    path("transactions/transfers/", views.TransferList.as_view(), name="transfer_list"),
     path("transactions/<uuid:pk>/", views.TransactionDetail.as_view(), name="transaction_detail"),
     path(
         "transactions/<uuid:pk>/edit/",

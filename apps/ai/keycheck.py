@@ -85,6 +85,16 @@ def validate(provider, api_key, account_id=""):
             raise Rejected
 
 
+def offered_models(provider, api_key, account_id=""):
+    """Which of the app's models (routing.MODELS) this key's own list has, best first; None when
+    the list couldn't be read. The key was just accepted, so that isn't an error."""
+    try:
+        live = list_models(provider, api_key, account_id)
+    except (Rejected, Unreachable):
+        return None
+    return [model.id for model in routing.MODELS[provider] if model.id in live]
+
+
 def _ids(provider, body):
     data = json.loads(body or b"{}")
     if provider == routing.CLOUDFLARE:
@@ -93,8 +103,8 @@ def _ids(provider, body):
 
 
 def list_models(provider, api_key, account_id=""):
-    """The model IDs the provider offers this key right now (for `check_ai_models`); raises
-    Rejected or Unreachable like `validate`."""
+    """The model IDs the provider offers this key right now; raises Rejected or Unreachable
+    like `validate`."""
     url, headers = _request(provider, api_key, account_id)
     headers = {**headers, "Accept": "application/json", "User-Agent": USER_AGENT}
     if provider == routing.ANTHROPIC:

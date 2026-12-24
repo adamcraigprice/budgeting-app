@@ -2464,3 +2464,19 @@ still import on the new schema, so a rollback is safe). Migrations that run in t
 real banks, a real phone.
 Files: apps/{imports,transactions,insights,planning,ai,users,core}/, static/, templates/, docs/
 Next: the three "Yours" tasks in Milestone 17, a real bank file first.
+
+## 2026-12-24: AI that sets itself up, and transfers between your own accounts (Milestone 18)
+Changed: your notes on v1.5 (ISSUE-17, 18, 19). Every task uses the best model your key offers; AI
+settings lists saved keys with one press to switch and a button to add each other one; models per task
+are on an Advanced page. -500 in one account and +500 in another are found, asked about in one place
+and marked in one press; the next ones with the same two sides link by themselves, and none are
+suggested as pay. "My e-transfers from BMO to CIBC" takes two AI calls instead of failing. "Add
+opencodego key" is answered at once by the app with a button. Checks: 4,401 tests pass,
+preflight OK, ruff clean, no missing migrations, `check --deploy` clean (stand-in values), 64 pages in
+Chromium on desktop and a dark phone with no errors, and marking transfers, reaching the key
+form from the chat and pasting a fake key tried in the browser. Not checked: a live AI (no key or
+network here), the order of OpenCode Go's models. Migrations that run in the build: ai 0014,
+transactions 0008 (a new column and a new table).
+Files: apps/ai/{apphelp,connections,routing,chat,suggestions,kinds}, apps/transactions/transfers.py,
+apps/banking/lookup.py, templates/{ai,transactions}/, docs/
+Next: /ship when you say so (production still runs v1.5), then your to-do in Milestone 18.

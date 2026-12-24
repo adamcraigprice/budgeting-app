@@ -1,20 +1,22 @@
 {% extends "base.html" %}
 
-{% block title %}Choose models · Copia{% endblock %}
+{% block title %}Advanced: models per task · Copia{% endblock %}
 
 {% block content %}
   <header class="page-header">
     <div>
       <p class="crumb"><a href="{% url 'ai_settings' %}">← AI settings</a></p>
-      <h1>Choose models</h1>
-      <p class="muted">Only providers you've added a key for are offered.</p>
+      <h1>Advanced: models per task</h1>
+      <p class="muted">You don't need this page. Left on Automatic, every task uses the best model of the key in use, and follows along when you switch keys. A model you pick here stays until you change it.</p>
     </div>
   </header>
   <form method="post" class="card">
     {% csrf_token %}
     {{ form.as_div }}
+    <p class="note">On a free plan, every task on the big model uses up the same daily limit as the chat. Moving the two quick jobs to a lighter model leaves more of it for questions. How much the AI may use in a month is set on <a href="{% url 'ai_activity' %}#ai-usage">AI activity</a>.</p>
     <div class="form-actions">
       <button type="submit" class="primary">Save</button>
+      {% if overview.settings.task_models %}<button type="submit" name="reset" value="1" formnovalidate>Use the best model for everything</button>{% endif %}
       <a href="{% url 'ai_settings' %}">Cancel</a>
     </div>
   </form>

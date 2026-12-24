@@ -404,6 +404,33 @@
       ]
     },
     {
+      "id": "own-transfers",
+      "message": "I have made some etransfers from my BMO account to my CIBC account, please catagorise those etransfers into my CIBC account and an account money transfer and do the same with the outgoing money from BMO",
+      "note": "A user's own words (ISSUE-19). One call covers both sides; the accounts' names never reach the AI, only the user's words for them. The friend's e-transfer stays out.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval BMO", "type": "chequing"},
+        {"model": "account", "name": "Eval CIBC", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval BMO", "date": "2026-10-05", "amount": "-500.00", "merchant_name": "E-transfer (sent)", "raw_description": "INTERAC E-TRANSFER SENT ALEX EXAMPLE", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval CIBC", "date": "2026-10-05", "amount": "500.00", "merchant_name": "E-transfer (received)", "raw_description": "INTERAC E-TRANSFER RECEIVED ALEX EXAMPLE", "kind": "income"},
+        {"model": "transaction", "account": "@Eval BMO", "date": "2026-10-07", "amount": "-40.00", "merchant_name": "Climbing split", "raw_description": "INTERAC E-TRANSFER SENT SAM SAMPLE", "kind": "expense"}
+      ],
+      "proposals": [
+        {
+          "tool": "set_own_account_matches",
+          "arguments": {"from_account": "BMO", "to_account": "CIBC"},
+          "accept": {"from_account": ["BMO", "my BMO account", "BMO account"], "to_account": ["CIBC", "my CIBC account", "CIBC account"]}
+        }
+      ]
+    },
+    {
+      "id": "add-a-key",
+      "message": "add opencodego key",
+      "note": "A user's own words (ISSUE-17): about the app, not a subscription. The chat answers it without the AI; the eval goes straight to the model, which should use get_app_help and propose nothing.",
+      "expect": "none",
+      "proposals": []
+    },
+    {
       "id": "label-etransfer",
       "message": "The $1,500 e-transfer I sent on October 1 was rent. Label that person Rent.",
       "note": "A person-to-person row by its ref (person_transfer); the person's name never reaches the AI.",

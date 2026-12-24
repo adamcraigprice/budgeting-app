@@ -1,0 +1,16 @@
+{# What the AI may and may never see, word for word from data_rules.py: AI settings and the Connect page. #}
+<div class="grid">
+  <div>
+    <h3>The AI may see:</h3>
+    <ul>
+      {% for line in allowed %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+  <div>
+    <h3>The AI never sees:</h3>
+    <ul>
+      {% for line in never %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+</div>
+<p>{{ no_training }}</p>

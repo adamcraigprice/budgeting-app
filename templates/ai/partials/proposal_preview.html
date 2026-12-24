@@ -1,5 +1,6 @@
 <dl class="details proposal-preview">
   {% for row in preview.rows %}<dt>{{ row.0 }}</dt><dd>{{ row.1 }}</dd>{% endfor %}
+  {% for row in preview.private_rows %}<dt>{{ row.0 }}</dt><dd>{{ row.1 }}</dd>{% endfor %}
 </dl>
 {% if preview.months %}
   <details class="proposal-months">

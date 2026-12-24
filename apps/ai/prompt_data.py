@@ -11,6 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from apps.banking import networth
 from apps.banking import returns as banking_returns
+from apps.banking.lookup import accounts_called
 from apps.banking.models import Account, AccountType, BalanceSnapshot
 from apps.budgets import funds as budget_funds
 from apps.budgets import summary as budget_summary
@@ -33,6 +34,7 @@ from . import refs, scanner
 __all__ = [
     "account",
     "accounts_overview",
+    "app_help",
     "budgets",
     "categories",
     "checkin",
@@ -125,6 +127,12 @@ def _one_offs(left_out):
             "made_up_of": left_out.unnamed,
         }
     }
+
+
+def app_help(topic):
+    """One `apphelp.Topic`'s steps: text the app wrote, the same for everyone, with nothing
+    about this user (its links stay with the page)."""
+    return {"topic": topic.label, "answer": topic.text}
 
 
 def accounts_overview(user, day):
@@ -977,9 +985,12 @@ def _found(row):
     return data
 
 
-def transaction_search(user, start, end, category=None, merchant=None, kind=None, limit=25):
+def transaction_search(
+    user, start, end, category=None, merchant=None, kind=None, limit=25, account=None
+):
     """Saved transactions from `start` to `end` (dates, both included), optionally only one
-    category (and its subcategories), a merchant name containing some text, or one kind:
+    category (and its subcategories), a merchant name containing some text, one kind, or the
+    accounts the user's own words for one could mean (matched here: no name is sent back):
     the newest `limit` (at most MAX_TRANSACTIONS) through `transaction`, plus the count and
     per-currency totals of every match. An unknown category answers with the category names
     instead."""
@@ -993,6 +1004,11 @@ def transaction_search(user, start, end, category=None, merchant=None, kind=None
                 "categories": list(names.values_list("name", flat=True)),
             }
         rows = rows.filter(category__in=ids)
+    if account:
+        accounts = accounts_called(user, account)
+        if not accounts:
+            return {"error": "No account goes by that. Ask the user what the app calls it."}
+        rows = rows.filter(account__in=accounts)
     if merchant:
         rows = rows.filter(merchant_name__icontains=merchant.strip())
     if kind:

@@ -500,14 +500,32 @@ def test_tools_only_read_the_users_own_data(ready, bob):
 
 def test_a_turn_that_never_stops_calling_tools_saves_nothing(ready, fake_llm):
     fake_llm.replies = [reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")])]
-    with pytest.raises(chat.ChatError, match="narrower question"):
+    with pytest.raises(chat.ChatError, match="one part of it at a time"):
         ask(ready)
     assert len(fake_llm.calls) == chat.MAX_ROUNDS
     assert not Conversation.objects.exists() and not ChatMessage.objects.exists()
 
 
+def test_the_last_call_is_told_to_answer(ready, fake_llm):
+    looking = reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")])
+    fake_llm.replies = [looking] * (chat.MAX_ROUNDS - 1) + [reply("You have three accounts.")]
+    assert ask(ready).answer.content == "You have three accounts."
+    told = [m["content"] for m in fake_llm.calls[-1][3].messages if chat.LAST_STEP in m["content"]]
+    assert told == [fake_llm.calls[-1][3].messages[-1]["content"]]
+
+
+def test_a_proposal_survives_a_model_that_never_answers(ready, fake_llm):
+    looking = reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")])
+    said = {"category": "Dining", "amount": "200.00", "period": "monthly"}
+    budget = RawToolCall("c2", "set_category_budget", json.dumps(said))
+    fake_llm.replies = [reply(tool_calls=[budget]), looking]
+    turn = ask(ready, "Set a dining budget of $200")
+    assert turn.answer.content.startswith("Here's what I'd change.")
+    assert len(turn.proposals) == 1
+
+
 def test_no_call_starts_without_enough_time_left(ready, fake_llm):
-    with pytest.raises(chat.ChatError):
+    with pytest.raises(chat.ChatError, match="ran out of time"):
         ask(ready, seconds=chat.SECONDS_PER_CALL - 1)
     assert fake_llm.calls == []
 
@@ -611,8 +629,14 @@ def test_chat_text_escapes_and_formats():
     html = chat_text("**Total**: $5 <script>x</script>\n\n- one\n* two\n1. three\n### Head")
     assert "<script>" not in html and "&lt;script&gt;" in html
     assert "<strong>Total</strong>" in html
-    assert "<ul><li>one</li><li>two</li><li>three</li></ul>" in html
+    assert "<ul><li>one</li><li>two</li></ul><ol><li>three</li></ol>" in html
     assert html.endswith("<p>Head</p>")
+
+
+def test_numbered_steps_keep_their_numbers():
+    assert chat_text("1. one\n2. two") == "<ol><li>one</li><li>two</li></ol>"
+    html = chat_text("1. one\n\n2. two\n- note")
+    assert html == '<ol><li>one</li></ol><ol start="2"><li>two</li></ol><ul><li>note</li></ul>'
 
 
 def test_gateway_messages_from_a_turn_are_valid(ready, fake_llm):
@@ -837,7 +861,8 @@ def test_goals_and_funds_tool(alice):
     assert car_data["kind"] == "goal" and car_data["ref"] == refs.ref(car)
     assert car_data["ref"].startswith("goal-") and "repeats" not in car_data
     assert car_data["per_month_cad"] == "818.19" and car_data["saved_cad"] == "1000.00"
-    text = json.dumps(data)
+    # A ref's random letters may spell anything ("goal-carmqzkt").
+    text = json.dumps([{**item, "ref": ""} for item in data["items"]])
     assert "Jordan" not in text and "4567" not in text and "Laptop" not in text
     assert "car" not in text.lower().replace("cad", "") and str(car.pk) not in text
     assert scanner.scan(data) == []

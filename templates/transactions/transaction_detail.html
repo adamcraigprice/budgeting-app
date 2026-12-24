@@ -21,6 +21,20 @@
     </div>
   </header>
 
+  {% if possible_transfer %}
+    {% with pair=possible_transfer %}
+      <form method="post" action="{% url 'transfer_list' %}" class="card">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ transaction.get_absolute_url }}">
+        <p>Did you move this between your own accounts? {{ pair.amount|money }} {{ pair.into.currency }} left {{ pair.out.account }} on {{ pair.out.date|date:"M j" }} and reached {{ pair.into.account }} {% if pair.same_day %}the same day{% else %}on {{ pair.into.date|date:"M j" }}{% endif %}.</p>
+        <div class="form-actions">
+          <button type="submit" class="primary" name="mark" value="{{ pair.key }}">Yes, it's a transfer</button>
+          <button type="submit" name="dismiss" value="{{ pair.key }}">No</button>
+        </div>
+      </form>
+    {% endwith %}
+  {% endif %}
+
   <dl class="details">
     <dt>Date</dt><dd>{{ transaction.date }}{% if transaction.pending %} <span class="badge">Pending</span> <small>(the bank hasn't posted it yet)</small>{% endif %}</dd>
     <dt>Amount</dt><dd>{{ transaction.amount|money }} {{ transaction.currency }} ({% if transaction.amount < 0 %}money out{% else %}money in{% endif %})</dd>

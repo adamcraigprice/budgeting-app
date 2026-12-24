@@ -5,6 +5,7 @@ from . import views
 urlpatterns = [
     path("", views.AISettingsPage.as_view(), name="ai_settings"),
     path("toggle/", views.AIToggle.as_view(), name="ai_toggle"),
+    path("use/", views.AIUse.as_view(), name="ai_use"),
     path("models/", views.AIModels.as_view(), name="ai_models"),
     path("activity/", views.AIActivity.as_view(), name="ai_activity"),
     path("chat/", views.ChatPage.as_view(), name="ai_chat"),

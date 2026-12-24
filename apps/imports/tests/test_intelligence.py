@@ -264,6 +264,18 @@ def test_each_candidate_is_used_once(actor, chequing, mastercard):
     assert not rows_of(other)[0].has_transfer_match  # already proposed in a pending review
 
 
+def test_confirming_links_the_kind_of_transfer_the_user_marked_before(alice, actor, chequing):
+    """The review leaves a tie alone; with the same two sides marked before, nothing is asked."""
+    savings = banking.create_account(actor, name="Savings", type="savings")
+    sent = "[CW] INTERAC E-TRANSFER SENT ALEX EXAMPLE"
+    came = "[CK] INTERAC E-TRANSFER RECEIVED ALEX EXAMPLE"
+    import_now(actor, chequing, bank_csv((1, "-500.00", sent)))
+    import_now(actor, savings, bank_csv((1, "500.00", came)))
+    import_now(actor, chequing, bank_csv((10, "-80.00", sent), (10, "-80.00", sent)))
+    import_now(actor, savings, bank_csv((10, "80.00", came), (10, "80.00", came)))
+    assert Transaction.objects.filter(transfer_pair__isnull=False).count() == 6
+
+
 def test_transactions_the_user_categorized_arent_candidates(alice, actor, chequing, mastercard):
     import_now(actor, chequing, bank_csv((3, "-500.00", "[CW] INTERAC E-TRANSFER SENT JANE")))
     transactions.recategorize(actor, Transaction.objects.get(), category(alice, "Rent"))

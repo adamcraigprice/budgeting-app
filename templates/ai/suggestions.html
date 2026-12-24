@@ -14,6 +14,7 @@
     {% endif %}
   </header>
 
+  {% include "transactions/partials/transfer_notice.html" with count=transfer_count %}
   {% if ai_enabled %}
     {% if queued %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML"><p class="muted" role="status">Asking the AI about {{ queued }} transaction{{ queued|pluralize }}…</p></div>{% endif %}
   {% else %}

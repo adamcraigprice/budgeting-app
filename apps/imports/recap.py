@@ -14,6 +14,7 @@ from apps.budgets import summary
 from apps.core import fx
 from apps.core.money import Currency
 from apps.insights import charts
+from apps.transactions import transfers
 from apps.transactions.models import Transaction, TransactionKind
 
 from .models import BatchKind, BatchStatus
@@ -29,6 +30,7 @@ class Recap:
     spent: Decimal = Decimal(0)  # CAD; refunds count against it
     received: Decimal = Decimal(0)
     transfers: int = 0
+    possible_transfers: int = 0  # pairs with a row in this import, still to be marked
     uncategorized: int = 0
     unconverted: int = 0
     categories: list = field(default_factory=list)  # (name, amount, percent of the biggest)
@@ -85,6 +87,10 @@ def for_group(group, today=None):
             top = row.category and (row.category.parent or row.category)
             totals[top.name if top else "Uncategorized"] -= cad
             touched |= {row.category_id, top.pk} if top else set()
+    imported = {row.pk for row in rows}
+    recap.possible_transfers = sum(
+        not imported.isdisjoint(pair.ids) for pair in transfers.possible(group.user)
+    )
     ranked = sorted(((amount, name) for name, amount in totals.items() if amount > 0), reverse=True)
     recap.categories = [
         (name, amount, int(amount / ranked[0][0] * 100)) for amount, name in ranked[:TOP_CATEGORIES]

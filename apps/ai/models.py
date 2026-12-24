@@ -40,6 +40,10 @@ class LLMCredential(OwnedModel):
         max_length=10, choices=CredentialStatus.choices, default=CredentialStatus.CONNECTED
     )
     validated_at = models.DateTimeField()
+    # Which of the app's models (routing.MODELS) the key's own model list had when it was
+    # checked, best first. None: not known (the list couldn't be read, or the key was saved
+    # before this was kept).
+    offered_models = models.JSONField(null=True, blank=True)
 
     class Meta:
         ordering = ["provider"]
@@ -71,9 +75,10 @@ class AISettings(OwnedModel):
     defaults apply (`services.settings_for`)."""
 
     enabled = models.BooleanField(default=False)
-    # The provider whose default models run every task the user hasn't picked a model for.
+    # The provider whose best model runs every task the user hasn't picked a model for.
     provider = models.CharField(max_length=12, choices=Provider.choices, default=Provider.GROQ)
-    # {task key: "provider:model id"} (routing.choice_value); a missing task uses the default.
+    # {task key: "provider:model id"} (routing.choice_value), picked on the Advanced page; a
+    # missing task is automatic.
     task_models = models.JSONField(default=dict, blank=True)
     # Tokens (in + out) the gateway may spend for this user in a calendar month.
     monthly_token_cap = models.PositiveIntegerField(
@@ -91,10 +96,6 @@ class AISettings(OwnedModel):
 
     def __str__(self):
         return "AI settings"
-
-    def model_for(self, task_key):
-        """(provider, model id) for a task (routing.resolve)."""
-        return routing.resolve(self.provider, self.task_models, task_key)
 
     def clean(self):
         if not isinstance(self.task_models, dict):
@@ -271,7 +272,9 @@ class ChatMessage(OwnedModel):
     tokens_in = models.PositiveIntegerField(default=0)
     tokens_out = models.PositiveIntegerField(default=0)
     # Labels of the read-only tools the answer used ("Spending, Oct 2026"); a scenario's is
-    # {"label", "url"}: the Scenarios page with its inputs, built by the app (no free text).
+    # {"label", "url"}: the Scenarios page with its inputs, built by the app (no free text), and
+    # app help's is {"label", "links": [{"label", "url"}]}, with "instant" when the app answered
+    # it without the AI.
     tools_used = models.JSONField(default=list, blank=True)
     # Keys of the toolsets the answer's turn used (`ai.toolsets`), so later questions in the
     # chat get them too.
@@ -286,6 +289,11 @@ class ChatMessage(OwnedModel):
 
     def __str__(self):
         return f"{self.role} message"
+
+    @property
+    def by_app(self):
+        """The app answered this itself, with no AI call (`ai.apphelp`)."""
+        return any(isinstance(used, dict) and used.get("instant") for used in self.tools_used)
 
 
 class PendingTurn(OwnedModel):

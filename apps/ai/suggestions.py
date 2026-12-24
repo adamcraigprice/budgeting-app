@@ -14,8 +14,8 @@ on its own. A person-to-person processor's row, a transfer between people and an
 merchant are never grouped (their merchant text doesn't say what the money was for). A batch
 is up to BATCH_SIZE groups from the next FETCH_ROWS queued rows.
 
-Each batch is one gateway call on the small model (`categorize`, low reasoning effort, output
-tokens sized to the batch) with a strict JSON answer giving each row a category and, where
+Each batch is one gateway call (`categorize`, low reasoning effort, output tokens sized to the
+batch) with a strict JSON answer giving each row a category and, where
 allowed, a tidier name. It sends only `prompt_data.transaction` (date, cleaned merchant, amount,
 currency, current category) as compact rows, the user's category names, and the ids that may
 get a name: never a person-to-person processor's row (its merchant is only the processor's
@@ -36,7 +36,7 @@ from apps.core import services as core_services
 from apps.core.validators import no_account_numbers
 from apps.imports.cleaning import UNKNOWN_MERCHANT, p2p_processor
 from apps.imports.models import BatchStatus, ImportRow
-from apps.transactions import labels
+from apps.transactions import labels, transfers
 from apps.transactions import services as transactions
 from apps.transactions.models import (
     Category,
@@ -164,10 +164,13 @@ def queued_import_rows(user, group=None):
 
 
 def queued_transactions(user):
+    """Saved rows to ask about. Half of a possible transfer between the user's own accounts
+    isn't one: the user says what it is (`transfers.possible`), and the AI could only guess."""
     return (
         Transaction.objects.for_user(user)
         .filter(ai_suggestion__isnull=True, transfer_pair__isnull=True)
         .filter(_low_confidence())
+        .exclude(pk__in=transfers.undecided_ids(user))
         .select_related("category")
         .order_by("-date", "pk")
     )
@@ -181,16 +184,29 @@ def queued_count(user, group=None):
     return queued_import_rows(user).count() + queued_transactions(user).count()
 
 
-def pending(user):
-    """The user's saved transactions' pending suggestions still worth showing: the row hasn't
-    been categorized by the user since."""
+def _pending(user):
     return (
         Suggestion.objects.for_user(user)
-        .filter(status=SuggestionStatus.PENDING)
+        .filter(status=SuggestionStatus.PENDING, transaction__transfer_pair__isnull=True)
         .filter(_low_confidence("transaction__"))
+    )
+
+
+def pending(user):
+    """The user's saved transactions' pending suggestions still worth showing: the row hasn't
+    been categorized by the user since, and isn't half of a possible transfer."""
+    return (
+        _pending(user)
+        .exclude(transaction__in=transfers.undecided_ids(user))
         .select_related("transaction__account", "transaction__category", "category")
         .order_by("-transaction__date", "transaction__pk")
     )
+
+
+def pending_count(user):
+    """How many `pending` lists, for the count on every page: one query when there are none."""
+    rows = set(_pending(user).values_list("transaction", flat=True))
+    return len(rows - transfers.undecided_ids(user)) if rows else 0
 
 
 def is_ready(user):
@@ -370,13 +386,16 @@ def _suggest(context, rows, budget):
 
 def _category(context, row, name):
     """The Category the AI named for the row, if it's one of the user's, new for the row, and
-    not an income category for money out."""
+    not an income category for money out or for an e-transfer from nobody named: that's as
+    likely a friend paying back, or the user's own money, as pay."""
     if not isinstance(name, str):
         return None
     category = context.categories.get(name.strip().casefold())
     if category is None or category.pk == row.category_id:
         return None
-    if category.kind == CategoryKind.INCOME and row.amount < 0:
+    if category.kind == CategoryKind.INCOME and (
+        row.amount < 0 or labels.is_default_merchant(row.merchant_name)
+    ):
         return None
     return category
 
@@ -492,7 +511,9 @@ def accept(actor, suggestion):
     )
     if category is not None and not category.archived and unsettled:
         transactions.apply_ai_category(actor, row, category)
-        transactions.learn_rule(actor, user, row.merchant_name, category, RuleSource.AI)
+        # "E-transfer (received)" is every e-transfer: one answer says nothing about the next.
+        if not labels.is_default_merchant(row.merchant_name):
+            transactions.learn_rule(actor, user, row.merchant_name, category, RuleSource.AI)
     suggestion.status = SuggestionStatus.ACCEPTED
     suggestion.save(update_fields=["status", "updated_at"])
     return row

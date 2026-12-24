@@ -1,5 +1,4 @@
 import html
-import re
 from pathlib import Path
 
 import pytest
@@ -29,12 +28,12 @@ def test_page_shows_ai_off_by_default_and_the_exact_lists(signed_in):
     response = signed_in.get(reverse("ai_settings"))
     assert response.status_code == 200
     text = page_text(response)
-    assert "AI is off" in text
+    assert "No AI is connected yet." in text
     assert "The AI may see:" in text and "The AI never sees:" in text
     for line in (*data_rules.ALLOWED, *data_rules.NEVER, data_rules.NO_TRAINING):
         assert line in text
-    # Turning on is offered only once there's a key.
-    assert re.search(r'value="on" class="primary" disabled', text)
+    # Nothing to turn on or switch to without a key.
+    assert reverse("ai_use") not in text and reverse("ai_toggle") not in text
 
 
 def test_the_lists_are_the_wording_logged_in_decisions():
@@ -43,21 +42,106 @@ def test_the_lists_are_the_wording_logged_in_decisions():
         assert f"- {line}" in logged, line
 
 
-def test_page_has_one_connect_button_not_a_box_per_provider(signed_in):
-    text = page_text(signed_in.get(reverse("ai_settings")))
+def test_without_a_key_the_page_has_one_connect_button(signed_in):
+    text = keys_card(page_text(signed_in.get(reverse("ai_settings"))))
     assert text.count(reverse("ai_key_connect")) == 1
     assert "Connect your AI" in text
     for provider in ("groq", "cloudflare", "anthropic", "opencode_go"):
         assert reverse("ai_key_create", args=[provider]) not in text
 
 
-def test_connected_providers_are_listed_with_replace_and_delete(signed_in, alice):
+OPENCODE_KEY = "sk-" + "o" * 44 + "c0de"
+
+
+def keys_card(text):
+    main = text.split("</main>")[0]
+    return main.split('id="ai-keys"')[1].split('id="ai-models"')[0]
+
+
+def test_a_saved_key_says_what_it_runs_and_can_be_replaced_or_deleted(signed_in, alice):
     credential = make_key(alice)
+    make_settings(alice, enabled=True)
+    card = keys_card(page_text(signed_in.get(reverse("ai_settings"))))
+    assert "In use" in card and "Runs everything with GPT-OSS 120B." in card
+    assert reverse("ai_key_replace", args=[credential.pk]) in card
+    assert reverse("ai_key_delete", args=[credential.pk]) in card
+    # The key in use needs no button to use it.
+    assert reverse("ai_use") not in card
+
+
+def test_the_keys_come_before_everything_else(signed_in, alice):
+    make_key(alice)
     text = page_text(signed_in.get(reverse("ai_settings")))
-    assert "Connect another AI" in text
-    assert reverse("ai_key_replace", args=[credential.pk]) in text
-    assert reverse("ai_key_delete", args=[credential.pk]) in text
-    assert "Anthropic" not in text.split('id="ai-keys"')[1].split('id="ai-models"')[0]
+    order = [text.index(f'id="{name}"') for name in ("ai-keys", "ai-models", "ai-data")]
+    assert order == sorted(order)
+
+
+def test_each_provider_without_a_key_has_its_own_add_button(signed_in, alice):
+    """With a key saved, how to add another one isn't a hunt (ISSUE-17)."""
+    make_key(alice)
+    card = keys_card(page_text(signed_in.get(reverse("ai_settings"))))
+    assert "Add an OpenCode Go key" in card and "Add an Anthropic key" in card
+    assert "Add a Cloudflare Workers AI key" in card and "Add a Groq key" not in card
+    assert reverse("ai_key_create", args=["opencode_go"]) in card
+
+
+def test_switching_keys_is_one_press(signed_in, alice, fake_keycheck):
+    make_key(alice)
+    make_key(alice, provider="opencode_go", api_key=OPENCODE_KEY)
+    make_settings(alice, enabled=True)
+    card = keys_card(page_text(signed_in.get(reverse("ai_settings"))))
+    assert "Switch to OpenCode Go" in card and "Saved, not in use." in card
+    response = signed_in.post(reverse("ai_use"), {"provider": "opencode_go"}, follow=True)
+    text = page_text(response)
+    assert "The AI now uses your OpenCode Go key, with GLM-5.4." in text
+    assert "Answers come from <strong>GLM-5.4</strong> with your OpenCode Go key." in text
+    assert "Switch to Groq" in text
+    assert AISettings.objects.get(user=alice).provider == "opencode_go"
+
+
+def test_switching_says_which_picks_stay(signed_in, alice, fake_keycheck):
+    make_key(alice)
+    make_key(alice, provider="opencode_go", api_key=OPENCODE_KEY)
+    make_settings(alice, enabled=True, task_models={"categorize": "groq:openai/gpt-oss-20b"})
+    response = signed_in.post(reverse("ai_use"), {"provider": "opencode_go"}, follow=True)
+    text = page_text(response)
+    assert "Your own picks stay: Category suggestions (GPT-OSS 20B)." in text
+    assert "Runs category suggestions with GPT-OSS 20B." in text  # what Groq still does
+
+
+def test_with_ai_off_a_saved_key_turns_it_on(signed_in, alice, fake_keycheck):
+    make_key(alice)
+    text = page_text(signed_in.get(reverse("ai_settings")))
+    assert "AI is off and nothing is sent" in text and "Turn on with Groq" in text
+    signed_in.post(reverse("ai_use"), {"provider": "groq"})
+    assert AISettings.objects.get(user=alice).enabled
+
+
+def test_switching_needs_your_own_working_key(signed_in, alice, bob):
+    make_key(bob, provider="anthropic", api_key="sk-ant-" + "x" * 40)
+    response = signed_in.post(reverse("ai_use"), {"provider": "anthropic"}, follow=True)
+    assert b"Add an Anthropic key first" in response.content
+    assert signed_in.post(reverse("ai_use"), {"provider": "openai"}).status_code == 404
+    assert signed_in.get(reverse("ai_use")).status_code == 405
+    assert not AISettings.objects.exists()
+
+
+def test_a_broken_key_in_use_is_said_at_the_top(signed_in, alice):
+    make_key(alice, status="invalid")
+    make_key(alice, provider="opencode_go", api_key=OPENCODE_KEY)
+    make_settings(alice, enabled=True)
+    card = keys_card(page_text(signed_in.get(reverse("ai_settings"))))
+    assert "Your Groq key stopped working, so AI features can't answer." in card
+    assert "or switch to another key" in card and "Switch to OpenCode Go" in card
+    assert "Not working" in card
+
+
+def test_the_other_free_key_says_it_takes_over(signed_in, alice):
+    make_key(alice)
+    make_key(alice, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)
+    make_settings(alice, enabled=True, provider="cloudflare")
+    card = keys_card(page_text(signed_in.get(reverse("ai_settings"))))
+    assert "Takes over when Cloudflare Workers AI's daily limit runs out." in card
 
 
 def test_connect_button_hides_once_every_provider_has_a_key(signed_in, alice):
@@ -68,8 +152,8 @@ def test_connect_button_hides_once_every_provider_has_a_key(signed_in, alice):
         ("opencode_go", "sk-" + "o" * 44 + "c0de", ""),
     ):
         make_key(alice, provider=provider, api_key=key, account_id=account)
-    text = page_text(signed_in.get(reverse("ai_settings")))
-    assert reverse("ai_key_connect") not in text
+    text = keys_card(page_text(signed_in.get(reverse("ai_settings"))))
+    assert reverse("ai_key_connect") not in text and "Add another key" not in text
     response = signed_in.get(reverse("ai_key_connect"))
     assert response.url == reverse("ai_settings")
 
@@ -116,6 +200,44 @@ def test_connect_opencode_go_key(signed_in, alice, fake_keycheck):
     saved = LLMCredential.objects.get(user=alice)
     assert (saved.provider, saved.api_key, saved.account_id) == ("opencode_go", key, "")
     assert fake_keycheck.calls == [("opencode_go", key, "")]
+
+
+def test_connect_and_use_it_switches_to_the_new_key(signed_in, alice, fake_keycheck):
+    make_key(alice)
+    make_settings(alice, enabled=True)
+    url = reverse("ai_key_create", args=["opencode_go"])
+    page = page_text(signed_in.get(url))
+    assert "Connect and use it" in page and "Connect, keep using Groq" in page
+    assert "Your Groq key stays saved either way" in page and "The AI never sees:" in page
+    sent = {"provider": "opencode_go", "api_key": OPENCODE_KEY, "use": "now"}
+    text = page_text(signed_in.post(url, sent, follow=True))
+    assert "OpenCode Go accepted this key. The AI now uses your OpenCode Go key" in text
+    assert AISettings.objects.get(user=alice).provider == "opencode_go"
+
+
+def test_connect_can_keep_the_key_in_use(signed_in, alice, fake_keycheck):
+    make_key(alice)
+    make_settings(alice, enabled=True)
+    sent = {"provider": "opencode_go", "api_key": OPENCODE_KEY, "use": "later"}
+    signed_in.post(reverse("ai_key_connect"), sent)
+    assert LLMCredential.objects.filter(user=alice).count() == 2
+    assert AISettings.objects.get(user=alice).provider == "groq"
+
+
+def test_connecting_a_first_key_turns_ai_on_only_when_asked(signed_in, alice, fake_keycheck):
+    page = page_text(signed_in.get(reverse("ai_key_connect")))
+    assert "Connect, leave the AI off" in page and "also turns the AI on" in page
+    sent = {"provider": "opencode_go", "api_key": OPENCODE_KEY, "use": "later"}
+    signed_in.post(reverse("ai_key_connect"), sent)
+    current = AISettings.objects.get(user=alice)
+    assert (current.enabled, current.provider) == (False, "opencode_go")
+
+
+def test_a_key_with_none_of_the_apps_models_warns(signed_in, alice, fake_keycheck):
+    fake_keycheck.live["opencode_go"] = {"something-else"}
+    sent = {"provider": "opencode_go", "api_key": OPENCODE_KEY, "use": "now"}
+    text = page_text(signed_in.post(reverse("ai_key_connect"), sent, follow=True))
+    assert "None of the models Copia uses are in this key's list" in text
 
 
 def test_an_account_id_typed_for_another_provider_is_dropped(signed_in, alice, fake_keycheck):
@@ -272,33 +394,65 @@ def test_models_page_needs_a_key(signed_in):
     assert response.url == reverse("ai_settings")
 
 
-def test_models_page_offers_only_connected_providers(signed_in, alice):
+def test_advanced_offers_each_connected_keys_models_with_automatic_first(signed_in, alice):
     make_key(alice)
-    content = signed_in.get(reverse("ai_models")).content.decode()
-    assert "groq:openai/gpt-oss-20b" in content
-    assert "anthropic:" not in content and "cloudflare:" not in content
+    make_settings(alice, enabled=True)
+    text = page_text(signed_in.get(reverse("ai_models")))
+    assert "Automatic (GPT-OSS 120B, Groq)" in text
+    assert "GPT-OSS 120B (best)" in text and "GPT-OSS 20B (lighter, faster)" in text
+    assert "groq:openai/gpt-oss-20b" in text
+    assert "anthropic:" not in text and "cloudflare:" not in text
+    # Only tasks a call uses: a choice for the others would do nothing.
+    assert 'name="task_chat"' in text and 'name="task_scenarios"' not in text
 
 
-def test_models_page_saves_picks(signed_in, alice):
+def test_advanced_offers_only_models_the_key_has(signed_in, alice):
+    make_key(alice, provider="opencode_go", api_key=OPENCODE_KEY, offered_models=["kimi-k3"])
+    make_settings(alice, enabled=True, provider="opencode_go")
+    text = page_text(signed_in.get(reverse("ai_models")))
+    assert "Automatic (Kimi K3, OpenCode Go)" in text and "Kimi K3 (best)" in text
+    assert "GLM-5.4" not in text
+
+
+def test_advanced_saves_picks_and_the_settings_list_them(signed_in, alice):
     make_key(alice)
     make_key(alice, provider="anthropic", api_key="sk-ant-" + "x" * 40)
+    make_settings(alice, enabled=True, provider="anthropic")
+    text = page_text(signed_in.get(reverse("ai_settings")))
+    assert "Automatic: every task uses the best model your key offers." in text
     response = signed_in.post(
-        reverse("ai_models"),
-        {"provider": "anthropic", "task_chat": "groq:qwen/qwen3.8-27b"},
-        follow=True,
+        reverse("ai_models"), {"task_categorize": "groq:openai/gpt-oss-20b"}, follow=True
     )
-    assert b"Saved your model choices." in response.content
-    current = AISettings.objects.get(user=alice)
-    assert current.provider == "anthropic"
-    assert current.model_for("chat") == ("groq", "qwen/qwen3.8-27b")
-    assert current.model_for("categorize") == ("anthropic", "claude-haiku-5-5")
     text = page_text(response)
-    assert "Qwen3.8 27B" in text and "Claude Haiku 5.5" in text
+    assert "Saved your model choices." in text
+    current = AISettings.objects.get(user=alice)
+    assert (current.provider, current.task_models) == (
+        "anthropic",
+        {"categorize": "groq:openai/gpt-oss-20b"},
+    )
+    assert "You picked a model for 1 task." in text
+    assert "Category suggestions: GPT-OSS 20B" in text
 
 
-def test_models_page_refuses_a_provider_without_a_key(signed_in, alice):
+def test_advanced_reset_puts_every_task_on_automatic(signed_in, alice):
     make_key(alice)
-    response = signed_in.post(reverse("ai_models"), {"provider": "anthropic"})
+    make_settings(alice, enabled=True, task_models={"chat": "groq:qwen/qwen3.8-27b"})
+    assert "Use the best model for everything" in page_text(signed_in.get(reverse("ai_models")))
+    signed_in.post(reverse("ai_models"), {"reset": "1", "task_chat": "groq:qwen/qwen3.8-27b"})
+    assert AISettings.objects.get(user=alice).task_models == {}
+
+
+def test_a_pick_whose_key_broke_is_said_to_be_automatic(signed_in, alice):
+    make_key(alice)
+    make_key(alice, provider="anthropic", api_key="sk-ant-" + "x" * 40, status="invalid")
+    make_settings(alice, enabled=True, task_models={"chat": "anthropic:claude-opus-5-5"})
+    text = page_text(signed_in.get(reverse("ai_settings")))
+    assert "The model you picked for Chat answers isn't available with your keys now" in text
+
+
+def test_advanced_refuses_a_model_without_a_key(signed_in, alice):
+    make_key(alice)
+    response = signed_in.post(reverse("ai_models"), {"task_chat": "anthropic:claude-opus-5-5"})
     assert response.status_code == 200
     assert not AISettings.objects.exists()
 

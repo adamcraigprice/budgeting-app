@@ -9,7 +9,7 @@ NO_DOCK_URL_NAMES = frozenset({"plaid_link", "plaid_reconnect"})
 def waiting_count(user):
     """What the Assistant item's count shows: request.user's proposals still waiting (not past
     their expiry window) plus their pending category suggestions. Two count queries."""
-    return proposals.waiting(user).count() + suggestions.pending(user).count()
+    return proposals.waiting(user).count() + suggestions.pending_count(user)
 
 
 def assistant(request):

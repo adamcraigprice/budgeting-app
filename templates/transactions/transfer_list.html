@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load money ui %}
+
+{% block title %}Transfers between your accounts · Copia{% endblock %}
+
+{% block content %}
+  <header class="page-header">
+    <div>
+      <p class="crumb"><a href="{% url 'transaction_list' %}">← Transactions</a></p>
+      <h1>Transfers between your accounts</h1>
+      {% if pairs %}<p class="muted">{{ pairs|length }} amount{{ pairs|length|pluralize }} left one of your accounts and reached another within {{ days }} days.</p>{% endif %}
+    </div>
+  </header>
+
+  {% if pairs %}
+    <p>Mark the ones where you moved your own money, and neither side counts as spending or income. Once you've marked one, the next with the same two accounts and the same name is linked for you.</p>
+    <form method="post" class="card wide">
+      {% csrf_token %}
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Left</th><th>Reached</th><th class="num">Amount</th><th><span class="visually-hidden">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            {% for pair in pairs %}
+              <tr>
+                <td>{{ pair.out.account }}<small><a href="{{ pair.out.get_absolute_url }}">{{ pair.out.merchant_name }}</a> · {{ pair.out.date|date:"M j, Y" }}{% if pair.out.category %} · {{ pair.out.category }}{% endif %}</small></td>
+                <td>{{ pair.into.account }}<small><a href="{{ pair.into.get_absolute_url }}">{{ pair.into.merchant_name }}</a> · {% if pair.same_day %}same day{% else %}{{ pair.into.date|date:"M j, Y" }}{% endif %}{% if pair.into.category %} · {{ pair.into.category }}{% endif %}</small></td>
+                <td class="num">{{ pair.amount|money }} {{ pair.into.currency }}</td>
+                <td class="row-actions">
+                  <input type="hidden" name="pair" value="{{ pair.key }}">
+                  <button type="submit" class="small" name="mark" value="{{ pair.key }}" aria-label="Mark {{ pair.amount|money }} from {{ pair.out.account }} to {{ pair.into.account }} as a transfer">Mark as transfer</button>
+                  <button type="submit" class="small" name="dismiss" value="{{ pair.key }}" aria-label="{{ pair.amount|money }} from {{ pair.out.account }} to {{ pair.into.account }} isn't a transfer">Not a transfer</button>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="primary" name="mark" value="all">{% if pairs|length == 1 %}Mark it as a transfer{% else %}Mark all {{ pairs|length }} as transfers{% endif %}</button>
+      </div>
+    </form>
+  {% else %}
+    <div class="empty">
+      <p>Nothing to check. When the same amount leaves one of your accounts and reaches another within {{ days }} days, it shows up here.</p>
+      <a class="button" href="{% url 'transaction_list' %}">Go to transactions</a>
+    </div>
+  {% endif %}
+  <p class="muted">Missing one? Open the transaction and press <strong>Mark as a transfer</strong> to pick its other half yourself.</p>
+{% endblock %}

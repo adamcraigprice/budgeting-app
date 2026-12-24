@@ -26,8 +26,14 @@ WHERE = {
     Provider.GROQ: "the API Keys page of the Groq console",
     Provider.ANTHROPIC: "the API keys page of the Anthropic Console",
 }
-NEEDS_KEY = "Add a {provider} key first: AI runs only with your own key."
-KEY_NOT_CONNECTED = "Your {provider} key isn't working. Replace it before turning AI on."
+NEEDS_KEY = "Add {provider} key first: AI runs only with your own key."
+KEY_NOT_CONNECTED = "Your {provider} key isn't working. Replace it before using it."
+
+
+def a_key_from(provider):
+    """ "a Groq", "an OpenCode Go": how text names a key for this provider."""
+    name = Provider(provider).label
+    return f"{'an' if name[0] in 'AEIO' else 'a'} {name}"
 
 
 def settings_for(user):
@@ -35,14 +41,21 @@ def settings_for(user):
     return AISettings.objects.filter(user=user).first() or AISettings(user=user)
 
 
-def connected_providers(user):
-    """The providers this user holds a working key for, in Provider order."""
-    saved = set(
+def connected_models(user):
+    """The providers this user holds a working key for, in Provider order, each with the IDs of
+    the app's models that key offers (None: not known)."""
+    saved = dict(
         LLMCredential.objects.for_user(user)
         .filter(status=CredentialStatus.CONNECTED)
-        .values_list("provider", flat=True)
+        .values_list("provider", "offered_models")
     )
-    return [provider for provider in Provider.values if provider in saved]
+    return {provider: saved[provider] for provider in Provider.values if provider in saved}
+
+
+def model_for(user, task_key):
+    """(provider, model id) a task of this user's goes to (routing.pick)."""
+    current = settings_for(user)
+    return routing.pick(current.provider, current.task_models, task_key, connected_models(user))
 
 
 def _check(provider, api_key, account_id):
@@ -60,22 +73,31 @@ def _check(provider, api_key, account_id):
 
 
 def connect_key(actor, provider, api_key, account_id="", *, user=None):
-    """Stores a new key for a provider after the provider accepts it."""
+    """Stores a new key for a provider after the provider accepts it, with the models it
+    offers. With AI off and no working key for the default provider, this one becomes the
+    default: nothing is sent while AI is off, and it's the key the user has. Otherwise the
+    default stays; `use_provider` switches it."""
     owner = user or actor.user
     services.check_can_write(actor, owner)
     if LLMCredential.objects.filter(user=owner, provider=provider).exists():
         raise ValidationError("A key for this provider is already saved. Replace it instead.")
     _check(provider, api_key, account_id)
-    return services.create(
-        actor,
-        LLMCredential,
-        user=owner,
-        provider=provider,
-        api_key=api_key,
-        account_id=account_id,
-        status=CredentialStatus.CONNECTED,
-        validated_at=timezone.now(),
-    )
+    offered = keycheck.offered_models(provider, api_key, account_id)
+    current = settings_for(owner)
+    with transaction.atomic():
+        if not current.enabled and current.provider not in connected_models(owner):
+            _save_settings(actor, owner, provider=provider)
+        return services.create(
+            actor,
+            LLMCredential,
+            user=owner,
+            provider=provider,
+            api_key=api_key,
+            account_id=account_id,
+            status=CredentialStatus.CONNECTED,
+            validated_at=timezone.now(),
+            offered_models=offered,
+        )
 
 
 def replace_key(actor, credential, api_key, account_id=""):
@@ -90,11 +112,12 @@ def replace_key(actor, credential, api_key, account_id=""):
         account_id=account_id,
         status=CredentialStatus.CONNECTED,
         validated_at=timezone.now(),
+        offered_models=keycheck.offered_models(stored.provider, api_key, account_id),
     )
 
 
 def delete_key(actor, credential):
-    """Deletes a key. Per-task picks of that provider's models go back to the default, and when
+    """Deletes a key. Per-task picks of that provider's models go back to automatic, and when
     it was the key of the default provider, AI turns off until the user picks again: the app
     never moves your data to another provider on its own. Returns the settings."""
     services.check_can_write(actor, credential.user)
@@ -128,20 +151,36 @@ def set_enabled(actor, enabled, *, user=None):
         label = Provider(provider).label
         credential = LLMCredential.objects.filter(user=owner, provider=provider).first()
         if credential is None:
-            raise ValidationError(NEEDS_KEY.format(provider=label))
+            raise ValidationError(NEEDS_KEY.format(provider=a_key_from(provider)))
         if credential.status != CredentialStatus.CONNECTED:
             raise ValidationError(KEY_NOT_CONNECTED.format(provider=label))
     return _save_settings(actor, owner, enabled=enabled)
 
 
-def set_models(actor, provider, task_models, *, user=None):
-    """Saves the default provider and the per-task model picks. Every provider named must be
-    one the user holds a working key for; a pick equal to the default isn't stored."""
+def use_provider(actor, provider, *, user=None):
+    """Makes a saved key the one the AI answers with, and turns AI on: the user pressed "use
+    this key". The per-task picks stay, since the user chose those one by one."""
     owner = user or actor.user
     services.check_can_write(actor, owner)
-    connected = connected_providers(owner)
-    if provider not in connected:
-        raise ValidationError(NEEDS_KEY.format(provider=Provider(provider).label))
+    credential = LLMCredential.objects.filter(user=owner, provider=provider).first()
+    if credential is None:
+        raise ValidationError(NEEDS_KEY.format(provider=a_key_from(provider)))
+    if credential.status != CredentialStatus.CONNECTED:
+        raise ValidationError(KEY_NOT_CONNECTED.format(provider=Provider(provider).label))
+    if credential.offered_models is None:  # saved before this was kept
+        offered = keycheck.offered_models(provider, credential.api_key, credential.account_id)
+        if offered is not None:
+            services.update(actor, credential, offered_models=offered)
+    return _save_settings(actor, owner, provider=provider, enabled=True)
+
+
+def set_task_models(actor, task_models, *, user=None):
+    """Saves the per-task model picks (a blank one is automatic: the best model the default key
+    offers). Every provider named must be one the user holds a working key for. A pick is kept
+    even when automatic would choose the same today, so it holds when the default key changes."""
+    owner = user or actor.user
+    services.check_can_write(actor, owner)
+    connected = connected_models(owner)
     picks = {}
     for task_key, value in task_models.items():
         if not value:
@@ -150,10 +189,9 @@ def set_models(actor, provider, task_models, *, user=None):
         if task_key not in routing.TASKS_BY_KEY or parsed is None:
             raise ValidationError(f"Unknown task or model: {task_key}.")
         if parsed[0] not in connected:
-            raise ValidationError(NEEDS_KEY.format(provider=Provider(parsed[0]).label))
-        if parsed != (provider, routing.default_model(provider, task_key)):
-            picks[task_key] = value
-    return _save_settings(actor, owner, provider=provider, task_models=picks)
+            raise ValidationError(NEEDS_KEY.format(provider=a_key_from(parsed[0])))
+        picks[task_key] = value
+    return _save_settings(actor, owner, task_models=picks)
 
 
 def mark_invalid(credential):

@@ -21,7 +21,7 @@
     <ol class="chat-log">
       {% for message in chat_messages %}
         <li class="chat-message {{ message.role }}">
-          <p class="chat-who">{% if message.role == "user" %}You{% else %}AI{% endif %}</p>
+          <p class="chat-who">{% if message.role == "user" %}You{% elif message.by_app %}Copia{% else %}AI{% endif %}</p>
           {% if message.role == "user" %}
             <div class="chat-body">{{ message.content|linebreaks }}</div>
           {% else %}
@@ -35,7 +35,15 @@
             {% for bundle in message.shown_bundles %}
               {% include "ai/partials/proposal_bundle.html" with back="chat" in_panel=dock %}
             {% endfor %}
-            {% if message.tools_used %}
+            {% for used in message.tools_used %}
+              {% if used.links %}
+                {# App help: the pages it's about, picked by the app. #}
+                <p class="chat-links">{% for link in used.links %}<a class="button small" href="{{ link.url }}">{{ link.label }}</a>{% endfor %}</p>
+              {% endif %}
+            {% endfor %}
+            {% if message.by_app %}
+              <p class="note">Answered by the app. Nothing was sent to the AI.</p>
+            {% elif message.tools_used %}
               {# A label is text, or {label, url} for a tool whose numbers have a page (a scenario): the app built the url, never the AI. #}
               <p class="note">Looked at: {% for used in message.tools_used %}{% if used.url %}<a href="{{ used.url }}">{{ used.label }}</a>{% else %}{{ used }}{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
               {% for used in message.tools_used %}{% if used.url %}<p><a class="button small" href="{{ used.url }}">Open this scenario</a></p>{% endif %}{% endfor %}
@@ -50,11 +58,21 @@
         </li>
       {% endif %}
     </ol>
+    {% if ask_ai %}
+      <form class="ask-ai" method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button" hx-indicator="#chat-thinking">
+        {% csrf_token %}
+        <input type="hidden" name="message" value="{{ ask_ai }}">
+        <input type="hidden" name="ai" value="1">
+        <input type="hidden" name="turn" value="{{ wait_key }}">
+        {% if page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
+        <button type="submit" class="link">Not what you meant? Ask the AI</button>
+      </form>
+    {% endif %}
     {% if follow_ups %}{% include "ai/partials/follow_ups.html" with questions=follow_ups %}{% endif %}
   {% elif dock %}
     {# A starter fills the question box (static/js/dock.js); it is sent only by pressing Ask. #}
     <div class="chat-examples">
-      <p class="muted">Ask about your own money, or start from one of these:</p>
+      <p class="muted">Ask about your money or how the app works, or start from one of these:</p>
       <ul>
         {% for starter in starters %}
           <li><button type="button" class="small" data-starter="{{ starter }}" x-on:click="useStarter">{{ starter }}{% if starter|last == " " %}…{% endif %}</button></li>
@@ -80,7 +98,7 @@
     </div>
   {% endif %}
 
-  {% if error %}<ul class="messages" role="alert"><li class="message error">{{ error }}</li></ul>{% endif %}
+  {% if error %}<ul class="messages" role="alert"><li class="message error">{{ error }}{% if key_pasted %} <a href="{% url 'ai_settings' %}">Open AI settings</a>{% endif %}</li></ul>{% endif %}
   {% if notice %}<ul class="messages" role="status"><li class="message success">{{ notice }}</li></ul>{% endif %}
 
   {# Why the AI is waiting and for about how long: a turn kept between requests (pending), or, #}
@@ -118,6 +136,7 @@
         <button type="submit" class="primary">Ask</button>
         <span id="chat-thinking" class="htmx-indicator muted" role="status">Thinking… this can take up to a minute.</span>
       </div>
+      {% if answering %}<p class="note">Answers come from {{ answering }}. <a href="{% url 'ai_settings' %}">Change</a></p>{% endif %}
     </form>
   {% endif %}
   {% if dock %}<p class="note">{{ investment_note }}</p>{% endif %}

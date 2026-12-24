@@ -40,29 +40,32 @@ def both(alice):
 
 
 @pytest.mark.parametrize(
-    ("provider", "model", "task", "expected"),
+    ("provider", "model", "expected"),
     [
-        ("groq", "openai/gpt-oss-120b", "chat", ("cloudflare", "@cf/openai/gpt-oss-120b")),
-        ("groq", "openai/gpt-oss-20b", "categorize", ("cloudflare", "@cf/openai/gpt-oss-20b")),
-        ("groq", "qwen/qwen3.8-27b", "chat", ("cloudflare", "@cf/openai/gpt-oss-120b")),
-        ("cloudflare", "@cf/openai/gpt-oss-120b", "chat", ("groq", "openai/gpt-oss-120b")),
+        ("groq", "openai/gpt-oss-120b", ("cloudflare", "@cf/openai/gpt-oss-120b")),
+        ("groq", "openai/gpt-oss-20b", ("cloudflare", "@cf/openai/gpt-oss-20b")),
+        ("groq", "qwen/qwen3.8-27b", ("cloudflare", "@cf/openai/gpt-oss-120b")),
+        ("cloudflare", "@cf/openai/gpt-oss-120b", ("groq", "openai/gpt-oss-120b")),
         (
             "cloudflare",
             "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-            "proposals",
             ("groq", "openai/gpt-oss-120b"),
         ),
-        (
-            "cloudflare",
-            "@cf/meta/llama-3.1-8b-instruct-fast",
-            "categorize",
-            ("groq", "openai/gpt-oss-20b"),
-        ),
-        ("anthropic", "claude-opus-5-5", "chat", None),
+        ("anthropic", "claude-opus-5-5", None),
     ],
 )
-def test_the_fallback_model_has_the_same_weights_or_size(provider, model, task, expected):
-    assert routing.fallback(provider, model, task) == expected
+def test_the_fallback_model_has_the_same_weights_or_is_the_best(provider, model, expected):
+    connected = dict.fromkeys(("groq", "cloudflare", "anthropic"))
+    assert routing.fallback(provider, model, connected) == expected
+
+
+def test_the_fallback_needs_a_working_key_and_a_model_it_offers():
+    assert routing.fallback("groq", "openai/gpt-oss-120b", {"groq": None}) is None
+    offered = {"groq": None, "cloudflare": ["@cf/openai/gpt-oss-20b"]}
+    assert routing.fallback("groq", "openai/gpt-oss-120b", offered) == (
+        "cloudflare",
+        "@cf/openai/gpt-oss-20b",
+    )
 
 
 def test_a_daily_429_retries_on_cloudflare_with_the_same_model(both, fake_llm):
@@ -134,7 +137,7 @@ def test_cloudflare_falls_back_to_groq(alice, fake_llm):
     make_settings(alice, enabled=True, provider="cloudflare")
     fake_llm.replies = [daily_429(), reply("from groq")]
     result = gateway.call(alice, "categorize", USER, deadline=TimeBudget(60))
-    assert [(c[0], c[3].model) for c in fake_llm.calls][1] == ("groq", "openai/gpt-oss-20b")
+    assert [(c[0], c[3].model) for c in fake_llm.calls][1] == ("groq", "openai/gpt-oss-120b")
     assert result.fallback_from == "cloudflare"
 
 
@@ -372,4 +375,6 @@ def test_cloudflares_used_up_day_sends_the_chat_to_groq(fast, fake_llm):
 
 def test_settings_show_the_chat_on_cloudflare(client, fast):
     text = page(client, fast, "ai_settings")
-    assert "Cloudflare Workers AI, default" in text
+    assert "Answers come from <strong>GPT-OSS 120B</strong> with your Cloudflare" in text
+    assert "Runs chat answers with GPT-OSS 120B." in text
+    assert "category suggestions, tidier merchant names and check-ins" in text

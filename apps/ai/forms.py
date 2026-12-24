@@ -115,37 +115,48 @@ class ConnectForm(forms.Form):
         return cleaned
 
 
-class ModelsForm(forms.Form):
-    """The default provider and a model per task, offered only from providers the user holds a
-    working key for. A blank pick means the default provider's model for that task."""
+def model_choice_label(model, best):
+    if best:
+        return f"{model.label} (best)"
+    return f"{model.label} (lighter, faster)" if model.size == routing.SMALL else model.label
 
-    provider = forms.ChoiceField(
-        label="Default provider",
-        help_text="Its default models run every task you don't pick a model for.",
-    )
 
-    def __init__(self, *args, connected, **kwargs):
+class TaskModelsForm(forms.Form):
+    """The Advanced page: a model per task, from the keys the user holds. Blank is Automatic,
+    the best model of the key in use, and the option names it (`automatic`: {task key:
+    (provider, model id)})."""
+
+    def __init__(self, *args, connected, automatic, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["provider"].choices = [(p, Provider(p).label) for p in connected]
-        groups = [
-            (
-                Provider(provider).label,
-                [
-                    (routing.choice_value(provider, m.id), f"{m.label} ({m.size})")
-                    for m in routing.MODELS[provider]
-                ],
+        groups = []
+        for provider, offered in connected.items():
+            models = routing.usable_models(provider, offered)
+            groups.append(
+                (
+                    Provider(provider).label,
+                    [
+                        (
+                            routing.choice_value(provider, m.id),
+                            model_choice_label(m, m is models[0]),
+                        )
+                        for m in models
+                    ],
+                )
             )
-            for provider in connected
-        ]
-        for task in routing.TASKS:
+        for task in routing.PICKABLE:
+            provider, model_id = automatic[task.key]
+            label = f"{routing.model_label(provider, model_id)}, {Provider(provider).label}"
             self.fields[f"task_{task.key}"] = forms.ChoiceField(
                 label=task.label,
                 required=False,
-                choices=[("", f"Default ({task.size} model)"), *groups],
+                choices=[("", f"Automatic ({label})"), *groups],
+                help_text=task.hint,
             )
 
     def task_models(self):
-        return {task.key: self.cleaned_data.get(f"task_{task.key}", "") for task in routing.TASKS}
+        return {
+            task.key: self.cleaned_data.get(f"task_{task.key}", "") for task in routing.PICKABLE
+        }
 
 
 class TokenCapForm(forms.Form):
@@ -233,6 +244,35 @@ class EndDateForm(ProposalForm):
 
 class DetectedChargeForm(ProposalForm):
     is_subscription = forms.BooleanField(label="Subscription", required=False)
+
+
+class OwnTransfersForm(ProposalForm):
+    """Tweaking proposed transfers between the user's own accounts: untick the ones that
+    aren't."""
+
+    transfers = forms.MultipleChoiceField(
+        label="Transfers",
+        widget=forms.CheckboxSelectMultiple,
+        error_messages={"required": "Keep at least one, or reject the proposal."},
+    )
+
+    def __init__(self, *args, pairs, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.pairs = {pair.key: pair for pair in pairs}
+        field = self.fields["transfers"]
+        field.choices = [
+            (
+                key,
+                f"{pair.out.date:%b} {pair.out.date.day} · {pair.amount:,} {pair.into.currency} · "
+                f"{pair.out.account} → {pair.into.account}",
+            )
+            for key, pair in self.pairs.items()
+        ]
+        field.initial = list(self.pairs)
+
+    def model_data(self):
+        kept = [self.pairs[key] for key in self.cleaned_data["transfers"]]
+        return {"transactions": [row for pair in kept for row in (pair.out, pair.into)]}
 
 
 class TermModeForm(ProposalForm):

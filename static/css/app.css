@@ -426,6 +426,21 @@ main:focus {
   font-weight: 600;
 }
 
+/* A row with buttons (AI settings' keys): they sit at the end, or under the text on a phone. */
+.settings-links > li > .form-actions {
+  flex: 0 1 auto;
+  margin: 0;
+}
+
+.settings-links + h3 {
+  margin-top: var(--space-6);
+}
+
+.form-actions + .note,
+.form-actions + details {
+  margin-top: var(--space-4);
+}
+
 /* A switch between two sibling pages (Goals, Sinking funds), straight under the page header. */
 main > nav.segmented {
   margin-bottom: var(--space-5);
@@ -1514,7 +1529,7 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
   background: var(--danger-soft);
 }
 
-main [role="alert"]:not(:empty) {
+main [role="alert"]:not(:empty, .messages) {
   margin: 0 0 var(--space-4);
   padding: var(--space-3) var(--space-4);
   background: var(--warning-soft);
@@ -1713,7 +1728,8 @@ form.card {
 .swatch.pink { background: #db2777; }
 
 form.card.upload,
-form.card.wide {
+form.card.wide,
+form.card.wide > .table-scroll {
   max-width: none;
 }
 
@@ -1796,8 +1812,21 @@ form.card.wide {
   margin-bottom: 0;
 }
 
-.chat-body ul {
+.chat-body ul,
+.chat-body ol {
   padding-left: 1.25rem;
+}
+
+.ask-ai {
+  margin: 0 0 var(--space-3);
+}
+
+/* App help's pages, under its answer. */
+.chat-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
 }
 
 .chat-check {
