@@ -2039,7 +2039,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   the page's `toolsets.PAGE_QUESTIONS` on Trends, Net worth, Runway, Bills, Budgets and Goals;
   `Card.question` and `BudgetRow.why` are the insight cards' and over-budget rows'. Under the last
   answer `toolsets.follow_ups(tools, asked)` offers up to three fixed questions, none while a
-  proposal waits. Questions hold at most a category's name.
+  proposal waits. Questions hold at most a category's name. A saved
+  chat's page is headed by its title, opens at the latest question, and shows the investing
+  disclaimer under the messages (a new chat shows it above).
 - **Set up with AI:** `ai/setup.py`, page `/ai/chat/setup/` (`SetupPage`, under the Chat tab,
   so no assistant panel), `/ai/chat/setup/start/` (POST, AI on: `setup.start` creates
   request.user's one `Conversation` of kind setup, title "Set up with AI", and opens the first

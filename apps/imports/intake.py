@@ -28,7 +28,7 @@ OVERLAP_ROWS = 2
 @dataclass
 class Match:
     """The account a file most likely belongs to. `sure` is False when it's only the best guess
-    and the page should ask the user to look."""
+    and the page should ask the user to look. Without an account, `reason` says why not."""
 
     account: Account | None = None
     reason: str = ""
@@ -154,6 +154,8 @@ def _activity(user, found):
         inspection.match = Match(
             accounts[0], f"Your only {layout.bank} investment account", sure=True
         )
+    else:
+        inspection.match = _no_match(accounts, inspection.details)
     return inspection
 
 
@@ -193,7 +195,18 @@ def match_account(user, rows, details, parser="", mapping_id=None):
         if known:
             return Match(account, f"Your only {details.bank} {kind}", sure=True)
         return Match(account, "The only account it fits. Check it's the right one")
-    return Match()
+    return _no_match(accounts, details)
+
+
+def _no_match(accounts, details):
+    """Why no account was picked: several fit, or none does and what the file says it is."""
+    if accounts:
+        return Match(reason="It could be more than one of your accounts")
+    kind = AccountType(details.account_type).label.lower() if details.account_type else ""
+    says = " ".join(part for part in (details.bank, details.currency, kind) if part)
+    if not says:
+        return Match(reason="You have no account it fits yet")
+    return Match(reason=f"None of your accounts fits. The file says {says}")
 
 
 def _fits(details, account):

@@ -296,6 +296,7 @@ def test_an_account_with_another_number_is_never_matched(alice):
     make_account(alice, "Old Visa", "credit_card", last4="9999", institution_name="CIBC")
     found = intake.inspect(alice, fixture_bytes("cibc_visa.qfx"))
     assert found.match.account is None
+    assert found.match.reason == "None of your accounts fits. The file says CIBC CAD credit card"
     new = found.new_account
     assert (new.name, new.type, new.institution_name) == ("CIBC credit card", "credit_card", "CIBC")
 
@@ -315,7 +316,8 @@ def test_the_only_account_that_fits(alice):
 def test_two_accounts_that_fit_are_not_guessed_between(alice, bmo_bank_csv):
     make_account(alice, "Chequing", institution_name="BMO")
     make_account(alice, "Bills", institution_name="BMO")
-    assert intake.inspect(alice, bmo_bank_csv).match.account is None
+    match = intake.inspect(alice, bmo_bank_csv).match
+    assert match.account is None and match.reason == "It could be more than one of your accounts"
 
 
 @pytest.mark.django_db

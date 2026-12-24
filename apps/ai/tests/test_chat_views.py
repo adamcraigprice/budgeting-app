@@ -71,6 +71,19 @@ def test_new_chat_page(client, ai_user):
     )
 
 
+def test_an_open_chat_puts_its_messages_first(client, ai_user):
+    conversation = Conversation.objects.create(user=ai_user, title="Groceries this month")
+    ChatMessage.objects.create(
+        user=ai_user, conversation=conversation, role="user", content="How much on groceries?"
+    )
+    client.force_login(ai_user)
+    page = text(client.get(conversation.get_absolute_url()))
+    assert "<h1>Groceries this month</h1>" in page and "New chat</a>" in page
+    # the introduction is for a new chat; the disclaimer is always there, under the messages
+    assert "it can never move money" not in page
+    assert page.index("How much on groceries?") < page.index("Education only, not financial")
+
+
 def test_a_plain_post_starts_a_chat_and_redirects(client, ai_user, fake_llm):
     fake_llm.replies = [
         reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")]),

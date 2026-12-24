@@ -7,8 +7,8 @@
 {% block content %}
   <header class="page-header">
     <div>
-      <h1>Chat</h1>
-      <p class="muted">Ask about your own money, or tell it about a change like new pay, rent or a budget. It proposes and you confirm, deletes one at a time, and it can never move money.</p>
+      <h1>{% if conversation %}{{ conversation.title }}{% else %}Chat{% endif %}</h1>
+      {% if not conversation %}<p class="muted">Ask about your own money, or tell it about a change like new pay, rent or a budget. It proposes and you confirm, deletes one at a time, and it can never move money.</p>{% endif %}
     </div>
     {% if conversation or pending_proposals %}
       <div class="actions">
@@ -18,11 +18,11 @@
     {% endif %}
   </header>
 
-  <p class="callout" role="note">{{ investment_note }}</p>
+  {% if not conversation %}<p class="callout" role="note">{{ investment_note }}</p>{% endif %}
 
   <div class="chat-layout">
     <section class="card chat-card" aria-labelledby="chat-heading">
-      <h2 id="chat-heading" class="visually-hidden">{% if conversation %}{{ conversation.title }}{% else %}New chat{% endif %}</h2>
+      <h2 id="chat-heading" class="visually-hidden">{% if conversation %}Messages{% else %}New chat{% endif %}</h2>
       {% if not ai_enabled %}
         {% include "ai/partials/ai_off.html" with what="The chat answers questions about your money from numbers the app computes, and proposes changes for you to confirm." so="it can't answer" %}
       {% else %}
@@ -50,4 +50,6 @@
       <p class="note">Chats are kept, encrypted, until you delete them. Every request to the AI is listed under Activity.</p>
     </aside>
   </div>
+  {# Always on the page; under an open chat, so the messages come first on a phone. #}
+  {% if conversation %}<p class="callout" role="note">{{ investment_note }}</p>{% endif %}
 {% endblock %}

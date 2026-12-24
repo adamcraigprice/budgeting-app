@@ -10,8 +10,13 @@
 //
 // It also takes questions from the page itself: a [data-ask] button or a [data-ask-form] box
 // (apps/ai/templatetags/ask.py) asks in the chat on the page, or in the assistant panel, which
-// dock.js opens first.
+// dock.js opens first. A saved chat with several questions opens at the latest one.
 (() => {
+  document.addEventListener("DOMContentLoaded", () => {
+    const asked = document.querySelectorAll(".chat-card .chat-message.user");
+    if (asked.length > 1 && !location.hash) asked[asked.length - 1].scrollIntoView();
+  });
+
   // Puts the question in the chat's box and sends it. False while there's no box to use (the
   // panel is still loading, or another question is being answered).
   window.copiaAsk = (question) => {

@@ -88,7 +88,7 @@
             <span x-show="item.sure">{% icon "circle-check" %}</span><span x-show="!item.sure">{% icon "triangle-alert" %}</span>
             <span x-text="item.reason"></span>
           </span>
-          <span class="match" x-show="!item.account">It could be more than one of your accounts</span>
+          <span class="match" x-show="!item.account && !item.found.account" x-text="item.reason"></span>
         </div>
         <template x-if="picksNew(item) && item.state === 'ready'">
           <div class="intake-new">

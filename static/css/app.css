@@ -2278,6 +2278,10 @@ form.card.wide {
 }
 
 /* The messages take the room left over and scroll; the question box stays in reach. */
+.chat-message {
+  scroll-margin-top: var(--space-4);
+}
+
 .dock .chat-log,
 .dock .chat-examples {
   flex: 1 1 10rem;
@@ -3690,6 +3694,16 @@ td select.quiet.is-empty {
 
 .drop-dialog h2 {
   margin: 0;
+}
+
+/* Its button stays in reach under a long list of files. */
+.drop-dialog .form-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--space-5));
+  margin: var(--space-4) calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
+  padding: var(--space-3) var(--space-5);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
 }
 
 /* Under a phone's rounded corners and notch, installed or turned sideways. */
