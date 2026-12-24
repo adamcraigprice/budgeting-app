@@ -52,12 +52,12 @@
               <td>
                 <a href="{{ row.transactions_url }}">{{ row.budget.category }}</a>
                 {% if row.budget.category.archived %}<small>(archived)</small>{% endif %}
-                {% if row.approximate %}<small>{{ row.budget.amount|money }} {{ row.budget.get_period_display|lower }}</small>{% endif %}
+                {% if row.approximate %}<small>${{ row.budget.amount|money }} {{ row.budget.get_period_display|lower }}</small>{% endif %}
               </td>
               <td>
                 ${{ row.spent|money }} of {% if row.approximate %}≈{% endif %}${{ row.available|money }}
                 {% include "budgets/partials/carry.html" %}
-                {% localize off %}<meter min="0" max="{{ row.meter_max }}" low="{{ row.meter_low }}" high="{{ row.meter_high }}" optimum="0" value="{{ row.meter_value }}">{% endlocalize %}{{ row.spent|money }} of {{ row.available|money }}</meter>
+                {% localize off %}<meter min="0" max="{{ row.meter_max }}" low="{{ row.meter_low }}" high="{{ row.meter_high }}" optimum="0" value="{{ row.meter_value }}">{% endlocalize %}${{ row.spent|money }} of ${{ row.available|money }}</meter>
               </td>
               <td class="num">{% if row.over %}<strong class="over">Over by ${{ row.over_by|money }}</strong>{% if span.relative_name == "this month" %} {% ask row.why "Why?" %}{% endif %}{% else %}${{ row.remaining|money }} left{% endif %}</td>
               <td class="row-actions"><a href="{% url 'budget_update' row.budget.pk %}">Edit</a></td>

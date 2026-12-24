@@ -1,4 +1,4 @@
 {% load money l10n %}
 {# Saved so far against the target, coloured by the even path. Needs `status` (funds.FundStatus). #}
 ${{ status.saved|money }} of ${{ status.target|money }} <small>{{ status.progress }}%</small>
-{% localize off %}<meter min="0" max="{{ status.target }}" low="{{ status.expected }}" high="{{ status.expected }}" optimum="{{ status.target }}" value="{{ status.saved }}">{% endlocalize %}{{ status.saved|money }} of {{ status.target|money }}</meter>
+{% localize off %}<meter min="0" max="{{ status.target }}" low="{{ status.expected }}" high="{{ status.expected }}" optimum="{{ status.target }}" value="{{ status.saved }}">{% endlocalize %}${{ status.saved|money }} of ${{ status.target|money }}</meter>

@@ -269,7 +269,7 @@ def test_the_one_off_page_lists_marks_and_unmarks(client, alice, visa, monkeypat
     url = reverse("one_off_list")
     html = client.get(url).content.decode()
     assert "October 2026" in html and "4.0x your usual Travel purchase" in html
-    assert "1 one-off in the last 12 months, 400.00 CAD" in html
+    assert "1 one-off in the last 12 months, $400.00" in html
 
     response = client.post(
         reverse("transaction_one_off", args=[flight.pk]), {"one_off": "no", "next": url}

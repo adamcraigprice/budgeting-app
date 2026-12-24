@@ -310,7 +310,7 @@ class TestNeedsYou:
         assert "1 category suggestion to accept or dismiss." in line
         assert f'href="{reverse("ai_suggestions")}">Review</a>' in line
         line = need(html, "checkin")
-        assert "Your weekly check-in is ready: Week of 19–25 Oct 2026." in line
+        assert "Your weekly check-in is ready: Week of Oct 19 – 25, 2026." in line
         assert f'href="{unread.get_absolute_url()}">Read it</a>' in line
         line = need(html, "room")
         assert "Over your TFSA room by $700.00" in line

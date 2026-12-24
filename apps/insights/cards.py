@@ -19,7 +19,7 @@ from apps.budgets import funds as budget_funds
 from apps.budgets import summary as budget_summary
 from apps.budgets.models import FundKind
 from apps.budgets.periods import Period, Span
-from apps.core import crypto
+from apps.core import crypto, dates
 from apps.core import services as core_services
 from apps.core.money import Currency
 from apps.plaid_sync.models import PlaidItem, needs_reconnect
@@ -73,10 +73,6 @@ def _dollars(amount):
 def _ref(text):
     """A short keyed hash for a period key, so a merchant's or category's name isn't stored."""
     return crypto.blind_index(text.casefold(), REF_PURPOSE)[:16]
-
-
-def _day(day):
-    return f"{day.day} {day:%b %Y}"
 
 
 def _plural(count, word):
@@ -348,7 +344,7 @@ def fund_cards(user, today, book=None):
                 f"{fund.name} is behind",
                 f"{fund.name} is {_dollars(status.behind_by)} behind. Put by "
                 f"{_dollars(status.per_month)} a month to reach {_dollars(status.target)} by "
-                f"{_day(status.due)}.",
+                f"{dates.full(status.due)}.",
                 fund.get_absolute_url(),
                 "See the goal" if fund.kind == FundKind.GOAL else "See the fund",
                 {
@@ -418,7 +414,7 @@ def good_news_cards(user, today):
                 f"streak:{start.isoformat()}",
                 GOOD,
                 f"{count} no-spend days in a row",
-                f"No spending since {start.day} {start:%b}: {_plural(count, 'day')} in a row.",
+                f"No spending since {dates.month_day(start)}: {_plural(count, 'day')} in a row.",
                 reverse("trends"),
                 "See trends",
                 {"news": "no_spend_streak", "days": count},

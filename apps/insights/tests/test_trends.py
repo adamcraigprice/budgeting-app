@@ -94,7 +94,7 @@ class TestWeekOverWeek:
         assert result.spans[0].start == date(2026, 7, 27)
         assert result.amounts[-2:] == [Decimal("10.00"), Decimal("10.00")]
         assert result.partial
-        assert result.labels[-1] == "12 Oct"
+        assert result.labels[-1] == "Oct 12"
         # One full week since the first transaction on Monday the 5th.
         assert result.average == Decimal("10.00")
 

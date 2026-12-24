@@ -30,7 +30,7 @@
             <div>
               <p class="item-title">{{ row.label }}{% if not row.working %} <span class="badge danger">Not working</span>{% elif row.in_use %} <span class="badge success">In use</span>{% endif %}</p>
               <p>{{ row.does }}</p>
-              <p class="note">Key <code>{{ row.credential.api_key_hint }}</code>{% if row.credential.account_id %}, account ID <code>{{ row.credential.account_id_hint }}</code>{% endif %}. Checked {{ row.credential.validated_at|date:"M j, Y" }}.</p>
+              <p class="note">Key <code>{{ row.credential.api_key_hint }}</code>{% if row.credential.account_id %}, account ID <code>{{ row.credential.account_id_hint }}</code>{% endif %}. Checked {{ row.credential.validated_at|date }}.</p>
             </div>
             <div class="form-actions">
               {% if row.can_use %}

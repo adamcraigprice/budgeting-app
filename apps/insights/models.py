@@ -7,6 +7,7 @@ import json
 from django.db import models
 from django.urls import reverse
 
+from apps.core import dates
 from apps.core.fields import EncryptedTextField
 from apps.core.models import OwnedModel
 
@@ -94,11 +95,4 @@ class CheckIn(OwnedModel):
     def label(self):
         if self.is_monthly:
             return f"{self.period_start:%B %Y} summary"
-        start, end = self.period_start, self.period_end
-        if start.year != end.year:
-            first = f"{start.day} {start:%b %Y}"
-        elif start.month != end.month:
-            first = f"{start.day} {start:%b}"
-        else:
-            first = str(start.day)
-        return f"Week of {first}–{end.day} {end:%b %Y}"
+        return f"Week of {dates.between(self.period_start, self.period_end)}"

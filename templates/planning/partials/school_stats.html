@@ -10,8 +10,8 @@
     </div>
     <div class="stat">
       <dt>{% if plan.covered %}Left at the end{% else %}Savings run out{% endif %}</dt>
-      <dd{% if not plan.covered %} class="over"{% endif %}>{% if plan.covered %}{% include "planning/partials/signed.html" with amount=plan.end_balance %}{% else %}{{ plan.runs_out|date:"j M Y" }}{% endif %}</dd>
-      <dd class="stat-note">{% if plan.covered %}on {{ plan.term.end_date|date:"j M Y" }}{% else %}short by ${{ plan.end_balance|money|cut:"-" }} at the end{% endif %}</dd>
+      <dd{% if not plan.covered %} class="over"{% endif %}>{% if plan.covered %}{% include "planning/partials/signed.html" with amount=plan.end_balance %}{% else %}{{ plan.runs_out|date }}{% endif %}</dd>
+      <dd class="stat-note">{% if plan.covered %}on {{ plan.term.end_date|date }}{% else %}short by ${{ plan.end_balance|money|cut:"-" }} at the end{% endif %}</dd>
     </div>
     <div class="stat">
       <dt>Weekly allowance</dt>

@@ -40,7 +40,7 @@
           {% for plan in plans %}
             <tr>
               <td><a href="{{ plan.term.get_absolute_url }}">{{ plan.term.name }}</a> <small>{{ plan.term.get_kind_display }}</small> {% include "planning/partials/term_status.html" %}</td>
-              <td>{{ plan.term.start_date|date:"j M Y" }} – {{ plan.term.end_date|date:"j M Y" }}</td>
+              <td>{{ plan.term.start_date|date }} – {{ plan.term.end_date|date }}</td>
               <td class="num">${{ plan.income|money }}</td>
               <td class="num">${{ plan.spending|money }}</td>
               <td class="num{% if plan.left_over < 0 %} over{% endif %}">{% include "planning/partials/signed.html" with amount=plan.left_over %}</td>

@@ -428,7 +428,7 @@ def test_confirm_from_the_page(client, alice, today):
     made = RecurringExpense.objects.get(user=alice)
     assert made.is_subscription and made.source == "detected"
     page = client.get(reverse("recurring")).content.decode()
-    assert "Added Netflix to your plan: $18.99 monthly from 3 Oct 2026." in page
+    assert "Added Netflix to your plan: $18.99 monthly from Oct 3, 2026." in page
     assert "1 totaling $18.99/mo" in page
 
 
@@ -485,7 +485,7 @@ def test_adding_a_bill_from_the_page_comes_back_to_it(client, alice, today):
     assert response.url == reverse("recurring")
     page = client.get(response.url).content.decode()
     assert "Saved Rent." in page and "1 totaling $780.00/mo" in page
-    assert "Rent, 1 Nov 2026" in page and "Starts then" in page
+    assert "Rent, Nov 1, 2026" in page and "Starts then" in page
     rent = RecurringExpense.objects.get(user=alice)
     # A one-off isn't a bill that comes back, so it shows where it's listed. So does the plan's.
     assert client.post(url, data | {"frequency": "once"}).url == reverse("plan_items")

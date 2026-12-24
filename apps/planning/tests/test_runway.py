@@ -205,7 +205,7 @@ def test_page_shows_my_runway_only(client, saver, bob, monkeypatch):
     )
     client.force_login(saver)
     page = client.get(reverse("runway")).content.decode()
-    assert "12.0 months" in page and "until about 15 Oct 2027" in page
+    assert "12.0 months" in page and "until about Oct 15, 2027" in page
     assert "4.3 months" in page  # with no income
     assert "$6,500.00" in page and "$1,500.00 a month on average" in page
     assert "Rainy day <small>" in page and "Visa <small>owed" in page

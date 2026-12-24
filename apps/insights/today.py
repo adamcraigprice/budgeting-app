@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from django.urls import reverse
 
+from apps.core import dates
 from apps.planning.models import Basis, IncomePeriod, RecurringExpense
 from apps.planning.netpay import NetPay
 from apps.planning.recurring import is_about
@@ -114,7 +115,7 @@ def _day(day, today):
         return "today"
     if day == today + timedelta(days=1):
         return "tomorrow"
-    return f"{day:%b} {day.day}"
+    return dates.month_day(day)
 
 
 def _days(count):

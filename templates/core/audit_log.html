@@ -27,7 +27,7 @@
         <tbody>
           {% for entry in entries %}
             <tr>
-              <td>{{ entry.event.created_at|date:"M j, Y, H:i" }}</td>
+              <td>{{ entry.event.created_at|date:"DATETIME_FORMAT" }}</td>
               <td>
                 {% if entry.event.actor_type == "ai" %}<span class="badge warning">{{ entry.actor }}</span>
                 {% elif entry.event.actor_type == "system" %}<span class="badge">{{ entry.actor }}</span>

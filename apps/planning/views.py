@@ -18,6 +18,7 @@ from django.views.generic import (
 )
 
 from apps.budgets.periods import Period, Span
+from apps.core import dates
 from apps.core.audit import Actor
 from apps.core.views import OwnedObjectMixin
 from apps.transactions import oneoffs
@@ -232,11 +233,10 @@ class RecurringConfirm(CandidateAction):
         expense = services.confirm_detected(
             actor, candidate, is_subscription=data["is_subscription"]
         )
-        start = expense.start_date
         messages.success(
             self.request,
             f"Added {expense.label} to your plan: ${expense.amount:,} "
-            f"{expense.get_frequency_display().lower()} from {start.day} {start:%b %Y}.",
+            f"{expense.get_frequency_display().lower()} from {dates.full(expense.start_date)}.",
         )
 
 

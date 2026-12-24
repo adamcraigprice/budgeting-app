@@ -26,7 +26,7 @@
     {% with year=section.current %}
       <section class="card" aria-labelledby="room-{{ section.kind }}">
         <h2 id="room-{{ section.kind }}">{{ section.label }} · {{ year.year }}{% if year.basis == "estimate" %} <span class="badge warning">Estimate</span>{% elif year.basis == "minimum" %} <span class="badge warning">At least</span>{% elif year.basis == "entered" %} <span class="badge success">From CRA</span>{% endif %}</h2>
-        {% if section.kind == "rrsp" %}<p class="muted">This year's deduction limit covers contributions from {{ year.period.0|date:"j M Y" }} to {{ year.period.1|date:"j M Y" }}.</p>{% endif %}
+        {% if section.kind == "rrsp" %}<p class="muted">This year's deduction limit covers contributions from {{ year.period.0|date }} to {{ year.period.1|date }}.</p>{% endif %}
         {% include "planning/partials/room_warning.html" with warning=year.warning label=section.label %}
         <dl class="stats">
           <div class="stat">

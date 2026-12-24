@@ -39,18 +39,18 @@
         <div class="stat">
           <dt>Your savings last</dt>
           <dd{% if not out.lasts and out.months < 3 %} class="over"{% endif %}>{% if out.lasts %}Over {{ runway.horizon_months }} months{% else %}{{ out.months }} months{% endif %}</dd>
-          <dd class="stat-note">{% if out.lasts %}at your current spending{% else %}until about {{ out.runs_out|date:"j M Y" }}{% endif %}</dd>
+          <dd class="stat-note">{% if out.lasts %}at your current spending{% else %}until about {{ out.runs_out|date }}{% endif %}</dd>
         </div>
         <div class="stat">
           <dt>With no income at all</dt>
           <dd>{% if runway.no_income.lasts %}Over {{ runway.horizon_months }} months{% else %}{{ runway.no_income.months }} months{% endif %}</dd>
-          {% if runway.no_income.runs_out %}<dd class="stat-note">until about {{ runway.no_income.runs_out|date:"j M Y" }}</dd>{% endif %}
+          {% if runway.no_income.runs_out %}<dd class="stat-note">until about {{ runway.no_income.runs_out|date }}</dd>{% endif %}
         </div>
         {% if runway.with_investments %}
           <div class="stat">
             <dt>Counting TFSA and non-registered investments</dt>
             <dd>{% if runway.with_investments.lasts %}Over {{ runway.horizon_months }} months{% else %}{{ runway.with_investments.months }} months{% endif %}</dd>
-            {% if runway.with_investments.runs_out %}<dd class="stat-note">until about {{ runway.with_investments.runs_out|date:"j M Y" }}</dd>{% endif %}
+            {% if runway.with_investments.runs_out %}<dd class="stat-note">until about {{ runway.with_investments.runs_out|date }}</dd>{% endif %}
           </div>
         {% endif %}
       </dl>
@@ -67,10 +67,10 @@
         <thead><tr><th>Account</th><th>Balance as of</th><th class="num">CAD</th></tr></thead>
         <tbody>
           {% for line in runway.funds.cash %}
-            <tr><td>{{ line.account.name }} <small>{{ line.account.get_type_display }}</small></td><td>{{ line.balance_date|date:"j M Y" }}</td><td class="num">${{ line.cad|money }}</td></tr>
+            <tr><td>{{ line.account.name }} <small>{{ line.account.get_type_display }}</small></td><td>{{ line.balance_date|date }}</td><td class="num">${{ line.cad|money }}</td></tr>
           {% endfor %}
           {% for line in runway.funds.cards %}
-            <tr><td>{{ line.account.name }} <small>owed</small></td><td>{{ line.balance_date|date:"j M Y" }}</td><td class="num">−${{ line.cad|money }}</td></tr>
+            <tr><td>{{ line.account.name }} <small>owed</small></td><td>{{ line.balance_date|date }}</td><td class="num">−${{ line.cad|money }}</td></tr>
           {% endfor %}
         </tbody>
         <tfoot><tr><th scope="row" colspan="2">Liquid savings</th><td class="num">{% if runway.funds.liquid < 0 %}−${{ runway.funds.liquid|money|slice:"1:" }}{% else %}${{ runway.funds.liquid|money }}{% endif %}</td></tr></tfoot>
@@ -107,7 +107,7 @@
         <tbody>
           {% for month in runway.table %}
             <tr>
-              <td>{{ month.segment.span.label }}{% if month.segment.first != month.segment.span.start %} <small>from {{ month.segment.first|date:"j M" }}</small>{% endif %}</td>
+              <td>{{ month.segment.span.label }}{% if month.segment.first != month.segment.span.start %} <small>from {{ month.segment.first|date:"M j" }}</small>{% endif %}</td>
               <td class="num">${{ month.segment.income|money }}</td>
               <td class="num">${{ month.segment.spending|money }}</td>
               <td class="num{% if month.balance < 0 %} over{% endif %}">{% if month.balance < 0 %}−${{ month.balance|money|slice:"1:" }}{% else %}${{ month.balance|money }}{% endif %}</td>

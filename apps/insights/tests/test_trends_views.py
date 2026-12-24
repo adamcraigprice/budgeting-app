@@ -52,7 +52,7 @@ class TestTrendsPage:
         txn("-20.00", category("Dining"), day=date(2026, 9, 28))
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
         assert (
-            "Spent $30.00 in October 2026. Your transactions start on 28 September 2026, so "
+            "Spent $30.00 in October 2026. Your transactions start on Sep 28, 2026, so "
             "there's no full September to compare it with." in html
         )
         assert "(50.0%)" not in html
@@ -106,7 +106,7 @@ class TestApi:
         txn("-30.00", category("Dining"), day=date(2026, 9, 30))
         data = signed_in.get(reverse("chart_week_over_week"), {"month": "2026-09"}).json()
         assert data["weeks"][-1] == "2026-09-28"
-        assert data["labels"][-1] == "28 Sep"
+        assert data["labels"][-1] == "Sep 28"
         assert data["amounts"][-1] == "30.00" and len(data["amounts"]) == 12
         assert data["average"] == "30.00" and data["partial"] is False
 

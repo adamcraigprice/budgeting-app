@@ -265,7 +265,7 @@ def test_imported_rows_get_the_short_form(signed_in, alice, chequing):
 def test_detail_and_delete(signed_in, alice, chequing):
     transaction = add(alice, chequing, notes="Team lunch")
     page = signed_in.get(transaction.get_absolute_url()).content.decode()
-    assert "Team lunch" in page and "-12.50 CAD" in page
+    assert "Team lunch" in page and "−$12.50" in page
     url = reverse("transaction_delete", args=[transaction.pk])
     assert signed_in.post(url).url == reverse("transaction_list")
     assert not Transaction.objects.exists()

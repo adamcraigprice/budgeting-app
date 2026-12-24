@@ -9,6 +9,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from django.db import models
 from django.utils import timezone
 
+from apps.core import dates
+
 
 class Period(models.TextChoices):
     DAILY = "daily"
@@ -70,15 +72,9 @@ class Span:
     @property
     def label(self):
         if self.period == Period.DAILY:
-            return f"{self.start:%a} {self.start.day} {self.start:%b %Y}"
+            return f"{self.start:%a}, {dates.full(self.start)}"
         if self.period == Period.WEEKLY:
-            if self.start.year != self.end.year:
-                first = f"{self.start.day} {self.start:%b %Y}"
-            elif self.start.month != self.end.month:
-                first = f"{self.start.day} {self.start:%b}"
-            else:
-                first = str(self.start.day)
-            return f"{first} – {self.end.day} {self.end:%b %Y}"
+            return dates.between(self.start, self.end)
         return f"{self.start:%B %Y}"
 
     @property

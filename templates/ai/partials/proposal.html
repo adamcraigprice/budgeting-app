@@ -65,6 +65,6 @@
       </form>
     </div>
   {% elif proposal.decided_at %}
-    <p class="note">{{ proposal.get_status_display }} {{ proposal.decided_at|date:"M j, Y, g:i a" }}{% if proposal.status == "confirmed" %} · Recorded in your history as a change by the AI.{% endif %}</p>
+    <p class="note">{{ proposal.get_status_display }} {{ proposal.decided_at|date:"DATETIME_FORMAT" }}{% if proposal.status == "confirmed" %} · Recorded in your history as a change by the AI.{% endif %}</p>
   {% endif %}
 </article>

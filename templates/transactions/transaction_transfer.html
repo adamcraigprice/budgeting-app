@@ -8,7 +8,7 @@
     <div>
       <p class="crumb"><a href="{{ transaction.get_absolute_url }}">← {{ transaction.merchant_name }}</a></p>
       <h1>Mark {{ transaction.merchant_name }} as a transfer</h1>
-      <p class="muted">{{ transaction.date }} · {{ transaction.account }} · {{ transaction.amount|money }} {{ transaction.currency }}</p>
+      <p class="muted">{{ transaction.date }} · {{ transaction.account }} · {{ transaction.amount|in_currency:transaction.currency }}</p>
     </div>
   </header>
   <p>Transfers between your own accounts (a credit card payment, moving money to savings) don't count as spending or income.</p>

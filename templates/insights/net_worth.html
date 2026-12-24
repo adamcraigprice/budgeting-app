@@ -103,8 +103,8 @@
                     {% if line.balance is None %}
                       <span class="muted">No balance yet</span>
                     {% else %}
-                      {{ line.balance|money }} {{ line.account.currency }}{% if line.account.is_debt %} owed{% endif %}
-                      {% if line.account.currency != "CAD" %}<small>{% if line.cad is None %}no rate yet{% else %}≈ {{ line.cad|money }} CAD{% endif %}</small>{% endif %}
+                      {{ line.balance|in_currency:line.account.currency }}{% if line.account.is_debt %} owed{% endif %}
+                      {% if line.account.currency != "CAD" %}<small>{% if line.cad is None %}no rate yet{% else %}≈ {{ line.cad|signed_money }}{% endif %}</small>{% endif %}
                     {% endif %}
                   </td>
                   <td>{{ line.balance_date|default:"" }}</td>

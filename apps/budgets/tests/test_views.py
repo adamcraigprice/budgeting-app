@@ -18,7 +18,7 @@ def test_overview_shows_my_budgets_and_progress(client, alice, bob, dining, spen
     client.force_login(alice)
 
     page = client.get(reverse("budget_list") + "?view=weekly&date=2026-10-21").content.decode()
-    assert "19 – 25 Oct 2026" in page
+    assert "Oct 19 – 25, 2026" in page
     assert "$180.00 of $250.00" in page and "$70.00 left" in page
     assert (
         '<meter min="0" max="250.00" low="200.00" high="249.99" optimum="0" value="180.00">' in page

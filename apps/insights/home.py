@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils.text import get_text_list
 
 from apps.ai import proposals, suggestions
+from apps.core import dates
 from apps.imports import coverage
 from apps.imports.models import BatchStatus, ImportGroup
 from apps.planning import contributions
@@ -73,7 +74,7 @@ def _behind(user, today):
     found = []
     for (reason, bank), accounts in groups.items():
         names = get_text_list([str(each.account) for each in accounts], "and")
-        since = f" since {_day(accounts[0].through)}" if accounts[0].through else ""
+        since = f" since {dates.month_day(accounts[0].through)}" if accounts[0].through else ""
         if reason == coverage.STUCK:
             text = f"{bank or names} hasn't updated{since}. A statement brings {names} up to date."
         else:
@@ -82,10 +83,6 @@ def _behind(user, today):
         url = reverse("import_upload") + "#catch-up"
         found.append(Need("behind", text, url, "Import a statement", "warning"))
     return found
-
-
-def _day(day):
-    return f"{day:%b} {day.day}"
 
 
 def _transfers(possible):

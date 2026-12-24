@@ -8,6 +8,7 @@ from apps.banking.forms import AccountForm, BalanceForm, NewAccountForm
 from apps.banking.models import INVESTMENT_GROUPS, TYPE_GROUPS, Account
 from apps.banking.models import Source as AccountSource
 from apps.budgets.models import Budget, SinkingFund
+from apps.core import dates
 from apps.core.forms import OwnedModelForm
 from apps.plaid_sync.forms import KEY_ATTRS
 from apps.planning.forms import (
@@ -263,7 +264,7 @@ class OwnTransfersForm(ProposalForm):
         field.choices = [
             (
                 key,
-                f"{pair.out.date:%b} {pair.out.date.day} · {pair.amount:,} {pair.into.currency} · "
+                f"{dates.month_day(pair.out.date)} · {pair.amount:,} {pair.into.currency} · "
                 f"{pair.out.account} → {pair.into.account}",
             )
             for key, pair in self.pairs.items()

@@ -341,7 +341,7 @@ def test_investment_returns_tool(invested):
     assert (second["gain_cad"], second["gain_percent"]) == ("20.00", "4.0")
     assert second["annual_return_percent"] is None
     assert second["notes"] == [
-        "Counted from the first activity on record (1 Mar 2026), assuming the account was "
+        "Counted from the first activity on record (Mar 1, 2026), assuming the account was "
         "empty before it. Import older activity if it wasn't."
     ]
     assert rrsp == {

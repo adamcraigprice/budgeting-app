@@ -116,7 +116,7 @@
             {% for line in plan.funds %}
               <tr>
                 <td><a href="{{ line.status.fund.get_absolute_url }}">{{ line.status.fund.name }}</a> <small>${{ line.status.target|money }}{% if line.status.fund.repeats %}, {{ line.status.fund.get_frequency_display|lower }}{% endif %}</small></td>
-                <td>{% if line.status.due >= span.start %}{{ line.status.due|date:"j M Y" }}{% else %}next round{% endif %}</td>
+                <td>{% if line.status.due >= span.start %}{{ line.status.due|date }}{% else %}next round{% endif %}</td>
                 <td class="num">${{ line.amount|money }}</td>
               </tr>
             {% endfor %}
@@ -138,7 +138,7 @@
             {% for line in plan.goals %}
               <tr>
                 <td><a href="{{ line.status.fund.get_absolute_url }}">{{ line.status.fund.name }}</a> <small>${{ line.status.target|money }}</small></td>
-                <td>{{ line.status.due|date:"j M Y" }}</td>
+                <td>{{ line.status.due|date }}</td>
                 <td class="num">${{ line.amount|money }}</td>
               </tr>
             {% endfor %}

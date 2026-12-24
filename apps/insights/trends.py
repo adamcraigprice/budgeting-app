@@ -31,7 +31,7 @@ from urllib.parse import urlencode
 from django.urls import reverse
 
 from apps.budgets.periods import CENT, Period, Span
-from apps.core import fx
+from apps.core import dates, fx
 from apps.core.money import Currency
 from apps.planning.models import RecurringExpense
 from apps.planning.plan import Planner
@@ -202,7 +202,7 @@ class WeekOverWeek:
 
     @property
     def labels(self):
-        return [f"{span.start.day} {span.start:%b}" for span in self.spans]
+        return [dates.month_day(span.start) for span in self.spans]
 
     @property
     def average(self):

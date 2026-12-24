@@ -3,6 +3,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.banking.models import Account
+from apps.core import dates
 from apps.core.forms import OwnedModelForm
 from apps.core.validators import no_account_numbers
 
@@ -273,8 +274,8 @@ class TransactionFilterForm(forms.Form):
             "account": lambda value: value.name,
             "category": lambda value: dict(self.fields["category"].choices).get(value, value),
             "kind": lambda value: TransactionKind(value).label,
-            "start": lambda value: f"from {value:%b} {value.day}, {value.year}",
-            "end": lambda value: f"to {value:%b} {value.day}, {value.year}",
+            "start": lambda value: f"from {dates.full(value)}",
+            "end": lambda value: f"to {dates.full(value)}",
         }
         for name in self.FILTERS:
             if data[name]:

@@ -11,7 +11,7 @@
     </div>
   </header>
   {% if object and not object.is_editable_in_full %}
-    <p>{{ object.date }} · {{ object.account }} · {{ object.amount|money }} {{ object.currency }}. The date, amount and account come from the {{ object.get_source_display|lower }} and can't be edited.</p>
+    <p>{{ object.date }} · {{ object.account }} · {{ object.amount|in_currency:object.currency }}. The date, amount and account come from the {{ object.get_source_display|lower }} and can't be edited.</p>
   {% endif %}
   <form method="post" class="card">
     {% csrf_token %}

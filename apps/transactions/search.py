@@ -20,6 +20,8 @@ from decimal import Decimal, InvalidOperation
 
 from django.db.models import Q
 
+from apps.core import dates
+
 from .models import TransactionKind, merchant_key
 
 MONTHS = {name.lower(): n for n, name in enumerate(calendar.month_name) if name}
@@ -197,10 +199,6 @@ def _span(text, today):
         return None
 
 
-def _day_text(day):
-    return f"{day:%b} {day.day}, {day.year}"
-
-
 def _days(match, today):
     """(label, Q) for a day, a span or a "since"/"before" one."""
     joining, text = (match[1] or "").lower(), match[2]
@@ -214,9 +212,9 @@ def _days(match, today):
     except OverflowError:
         return None  # nothing is after the last day there is
     if joining in ("since", "after"):
-        return f"since {_day_text(start)}", Q(date__gte=start)
+        return f"since {dates.full(start)}", Q(date__gte=start)
     if joining in ("before", "until"):
-        return f"up to {_day_text(end)}", Q(date__lte=end)
+        return f"up to {dates.full(end)}", Q(date__lte=end)
     return _from_to(start, end)
 
 
@@ -240,13 +238,13 @@ def _days_between(match, today):
 
 def _from_to(start, end):
     if start == end:
-        label = _day_text(start)
+        label = dates.full(start)
     elif (start, end) == _month(start.year, start.month):
         label = f"{start:%B %Y}"
     elif (start, end) == (date(start.year, 1, 1), date(start.year, 12, 31)):
         label = str(start.year)
     else:
-        label = f"{_day_text(start)} to {_day_text(end)}"
+        label = f"{dates.full(start)} to {dates.full(end)}"
     return label, Q(date__gte=start, date__lte=end)
 
 

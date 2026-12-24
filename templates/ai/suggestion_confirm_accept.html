@@ -6,7 +6,7 @@
 {% block content %}
   <section class="card confirm">
     <h1>Accept the AI's suggestion?</h1>
-    <p>{{ object.transaction.date }} · {{ object.transaction.merchant_name }} · {{ object.transaction.amount|money }} {{ object.transaction.currency }}</p>
+    <p>{{ object.transaction.date }} · {{ object.transaction.merchant_name }} · {{ object.transaction.amount|in_currency:object.transaction.currency }}</p>
     <ul>
       {% if object.category %}<li>Category: {{ object.category }} (remembered for this merchant unless you've taught a rule for it)</li>{% endif %}
       {% if object.merchant_name %}<li>Merchant name: {{ object.merchant_name }} (also for this merchant's later transactions)</li>{% endif %}

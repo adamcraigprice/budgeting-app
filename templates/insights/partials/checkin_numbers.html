@@ -5,7 +5,7 @@
     <div class="stat"><dt>Spent this week</dt><dd>{{ data.spent|signed_money }}</dd></div>
     {% if data.weeks_averaged %}<div class="stat"><dt>Average week</dt><dd>${{ data.average_week|money }}</dd><dd class="stat-note">over {{ data.weeks_averaged }} week{{ data.weeks_averaged|pluralize }}</dd></div>{% endif %}
     <div class="stat"><dt>No-spend days</dt><dd>{{ data.no_spend_days }} of 7</dd></div>
-    {% if data.projection %}<div class="stat"><dt>This month's projection</dt><dd>${{ data.projection.projected|money }}</dd>{% if data.projection.planned %}<dd class="stat-note">${{ data.projection.difference|money }} {{ data.projection.direction }} the plan's ${{ data.projection.planned|money }}</dd>{% endif %}</div>{% endif %}
+    {% if data.projection %}<div class="stat"><dt>This month's projection</dt><dd>${{ data.projection.projected|money }}</dd>{% if data.projection.planned %}<dd class="stat-note">${{ data.projection.difference|money }} {{ data.projection.direction }} the plan's ${{ data.projection.planned|money }}</dd>{% endif %}{% if data.projection.pace_leaves_out_one_offs %}<dd class="stat-note">leaving out ${{ data.projection.pace_leaves_out_one_offs|money }} of one-off spending</dd>{% endif %}</div>{% endif %}
   </dl>
   {% if data.unconverted %}<p class="note">{{ data.unconverted }} USD transaction{{ data.unconverted|pluralize }} had no exchange rate yet and {{ data.unconverted|pluralize:"was,were" }} left out.</p>{% endif %}
 

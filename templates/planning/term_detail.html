@@ -8,7 +8,7 @@
     <div>
       <p class="crumb"><a href="{% url 'terms' %}">← Terms</a></p>
       <h1>{{ term.name }} {% include "planning/partials/term_status.html" %}</h1>
-      <p class="muted">{{ term.get_kind_display }} term, {{ term.start_date|date:"j M Y" }} – {{ term.end_date|date:"j M Y" }} ({{ plan.weeks }} weeks{% if plan.status == "current" %} left{% endif %}). In CAD.</p>
+      <p class="muted">{{ term.get_kind_display }} term, {{ term.start_date|date }} – {{ term.end_date|date }} ({{ plan.weeks }} weeks{% if plan.status == "current" %} left{% endif %}). In CAD.</p>
     </div>
     <div class="actions">
       <a class="button" href="{% url 'term_update' term.pk %}">Edit</a>
@@ -43,7 +43,7 @@
       <tbody>
         {% for month in plan.months %}
           <tr>
-            <td>{{ month.span.label }}{% if month.first != month.span.start or month.last != month.span.end %} <small>{{ month.first|date:"j" }}–{{ month.last|date:"j M" }}</small>{% endif %}</td>
+            <td>{{ month.span.label }}{% if month.first != month.span.start or month.last != month.span.end %} <small>{{ month.first|date:"M j" }}–{{ month.last|date:"j" }}</small>{% endif %}</td>
             <td class="num">${{ month.income|money }}</td>
             <td class="num">${{ month.fixed|money }}</td>
             <td class="num">${{ month.budgeted|money }}</td>

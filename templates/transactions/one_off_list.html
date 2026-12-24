@@ -8,7 +8,7 @@
     <div>
       <p class="crumb"><a href="{% url 'transaction_list' %}">← Transactions</a></p>
       <h1>One-off spending</h1>
-      {% if totals.count %}<p class="muted">{{ totals.count }} one-off{{ totals.count|pluralize }} in the last 12 months, {{ totals.amount|money }} CAD.</p>{% endif %}
+      {% if totals.count %}<p class="muted">{{ totals.count }} one-off{{ totals.count|pluralize }} in the last 12 months, {{ totals.amount|signed_money }}.</p>{% endif %}
     </div>
   </header>
   <p>Forecasts (your runway, terms, scenarios and the month-end projection) average your recent spending, and leave these out so one big purchase doesn't make every month look more expensive. Your actual totals, charts and budgets still count them. Every expense during a <a href="{% url 'trip_list' %}">trip</a> is one-off, except recurring bills. A purchase is one-off on its own when it's at least ${{ min_amount|money }} and at least {{ multiple }}x your usual purchase in its category, and isn't a recurring bill. Your choice on a transaction always wins.</p>
@@ -24,8 +24,8 @@
             {% for trip, trip_totals in trips %}
               <tr>
                 <td><a href="{% url 'trip_update' trip.pk %}">{{ trip.name }}</a></td>
-                <td>{{ trip.start_date|date:"j M Y" }} – {{ trip.end_date|date:"j M Y" }}</td>
-                <td class="num">{% if trip_totals.count %}{{ trip_totals.amount|money }} CAD <small>({{ trip_totals.count }} expense{{ trip_totals.count|pluralize }})</small>{% else %}<span class="muted">Nothing yet</span>{% endif %}</td>
+                <td>{{ trip.start_date|date }} – {{ trip.end_date|date }}</td>
+                <td class="num">{% if trip_totals.count %}{{ trip_totals.amount|signed_money }} <small>({{ trip_totals.count }} expense{{ trip_totals.count|pluralize }})</small>{% else %}<span class="muted">Nothing yet</span>{% endif %}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -39,7 +39,7 @@
 
   {% for month in months %}
     <section class="card" aria-labelledby="month-{{ forloop.counter }}">
-      <h2 id="month-{{ forloop.counter }}">{{ month.month|date:"F Y" }} <small class="muted">{{ month.total|money }} CAD</small></h2>
+      <h2 id="month-{{ forloop.counter }}">{{ month.month|date:"F Y" }} <small class="muted">{{ month.total|signed_money }}</small></h2>
       <div class="table-scroll">
         <table>
           <thead>
@@ -48,9 +48,9 @@
           <tbody>
             {% for item in month.items %}
               <tr>
-                <td>{{ item.date|date:"Y-m-d" }}</td>
+                <td>{{ item.date|date }}</td>
                 <td><a href="{{ item.transaction.get_absolute_url }}">{{ item.transaction.merchant_name }}</a></td>
-                <td class="num">{{ item.transaction.amount|money }} {{ item.transaction.currency }}</td>
+                <td class="num">{{ item.transaction.amount|in_currency:item.transaction.currency }}</td>
                 <td>{{ item.reason }}</td>
                 <td class="row-actions">
                   <form method="post" action="{% url 'transaction_one_off' item.transaction.pk %}">
@@ -85,9 +85,9 @@
           <tbody>
             {% for transaction in kept_in %}
               <tr>
-                <td>{{ transaction.date|date:"Y-m-d" }}</td>
+                <td>{{ transaction.date|date }}</td>
                 <td><a href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a></td>
-                <td class="num">{{ transaction.amount|money }} {{ transaction.currency }}</td>
+                <td class="num">{{ transaction.amount|in_currency:transaction.currency }}</td>
                 <td class="row-actions">
                   <form method="post" action="{% url 'transaction_one_off' transaction.pk %}">
                     {% csrf_token %}

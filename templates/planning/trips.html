@@ -20,7 +20,7 @@
           {% for trip, totals in rows %}
             <tr>
               <td><a href="{% url 'trip_update' trip.pk %}">{{ trip.name }}</a>{% if trip.start_date > today %} <small class="muted">upcoming</small>{% endif %}</td>
-              <td>{{ trip.start_date|date:"j M Y" }} – {{ trip.end_date|date:"j M Y" }}</td>
+              <td>{{ trip.start_date|date }} – {{ trip.end_date|date }}</td>
               <td class="num">{{ trip.days }}</td>
               <td class="num">{% if totals.count %}${{ totals.amount|money }} <small>({{ totals.count }} expense{{ totals.count|pluralize }})</small>{% else %}<span class="muted">Nothing yet</span>{% endif %}</td>
               <td class="row-actions"><a href="{% url 'trip_update' trip.pk %}">Edit</a> <a href="{% url 'trip_delete' trip.pk %}">Delete</a></td>

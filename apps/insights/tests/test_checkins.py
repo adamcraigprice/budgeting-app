@@ -268,7 +268,7 @@ class TestStorage:
 
     def test_label(self, spending):
         checkin = checkins.generate(spending, MONDAY, budget())
-        assert checkin.label == "Week of 19–25 Oct 2026"
+        assert checkin.label == "Week of Oct 19 – 25, 2026"
 
 
 class TestCron:

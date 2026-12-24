@@ -162,7 +162,7 @@ def test_from_the_first_balance_with_an_opening_value(alice):
     assert r.gain == Decimal(1100)
     assert r.gain_percent == Decimal("10.0")
     assert Decimal("10") < r.annual < Decimal("11")
-    assert any("first balance on record (1 Jan 2025)" in note for note in r.notes)
+    assert any("first balance on record (Jan 1, 2025)" in note for note in r.notes)
 
 
 def test_activity_after_the_newest_value_waits(alice):
@@ -240,7 +240,7 @@ def test_shares_moved_without_a_price_are_noted(alice):
     balance(taxable, date(2026, 1, 1), "600")
     r = returns.account_return(taxable)
     assert r.deposits == 0
-    assert any("Shares moved in on 1 Jan 2025 have no price" in note for note in r.notes)
+    assert any("Shares moved in on Jan 1, 2025 have no price" in note for note in r.notes)
 
 
 def test_a_registered_account_without_a_ledger_uses_its_transactions(alice):

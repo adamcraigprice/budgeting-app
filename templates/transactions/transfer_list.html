@@ -24,13 +24,13 @@
           <tbody>
             {% for pair in pairs %}
               <tr>
-                <td>{{ pair.out.account }}<small><a href="{{ pair.out.get_absolute_url }}">{{ pair.out.merchant_name }}</a> · {{ pair.out.date|date:"M j, Y" }}{% if pair.out.category %} · {{ pair.out.category }}{% endif %}</small></td>
-                <td>{{ pair.into.account }}<small><a href="{{ pair.into.get_absolute_url }}">{{ pair.into.merchant_name }}</a> · {% if pair.same_day %}same day{% else %}{{ pair.into.date|date:"M j, Y" }}{% endif %}{% if pair.into.category %} · {{ pair.into.category }}{% endif %}</small></td>
-                <td class="num">{{ pair.amount|money }} {{ pair.into.currency }}</td>
+                <td>{{ pair.out.account }}<small><a href="{{ pair.out.get_absolute_url }}">{{ pair.out.merchant_name }}</a> · {{ pair.out.date|date }}{% if pair.out.category %} · {{ pair.out.category }}{% endif %}</small></td>
+                <td>{{ pair.into.account }}<small><a href="{{ pair.into.get_absolute_url }}">{{ pair.into.merchant_name }}</a> · {% if pair.same_day %}same day{% else %}{{ pair.into.date|date }}{% endif %}{% if pair.into.category %} · {{ pair.into.category }}{% endif %}</small></td>
+                <td class="num">{{ pair.amount|in_currency:pair.into.currency }}</td>
                 <td class="row-actions">
                   <input type="hidden" name="pair" value="{{ pair.key }}">
-                  <button type="submit" class="small" name="mark" value="{{ pair.key }}" aria-label="Mark {{ pair.amount|money }} from {{ pair.out.account }} to {{ pair.into.account }} as a transfer">Mark as transfer</button>
-                  <button type="submit" class="small" name="dismiss" value="{{ pair.key }}" aria-label="{{ pair.amount|money }} from {{ pair.out.account }} to {{ pair.into.account }} isn't a transfer">Not a transfer</button>
+                  <button type="submit" class="small" name="mark" value="{{ pair.key }}" aria-label="Mark {{ pair.amount|in_currency:pair.into.currency }} from {{ pair.out.account }} to {{ pair.into.account }} as a transfer">Mark as transfer</button>
+                  <button type="submit" class="small" name="dismiss" value="{{ pair.key }}" aria-label="{{ pair.amount|in_currency:pair.into.currency }} from {{ pair.out.account }} to {{ pair.into.account }} isn't a transfer">Not a transfer</button>
                 </td>
               </tr>
             {% endfor %}

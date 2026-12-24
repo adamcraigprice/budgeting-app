@@ -35,7 +35,7 @@
                 <tr>
                   <td>{{ row.date }}</td>
                   <td><a href="{{ row.get_absolute_url }}">{{ row.merchant_name }}</a></td>
-                  <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ row.currency }}</td>
+                  <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|in_currency:row.currency }}</td>
                   <td>{{ row.category|default:"Uncategorized" }}</td>
                   <td>
                     {% if suggestion.category %}{{ suggestion.category }}{% endif %}

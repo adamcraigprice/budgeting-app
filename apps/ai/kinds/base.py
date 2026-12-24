@@ -14,6 +14,7 @@ from apps.banking.models import Account
 from apps.banking.models import Source as AccountSource
 from apps.budgets.models import SinkingFund
 from apps.budgets.periods import Period, Span
+from apps.core import dates
 from apps.planning.models import (
     ContributionRoom,
     IncomePeriod,
@@ -196,7 +197,7 @@ def signed(amount):
 
 
 def day_text(value):
-    return f"{value:%b} {value.day}, {value.year}"
+    return dates.full(value)
 
 
 def on_year(day, year):
@@ -222,11 +223,11 @@ def schedule(item):
     for span in _months_from(item.start_date, PREVIEW_MONTHS):
         if end is not None and span.start > end:
             break
-        dates = item.payment_dates(span.start, span.end)
-        if dates:
-            months.append([f"{span.start:%b %Y}", len(dates), cad(item.amount * len(dates))])
-            payments += len(dates)
-            total += item.amount * len(dates)
+        days = item.payment_dates(span.start, span.end)
+        if days:
+            months.append([f"{span.start:%b %Y}", len(days), cad(item.amount * len(days))])
+            payments += len(days)
+            total += item.amount * len(days)
     rows = [
         ["Each payment", cad(item.amount)],
         ["Paid", item.get_frequency_display()],

@@ -60,7 +60,7 @@ class TestInsightsPage:
         assert page.status_code == 200
         html = page.content.decode()
         assert "Dining is over budget" in html
-        assert html.index("Week of 19–25 Oct 2026") < html.index("Week of 12–18 Oct 2026")
+        assert html.index("Week of Oct 19 – 25, 2026") < html.index("Week of Oct 12 – 18, 2026")
         assert 'aria-current="page"' in html and ">Insights<" in html
 
     def test_only_my_own(self, signed_in, bob, txn):

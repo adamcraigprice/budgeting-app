@@ -204,10 +204,10 @@ class TestPage:
         html = signed_in.get(reverse("net_worth")).content.decode()
         assert "<dt>Net worth today</dt><dd>$1,000.00</dd>" in html
         assert '<td class="num">−$500.00</td>' in html  # debt in By type
-        assert "500.00 CAD owed" in html
+        assert "$500.00 owed" in html
         assert f'data-url="{reverse("chart_net_worth")}"' in html
         assert 'src="/static/js/charts.js"' in html
-        assert '<td>October 2026</td><td>24 Oct 2026</td><td class="num">$1,000.00</td>' in html
+        assert '<td>October 2026</td><td>Oct 24, 2026</td><td class="num">$1,000.00</td>' in html
 
     def test_negative_total(self, signed_in, account, today):
         balance(account("loan"), TODAY, "100.00")

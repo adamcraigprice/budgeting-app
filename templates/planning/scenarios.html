@@ -102,7 +102,7 @@
       <select id="scenario-months" name="months">
         {% for n in horizons %}<option value="{{ n }}"{% if n == entry.months %} selected{% endif %}>{{ n }} months</option>{% endfor %}
       </select>
-      <p class="helptext">From {{ first.start|date:"j M Y" }} to {{ last.end|date:"j M Y" }}: full months, starting next month.</p>
+      <p class="helptext">From {{ first.start|date }} to {{ last.end|date }}: full months, starting next month.</p>
     </div>
     {% for form in entry.forms %}
       <fieldset x-data="scenarioLever" x-on:change="pick">

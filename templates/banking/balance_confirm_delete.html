@@ -6,7 +6,7 @@
 {% block content %}
   <section class="card confirm">
     <h1>Delete the {{ object.date }} balance of {{ object.account.name }}?</h1>
-    <p>{{ object.balance|money }} {{ object.currency }}</p>
+    <p>{{ object.balance|in_currency:object.currency }}</p>
     <form method="post" class="form-actions">
       {% csrf_token %}
       <button type="submit" class="danger">Delete</button>

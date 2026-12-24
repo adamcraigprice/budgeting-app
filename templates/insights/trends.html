@@ -41,7 +41,7 @@
             <thead><tr><th>Day</th><th class="num">Spent to date</th>{% if projection.is_current and projection.ready %}<th class="num">Projected</th>{% endif %}</tr></thead>
             <tbody>
               {% for day, actual, projected in projection_rows %}
-                <tr><td>{{ day|date:"D j M" }}</td><td class="num">{% if actual is not None %}${{ actual|money }}{% endif %}</td>{% if projection.is_current and projection.ready %}<td class="num">{% if projected is not None %}${{ projected|money }}{% endif %}</td>{% endif %}</tr>
+                <tr><td>{{ day|date:"D, M j" }}</td><td class="num">{% if actual is not None %}${{ actual|money }}{% endif %}</td>{% if projection.is_current and projection.ready %}<td class="num">{% if projected is not None %}${{ projected|money }}{% endif %}</td>{% endif %}</tr>
               {% endfor %}
             </tbody>
           </table>
@@ -51,7 +51,7 @@
         <details>
           <summary>Recurring expenses still due ({{ projection.bills|length }})</summary>
           <ul>
-            {% for bill in projection.bills %}<li>{{ bill.day|date:"D j M" }}: <a href="{{ bill.expense.get_absolute_url }}">{{ bill.expense.label }}</a>, ${{ bill.amount|money }}</li>{% endfor %}
+            {% for bill in projection.bills %}<li>{{ bill.day|date:"D, M j" }}: <a href="{{ bill.expense.get_absolute_url }}">{{ bill.expense.label }}</a>, ${{ bill.amount|money }}</li>{% endfor %}
           </ul>
         </details>
       {% endif %}
@@ -66,7 +66,7 @@
           {% if changes.comparable %}
             <p>Spent ${{ total.this_month|money }} in {{ span.label }}, {% include "insights/partials/change.html" with change=total %} on {{ changes.previous.label }}.</p>
           {% else %}
-            <p>Spent ${{ total.this_month|money }} in {{ span.label }}. Your transactions start on {{ changes.first|date:"j F Y" }}, so there's no full {{ changes.previous.start|date:"F" }} to compare it with.</p>
+            <p>Spent ${{ total.this_month|money }} in {{ span.label }}. Your transactions start on {{ changes.first|date }}, so there's no full {{ changes.previous.start|date:"F" }} to compare it with.</p>
           {% endif %}
         {% endwith %}
         <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Spending by category in {{ span.label }} and {{ changes.previous.label }}"></canvas></div>
@@ -220,7 +220,7 @@
         {% if streaks.has_dining %}
           <div class="stat"><dt>Days eating out</dt><dd>{{ streaks.dining_days }}</dd><dd class="stat-note">from the Dining category</dd></div>
           <div class="stat"><dt>Longest run without eating out</dt><dd>{{ streaks.longest_without_dining }} day{{ streaks.longest_without_dining|pluralize }}</dd><dd class="stat-note">in {{ span.label }}</dd></div>
-          <div class="stat"><dt>Since you last ate out</dt><dd>{% if streaks.days_since_dining is None %}Not yet{% else %}{{ streaks.days_since_dining }} day{{ streaks.days_since_dining|pluralize }}{% endif %}</dd><dd class="stat-note">as of {% if is_this_month %}today{% else %}{{ span.end|date:"j M" }}{% endif %}</dd></div>
+          <div class="stat"><dt>Since you last ate out</dt><dd>{% if streaks.days_since_dining is None %}Not yet{% else %}{{ streaks.days_since_dining }} day{{ streaks.days_since_dining|pluralize }}{% endif %}</dd><dd class="stat-note">as of {% if is_this_month %}today{% else %}{{ span.end|date:"M j" }}{% endif %}</dd></div>
         {% endif %}
       </dl>
       {% if not streaks.has_dining %}<p class="note">Eating-out days count the category named Dining; you don't have one.</p>{% endif %}

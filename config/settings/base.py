@@ -120,6 +120,7 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "en-ca"
+FORMAT_MODULE_PATH = "config.formats"  # one way to write a date
 TIME_ZONE = "America/Toronto"
 USE_I18N = True
 USE_TZ = True

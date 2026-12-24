@@ -1,1 +1,1 @@
-{% if item.frequency == "once" %}{{ item.start_date|date:"j M Y" }}{% elif item.end_date %}{{ item.start_date|date:"j M Y" }} – {{ item.end_date|date:"j M Y" }}{% else %}From {{ item.start_date|date:"j M Y" }}{% endif %}
+{% if item.frequency == "once" %}{{ item.start_date|date }}{% elif item.end_date %}{{ item.start_date|date }} – {{ item.end_date|date }}{% else %}From {{ item.start_date|date }}{% endif %}

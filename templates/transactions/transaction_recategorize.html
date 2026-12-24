@@ -8,7 +8,7 @@
     <div>
       <p class="crumb"><a href="{{ transaction.get_absolute_url }}">← {{ transaction.merchant_name }}</a></p>
       <h1>Change the category of {{ transaction.merchant_name }}</h1>
-      <p class="muted">{{ transaction.date }} · {{ transaction.amount|money }} {{ transaction.currency }}. Future transactions from {{ transaction.merchant_name }} will get the same category.</p>
+      <p class="muted">{{ transaction.date }} · {{ transaction.amount|in_currency:transaction.currency }}. Future transactions from {{ transaction.merchant_name }} will get the same category.</p>
     </div>
   </header>
   <form method="post" class="card">
