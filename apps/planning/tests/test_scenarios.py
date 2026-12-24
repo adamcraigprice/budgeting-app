@@ -199,6 +199,45 @@ def test_cancel_a_recurring_expense(saver):
     assert gym.end_date is None
 
 
+def test_cancelling_what_ends_before_the_scenario_says_why_nothing_changes(client, saver):
+    rent = RecurringExpense.objects.create(
+        user=saver,
+        label="Rent",
+        amount=D("780.00"),
+        frequency="monthly",
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 10, 31),
+    )
+    result = simulate(saver, [Lever(Kind.CANCEL_EXPENSE, expense=rent)], TODAY)
+    assert result.plan_change == 0
+    # The AI reads the notes too: no label in them.
+    assert result.notes == [
+        "The expense you're cancelling has no payments from Nov 1, 2026 to Apr 30, 2027 "
+        "(it ends Oct 31, 2026), so cancelling it changes nothing."
+    ]
+    client.force_login(saver)
+    page = client.get(reverse("scenarios")).content.decode()
+    assert "Rent ($780.00 monthly, ends Oct 31, 2026)" in page
+
+
+def test_changing_income_that_has_ended_says_why_nothing_changes(saver):
+    job = IncomePeriod.objects.get(user=saver)
+    job.end_date = date(2026, 10, 20)
+    job.save()
+    lever = Lever(Kind.CHANGE_INCOME, income=job, amount=D("10.00"))
+    assert simulate(saver, [lever], TODAY).notes == [
+        "The income you're changing has no payments from Nov 1, 2026 to Apr 30, 2027, so this "
+        "changes nothing."
+    ]
+
+
+def test_page_asks_for_a_change_when_none_is_picked(client, saver):
+    client.force_login(saver)
+    page = client.get(reverse("scenarios"), {"months": "6", "l0-kind": ""}).content.decode()
+    assert "Pick a change first" in page
+    assert "Pick a change first" not in client.get(reverse("scenarios")).content.decode()
+
+
 def test_add_income(saver):
     lever = Lever(Kind.ADD_INCOME, amount=D("500.00"), frequency="monthly", basis="net")
     result = simulate(saver, [lever], TODAY, months=3)

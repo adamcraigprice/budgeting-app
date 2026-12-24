@@ -352,6 +352,8 @@ class Scenarios(TemplateView):
                 )
             except scenarios.ScenarioError as problem:
                 error = problem.message
+        elif "months" in self.request.GET and not entry.bound:
+            error = "Pick a change first, then press See the scenario."
         spans = scenarios.window(today, entry.months)
         context.update(
             entry=entry,

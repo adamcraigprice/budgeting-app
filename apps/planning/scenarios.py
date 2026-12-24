@@ -514,6 +514,13 @@ class _Builder:
         start = max(lever.start or self.first, self.first)
         expense = lever.expense
         self.changes.append(_stop(expense, start))
+        if _first_payment(expense, start, self.last) is None:
+            # The notes go to the AI too, so they never name the user's own items.
+            ends = f" (it ends {dates.full(expense.end_date)})" if expense.end_date else ""
+            self.notes.append(
+                f"The expense you're cancelling has no payments from {dates.full(start)} to "
+                f"{dates.full(self.last)}{ends}, so cancelling it changes nothing."
+            )
         frequency = dict(Frequency.choices)[expense.frequency].lower()
         tail = f"{_money(expense.amount)} {frequency}, from {dates.full(start)}"
         return f"Cancel {expense.label} ({tail})", f"Cancel a recurring expense ({tail})"
@@ -550,6 +557,11 @@ class _Builder:
             raise ScenarioError("There's no income in the plan to change. Add income instead.")
         for item in items:
             self.changes.extend(_change_income(item, lever.amount, start, lever.end, self.last))
+        if all(_first_payment(item, start, lever.end or self.last) is None for item in items):
+            self.notes.append(
+                f"The income you're changing has no payments from {dates.full(start)} to "
+                f"{dates.full(lever.end or self.last)}, so this changes nothing."
+            )
         until = f" until {dates.full(lever.end)}" if lever.end else ""
         if lever.amount:
             what = f"paid {_money(lever.amount)} each payment"

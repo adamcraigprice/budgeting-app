@@ -3,6 +3,7 @@ from decimal import Decimal
 from django import forms
 from django.core.validators import MinValueValidator
 
+from apps.core import dates
 from apps.core.forms import OwnedModelForm
 from apps.core.validators import no_account_numbers
 from apps.transactions.forms import category_choices
@@ -272,6 +273,12 @@ NEEDS_WORDS = {
 }
 
 
+def _choice_label(item):
+    """A recurring expense or income in a list: "Rent ($780.00 monthly, ends Dec 31, 2026)"."""
+    ends = f", ends {dates.full(item.end_date)}" if item.end_date else ""
+    return f"{item.label} (${item.amount:,.2f} {item.get_frequency_display().lower()}{ends})"
+
+
 class LeverForm(forms.Form):
     """One change in a scenario. Which fields count depends on `kind` (LEVER_NEEDS); the
     page shows only those with JavaScript on, and all of them with hints without it."""
@@ -331,9 +338,7 @@ class LeverForm(forms.Form):
         self.fields["category"].queryset = categories.order_by("name")
         self.fields["category"].help_text = "A top-level expense category."
         self.fields["expense"].queryset = RecurringExpense.objects.for_user(user)
-        self.fields["expense"].label_from_instance = lambda item: (
-            f"{item.label} (${item.amount:,.2f} {item.get_frequency_display().lower()})"
-        )
+        self.fields["expense"].label_from_instance = _choice_label
         incomes = sorted(
             IncomePeriod.objects.for_user(user), key=lambda i: (i.start_date, i.label.casefold())
         )
@@ -341,10 +346,7 @@ class LeverForm(forms.Form):
         self.fields["income"].choices = [
             ("", "Pick income"),
             (scenarios.ALL_INCOME, "All income"),
-        ] + [
-            (pk, f"{item.label} (${item.amount:,.2f} {item.get_frequency_display().lower()})")
-            for pk, item in self.incomes.items()
-        ]
+        ] + [(pk, _choice_label(item)) for pk, item in self.incomes.items()]
         self.fields["frequency"].initial = Frequency.MONTHLY
         self.fields["basis"].initial = Basis.NET
         self.fields["per"].initial = scenarios.Per.MONTH
