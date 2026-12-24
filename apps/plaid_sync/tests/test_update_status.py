@@ -159,11 +159,13 @@ def banner(response):
     return "" if start < 0 else html[start : html.find("</section>", start)]
 
 
-def test_banner_on_every_page_with_debugger_and_guide_links(signed_in, alice):
+def test_banner_with_a_way_to_catch_up_and_why(signed_in, alice):
     item_with(alice, transactions_updated_at=NOW - 30 * DAY)
-    for url in (reverse("home"), reverse("account_list"), reverse("plaid_connections")):
+    # Home and the import pages say it themselves (imports/tests/test_coverage.py).
+    for url in (reverse("transaction_list"), reverse("account_list"), reverse("plaid_connections")):
         shown = banner(signed_in.get(url))
-        assert "Plaid hasn" in shown and "Bank 1" in shown
+        assert "Bank 1 hasn&#x27;t updated" in shown or "Bank 1 hasn't updated" in shown
+        assert f'href="{reverse("import_upload")}"' in shown
         assert "https://dashboard.plaid.com/activity/debugger" in shown
         assert reverse("plaid_guide") + "#guide-stale" in shown
 
@@ -175,7 +177,7 @@ def test_no_banner_when_the_app_stopped_syncing_an_item(signed_in, alice):
         alice, transactions_updated_at=NOW - 6 * DAY, update_status_checked_at=NOW - 5 * DAY
     )
     item.credentials.__class__.objects.filter(pk=item.credentials_id).update(status="invalid")
-    assert banner(signed_in.get(reverse("home"))) == ""
+    assert banner(signed_in.get(reverse("account_list"))) == ""
 
 
 def test_no_banner_for_updating_items_other_users_or_signed_out(client, alice, bob):

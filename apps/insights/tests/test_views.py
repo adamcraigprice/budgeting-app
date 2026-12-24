@@ -48,7 +48,7 @@ class TestDashboard:
         html = response.content.decode()
         assert "October 2026" in html
         assert "Spent $30.00 in October 2026." in html
-        assert "$2,000.00" not in html  # the income chart and table are on Trends
+        assert "incomeExpenses" not in html  # the income chart and table are on Trends
         assert "spendingOverTime" not in html and "incomeExpenses" not in html
         assert 'src="/static/js/charts.js"' in html
         assert f'data-url="{reverse("chart_category_breakdown")}?month=2026-10"' in html

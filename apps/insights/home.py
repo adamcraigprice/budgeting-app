@@ -2,11 +2,14 @@
 line comes from the service that owns it (no figure is recomputed here) and only from
 `user`'s own rows."""
 
+from collections import defaultdict
 from dataclasses import dataclass
 
 from django.urls import reverse
+from django.utils.text import get_text_list
 
 from apps.ai import proposals, suggestions
+from apps.imports import coverage
 from apps.imports.models import BatchStatus, ImportGroup
 from apps.planning import contributions
 
@@ -55,6 +58,31 @@ def _imports(user):
     url = waiting[0].get_absolute_url() if len(waiting) == 1 else reverse("import_list")
     text = _count(len(waiting), "import is", "imports are") + " waiting for your review."
     return [Need("imports", text, url, "Review")]
+
+
+def _behind(user, today):
+    """Accounts whose bank Plaid can't read, or that are kept up by importing and are due a
+    statement. The ones that need a reconnect have their own line."""
+    groups = defaultdict(list)
+    for each in coverage.behind(user, today):
+        if each.reason != coverage.RECONNECT:
+            groups[each.reason, each.bank if each.reason == coverage.STUCK else ""].append(each)
+    found = []
+    for (reason, bank), accounts in groups.items():
+        names = get_text_list([str(each.account) for each in accounts], "and")
+        since = f" since {_day(accounts[0].through)}" if accounts[0].through else ""
+        if reason == coverage.STUCK:
+            text = f"{bank or names} hasn't updated{since}. A statement brings {names} up to date."
+        else:
+            text = f"{names} {'is' if len(accounts) == 1 else 'are'} due a new statement"
+            text += f": nothing{since}." if since else "."
+        url = reverse("import_upload") + "#catch-up"
+        found.append(Need("behind", text, url, "Import a statement", "warning"))
+    return found
+
+
+def _day(day):
+    return f"{day:%b} {day.day}"
 
 
 def _ai(user):
@@ -115,6 +143,7 @@ def needs(user, today, *, audit, warnings):
     contribution room book's, which the page already holds."""
     return [
         *_reconnects(user, today),
+        *_behind(user, today),
         *_imports(user),
         *_ai(user),
         *_checkin(user),

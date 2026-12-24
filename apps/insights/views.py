@@ -22,6 +22,7 @@ from apps.transactions.views import safe_next
 from apps.users import onboarding
 
 from . import cards, charts, checkins, home, trends
+from . import today as today_page
 from .models import CardKind, CheckIn, CheckInKind
 from .serializers import (
     AllocationSerializer,
@@ -48,9 +49,10 @@ def parse_month(value):
 
 
 class Dashboard(TemplateView):
-    """Home. Today's key numbers (safe to spend, spent against budgets, the month-end
-    projection, net worth), the "Needs you" list, the top insight cards, and spending by
-    category for `?month=YYYY-MM` (this month by default). The chart fetches the same numbers
+    """Home. How today looks in a sentence or two, a question box, today's key numbers (safe to
+    spend, spent against budgets, the month-end projection, net worth), the "Needs you" list,
+    what's coming up, the latest transactions, the top insight cards, and spending by category
+    for `?month=YYYY-MM` (this month by default). The chart fetches the same numbers
     from the API view below; the table under it works without JS."""
 
     template_name = "insights/dashboard.html"
@@ -68,7 +70,17 @@ class Dashboard(TemplateView):
         insights = cards.insights_for(
             user, today, audit=subscriptions, warnings=room_warnings, projection=projection
         )
+        safe = rollover.today_for(user, today)
+        budgets = summary.overview(user, this_month)
+        coming = today_page.coming_up(user, today, subscriptions)
+        headline, lines = today_page.brief(today, safe, budgets, coming)
         context.update(
+            date=today,
+            headline=headline,
+            brief=lines,
+            questions=today_page.questions(budgets, coming),
+            coming=coming,
+            recent=today_page.recent(user),
             span=span,
             is_this_month=span == this_month,
             previous_url=f"{url}?month={span.previous().start:%Y-%m}",
@@ -79,8 +91,8 @@ class Dashboard(TemplateView):
             # The page asks for a sync of stale linked banks once it has loaded.
             has_plaid_items=PlaidItem.objects.for_user(user).exists(),
             # Key numbers: always today's, whichever month the chart shows.
-            today=rollover.today_for(user, today),
-            budgets=summary.overview(user, this_month),
+            today=safe,
+            budgets=budgets,
             projection=projection,
             net_worth=networth.summary(user, today),
             needs=home.needs(user, today, audit=subscriptions, warnings=room_warnings),

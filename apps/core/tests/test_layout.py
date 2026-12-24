@@ -468,9 +468,8 @@ class TestTheme:
 def header_of(html):
     """The page's own header (`<header class="page-header">`), or "" when it has none."""
     main = html.split('<main id="main"', 1)[1]
-    if '<header class="page-header">' not in main:
-        return ""
-    return main.split('<header class="page-header">', 1)[1].split("</header>", 1)[0]
+    found = re.search(r'<header class="page-header[^"]*">(.*?)</header>', main, re.S)
+    return found.group(1) if found else ""
 
 
 TAB_PAGES = [tab.url_name for section in navigation.NAV for tab in section.tabs]

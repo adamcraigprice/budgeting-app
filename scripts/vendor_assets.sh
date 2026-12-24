@@ -23,7 +23,7 @@ ASSETS=(
 ICON_PACKAGE="lucide-static@1.73.0"
 ICONS=(
   house sparkles receipt target landmark
-  upload clipboard-paste file-text circle-check triangle-alert loader-circle x wallet
+  upload clipboard-paste file-text circle-check triangle-alert loader-circle x wallet arrow-right
 )
 SPRITE=icons.svg
 

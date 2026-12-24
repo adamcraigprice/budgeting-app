@@ -8,8 +8,9 @@
 // left when the wait starts, every 15 seconds and when it's over. Without this script the
 // server's text still shows, and the hidden htmx trigger or the "Try now" button resumes.
 //
-// It also holds one-tap questions: a [data-ask] button (the `ask` template tag) asks its
-// question in the chat on the page, or in the assistant panel, which dock.js opens first.
+// It also takes questions from the page itself: a [data-ask] button or a [data-ask-form] box
+// (apps/ai/templatetags/ask.py) asks in the chat on the page, or in the assistant panel, which
+// dock.js opens first.
 (() => {
   // Puts the question in the chat's box and sends it. False while there's no box to use (the
   // panel is still loading, or another question is being answered).
@@ -22,16 +23,28 @@
     return true;
   };
 
+  // Asks in the panel when the page has one, else in the chat on the page.
+  function ask(question, opener) {
+    if (!document.getElementById("assistant-dock")) return window.copiaAsk(question);
+    window.dispatchEvent(new CustomEvent("copia:ask", { detail: { question, opener } }));
+    return true;
+  }
+
   document.addEventListener("click", (event) => {
     const button = event.target.closest("[data-ask]");
     if (!button || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
-    const detail = { question: button.dataset.ask, opener: button };
-    if (document.getElementById("assistant-dock")) {
-      window.dispatchEvent(new CustomEvent("copia:ask", { detail }));
-    } else if (!window.copiaAsk(detail.question)) {
-      window.location.assign(button.href);
-    }
+    if (!ask(button.dataset.ask, button)) window.location.assign(button.href);
+  });
+
+  // The question box on a page (the `ask_box` template tag).
+  document.addEventListener("submit", (event) => {
+    const form = event.target.closest("[data-ask-form]");
+    if (!form) return;
+    const box = form.elements.message;
+    const question = box.value.trim();
+    event.preventDefault();
+    if (question && ask(question, box)) box.value = "";
   });
 })();
 

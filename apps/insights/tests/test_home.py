@@ -201,7 +201,9 @@ class TestKeyNumbers:
         per_day = rollover.today_for(alice, TODAY).total_per_day
         assert per_day == Decimal("55.00")  # $220 left over 4 days
         assert stat(html, "Safe to spend today")[1] == f"${money(per_day)} across your budgets"
-        assert stat(html, "Spent this month")[1] == "$30.00 of $250.00 budgeted"
+        assert stat(html, "Spent this month")[1] == (
+            "$30.00 of $250.00 budgeted, plus $12.00 outside your budgets"
+        )
 
     def test_spending_over_the_budgets_is_marked(self, signed_in, alice, category, txn):
         budget(alice)

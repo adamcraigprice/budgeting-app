@@ -1999,6 +1999,24 @@ form.card.wide {
   margin-bottom: 0;
 }
 
+/* A quiet line down the side says how much it matters; the card behind is the surface. */
+.insight {
+  padding-left: var(--space-4);
+  border-left: 3px solid var(--border-strong);
+}
+
+.insight.error {
+  border-left-color: var(--danger);
+}
+
+.insight.warning {
+  border-left-color: var(--warning);
+}
+
+.insight.success {
+  border-left-color: var(--success);
+}
+
 .insight p {
   margin: 0 0 0.35rem;
 }
@@ -2097,8 +2115,44 @@ form.card.wide {
   color: inherit;
 }
 
-.key-numbers .stat dd {
-  overflow-wrap: anywhere;
+/* Never broken inside a number: on a narrow phone the figure shrinks instead. */
+.key-numbers .stat dd:not(.stat-note) {
+  font-size: clamp(1.15rem, 5.4vw, var(--text-2xl));
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+/* Cards one under the other in a column of a grid. */
+.stack {
+  display: grid;
+  gap: var(--space-5);
+  align-content: start;
+  min-width: 0;
+}
+
+.stack > .card {
+  margin: 0;
+}
+
+/* The donut and the table that is its legend. */
+.donut-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-5);
+  align-items: center;
+}
+
+.legend-table td {
+  padding: 0.45rem var(--space-2);
+}
+
+.legend-table a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.legend-table a:hover {
+  text-decoration: underline;
 }
 
 .needs {
@@ -2934,4 +2988,141 @@ main .intake-message[role="alert"] {
 .review-group > summary small {
   margin-left: var(--space-2);
   font-weight: 400;
+}
+
+/* Accounts that need a statement: a mark, the account, what to download. */
+.catch-up {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.catch-up > li {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.catch-up .icon {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--success);
+}
+
+.catch-up .is-behind .icon {
+  color: var(--warning);
+}
+
+.catch-up p {
+  margin: var(--space-1) 0;
+}
+
+/* ---------- Home: the lead, the ask box, short lists ---------- */
+
+.home-lead h1 {
+  max-width: 34ch;
+  text-wrap: balance;
+}
+
+.home-lead .home-date {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.home-lead h1 + p {
+  color: var(--text);
+}
+
+.ask-box {
+  margin: 0 0 var(--space-5);
+}
+
+.ask-box form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+
+.ask-box form:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ask-box form > .icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.ask-box input[type="text"] {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0.35rem 0;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.ask-box .actions {
+  margin: 0;
+}
+
+.icon-only {
+  flex: none;
+  width: 2.5rem;
+  padding: 0;
+}
+
+/* Date, what, how much: one line each. */
+.events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.events li {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.events li:first-child {
+  border-top: 0;
+}
+
+.events li:has(> .badge) {
+  grid-template-columns: 3.5rem auto minmax(0, 1fr) auto;
+}
+
+.events li > .badge {
+  justify-self: start;
+}
+
+.events a {
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.events a:hover {
+  text-decoration: underline;
+}
+
+.events small {
+  display: block;
+}
+
+.event-day {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
 }

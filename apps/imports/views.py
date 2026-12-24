@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.template.defaultfilters import pluralize
 from django.template.loader import render_to_string
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.utils.dateformat import format as date_format
 from django.views.generic import DeleteView, DetailView, FormView, ListView, View
 from django.views.generic.detail import SingleObjectMixin
@@ -21,7 +22,7 @@ from apps.core.money import Currency
 from apps.core.templatetags.money import signed_money
 from apps.core.views import OwnedObjectMixin
 
-from . import balances, intake, parsers, recap, services
+from . import balances, coverage, intake, parsers, recap, services
 from .forms import CheckForm, MappingForm, ReviewForm, UploadForm
 from .models import (
     BatchKind,
@@ -36,11 +37,20 @@ from .models import (
 TOO_MANY_UPLOADS = "That's a lot of files at once. Wait a minute, then upload the rest."
 
 
+def catch_up(user):
+    """What partials/catch_up.html shows."""
+    found = coverage.coverage(user, timezone.localdate())
+    return {"coverage": found, "behind": [each for each in found if each.is_behind]}
+
+
 class ImportList(ListView):
     template_name = "imports/import_list.html"
 
     def get_queryset(self):
         return ImportBatch.objects.for_user(self.request.user).select_related("account")
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(**kwargs) | catch_up(self.request.user)
 
 
 class ImportUpload(FormView):
@@ -82,7 +92,7 @@ class ImportUpload(FormView):
         ]
         context["account_types"] = AccountType.choices
         context["currencies"] = Currency.choices
-        return context
+        return context | catch_up(self.request.user)
 
     def account_for(self, form, data, mapping):
         """The picked account, the new one the form describes, or the one the file plainly
