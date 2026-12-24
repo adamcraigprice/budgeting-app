@@ -57,7 +57,7 @@ class Model:
 # answers off mid-sentence, and only the tokens used are charged. Much more than this wouldn't
 # arrive within the providers' timeout.
 THINKING_MAX_TOKENS = 6000
-CLOUDFLARE_CHAT_MAX_TOKENS = 4000
+WORKERS_AI_CHAT_MAX_TOKENS = 4000
 GROQ_CHAT_MAX_TOKENS = 1200
 # The quick jobs' cap: room to think for a big model that does (THINKS_UNASKED), and the size
 # their batches were measured at on Groq.
@@ -70,7 +70,7 @@ TASKS = (
         "Chat answers",
         THINKING_MAX_TOKENS,
         "Your questions, and the changes it suggests.",
-        ((GROQ, GROQ_CHAT_MAX_TOKENS), (CLOUDFLARE, CLOUDFLARE_CHAT_MAX_TOKENS)),
+        ((GROQ, GROQ_CHAT_MAX_TOKENS), (CLOUDFLARE, WORKERS_AI_CHAT_MAX_TOKENS)),
     ),
     Task(
         "categorize",
