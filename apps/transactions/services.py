@@ -28,6 +28,7 @@ from .models import (
     merchant_key,
     transfer_candidates,
 )
+from .signals import transactions_added
 
 # The registered-flow picker's "work it out" choice (set_registered_flow).
 AUTO_FLOW = "auto"
@@ -177,6 +178,38 @@ def learn_rule(actor, user, merchant_name, category, source=RuleSource.LEARNED):
     )
 
 
+class RuleBook:
+    """`learn_rule` for the many rows of an import: the user's rules are read once, one that
+    says the same already costs nothing, and the new ones are saved together (`save`)."""
+
+    def __init__(self, actor, user):
+        self.actor = actor
+        self.user = user
+        self.rules = {rule.merchant_key: rule for rule in MerchantRule.objects.filter(user=user)}
+        self.new = []
+
+    def learn(self, merchant_name, category, source=RuleSource.LEARNED):
+        key = merchant_key(merchant_name)
+        rule = self.rules.get(key)
+        if not key or (rule is None and category is None):
+            return
+        if rule is None:
+            rule = MerchantRule(user=self.user, merchant_key=key, category=category, source=source)
+            self.rules[key] = rule
+            self.new.append(rule)
+            return
+        kept = source == RuleSource.AI and rule.source == RuleSource.LEARNED
+        same = category is not None and (rule.category_id, rule.source) == (category.pk, source)
+        if same or (kept and category is not None):
+            return
+        self.save()
+        self.rules[key] = learn_rule(self.actor, self.user, merchant_name, category, source)
+
+    def save(self):
+        services.create_many(self.actor, self.user, self.new)
+        self.new = []
+
+
 def set_alias(actor, user, merchant_name, name):
     """Later rows whose cleaned merchant is `merchant_name` show `name` (an accepted AI
     suggestion). Returns the alias, or None when the two names are the same."""
@@ -231,8 +264,7 @@ def create_transaction(actor, *, account, merchant_name, amount, category=None, 
     )
 
 
-def create_imported_transaction(
-    actor,
+def imported_transaction(
     *,
     import_batch,
     date,
@@ -242,34 +274,42 @@ def create_imported_transaction(
     category,
     category_source,
     confidence=None,
+    label_book,
 ):
-    """Saves a confirmed import row. The caller has stripped identifiers from the description and
-    decided the category, its source and confidence; learning rules from review choices is
-    theirs too. A row still named "E-transfer (sent)" takes its person's label, in case the
-    label was set while the file waited for review."""
+    """A confirmed import row as a transaction, not saved yet (create_imported_transactions).
+    The caller has stripped identifiers from the description and decided the category, its
+    source and confidence; learning rules from review choices is theirs too. A row still named
+    "E-transfer (sent)" takes its person's label, in case the label was set while the file
+    waited for review."""
     account = import_batch.account
-    chash = labels.counterparty_hash(raw_description)
-    if labels.is_default_merchant(merchant_name):
-        merchant_name = labels.label_for(account.user, chash) or merchant_name
-    return services.create(
-        actor,
-        Transaction,
+    return Transaction(
         user=account.user,
         account=account,
         import_batch=import_batch,
         date=date,
         amount=amount,
         currency=account.currency,
-        merchant_name=merchant_name,
+        merchant_name=label_book.merchant(raw_description, merchant_name),
         raw_description=raw_description,
         description_hash=description_hash(raw_description),
-        counterparty_hash=chash,
+        counterparty_hash=labels.counterparty_hash(raw_description),
         category=category,
         category_source=category_source if category else "",
         confidence=confidence if category else None,
         kind=kind_for(amount, category),
         source=TransactionSource.IMPORT,
     )
+
+
+def create_imported_transactions(actor, user, rows):
+    """Saves an import's transactions together, so a file of 2,000 rows takes a few queries."""
+    for row in rows:
+        row.fill_in()
+    created = services.create_many(actor, user, rows)
+    if created:
+        day = min(row.date for row in created)
+        transactions_added.send(Transaction, user_id=user.pk, day=day)
+    return created
 
 
 def create_synced_transaction(
@@ -401,9 +441,16 @@ def description_hash(raw_description):
 
 
 @db_transaction.atomic
+def delete_imported_transactions(actor, import_batch):
+    """Undoing an import: deletes its transactions together. The other half of a transfer stays,
+    unlinked."""
+    for transaction in import_batch.transactions.filter(transfer_pair__isnull=False):
+        _unlink(actor, transaction)
+    services.delete_many(actor, import_batch.user, import_batch.transactions.all())
+
+
 def delete_imported_transaction(actor, transaction):
-    """Undoing an import, or Plaid removing a synced row, calls this; the transaction's other
-    half stays, unlinked."""
+    """Plaid removing a synced row calls this; the transaction's other half stays, unlinked."""
     if transaction.transfer_pair_id:
         _unlink(actor, transaction)
     services.delete(actor, transaction)

@@ -294,14 +294,18 @@ def confirm_batch(actor, batch, excluded=(), categories=None, transfers=None, re
     categories = categories or {}
     excluded = set(excluded)
     to_link = {} if transfers is None else transfers
-    created = 0
-    renames = set(renames)
+    rule_book = transactions.RuleBook(actor, batch.user)
+    label_book = LabelBook(batch.user)
+    renames, renamed = set(renames), set()
+    imported = []
     for row in batch.rows.select_related("category", "ai_category"):
         if row.pk in excluded:
             continue
         merchant = row.merchant_name
         if row.ai_merchant_name and row.pk in renames:
-            transactions.set_alias(actor, batch.user, merchant, row.ai_merchant_name)
+            if (merchant, row.ai_merchant_name) not in renamed:
+                transactions.set_alias(actor, batch.user, merchant, row.ai_merchant_name)
+                renamed.add((merchant, row.ai_merchant_name))
             merchant = row.ai_merchant_name
         category = categories.get(row.pk, row.category)
         is_transfer = category is not None and category.kind == CategoryKind.TRANSFER
@@ -311,16 +315,15 @@ def confirm_batch(actor, batch, excluded=(), categories=None, transfers=None, re
             source = CategorySource.USER
         elif category is not None and category != row.category and category == row.ai_category:
             source = CategorySource.AI
-            transactions.learn_rule(actor, batch.user, merchant, category, RuleSource.AI)
+            rule_book.learn(merchant, category, RuleSource.AI)
         elif category != row.category:
             source = CategorySource.USER
-            transactions.learn_rule(actor, batch.user, merchant, category)
+            rule_book.learn(merchant, category)
         else:
             source, confidence = row.category_source or CategorySource.LEARNED, row.confidence
             if category is not None and row.is_low_confidence:
-                transactions.learn_rule(actor, batch.user, merchant, category)
-        transaction = transactions.create_imported_transaction(
-            actor,
+                rule_book.learn(merchant, category)
+        transaction = transactions.imported_transaction(
             import_batch=batch,
             date=row.date,
             amount=row.amount,
@@ -329,10 +332,13 @@ def confirm_batch(actor, batch, excluded=(), categories=None, transfers=None, re
             category=category,
             category_source=source,
             confidence=confidence,
+            label_book=label_book,
         )
+        imported.append(transaction)
         if row.has_transfer_match and is_transfer:
             to_link[row.pk] = (row, transaction)
-        created += 1
+    rule_book.save()
+    transactions.create_imported_transactions(actor, batch.user, imported)
     if transfers is None:
         link_transfers(actor, to_link)
         batch.rows.all().delete()
@@ -340,7 +346,7 @@ def confirm_batch(actor, batch, excluded=(), categories=None, transfers=None, re
         actor,
         batch,
         status=BatchStatus.COMMITTED,
-        committed_count=created,
+        committed_count=len(imported),
         committed_at=timezone.now(),
         last4=remember_last4(actor, batch),
     )
@@ -437,8 +443,7 @@ def undo_batch(actor, batch):
     brokerage activity file, its investment transactions), the closing balance it added, the
     last 4 digits it saved on the account, and an account opened for it that's now empty."""
     batch = _locked(actor, batch, BatchStatus.COMMITTED, "Only an imported batch can be undone.")
-    for transaction in batch.transactions.all():
-        transactions.delete_imported_transaction(actor, transaction)
+    transactions.delete_imported_transactions(actor, batch)
     activity.delete_imported(actor, batch)
     forget_last4(actor, batch)
     batch = balances.take_back(actor, batch)
