@@ -1,5 +1,5 @@
 # ISSUE-204: The one-off total is $7,341.93 on one page and $7,314.01 on four others
-Status: OPEN
+Status: VERIFIED
 Severity: S2
 Owner: fixer-money
 Area: One-off spending, Trips, Home, Trends, Runway, Scenarios
@@ -23,3 +23,5 @@ Happened: $27.92 apart. That is Lazeez Shawarma on Oct 18, during the trip. The 
 
 ## History
 - cycle 1: logged
+- fixer 6: fixed in d2345da. Every page says $7,341.93: whether a merchant is a bill is worked out from its charges up to today, whatever the span.
+- tester 2, cycle 2: VERIFIED at f796469. Home, Trends, Runway (3, 6 and 12 months), Scenarios and One-off spending all say $7,341.93; the trip is $105.53 (13 expenses) on both its pages.

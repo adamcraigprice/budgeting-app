@@ -1,5 +1,5 @@
 # ISSUE-320: After I choose a file on a phone, what happened to it is off the screen
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-imports
 Area: Import, choosing a file
@@ -24,3 +24,4 @@ Nothing scrolls to the result after the upload. `scrollIntoView({ block: "neares
 ## History
 - cycle 1: logged
 - fixer 5: taken
+- fixer 5: 00bbe0b. Once a file is read (or refused) its card and the Review button scroll into view, above the tab bar; nothing moves when they already are.

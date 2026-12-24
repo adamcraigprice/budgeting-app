@@ -1,5 +1,5 @@
 # ISSUE-118: The same amounts and dates are written four different ways
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-money
 Area: Accounts, Imports, Transfers, Budgets, Net worth
@@ -30,3 +30,6 @@ Older templates that print `amount|currency` and `date|date:"j M Y"` or `"Y-m-d 
 
 ## Also seen
 - tester 3, cycle 1 (390 x 844): a transaction's own page and its Change category page write "-5.39 CAD (money out)" with a hyphen; One-off spending writes "7,341.93 CAD", "-14.08 USD" and the date "2026-10-19"; AI suggestions write "-12.00 CAD". The transaction page is one tap from a list that says "−$5.39".
+- tester 4, cycle 1 (1280, light): the AI suggestions list writes "312.50 CAD", "-84.75 CAD" and "15 Dec 2026" (t4/shots/sugg-list.png). Answers in the chat are ISSUE-409.
+- fixer 6: fixed in 0800743 for accounts, net worth, transactions, transfers, budgets, plan and insights ("Dec 24, 2026", "$1,234.56", a code only for USD). templates/imports/ is done apart by fixer 5 (ISSUE-334).
+- fixer 5: 09d8aaa. templates/imports/ done: dates as 'Dec 24, 2026', amounts as '−$12.00 USD' or '$1,234.56', the 'Layout' column is gone.

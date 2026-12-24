@@ -1,5 +1,5 @@
 # ISSUE-123: "Can I afford it?" takes half a minute, talks about its own tools, and doesn't mention what's safe to spend
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-ai
 Area: Assistant
@@ -26,3 +26,7 @@ The question is routed to the scenario tool, which refuses the current month, so
 
 ## History
 - cycle 1: logged
+- fixer-ai, 1ac8b46: new read tool get_safe_to_spend gives Home's own figure, what's left in budgets, goals, cash and the bills before the next pay, with the answer to a price first. Live, before: '$300 jacket' 38.5 s and '$150 shoes' 29.0 s, neither with safe to spend. After: jacket 3 of 3 right in 7.3 to 8.5 s, shoes 3 of 3 in 7.4 to 10.6 s, 'what can I safely spend this week' 3 of 3 in 7.2 to 10.4 s.
+
+## Also seen
+- tester 4, cycle 1 (1280, light): "can i afford a $400 jacket": 25.7 s, 5 calls, $0.03; it says the app only takes dates from 2027-01-01, so it used Jan 1 rather than today. "can i afford a 1500 trip to mexico in feb": 16.2 s, "it's tight", never yes or no. Both needed the safe-to-spend figure that no tool gives (ISSUE-402).

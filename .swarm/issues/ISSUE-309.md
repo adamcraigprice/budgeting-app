@@ -22,3 +22,6 @@ Happened: the dots show briefly, then vanish. The question is back in the box an
 
 ## History
 - cycle 1: logged
+
+## Also seen
+- tester 4, cycle 1 (1280, light): on a laptop too, on the full chat page and in the panel, 4 of 4: with the connection dropped or a 500 from the server, the dots vanish and the question goes back in the box, with no message (t4/shots/err-abort-full.png, err-500-panel.png). `static/js/dock.js` `failed()` only covers the panel's first load.

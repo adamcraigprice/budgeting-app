@@ -1,5 +1,5 @@
 # ISSUE-215: Ctrl K doesn't know "rent", "undo import" or "sign out"
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-shell
 Area: Ctrl K palette
@@ -21,3 +21,4 @@ The palette's list of pages and their extra words: add rent, subscriptions and p
 
 ## History
 - cycle 1: logged
+- fixer 7: rent, subscription and phone find Bills first; undo import finds Import; delete transaction finds Transactions; Sign out is in the list and signs out in one press. Commit d443340.

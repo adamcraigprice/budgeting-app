@@ -1,5 +1,5 @@
 # ISSUE-316: My net worth is cut off on a tablet and beside the assistant
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-phone
 Area: Home, number tiles

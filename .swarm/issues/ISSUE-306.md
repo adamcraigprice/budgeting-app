@@ -1,5 +1,5 @@
 # ISSUE-306: With the phone's text set larger, Home breaks names into single letters and slides sideways
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-phone
 Area: Home, bottom bar

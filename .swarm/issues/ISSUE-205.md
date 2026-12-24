@@ -1,5 +1,5 @@
 # ISSUE-205: Home says "Spent this month $596.83" and, further down, "Spent $1,484.81 in December 2026"
-Status: OPEN
+Status: VERIFIED
 Severity: S2
 Owner: fixer-money
 Area: Home, key numbers
@@ -22,3 +22,5 @@ Happened: the big number is $596.83, the part that falls in budgeted categories.
 
 ## History
 - cycle 1: logged
+- fixer 6: fixed in 6f99bc2. The big number is everything spent this month, $1,484.81; under it "$596.83 of $664.72 budgeted ($41.15 carried in), $887.98 outside your budgets".
+- tester 2, cycle 2: VERIFIED at f796469. Home's big number is $1,484.81, the same as its category table, Trends and the database; $596.83 + $887.98 under it adds up.

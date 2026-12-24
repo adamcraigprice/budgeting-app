@@ -1,5 +1,5 @@
 # ISSUE-312: The field I forgot is hidden behind the top bar
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-shell
 Area: All add forms on a phone
@@ -23,3 +23,4 @@ The sticky header in `static/css/app.css` (about line 241) with no `scroll-paddi
 
 ## History
 - cycle 1: logged
+- fixer 7: fields keep clear of the phone's top and bottom bars when brought into view, with their label (Account on Add a transaction: label at 123 px, field at 152 px, bar ends at 57 px). Commit f55e491.

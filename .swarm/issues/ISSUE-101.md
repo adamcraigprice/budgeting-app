@@ -1,5 +1,5 @@
 # ISSUE-101: I typed my balance on the review and it was thrown away
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Area: Import review, balance box
 Tester: 1, cycle 1
@@ -26,3 +26,4 @@ The recap also never says that no balance was saved, or offers to add one.
 - cycle 1: logged
 - fixer 5: 48a95b5. With nothing to count from, the box has no tick beside it: a typed balance is saved. When there is a tick, typing ticks it (clearing unticks); without JavaScript, a new amount left unticked over an existing balance is asked about. The recap lists accounts with no balance, with a link to add one.
 - fixer 5: 0553541 on top: a file with no dates offers no balance (would have broken the review page).
+- cycle 1 retest: a typed balance is saved, named on the summary and in net worth ($1,850.25); typing ticks, clearing unticks, without JavaScript an unticked new amount is asked about and kept; a file's own balance is used. Replacing a balance on a day that has one is saved but never confirmed: ISSUE-502 (tester 1, 689c8fc)

@@ -1,5 +1,5 @@
 # ISSUE-334: The imports list on a phone is a very long scroll
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-imports
 Area: Imports history
@@ -22,3 +22,4 @@ Every column of the table becomes its own labelled line on phones. This list nee
 ## History
 - cycle 1: logged
 - fixer 5: taken
+- fixer 5: 09d8aaa. The table is a list of two or three lines per import, named 'BMO Student Chequing, Dec 1 to Dec 23, 2026': files waiting for review first, the newest 8, the older ones folded ('30 older imports'). 38 imports are 1,966 px at 360 px wide with the Catch up card.

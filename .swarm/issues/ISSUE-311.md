@@ -1,5 +1,5 @@
 # ISSUE-311: A save that fails looks like nothing happened
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-shell
 Area: All forms with a mistake only the server finds
@@ -22,3 +22,4 @@ No error summary and no focus on the first field with `aria-invalid`. A few line
 
 ## History
 - cycle 1: logged
+- fixer 7: a form with a mistake opens at the first field to fix, focused, with any closed section around it opened; a message about the whole form gets the focus when no field is wrong. Commit f55e491.

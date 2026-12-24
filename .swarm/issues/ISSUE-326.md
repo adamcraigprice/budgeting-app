@@ -1,5 +1,5 @@
 # ISSUE-326: Three file messages don't say what to do next
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-imports
 Area: Import, bad files
@@ -22,3 +22,4 @@ The empty message is Django's `FileField` default. The photo falls to the genera
 ## History
 - cycle 1: logged
 - fixer 5: taken
+- fixer 5: 00bbe0b. Empty: 'This file is empty. Download it from your bank again.' PNG, JPEG, HEIC, GIF and WebP: 'This is a picture, and pictures can't be read. Download the statement itself...' A note: each transaction needs a date with its year, a description and an amount, and what to download.

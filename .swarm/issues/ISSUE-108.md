@@ -1,5 +1,5 @@
 # ISSUE-108: Net worth leaves out an account without saying so
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Home (Net worth), Net worth page
 Tester: 1, cycle 1
@@ -23,3 +23,4 @@ Happened: Home shows "$380.95, $793.30 in assets, $412.35 owed" as if complete; 
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: bf2a00c. Home: 'without BMO chequing, which has no balance yet. Add it'. Net worth page: a line per account left out, above the total, with 'Add its balance'; with no balances at all it offers to add one. The import recap says it too (48a95b5).
+- cycle 1 retest: Home, Net worth and the import summary each name the account left out, with a link to add its balance (tester 1, 689c8fc)

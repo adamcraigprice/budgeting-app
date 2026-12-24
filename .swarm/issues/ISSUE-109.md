@@ -1,5 +1,5 @@
 # ISSUE-109: After confirming my email I'm asked to sign in, and only then told I have to wait
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Sign-up
 Tester: 1, cycle 1
@@ -22,3 +22,4 @@ allauth's default redirect after email confirmation (the adapter's `get_email_ve
 ## History
 - cycle 1: logged
 - fixer 7: in the browser that signed up, confirming already led to the waiting page; opened in any other browser (an email app's, a phone) it went to the sign-in form. Now both land on /signup/pending/. The email and the "Check your email" page say approval comes next. Commit 8fdfdb3
+- cycle 1 retest: confirmed in another browser: lands on Waiting for approval; the email and Check your email say so too; signing in or opening /transactions/ before approval gets nowhere (tester 1, 689c8fc)

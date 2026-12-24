@@ -1,5 +1,5 @@
 # ISSUE-314: If the connection drops on Save, going back loses everything I typed
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-shell
 Area: Any form
@@ -23,3 +23,4 @@ Plain form posts. A small submit check in `static/js/layout.js` (`navigator.onLi
 
 ## History
 - cycle 1: logged
+- fixer 7: Save with no connection stays on the page with what was typed and says nothing was saved (forms.js). A connection that drops after sending still shows the browser's own page, but its reload can't save twice any more (302). Commit 48f508d.

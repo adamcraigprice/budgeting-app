@@ -1,5 +1,5 @@
 # ISSUE-328: "That form has expired" tells me to reload, which empties the form
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-shell
 Area: The expired form page
@@ -21,3 +21,4 @@ The CSRF failure template: wording, and a Back button.
 
 ## History
 - cycle 1: logged
+- fixer 7: "Go back and send it again" with a Go back button; the form came back filled in in Chromium. A page open over 10 minutes gets a fresh token before sending, so this page is rarer. Commit c53125f.

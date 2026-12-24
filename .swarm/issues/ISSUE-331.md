@@ -1,7 +1,7 @@
 # ISSUE-331: A double tap on Confirm adds a red "Nothing in this bundle is waiting for you"
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S3
-Owner: fixer-ai
+Owner: fixer-cards
 Area: AI proposals
 Tester: 3, cycle 1
 Rubric: 3, 9
@@ -20,4 +20,5 @@ Happened: it's added once, as it should be, but the green message is followed by
 `apps/ai/proposals.py` line 395. ISSUE-302's submit handler would prevent most of it. When everything was already confirmed, say "You've already confirmed this" without the red.
 
 ## History
+- fixer-cards: cycle 1: a second press says "You've already confirmed this.", not in red (bdcff9e)
 - cycle 1: logged

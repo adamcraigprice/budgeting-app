@@ -1,5 +1,5 @@
 # ISSUE-103: A file from a new bank says "None of your accounts fits", then makes me pick one
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Statement import, "Goes into"
 Tester: 1, cycle 1
@@ -23,3 +23,4 @@ Happened: both rows show "Pick an account" with an orange "None of your accounts
 ## History
 - cycle 1: logged
 - fixer 5: 862d2dc. No account fits: 'New account…' is preselected with name, type and bank filled in, and says why. Same bank and type but other last 4 digits: still asks (the card may have a new number). A missing pick is named in a box above the button and the list is scrolled to and focused.
+- cycle 1 retest: two files from one new bank share one new account; CIBC and Wealthsimple beside an existing BMO start on New account, filled in; a later file goes to the account that fits; discard and undo clean up (ISSUE-122) (tester 1, 689c8fc)

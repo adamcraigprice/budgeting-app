@@ -1,5 +1,5 @@
 # ISSUE-110: The confirmation email's pages leave you stuck: "contact us" with no contact, and a used link that reads as broken
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Sign-up, email confirmation pages
 Tester: 1, cycle 1
@@ -26,3 +26,4 @@ allauth's stock templates `account/verification_sent.html` and `account/email_co
 ## History
 - cycle 1: logged
 - fixer 7: own pages for "Check your email" (names the address, Send it again button, Sign up again for a mistyped address) and the confirm link (used, expired and cut-short each say so, with what to do). Sending again within 3 minutes says to wait; an address that already has an account gets identical pages. Commit 8fdfdb3. Capitals and wording on the sign-in, sign-up and other account pages follow with ISSUE-117
+- cycle 1 retest: Check your email has Send it again, a used link says it's already confirmed (with Sign in once approved), an existing address gets the same page word for word. Sending again after 3 minutes was tried on bf2a00c only: same words for new, existing and pending addresses. The time the answer takes still differs: ISSUE-501 (tester 1, 689c8fc)

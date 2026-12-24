@@ -1,5 +1,5 @@
 # ISSUE-321: A date typed wrong by decades is saved without a word
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-money
 Area: Add a transaction, add an account
@@ -27,3 +27,4 @@ No upper limit on `date` in the transaction, balance and budget forms. About a y
 
 ## Also seen
 - tester 2, cycle 1 (1280, light): a date typed 2036-01-01 is accepted too, and Home lists it first under Latest transactions as "Jan 1", with no year. A smaller case: a purchase dated Dec 31, entered on Dec 24, already counts in "Spent this month" and in its budget, while the projection's "so far" leaves it out.
+- fixer 6: fixed in f2c7752. Transaction, balance, holdings and budget dates over a year ahead or 50 years back are refused ("That's 36 years from now. Check the year."); a balance can't be dated after today. Post-dated entries within a year still count in this month's spending, as before.

@@ -1,7 +1,7 @@
 # ISSUE-310: When my AI key is refused, the assistant tells me to go to AI settings but gives no way there
 Status: OPEN
 Severity: S2
-Owner: fixer-ai
+Owner: fixer-cards
 Area: Assistant sheet, Home's ask box
 Tester: 3, cycle 1
 Rubric: 2, 5, 6
@@ -23,3 +23,7 @@ The messages come from `apps/ai/gateway.py` as text. The chat's error partial co
 
 ## History
 - cycle 1: logged
+
+## Also seen
+- tester 4, cycle 1 (1280, light): the monthly limit message has the same gap: "Raise it on the AI activity page or wait", with no link (t4/shots/cap-0.png). See ISSUE-411.
+- tester 4, cycle 1 (1280, light): after one refused call the key is marked as not working, and only AI settings says so. Home's "Needs you" doesn't mention it, and the ask box, "Why?" buttons and suggestions stay as if all were well (t4/shots/deadkey-home.png, key-ai.png). "Replace key" on AI settings then works well.

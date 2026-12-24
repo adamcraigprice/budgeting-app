@@ -1,5 +1,5 @@
 # ISSUE-212: "What if I cancel Rent" says it saves $0.00, and doesn't say why
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-money
 Area: Plan, Scenarios
@@ -23,3 +23,4 @@ The scenario engine in `apps/planning/` takes the cancelled expense's planned pa
 
 ## History
 - cycle 1: logged
+- fixer 6: fixed in bca118c, d4f0f51 and bc0d1e1. Lists show when each ends, a line above the numbers says why nothing changes, and No change asks for one. Recent spending stays an average of past months (logged decision), and the page now says it still counts the rent.

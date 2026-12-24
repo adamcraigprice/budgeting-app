@@ -1,5 +1,5 @@
 # ISSUE-211: I lose my place in the transactions list each time I sort a merchant or open a purchase
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-money
 Area: Transactions list
@@ -23,3 +23,4 @@ Happened, twice: step 2 reloads the page at the top (scrolled from 1480 to 0), s
 
 ## History
 - cycle 1: logged
+- fixer 6: fixed in c798291. "Also move" comes back to the same row, highlighted; a transaction's top link says "Back to your list" and goes to the search it was opened from, at its row.

@@ -1,5 +1,5 @@
 # ISSUE-214: Very large amounts break in the middle, and one long name pushes Home wider than the screen
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S3
 Owner: fixer-phone
 Area: Home, Budgets, Monthly plan, Goals

@@ -1,5 +1,5 @@
 # ISSUE-304: Reviewing an import on a phone: one word per line, and very long
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-imports
 Area: Import review
@@ -24,3 +24,4 @@ Happened: the merchant and its notes get a column 99 px wide, so "(a built-in ru
 ## History
 - cycle 1: logged
 - fixer 5: taken
+- fixer 5: 42511b0 and 096c119. The merchant and category columns get the phone's width: 40 rows are 111 to 134 px each, and nothing runs one word per line.

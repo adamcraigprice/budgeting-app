@@ -1,5 +1,5 @@
 # ISSUE-124: The weekly check-in says everything two or three times
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-money
 Area: Insights, weekly check-in (AI off)
@@ -23,3 +23,4 @@ It also calls four budgets "over" by turning monthly ones into weekly ones: "Ent
 ## History
 - cycle 1: logged
 - fixer 6: taken
+- fixer 6: fixed in 11b2a76. The text is how the week compares, the budgets over and the two things most worth a look; tables and one short list hold the rest. Monthly budgets count the month so far. An old check-in keeps its long text: delete it and run the job again.

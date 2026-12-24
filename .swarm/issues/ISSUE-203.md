@@ -1,5 +1,5 @@
 # ISSUE-203: Bills sometimes says my last rent was $1,250.00 on Aug 1, when it was $780.00 on Dec 1
-Status: OPEN
+Status: VERIFIED
 Severity: S1
 Owner: fixer-money
 Area: Plan, Bills (Last charge)
@@ -23,3 +23,5 @@ Happened: some server starts show "1 Aug 2026, $1,250.00" (seen on three page lo
 
 ## History
 - cycle 1: logged
+- fixer 6: fixed in 989b422. The merchant's charges come first, in a fixed order; the label's only when the merchant has none.
+- tester 2, cycle 2: VERIFIED at f796469. Four server starts and three hash seeds: Rent is always $780.00, Dec 1, 2026.

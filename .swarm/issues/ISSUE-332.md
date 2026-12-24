@@ -1,7 +1,7 @@
 # ISSUE-332: A purchase I just confirmed is flagged as a possible duplicate of itself
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S3
-Owner: fixer-ai
+Owner: fixer-cards
 Area: AI proposals, chat
 Tester: 3, cycle 1
 Rubric: 4, 3
@@ -20,4 +20,5 @@ Happened: under "Confirmed" it says "That account already has a transaction for 
 `apps/ai/kinds/transactions.py` `preview()`, about line 215: the check runs each time the card is drawn. Only add the note while the proposal is waiting.
 
 ## History
+- fixer-cards: cycle 1: the note is a warning shown only while it waits (bdcff9e)
 - cycle 1: logged

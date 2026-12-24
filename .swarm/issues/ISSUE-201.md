@@ -1,5 +1,5 @@
 # ISSUE-201: I marked my card payment as a transfer, and its other half still counts as $560.64 of income
-Status: OPEN
+Status: VERIFIED
 Severity: S1
 Owner: fixer-money
 Area: Transactions, Mark as a transfer / Not a transfer
@@ -28,3 +28,5 @@ Screenshot: t2/shots/re_mark.png.
 
 ## History
 - cycle 1: logged
+- fixer 6: fixed in d3b7748 and 85e6c9a. The nearest exact half is picked already, "None of these" can be picked and the message says the other half still counts, and "Not a transfer" says income for the money in.
+- tester 2, cycle 2: VERIFIED at f796469. The exact half is picked already and says both are marked: totals go 1,484.81 / 0.00 income, 2,045.45 / 560.64 after unmarking, and back exactly. None of these warns that the other half still counts, and the unmark question says income for the money in.

@@ -1,5 +1,5 @@
 # ISSUE-305: The amounts in an account's Returns table are cut off on a phone
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-imports
 Area: Account page, Returns
@@ -23,3 +23,4 @@ Happened: at 360 the amounts read "$2,4" and "$2,0", and Withdrawals, Dividends 
 ## History
 - cycle 1: logged
 - fixer 5: taken
+- fixer 5: ad785dc. The labels wrap; at 360 px every amount shows in full and nothing scrolls sideways.

@@ -1,5 +1,5 @@
 # ISSUE-117: Resetting a password ends on a page with no way to sign in, and a used link says "Bad Token"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-shell
 Area: Password reset
@@ -29,3 +29,4 @@ allauth's stock `account/password_reset*.html` templates, not overridden in `tem
 ## History
 - cycle 1: logged
 - fixer 7: the reset ends on "Your password is changed" with a Sign in button; a used link says "This link no longer works" with Sign in and Send a new link; no "contact us" anywhere; the console error is gone (layout.js). The same stock wording is gone from sign-in, sign-up, change password, sign out, email addresses, "confirm it's you" and two-factor authentication (whose QR code couldn't be scanned in the dark theme). Changing the password now returns to Settings. Commit d45b450
+- cycle 1 retest: reset ends on a Sign in button, the used link offers Sign in and Send a new link, no console error (tester 1, 689c8fc)

@@ -1,5 +1,5 @@
 # ISSUE-102: The first month's "usual pace" and first insight are based on three days of last month
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Area: Home (Month-end projection, Insights), Trends
 Tester: 1, cycle 1
@@ -23,3 +23,4 @@ Happened: the "usual pace" is $8.35 a day (one $25.04 grocery trip over Nov 28 t
 ## History
 - cycle 1: logged
 - fixer 6: fixed in 89b27b9. Averages and "up on last month" count only months and weeks your transactions cover, and the month-end projection waits for 28 days of them. Home, Trends, insight cards, check-ins, summaries, budgets' usual week, the runway and the AI read the same rule.
+- cycle 1 retest: with only the three sample files: no projection and no 'up on last month', and Home and Trends say why (needs a month of transactions; they start on Nov 28) (tester 1, 689c8fc)

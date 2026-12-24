@@ -1,5 +1,5 @@
 # ISSUE-104: "What you pick is remembered for that merchant", but the same shop two rows down stays uncategorized
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Import review
 Tester: 1, cycle 1
@@ -23,3 +23,4 @@ The rule taught by the pick is only used for later files. `static/js/imports.js`
 ## History
 - cycle 1: logged
 - fixer 5: 8aceb59. Picking a category fills in the merchant's other untouched rows (all files, folded groups too) and says 'Also on 1 other row from this merchant'. Changing one of those on its own makes it an exception. Matched transfers and e-transfers don't follow (a bare e-transfer's merchant doesn't say who it was to).
+- cycle 1 retest: a pick goes on the merchant's other rows in every file, a row set by hand stays when the first pick is corrected, and it's saved that way (tester 1, 689c8fc)

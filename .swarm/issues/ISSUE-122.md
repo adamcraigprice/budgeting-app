@@ -1,5 +1,5 @@
 # ISSUE-122: Discarding a file says "Nothing from it was added", but its new account stays
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-imports
 Area: Statement import, discard and undo
@@ -25,3 +25,4 @@ Happened: "CIBC credit card" and "Wealthsimple chequing" stay in Accounts with "
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: 8013918. Discarding or undoing a file deletes the account it opened when nothing else is in it (another waiting or imported file, a balance you typed, a transaction, a fund); both confirm pages say so first and the message after names it. Accounts made by hand stay. Needs migration imports 0012; imports made before it aren't touched. An account left over from before stays.
+- cycle 1 retest: discard and undo of one or two files: the account goes, both pages say so first, Accounts and Getting started are back to nothing. It stays when it holds my own transaction, a balance I typed later, or another file (imported or waiting), and none of those were touched (tester 1, 689c8fc)

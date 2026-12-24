@@ -1,5 +1,5 @@
 # ISSUE-209: Searching for 780 doesn't find my $780.00 rent
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-money
 Area: Transactions search
@@ -23,3 +23,4 @@ Happened, twice: `780` and `600` say "No transactions match. Every word has to b
 
 ## History
 - cycle 1: logged
+- fixer 6: fixed in 39ad45f. A whole number that's in no name is an amount with its own chip (780 finds the six $780.00 rents); a number in a name stays a word (7 Eleven). "dollars", "bucks" and "CAD" after an amount are part of it.

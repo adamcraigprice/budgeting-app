@@ -1,5 +1,5 @@
 # ISSUE-208: The review says my two-year file is "Jan 1 to Nov 30, 2025"
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-imports
 Area: Import review, Import done
@@ -22,3 +22,6 @@ Happened, twice: "Jan 1 to Nov 30, 2025" on the review and on the done page, so 
 
 ## History
 - cycle 1: logged
+- fixer 5: taken
+- fixer 5: d67c5a6. Every import page writes both years when they differ ('Jan 1, 2024 to Nov 30, 2025'), and rows of such a file show their year.
+- fixer 5: 05b9e96. Every import page writes both years when they differ ('Jan 1, 2024 to Nov 30, 2025'), and rows of such a file show their year.
