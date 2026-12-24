@@ -187,19 +187,26 @@ class ReviewForm(forms.Form):
     when they're already in the ledger: those are always skipped.
 
     `offers` ({batch pk: balances.Offer}) adds each file's closing balance: an amount and a tick
-    to save it."""
+    to save it. An offer with no amount has no tick: typing one is the answer."""
 
     def __init__(self, *args, user, rows, activity_rows=(), offers=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.rows = rows
         self.offers = offers or {}
         for pk, offer in self.offers.items():
+            label = f"Balance on {offer.date:%b} {offer.date.day}"
             self.fields[f"balance_{pk}"] = forms.DecimalField(
-                max_digits=14, decimal_places=2, required=False, initial=offer.amount
+                max_digits=14,
+                decimal_places=2,
+                required=False,
+                initial=offer.amount,
+                label=label,
+                widget=forms.NumberInput(attrs={"aria-label": label, "x-on:input": "typedBalance"}),
             )
-            self.fields[f"save_balance_{pk}"] = forms.BooleanField(
-                required=False, initial=offer.ticked, label="Update the balance"
-            )
+            if offer.amount is not None:
+                self.fields[f"save_balance_{pk}"] = forms.BooleanField(
+                    required=False, initial=offer.ticked, label="Update the balance"
+                )
         self.activity_rows = list(activity_rows)
         for row in self.activity_rows:
             if not row.is_duplicate:
@@ -248,33 +255,35 @@ class ReviewForm(forms.Form):
         """A ReviewFile per file, in upload order."""
         found = []
         for batch, rows in self.batches():
-            offer = self.offers.get(batch.pk)
-            fields = (
-                {"balance": self[f"balance_{batch.pk}"], "save": self[f"save_balance_{batch.pk}"]}
-                if offer
-                else {}
-            )
-            found.append(ReviewFile(batch, rows, offer, **fields))
+            fields = {}
+            if batch.pk in self.offers:
+                fields["balance"] = self[f"balance_{batch.pk}"]
+            if f"save_balance_{batch.pk}" in self.fields:
+                fields["save"] = self[f"save_balance_{batch.pk}"]
+            found.append(ReviewFile(batch, rows, self.offers.get(batch.pk), **fields))
         return found
 
     def clean(self):
         cleaned = super().clean()
-        for pk in self.offers:
-            if (
-                cleaned.get(f"save_balance_{pk}")
-                and f"balance_{pk}" in cleaned
-                and cleaned[f"balance_{pk}"] is None
-            ):
+        for pk, offer in self.offers.items():
+            if f"balance_{pk}" not in cleaned or offer.amount is None:
+                continue
+            amount, ticked = cleaned[f"balance_{pk}"], cleaned.get(f"save_balance_{pk}")
+            if ticked and amount is None:
                 self.add_error(f"balance_{pk}", "Type the balance, or untick it.")
+            elif not ticked and not offer.ticked and amount not in (None, offer.amount):
+                # It started unticked, so a new amount alone doesn't say which was meant.
+                self.add_error(f"balance_{pk}", "Tick it to save this balance, or clear it.")
         return cleaned
 
     def closing(self):
-        """{batch pk: amount} for the balances left ticked; None counts it again from the rows
-        that were kept, which is what an untouched counted balance means."""
+        """{batch pk: amount} for the balances left ticked, or typed where none was offered;
+        None counts it again from the rows that were kept, which is what an untouched counted
+        balance means."""
         found = {}
         for pk, offer in self.offers.items():
             amount = self.cleaned_data[f"balance_{pk}"]
-            if not self.cleaned_data[f"save_balance_{pk}"] or amount is None:
+            if amount is None or not self.cleaned_data.get(f"save_balance_{pk}", True):
                 continue
             found[pk] = None if offer.counted and amount == offer.amount else amount
         return found

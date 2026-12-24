@@ -369,7 +369,18 @@ function register() {
     count() {
       const boxes = 'input[type="checkbox"][name^="include_"], input[type="checkbox"][name^="activity_"]';
       this.ticked = this.checked(boxes);
-      this.balances = this.checked('input[type="checkbox"][name^="save_balance_"]');
+      const typed = [...this.$root.querySelectorAll(".review-balance")].filter((each) => {
+        const tick = each.querySelector('input[type="checkbox"]');
+        return tick ? tick.checked : each.querySelector('input[type="number"]').value;
+      });
+      this.balances = typed.length;
+    },
+
+    // Typing a balance is asking to save it; clearing it isn't.
+    typedBalance(event) {
+      const tick = event.target.closest(".review-balance").querySelector('input[type="checkbox"]');
+      if (tick) tick.checked = event.target.value !== "";
+      this.count();
     },
 
     checked(boxes) {

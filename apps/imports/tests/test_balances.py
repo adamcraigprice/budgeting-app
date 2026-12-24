@@ -173,12 +173,38 @@ def test_a_counted_balance_leaves_out_unticked_rows(client_alice, actor, silent)
     assert latest.balance == Decimal("1000.00") + total
 
 
-def test_a_ticked_balance_needs_an_amount(client_alice, silent):
-    data = review(silent, **{f"save_balance_{silent.pk}": "on"})
-    page = client_alice.post(silent.group.get_absolute_url(), data)
+def test_a_ticked_balance_needs_an_amount(client_alice, stated):
+    data = review(stated, **{f"balance_{stated.pk}": ""})
+    page = client_alice.post(stated.group.get_absolute_url(), data)
     assert page.status_code == 200
     assert page.context["form"].errors
     assert ImportBatch.objects.get().status == BatchStatus.PARSED
+
+
+def test_a_balance_typed_where_none_was_offered_is_saved(client_alice, silent):
+    page = client_alice.get(silent.group.get_absolute_url()).content.decode()
+    assert f"save_balance_{silent.pk}" not in page and "None" not in page  # no box to miss
+    data = review(silent, **{f"balance_{silent.pk}": "1850.25"})
+    page = client_alice.post(silent.group.get_absolute_url(), data, follow=True)
+    assert b"Updated 1 balance." in page.content
+    snapshot = BalanceSnapshot.objects.get(account=silent.account)
+    assert (snapshot.balance, snapshot.date) == (Decimal("1850.25"), silent.last_date)
+
+
+def test_a_new_amount_left_unticked_is_asked_about(client_alice, actor, card, stated):
+    """This day already has a balance, so the offer starts unticked; nothing is dropped quietly."""
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    data = review(stated, **{f"balance_{stated.pk}": "812.00"})
+    page = client_alice.post(stated.group.get_absolute_url(), data)
+    assert "Tick it to save this balance" in page.content.decode()
+    data[f"save_balance_{stated.pk}"] = "on"
+    client_alice.post(stated.group.get_absolute_url(), data)
+    assert BalanceSnapshot.objects.get(account=card).balance == Decimal("812.00")
+
+
+def test_recap_offers_to_add_a_missing_balance(client_alice, silent):
+    page = client_alice.post(silent.group.get_absolute_url(), review(silent), follow=True)
+    assert reverse("balance_create", kwargs={"pk": silent.account.pk}) in page.content.decode()
 
 
 # --- The review's groups and the recap ----------------------------------------------------------

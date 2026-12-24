@@ -9,7 +9,7 @@ from decimal import Decimal
 from django.db.models import Max
 from django.utils import timezone
 
-from apps.banking.models import BalanceSnapshot
+from apps.banking.models import INVESTMENT_GROUPS, BalanceSnapshot
 from apps.budgets import summary
 from apps.core import fx
 from apps.core.money import Currency
@@ -51,6 +51,19 @@ class Recap:
         return [
             (batch, day if (day := newest[batch.account_id]) > batch.closing_date else None)
             for batch in saved
+        ]
+
+    @property
+    def no_balance(self):
+        """The accounts that still have no balance at all, so net worth leaves them out."""
+        accounts = {batch.account_id: batch.account for batch in self.batches}
+        known = set(
+            BalanceSnapshot.objects.filter(account__in=accounts).values_list("account", flat=True)
+        )
+        return [
+            account
+            for pk, account in accounts.items()
+            if pk not in known and account.group not in INVESTMENT_GROUPS
         ]
 
 
