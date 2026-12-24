@@ -177,6 +177,18 @@ def test_stylesheet_keeps_surfaces_borderless():
         assert "border:" not in block and "box-shadow" not in block, selector
 
 
+def rule(selector):
+    """What the first rule for exactly this selector says."""
+    return re.search(rf"^ *{re.escape(selector)} \{{(.*?)^ *\}}", CSS.read_text(), re.M | re.S)[1]
+
+
+def test_a_key_number_fits_its_tile():
+    """$7,396.53 or $1,000,623.57, on a tablet, beside the assistant or with the text set large:
+    the figure takes its size from the tile's width, so it never runs out of it or breaks."""
+    assert "container-type: inline-size" in rule(".stat")
+    assert "cqi" in rule(".stat dd") and "overflow-wrap" not in rule(".stat dd")
+
+
 def test_icon_sprite_holds_the_icons_in_use():
     """The navigation's, the palette's, and every {% icon "name" %} in the templates: nothing
     missing (it would draw as a blank) and nothing extra."""
