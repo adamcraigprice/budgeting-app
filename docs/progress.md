@@ -2473,9 +2473,10 @@ and marked in one press; the next ones with the same two sides link by themselve
 suggested as pay. "My e-transfers from BMO to CIBC" takes two AI calls instead of failing. "Add
 opencodego key" is answered at once by the app with a button. Checks: 4,401 tests pass,
 preflight OK, ruff clean, no missing migrations, `check --deploy` clean (stand-in values), 64 pages in
-Chromium on desktop and a dark phone with no errors, and adding a key, marking transfers and a pasted
-key tried by hand. Not checked: a live AI (no key or network here), the order of OpenCode Go's models. Migrations that run in the build: ai
-0014, transactions 0008 (a new column and a new table).
+Chromium on desktop and a dark phone with no errors, and marking transfers, reaching the key
+form from the chat and pasting a fake key tried in the browser. Not checked: a live AI (no key or
+network here), the order of OpenCode Go's models. Migrations that run in the build: ai 0014,
+transactions 0008 (a new column and a new table).
 Files: apps/ai/{apphelp,connections,routing,chat,suggestions,kinds}, apps/transactions/transfers.py,
 apps/banking/lookup.py, templates/{ai,transactions}/, docs/
 Next: /ship when you say so (production still runs v1.5), then your to-do in Milestone 18.
