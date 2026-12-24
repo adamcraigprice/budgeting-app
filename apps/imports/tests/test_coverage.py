@@ -1,6 +1,7 @@
 """Which accounts need a statement, and what to download (coverage.py)."""
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from django.urls import reverse
@@ -62,6 +63,29 @@ def test_a_statement_catches_it_up(alice):
     (found,) = coverage.coverage(alice, TODAY)
     assert found.through == date(2026, 12, 18) and not found.is_behind
     assert coverage.behind(alice, TODAY) == []
+
+
+def ofx(start, end, downloaded, purchase):
+    return f"""OFXHEADER:100
+
+<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>CAD
+<CCACCTFROM><ACCTID>4500123412341234</CCACCTFROM>
+<BANKTRANLIST><DTSTART>{start:%Y%m%d}<DTEND>{end:%Y%m%d}
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>{purchase:%Y%m%d}<TRNAMT>-5.00<FITID>1<NAME>COFFEE</STMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>-5.00<DTASOF>{downloaded:%Y%m%d}</LEDGERBAL>
+</CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>""".encode()
+
+
+def test_an_old_month_downloaded_today_covers_only_that_month(alice):
+    actor = Actor.for_user(alice)
+    visa = banking.create_account(actor, user=alice, name="Visa", type="credit_card")
+    october = ofx(date(2026, 10, 1), date(2026, 10, 31), TODAY, date(2026, 10, 9))
+    batch = services.create_batch(actor, visa, october)
+    services.confirm_group(actor, batch.group, closing={batch.pk: Decimal("5.00")})
+    batch.refresh_from_db()
+    assert batch.closing_date == TODAY  # the balance is today's
+    (found,) = coverage.coverage(alice, TODAY)
+    assert found.through == date(2026, 10, 31) and found.is_behind
 
 
 def test_a_working_bank_isnt_listed(alice):

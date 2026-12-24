@@ -192,6 +192,10 @@ class ImportBatch(OwnedModel):
     # The bank the file names itself, when it does (an OFX file, a PDF's letterhead).
     # The database default lets the release before this column still save a batch.
     bank_name = models.CharField(max_length=40, blank=True, default="", db_default="")
+    # The last 4 digits of the file's own account number. Confirming saves them on an account that
+    # has none; afterwards they stay here only if this import did that, so undo can take them back.
+    # Null, not blank, when there are none: an encrypted column can't have a database default.
+    last4 = EncryptedTextField("last 4 digits", null=True, blank=True)
     # Activity batches stage PendingInvestmentRows and confirm into the investment ledger.
     kind = models.CharField(
         max_length=12, choices=BatchKind.choices, default=BatchKind.TRANSACTIONS
@@ -213,6 +217,8 @@ class ImportBatch(OwnedModel):
     committed_count = models.PositiveIntegerField(default=0)  # transactions created
     first_date = models.DateField(null=True, blank=True)
     last_date = models.DateField(null=True, blank=True)
+    # The last day the file covers, when it says so (coverage.py).
+    covers_to = models.DateField(null=True, blank=True)
     # What the account held (or owed) at the end of the file, when the file says.
     closing_balance = money_field(null=True, blank=True)
     closing_date = models.DateField(null=True, blank=True)

@@ -10,6 +10,7 @@
       <p>
         This deletes the {{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }} it added, including any changes you've made to them since.
         Transfers linked to them stay but are unlinked. Merchant rules you taught stay.
+        {% if batch.closing_date and not batch.balance_snapshot_id %}If you let it replace a balance you already had for {{ batch.closing_date }}, that one doesn't come back.{% endif %}
       </p>
       <form method="post" class="form-actions">
         {% csrf_token %}

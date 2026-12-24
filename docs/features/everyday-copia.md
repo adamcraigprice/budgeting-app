@@ -35,8 +35,8 @@ Found by using the app as you would, on demo data, on a laptop and at phone widt
    Import and Add.
 
 ## Data changes
-`ImportBatch`: `bank_name`, `closing_balance`, `closing_date`, `balance_snapshot`.
-`ColumnMapping`: `balance_column`. `Parser.OFX`. Migration imports 0009.
+`ImportBatch`: `bank_name`, `closing_balance`, `closing_date`, `balance_snapshot`, `last4`,
+`covers_to`. `ColumnMapping`: `balance_column`. `Parser.OFX`. Migrations imports 0009 to 0011.
 
 ## Touches
 `apps/imports/` (intake, balances, coverage, recap, parsers/ofx, parsers/details), `apps/insights/`

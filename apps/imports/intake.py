@@ -5,7 +5,8 @@ confirms a pairing instead of filling in a form.
 Nothing here writes. The file is parsed in memory and forgotten; the upload that follows sends
 it again. Matching is plain rules over the user's own accounts, in the order the evidence is
 worth: the last 4 digits, transactions already there, earlier files like it, then the only
-account it could be. When two accounts are equally likely it says so and picks neither."""
+account it could be. When two accounts are equally likely it says so and picks neither; when one is
+only likelier it picks that one and asks the user to check (`Match.sure`)."""
 
 from collections import Counter
 from dataclasses import dataclass, field
@@ -23,6 +24,7 @@ from .parsers.mapped import MappedLayout, Preview, number_column
 PREVIEW_ROWS = 5
 # Rows an account must already hold to be recognised by them (one can be a coincidence).
 OVERLAP_ROWS = 2
+CHECK = "Check it's the right one"
 
 
 @dataclass
@@ -172,14 +174,21 @@ def match_account(user, rows, details, parser="", mapping_id=None):
     accounts = [
         account
         for account in Account.objects.for_user(user).filter(archived=False).order_by("created_at")
-        if _fits(details, account)
+        if _currency_fits(details, account) and _bank_fits(details.bank, account)
     ]
     if details.last4:
-        same = [account for account in accounts if account.last4 == details.last4]
+        # Before the type: a PDF's is read from its words, its number isn't.
+        numbers = _numbers(user, accounts)
+        same = [account for account in accounts if numbers[account] == details.last4]
+        same = [account for account in same if _type_fits(details, account)] or same
         if len(same) == 1:
-            return Match(same[0], f"The number ends in {details.last4}", sure=True)
+            reason = f"The number ends in {details.last4}"
+            if same[0].last4 and _type_fits(details, same[0]):
+                return Match(same[0], reason, sure=True)
+            return Match(same[0], f"{reason}. {CHECK}")
         # Another known number is another account.
-        accounts = [account for account in accounts if not account.last4]
+        accounts = [account for account in accounts if not numbers[account]]
+    accounts = [account for account in accounts if _type_fits(details, account)]
     overlaps = {account: _overlap(account, rows) for account in accounts}
     best = max(overlaps.values(), default=0)
     if best >= OVERLAP_ROWS:
@@ -187,14 +196,17 @@ def match_account(user, rows, details, parser="", mapping_id=None):
         if len(found) == 1:
             return Match(found[0], f"{best} of these transactions are already there", sure=True)
     if earlier := _used_before(user, accounts, parser, mapping_id, details.bank):
+        # One bank's files look alike whichever of its accounts they're from.
+        if len(accounts) > 1:
+            return Match(earlier, f"Your last file like this went here. {CHECK}")
         return Match(earlier, "Your last file like this went here", sure=True)
     if len(accounts) == 1:
         account = accounts[0]
         known = bool(details.bank) and bool(account.institution_name)
         kind = account.get_type_display().lower()
-        if known:
+        if known and details.account_type in ("", account.type):
             return Match(account, f"Your only {details.bank} {kind}", sure=True)
-        return Match(account, "The only account it fits. Check it's the right one")
+        return Match(account, f"The only account it fits. {CHECK}")
     return _no_match(accounts, details)
 
 
@@ -209,27 +221,37 @@ def _no_match(accounts, details):
     return Match(reason=f"None of your accounts fits. The file says {says}")
 
 
-def _fits(details, account):
-    """False when the file and the account say different things about the same fact."""
-    if details.currency and details.currency != account.currency:
-        return False
-    if not _bank_fits(details.bank, account):
-        return False
+def _numbers(user, accounts):
+    """Each account's last 4 digits: its own, or those of a file waiting for review in it."""
+    waiting = dict(
+        ImportBatch.objects.for_user(user)
+        .filter(status=BatchStatus.PARSED, last4__isnull=False)
+        .order_by("created_at")
+        .values_list("account", "last4")
+    )
+    return {account: account.last4 or waiting.get(account.pk, "") for account in accounts}
+
+
+# Each of these is False when the file and the account say different things about the same fact.
+
+
+def _currency_fits(details, account):
+    return not details.currency or details.currency == account.currency
+
+
+def _type_fits(details, account):
+    if not details.account_type:
+        return True
     if account.group in INVESTMENT_GROUPS:
-        return not details.account_type
-    if details.account_type:
-        card = details.account_type in (AccountType.CREDIT_CARD, AccountType.LINE_OF_CREDIT)
-        if card != account.is_debt:
-            return False
-        # A file that says chequing isn't a savings account's.
-        cash = {AccountType.CHEQUING, AccountType.SAVINGS}
-        if {details.account_type, account.type} <= cash:
-            return details.account_type == account.type
-    return True
+        return False
+    cards = {AccountType.CREDIT_CARD, AccountType.LINE_OF_CREDIT}
+    if details.account_type in cards:
+        return account.type in cards  # not a loan or a mortgage
+    # A file that says chequing isn't a savings account's.
+    return account.type in (details.account_type, AccountType.OTHER)
 
 
 def _bank_fits(bank, account):
-    """Banks agree, or one side doesn't say."""
     institution = account.institution_name.casefold()
     if not bank or not institution:
         return True
