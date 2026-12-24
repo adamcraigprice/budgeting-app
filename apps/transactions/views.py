@@ -156,6 +156,10 @@ class CategoryDelete(OwnedObjectMixin, SingleObjectMixin, FormView):
 # --- Transactions ---
 
 
+# Searches one press away under the box, each showing what can be typed.
+SEARCH_SHORTCUTS = ("this month", "last month", "over $100", "uncategorized")
+
+
 class TransactionList(ListView):
     template_name = "transactions/transaction_list.html"
     paginate_by = 50
@@ -179,6 +183,10 @@ class TransactionList(ListView):
         )
         context["categories"] = list(category_choices(self.request.user))
         context["next"] = self.request.get_full_path()
+        context["active_filters"] = [
+            (label, self._url(changes)) for label, changes in self.filter_form.active()
+        ]
+        context["shortcuts"] = SEARCH_SHORTCUTS
         context["has_accounts"] = Account.objects.for_user(self.request.user).exists()
         user = self.request.user
         context["ai_suggestion_count"] = suggestions.pending(user).count()
@@ -186,6 +194,16 @@ class TransactionList(ListView):
             suggestions.is_ready(user) and suggestions.queued_transactions(user).exists()
         )
         return context
+
+    def _url(self, changes):
+        """This list with some of its parameters changed (None takes one away), from page 1."""
+        query = self.request.GET.copy()
+        for name, value in {**changes, "page": None}.items():
+            if value is None:
+                query.pop(name, None)
+            else:
+                query[name] = value
+        return f"{self.request.path}?{query.urlencode()}" if query else self.request.path
 
 
 def mark_one_offs(user, transactions):

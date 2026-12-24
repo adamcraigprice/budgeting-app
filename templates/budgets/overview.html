@@ -1,7 +1,5 @@
 {% extends "base.html" %}
-{% load money l10n %}
-
-{% load ask %}
+{% load ask money l10n %}
 
 {% block title %}Budgets · Copia{% endblock %}
 
@@ -14,8 +12,6 @@
     <div class="actions"><a class="button primary" href="{% url 'budget_create' %}">Add a budget</a></div>
   </header>
   {% ask_about %}
-
-  {% include "budgets/partials/safe_to_spend.html" %}
 
   <div class="toolbar">
     <nav class="segmented" aria-label="Budget period">
@@ -62,7 +58,7 @@
                 ${{ row.spent|money }} of {% if row.approximate %}≈{% endif %}${{ row.amount|money }}
                 {% localize off %}<meter min="0" max="{{ row.amount }}" low="{{ row.meter_low }}" high="{{ row.meter_high }}" optimum="0" value="{{ row.meter_value }}">{% endlocalize %}{{ row.spent|money }} of {{ row.amount|money }}</meter>
               </td>
-              <td class="num">{% if row.over %}<strong class="over">Over by ${{ row.over_by|money }}</strong>{% else %}${{ row.remaining|money }} left{% endif %}</td>
+              <td class="num">{% if row.over %}<strong class="over">Over by ${{ row.over_by|money }}</strong>{% if span.relative_name == "this month" %} {% ask row.why "Why?" %}{% endif %}{% else %}${{ row.remaining|money }} left{% endif %}</td>
               <td class="row-actions"><a href="{% url 'budget_update' row.budget.pk %}">Edit</a></td>
             </tr>
           {% endfor %}
@@ -77,6 +73,8 @@
       <a class="button primary" href="{% url 'budget_create' %}">Add a budget</a>
     </div>
   {% endif %}
+
+  {% include "budgets/partials/safe_to_spend.html" %}
 
   {% if overview.unconverted %}
     <p class="note">{{ overview.unconverted }} USD expense transaction{{ overview.unconverted|pluralize }} in this period {{ overview.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ overview.unconverted|pluralize:"is,are" }} left out.</p>

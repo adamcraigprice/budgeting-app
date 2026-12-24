@@ -2788,6 +2788,12 @@ main .intake-message[role="alert"] {
     display: block;
   }
 
+  .ledger .day {
+    display: block;
+    padding: var(--space-4) 0 0;
+    border-bottom: 0;
+  }
+
   .ledger thead {
     position: absolute;
     width: 1px;
@@ -3322,5 +3328,309 @@ kbd {
 
   .palette {
     margin-top: var(--space-3);
+  }
+}
+
+/* ---------- Transactions: one search box, days, quiet category pickers ---------- */
+
+.search {
+  margin: 0 0 var(--space-3);
+}
+
+.search > .search-box {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  background: var(--surface);
+  max-width: none;
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+
+.search > .search-box:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.search-box > .icon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.search-box input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.filters-more {
+  margin-top: var(--space-3);
+}
+
+.filters-more .filters {
+  margin: var(--space-3) 0 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.chip:hover {
+  border-color: var(--accent);
+}
+
+.chip .icon {
+  width: 0.85rem;
+  height: 0.85rem;
+  color: var(--text-muted);
+}
+
+.days .day th {
+  padding: var(--space-4) var(--space-3) var(--space-1);
+  color: var(--text);
+  font-size: var(--text-sm);
+  border-bottom: 0;
+}
+
+.days tbody:first-of-type .day th {
+  padding-top: var(--space-2);
+}
+
+.days .day:hover {
+  background: none;
+}
+
+@media (min-width: 700px) {
+  .days tbody:not(:last-child) tr:last-child > td {
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+.days td {
+  padding-block: 0.55rem;
+  vertical-align: middle;
+}
+
+.days .c-category {
+  width: 32%;
+}
+
+.days .c-what > a {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.days .c-what > a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 699px) {
+  .days tr:not(.day) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 0.6rem var(--space-1);
+  }
+
+  .days .day th {
+    display: block;
+    padding: 0 var(--space-1) var(--space-1);
+  }
+
+  .days tbody tr:not(.day) > td {
+    padding: 0;
+    border: 0;
+  }
+
+  .search-box button {
+    display: none; /* the keyboard has a search key */
+  }
+
+  .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .chips > li {
+    flex: none;
+  }
+
+  .days .c-what {
+    grid-area: 1 / 1;
+  }
+
+  .days .c-amount {
+    grid-area: 1 / 2;
+  }
+
+  .days .c-category {
+    grid-area: 2 / 1 / auto / span 2;
+    width: auto;
+  }
+}
+
+/* A picker that reads as text until it's needed. */
+td select.quiet {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  padding: 0.25rem 1.6rem 0.25rem 0.6rem;
+  background-color: var(--surface-2);
+  border-color: transparent;
+  border-radius: 999px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+}
+
+td select.quiet:hover {
+  border-color: var(--border-strong);
+}
+
+td select.quiet.is-empty {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ---------- Tables on a phone (static/js/layout.js) ---------- */
+
+@media (max-width: 699px) {
+  .stacks,
+  .stacks tbody,
+  .stacks tfoot {
+    display: block;
+  }
+
+  .stacks thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .stacks tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(6.75rem, 1fr));
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-1);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .stacks tr:last-child {
+    border-bottom: 0;
+  }
+
+  .stacks td,
+  .stacks tbody th,
+  .stacks tfoot th {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .stacks .num {
+    overflow-wrap: normal;
+  }
+
+  .stacks tr > :first-child,
+  .stacks td[data-label="Actions"] {
+    grid-column: 1 / -1;
+  }
+
+  .stacks tr > :first-child {
+    font-weight: 600;
+  }
+
+  .stacks tr > :first-child small {
+    font-weight: 400;
+  }
+
+  /* One link needs no line of its own. */
+  .stacks tr:has(> [data-label="Actions"] > a:only-child) {
+    position: relative;
+  }
+
+  .stacks tr > [data-label="Actions"]:has(> a:only-child) {
+    position: absolute;
+    top: var(--space-3);
+    right: var(--space-1);
+  }
+
+  .stacks td:empty {
+    display: none;
+  }
+
+  .stacks [data-label]:not([data-label="Actions"], [data-label=""])::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 400;
+  }
+
+  /* A table that keeps its columns keeps its first one in view. */
+  .table-scroll > table:not(.stacks, .ledger, .heatmap) :is(td, th):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--surface);
+  }
+}
+
+/* Phones: figures two by two, and a page's lesser buttons smaller than its main one. */
+@media (max-width: 699px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .stats > .stat:only-child {
+    grid-column: 1 / -1;
+  }
+
+  .stat {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .stat dd:not(.stat-note) {
+    font-size: clamp(1.15rem, 5.4vw, var(--text-2xl));
+  }
+
+  .page-header .actions .button:not(.primary) {
+    padding: 0.35rem 0.7rem;
+    font-size: var(--text-sm);
   }
 }

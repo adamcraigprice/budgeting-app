@@ -6,6 +6,7 @@ from apps.banking.models import Account
 from apps.core.forms import OwnedModelForm
 from apps.core.validators import no_account_numbers
 
+from . import search
 from .models import (
     LABEL_HELP,
     Category,
@@ -213,10 +214,14 @@ class TransactionFilterForm(forms.Form):
     end = forms.DateField(
         label="To", required=False, widget=forms.DateInput(attrs={"type": "date"})
     )
-    q = forms.CharField(label="Merchant", required=False, max_length=100)
+    q = forms.CharField(label="Search", required=False, max_length=200)
+
+    # The fields under "Filters"; the search box is on its own above them.
+    FILTERS = ("account", "category", "kind", "start", "end")
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
+        self.search = search.Search()
         self.fields["account"].queryset = Account.objects.for_user(user)
         self.categories = list(Category.objects.for_user(user).in_tree_order())
         self.fields["category"].choices = [
@@ -244,9 +249,32 @@ class TransactionFilterForm(forms.Form):
             transactions = transactions.filter(date__gte=data["start"])
         if data["end"]:
             transactions = transactions.filter(date__lte=data["end"])
-        if data["q"]:
-            transactions = transactions.filter(merchant_name__icontains=data["q"].strip())
-        return transactions
+        self.search = search.parse(data["q"], timezone.localdate())
+        return self.search.filter(transactions, self.fields["account"].queryset)
+
+    @property
+    def filter_fields(self):
+        return [self[name] for name in self.FILTERS]
+
+    def active(self):
+        """What narrows the list, each with the URL parameters it changes to take it away:
+        [(label, {name: value or None})]."""
+        if not self.is_valid():
+            return []
+        data, found = self.cleaned_data, []
+        for part in self.search.parts:
+            found.append((part.label, {"q": self.search.without(part) or None}))
+        labels = {
+            "account": lambda value: value.name,
+            "category": lambda value: dict(self.fields["category"].choices).get(value, value),
+            "kind": lambda value: TransactionKind(value).label,
+            "start": lambda value: f"from {value:%b} {value.day}, {value.year}",
+            "end": lambda value: f"to {value:%b} {value.day}, {value.year}",
+        }
+        for name in self.FILTERS:
+            if data[name]:
+                found.append((labels[name](data[name]), {name: None}))
+        return found
 
 
 class LabelForm(forms.Form):

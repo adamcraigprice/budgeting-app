@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load money %}
+{% load ask money ui %}
 
 {% block title %}Transactions · Copia{% endblock %}
 
@@ -8,11 +8,7 @@
     <div>
       <h1>Transactions</h1>
       {% if totals %}
-        <p class="muted">
-          {% for row in totals %}
-            {{ row.count }} transaction{{ row.count|pluralize }} in {{ row.currency }}, net {{ row.total|money }} {{ row.currency }}{% if not forloop.last %};{% endif %}
-          {% endfor %}
-        </p>
+        <p class="muted">{% for row in totals %}{{ row.count }}{% if forloop.first %} transaction{{ row.count|pluralize }}{% endif %}{% if row.currency != "CAD" %} in {{ row.currency }}{% endif %}, net {{ row.total|signed_money }}{% if row.currency != "CAD" %} {{ row.currency }}{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
       {% endif %}
     </div>
     {% if has_accounts %}
@@ -26,26 +22,48 @@
   {% if ai_queued %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
 
   {% if has_accounts %}
-    <form method="get" class="filters" aria-label="Filter transactions">
-      {{ filter_form.as_div }}
-      <div class="form-actions">
-        <button type="submit">Filter</button>
-        <a href="{% url 'transaction_list' %}">Clear</a>
+    <form method="get" class="search" role="search" aria-label="Transactions">
+      <div class="search-box">
+        {% icon "search" %}
+        <label for="{{ filter_form.q.id_for_label }}" class="visually-hidden">Search transactions</label>
+        <input type="search" name="q" id="{{ filter_form.q.id_for_label }}" value="{{ filter_form.q.value|default:"" }}" maxlength="200" autocomplete="off" placeholder="Try “coffee over $5 last month”">
+        <button type="submit" class="primary small">Search</button>
       </div>
+      <details class="filters-more">
+        <summary>Filters</summary>
+        <div class="filters">
+          {% for field in filter_form.filter_fields %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+          <div class="form-actions"><button type="submit">Filter</button></div>
+        </div>
+      </details>
     </form>
+    {% if active_filters %}
+      <ul class="chips" aria-label="Showing only">
+        {% for label, url in active_filters %}<li><a class="chip" href="{{ url }}" aria-label="Remove {{ label }}">{{ label }}{% icon "x" %}</a></li>{% endfor %}
+        <li><a href="{% url 'transaction_list' %}">Clear all</a></li>
+      </ul>
+    {% elif not filter_form.has_changed %}
+      <ul class="chips" aria-label="Searches to try">
+        {% for shortcut in shortcuts %}<li><a class="chip" href="{% url 'transaction_list' %}?q={{ shortcut|urlencode }}">{{ shortcut|capfirst }}</a></li>{% endfor %}
+      </ul>
+    {% endif %}
   {% endif %}
 
   {% if object_list %}
     <div class="table-scroll">
-      <table>
-        <thead>
-          <tr><th>Date</th><th>Merchant</th><th>Account</th><th class="num">Amount</th><th>Category</th></tr>
+      <table class="ledger days">
+        <thead class="visually-hidden">
+          <tr><th class="c-what">Merchant</th><th class="c-category">Category</th><th class="num c-amount">Amount</th></tr>
         </thead>
-        <tbody>
-          {% for transaction in object_list %}
-            {% include "transactions/partials/transaction_row.html" %}
-          {% endfor %}
-        </tbody>
+        {% regroup object_list by date as days %}
+        {% for day in days %}
+          <tbody>
+            <tr class="day"><th colspan="3" scope="rowgroup">{{ day.grouper|day_heading }}</th></tr>
+            {% for transaction in day.list %}
+              {% include "transactions/partials/transaction_row.html" %}
+            {% endfor %}
+          </tbody>
+        {% endfor %}
       </table>
     </div>
     {% if is_paginated %}
@@ -63,8 +81,11 @@
   {% else %}
     <div class="empty">
       {% if filter_form.has_changed %}
-        <p>No transactions match these filters.</p>
-        <a class="button" href="{% url 'transaction_list' %}">Clear the filters</a>
+        <p>No transactions match.{% if filter_form.search.words %} Every word has to be in the merchant's, category's or account's name.{% endif %}</p>
+        <p class="actions">
+          <a class="button" href="{% url 'transaction_list' %}">Clear the search</a>
+          {% if filter_form.search.text %}{% ask filter_form.search.text "Ask the assistant instead" "" %}{% endif %}
+        </p>
       {% else %}
         <p>No transactions yet. Add one, or import a statement.</p>
         <p class="actions">

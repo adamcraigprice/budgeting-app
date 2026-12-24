@@ -31,3 +31,44 @@ document.addEventListener("submit", (event) => {
     }, 3000);
   });
 });
+
+// A tab row wider than the screen scrolls; the current tab starts in view.
+document.addEventListener("DOMContentLoaded", () => {
+  const tab = document.querySelector(".section-tabs > ul [aria-current]");
+  if (!tab) return;
+  const row = tab.closest("ul");
+  row.scrollLeft = tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;
+});
+
+// On a phone a table with more columns than fit becomes a list (app.css, ".stacks"): each row
+// a block, each value under its own column's heading, read here from the table itself. Tables
+// of months, all numbers, keep their columns and scroll sideways instead. Without this script
+// every table scrolls. The roles keep it a table to screen readers once CSS changes its display.
+(() => {
+  const FROM = 4;
+  const MONTHS_FROM = 7;
+
+  function label(table) {
+    const heads = [...table.querySelectorAll("thead th")];
+    if (heads.length < FROM || table.matches(".ledger, .stacks, .heatmap, .holdings-entry")) return;
+    const actions = heads[heads.length - 1].textContent.trim() === "Actions";
+    if (heads.length >= MONTHS_FROM && !actions) return;
+    table.classList.add("stacks");
+    table.setAttribute("role", "table");
+    table.querySelectorAll("thead, tbody, tfoot").forEach((part) => part.setAttribute("role", "rowgroup"));
+    table.querySelectorAll("tr").forEach((row) => row.setAttribute("role", "row"));
+    heads.forEach((head) => head.setAttribute("role", "columnheader"));
+    table.querySelectorAll("tbody tr, tfoot tr").forEach((row) => {
+      let column = 0;
+      for (const cell of row.cells) {
+        cell.setAttribute("role", cell.tagName === "TH" ? "rowheader" : "cell");
+        if (column > 0 && heads[column]) cell.dataset.label = heads[column].textContent.trim();
+        column += cell.colSpan;
+      }
+    });
+  }
+
+  const all = () => document.querySelectorAll(".table-scroll > table").forEach(label);
+  document.addEventListener("DOMContentLoaded", all);
+  document.addEventListener("htmx:afterSettle", all);
+})();

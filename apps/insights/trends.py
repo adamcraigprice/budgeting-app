@@ -34,6 +34,7 @@ from apps.planning.plan import Planner
 from apps.planning.recurring import expense_keys
 from apps.transactions.models import Category, Transaction, TransactionKind
 from apps.transactions.oneoffs import LeftOut, OneOffs
+from apps.transactions.search import exactly
 
 from . import charts
 from .charts import OTHER_COLOR, OTHER_NAME, TOP_CATEGORIES, UNCATEGORIZED_GROUP, ZERO
@@ -288,7 +289,7 @@ def top_merchants(user, span, count=TOP_MERCHANTS):
     for key, amount in ranked[:count]:
         query = urlencode(
             {
-                "q": names[key],
+                "q": exactly(names[key]),
                 "kind": TransactionKind.EXPENSE,
                 "start": span.start.isoformat(),
                 "end": span.end.isoformat(),

@@ -19,7 +19,7 @@
             {% for label, count in rows %}
               <tr>
                 <td>{{ label.label }}</td>
-                <td class="num">{% if count %}<a href="{% url 'transaction_list' %}?q={{ label.label|urlencode }}">{{ count }}</a>{% else %}0{% endif %}</td>
+                <td class="num">{% if count %}<a href="{% url 'transaction_list' %}?q=%22{{ label.label|urlencode }}%22">{{ count }}</a>{% else %}0{% endif %}</td>
                 <td class="row-actions">
                   <a href="{% url 'label_update' label.pk %}">Rename</a>
                   <a href="{% url 'label_delete' label.pk %}">Delete</a>
