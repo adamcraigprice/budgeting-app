@@ -149,8 +149,13 @@ apps/imports/      built: ImportGroup/ImportBatch/ImportRow, parsers/ (CSVLayout
                    a header: BMO bank and credit card, Wealthsimple Cash and investment activity;
                    DebitCreditLayout for headerless CIBC bank and credit card files;
                    mapped.py: MappedLayout from a user's ColumnMapping, Preview of an
-                   unknown file, header blind index; pdf.py: PDF statements as lines of
-                   cells, PDFLayout), the `pdf_layout` command (a statement's masked
+                   unknown file with its guessed columns, header blind index; ofx.py: OFX, QFX
+                   and QBO from any bank; details.py: a file's bank, account type, last 4 digits
+                   and closing balance; pdf.py: PDF statements as lines of
+                   cells, PDFLayout), intake (what a dropped file is and whose account it fits),
+                   balances (closing balances: stated or counted, save, take back), coverage
+                   (accounts that depend on statements, dates to download, bank steps), recap
+                   (what an import changed), the `pdf_layout` command (a statement's masked
                    structure), cleaning
                    (identifier stripping, merchant cleanup v2, e-transfers and person-to-person
                    transfers, counterparty extraction), legacy_cleaning (cleanup v1, frozen,
@@ -268,10 +273,13 @@ templates/         base layout + per-app templates; HTMX partials in templates/<
 static/vendor/     pinned htmx, alpine, chart.js
 static/css/        app.css: the one stylesheet (tokens, layout, components)
 static/js/         our own scripts: Alpine components (layout.js: the account and More
-                   menus; imports.js: the multi-file upload picker and its per-file
-                   column-mapping panels; charts.js: the dashboard charts; plaid_link.js:
+                   menus, tables as lists on phones; imports.js: drop, pick or paste statements
+                   and the review's buttons; drop.js: a file dropped on any page; palette.js:
+                   the Ctrl K palette; charts.js: the dashboard charts; plaid_link.js:
                    the Link and Reconnect pages' token, Plaid Link and exchange steps;
-                   chat.js: the chat's rate-limit notice and countdown)
+                   chat.js: the chat's rate-limit notice and countdown, the question shown at
+                   once, ask buttons; dock.js: the assistant panel)
+static/icons/      the app's icon (icon.svg) and the PNG sizes the manifest names
 tests/             cross-cutting tests: cross-user access matrix, design rules (no inline
                    styles or scripts in templates, WCAG contrast of every colour token),
                    no global keys (test_no_global_keys.py), import guards
@@ -431,8 +439,10 @@ out. Every amount carries a currency code (CAD or USD).
   and timestamps only). `ImportBatch` (built: group, account, parser
   bmo_bank|bmo_credit_card|cibc_bank|cibc_credit_card|wealthsimple_cash|wealthsimple_investment|
   bmo_pdf|cibc_pdf|wealthsimple_pdf|pdf_statement|column_mapping|wealthsimple_activity|
-  qtrade_activity|disnat_activity, kind transactions|activity (default transactions), mapping
-  (nullable FK, set null), file SHA-256, status parsed|committed|undone|discarded,
+  qtrade_activity|disnat_activity|ofx, bank_name (the bank an OFX file or PDF names, else empty),
+  kind transactions|activity (default transactions), mapping (nullable FK, set null),
+  closing_balance and closing_date (from the file, or as confirmed), balance_snapshot (the
+  balance confirming it added, nullable, set null), file SHA-256, status parsed|committed|undone|discarded,
   row/skipped/committed counts, first and last date, committed_at, undone_at).
   `PendingInvestmentRow` (built, Milestone 12: an activity batch's row waiting for review: batch,
   position, date, settlement_date, type (InvestmentType), subtype, symbol and name (identifiers
@@ -461,7 +471,7 @@ out. Every amount carries a currency code (CAD or USD).
   `ColumnMapping` (built: has_header, header_hash (blind index of the normalised header, empty
   when there's none; unique per user among header mappings), column_names (enc, JSON list: the
   file's header with identifiers stripped, or the names the user typed), column_count, 0-based
-  date/description/amount/debit/credit/currency column indexes, date_format from a fixed list,
+  date/description/amount/debit/credit/currency/balance column indexes, date_format from a fixed list,
   amount_style negative_out|positive_out|debit_credit; `clean()` holds every rule).
 - **plaid_sync**: `PlaidCredentials` (built: environment sandbox|production, one per user per
   environment, client_id (enc), secret (enc), `client_id_hint`/`secret_hint` properties (last 4
@@ -731,6 +741,12 @@ Planned patterns get an example file path once they're built.
   (`<page> · Copia`), emails, Plaid Link (`plaid_sync.client.CLIENT_NAME`) and authenticator apps
   (`MFA_TOTP_ISSUER`; entries added before 2026-12-04 keep the old "Budget" label and still work). Tests:
   `apps/users/tests/test_auth.py`, `test_invites.py`.
+- **Transactions list and search:** `transactions/search.py` `parse(text, today)` reads the box by
+  fixed rules into a `Search`: `parts` (quoted merchant, days, amounts by size, kinds,
+  uncategorized; each a chip `TransactionFilterForm.active()` can take away) and `words`, each
+  required in the merchant's, category's, parent's or account's name (account names are
+  encrypted, so matched in Python over the user's accounts). `exactly(name)` quotes a merchant for
+  a link. The list groups rows by day (`{% regroup %}`, `ui.day_heading`) in a `.ledger days` table.
 - **Categorization:** `apps/transactions/services.py`. A category the user picks (on a manual
   transaction, an edit or the list's htmx dropdown) has source `user`, is never overwritten by rules
   and teaches the `MerchantRule` for that merchant_key (uncategorizing forgets it). A new row with
@@ -933,18 +949,23 @@ Planned patterns get an example file path once they're built.
   tokens, read when a chart draws, and charts redraw when the device's theme changes. The chart objects live
   outside Alpine's reactive state (Chart.js breaks inside its proxies).
 - **Home:** `insights.views.Dashboard` (URL name `home`, `templates/insights/dashboard.html`),
-  top to bottom: the getting-started checklist until done or hidden; four key numbers, always
+  top to bottom: `today.brief`'s one sentence on how you're doing and, with AI on, a box that
+  asks the assistant (`insights/today.py`, all Python); the getting-started checklist until done
+  or hidden; four key numbers, always
   today's and each linking to its page (`rollover.today_for` safe to spend, `budgets.summary.
   overview` for this month's spending against budgets, `trends.projection` with one-offs left
   out and named, `networth.summary`), a dash and a hint when there's nothing to show; "Needs
   you" from `insights/home.py` `needs(user, today, audit=, warnings=)`, a list of `Need(key,
-  text, url, action, style)` in this order: reconnects (`cards.reconnect_cards`), import
+  text, url, action, style)` in this order: reconnects (`cards.reconnect_cards`), accounts whose
+  statements are behind (`imports.coverage.behind`), import
   reviews with parsed batches, pending proposals not yet stale and pending suggestions (both
   only with AI on), the latest unread check-in, contribution room warnings, detected
-  subscriptions; the section is absent when the list is empty. Then the top 3 insight cards
-  (`home.top_cards` skips reconnect and room cards, which "Needs you" already lists) and the
-  spending-by-category chart with the month pager (`?month=YYYY-MM`). base.html leaves its
-  reconnect notice off Home. Tests: `apps/insights/tests/test_home.py`.
+  subscriptions; the section is absent when the list is empty. Then coming up (`today.coming_up`:
+  dated pay and bills) and the top 3 insight cards (`home.top_cards` skips reconnect and room
+  cards, which "Needs you" already lists) beside the latest transactions, and the
+  spending-by-category donut with the month pager (`?month=YYYY-MM`), its table the legend
+  (`[data-swatch]`, coloured by charts.js). base.html leaves its reconnect and "not updating"
+  notices off Home. Tests: `apps/insights/tests/test_home.py`, `test_today.py`.
 - **Trends:** `apps/insights/trends.py` counts as the charts do (net expense rows in CAD,
   subcategories rolled up, rows with no rate counted) from its own `expense_rows`, which also
   carries the merchant (`exclude=` skips ids; only forecasts pass it). `month_over_month` (top 8 groups this month vs last, the rest as
@@ -1066,7 +1087,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   item is "revoke"d, or deleted with Plaid's error code). Views pass `form.model_data()` to the
   service and never call
   `form.save()` (example: `NoteUpdate` in `tests/testapp/views.py`). Views, the AI apply step and
-  the cron never save models directly.
+  the cron never save models directly. Fields a model lists in `UNAUDITED_FIELDS` (only
+  `PlaidItem`: cursors and check times) are saved without an event of their own.
 - **Data export and delete** (`/settings/data/`, linked from Settings): `users/export.py` builds
   the export generically, so a new model is covered the day it exists: every `OwnedModel` gets
   one CSV (`<app>/<verbose name plural>.csv`) of its stored fields, encrypted fields decrypted,
@@ -1290,6 +1312,20 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   is already saved (old chats, waiting proposals, the AI record and monthly limit) stays
   readable. The chat list (`.chat-list`) is each chat's title (two lines at most, the current
   one `aria-current`) over a quiet date and Delete line, scrolling inside its card when long.
+- **Phones:** under 700px `layout.js` gives each cell of a `.table-scroll` table with 4 to 6 columns
+  (or a last "Actions" column) its heading as `data-label`, the class `stacks` and ARIA table
+  roles, again after each htmx swap; app.css then lays rows out as blocks. Wider tables scroll with
+  their first column sticky. `.ledger` tables (transactions, imports, Home) have their own phone
+  layout. `.num` never wraps.
+- **Palette:** `core/partials/palette.html` and `palette.js` on every signed-in page: Ctrl K, Cmd K,
+  "/" or `[data-palette-open]`. Its rows are links from `navigation.commands()` (`ACTIONS`, each
+  tab, Settings pages; a new tab appears by itself, `PAGE_WORDS` adds search words), plus "Find" (the
+  transactions search) and, with AI on, "Ask".
+- **Installed app:** `/manifest.webmanifest` (`core.views.manifest`, public, cached a day) with
+  shortcuts to Ask, Import and Add; icons in `static/icons/`; `viewport-fit=cover` with safe-area
+  padding. No service worker (decision "Installable, with no service worker").
+  `SignedOutHtmxMiddleware` turns a sign-in redirect answering an htmx request into a 204 with
+  `HX-Refresh`, so the page reloads into sign-in.
 - **Vendored assets:** never edit `static/vendor/` by hand. Change a pin in
   `scripts/vendor_assets.sh` and re-run it: it verifies each npm tarball's sha512, copies the file
   (plus its source map if the file references one, or production collectstatic fails) and rewrites
@@ -1397,6 +1433,24 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `-C` dropped; Plaid's preferred over hand-entered), else `manual_security` with the normalised
   ticker and `security_type(name)` (ETF/TRUST → ETF, else equity; Wealthsimple's `CASH` is an
   ETF). An existing security is reused unchanged.
+  Intake (`static/js/imports.js`, `partials/intake.html`): each dropped, picked or pasted file is
+  first posted to `/imports/new/check/` (`ImportCheck`), which saves nothing and answers what
+  `intake.inspect` found: layout, dates, totals, closing balance, the account and why
+  (`match_account`: last 4 digits, 2+ transactions already there, earlier files like it, the only
+  account it fits; `sure` False or no account asks the user), a new account's details, and for an
+  unknown layout the guessed columns (`Preview.guess`; `proves` when the running balance adds up)
+  with example rows. `ImportUpload.account_for` repeats the match when a file comes with no
+  account (no JS). `parsers/ofx.py` reads OFX 1 (SGML) and 2 (XML) with one tag scanner; several
+  accounts in one file are refused with what to do; FITIDs aren't kept. `static/js/drop.js` and
+  `core/partials/drop.html` take a file dropped on any signed-in page: a dialog loads
+  `/imports/new/form/` (`ImportIntake`) and imports.js, which finds the files in
+  `window.copiaDropped` (or a `copia-files` event when the form is already there).
+  Closing balances (`balances.py`): `offers` gives the review one per account and file (stated, or
+  `counted` from the last balance plus what moved), `confirm_group(closing=)` saves the ticked ones
+  as MANUAL snapshots, `undo_batch` takes back one it added. `ReviewForm.review_files` sorts rows
+  into worth a look, ready (folded past 8) and already there; after confirming, `recap.for_group`
+  shows what changed. Catch-up (`coverage.py`): an account is behind after 3 days when Plaid can't
+  read its bank, 35 days when it's kept by importing; `BANK_STEPS` holds each bank's download steps.
   Import intelligence (`apps/imports/intelligence.py`, run by `create_batch` before the rows are
   bulk-created): `transactions.rules.Categorizer(user)` suggests a category per row: an exact
   learned rule (source learned, confidence 1.00), else a learned rule whose key is a whole-word
@@ -1979,6 +2033,13 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `apps/ai/tests/test_panel.py`, `apps/ai/tests/test_panel_proposals.py`,
   `tests/test_cross_user_access.py` (`ai_panel_turn`, `ai_panel_proposal`, `ai_panel_bundle`
   cases, htmx posts from another user, a planted session id).
+- **Ask buttons and follow-ups:** `{% ask "question" "Label" %}` (`ai/templatetags/ask.py`, nothing
+  with AI off or without the panel) opens the panel and sends at once (`data-ask`,
+  `window.copiaAskFrom` in chat.js; without JS a link to the Assistant page). `{% ask_about %}` puts
+  the page's `toolsets.PAGE_QUESTIONS` on Trends, Net worth, Runway, Bills, Budgets and Goals;
+  `Card.question` and `BudgetRow.why` are the insight cards' and over-budget rows'. Under the last
+  answer `toolsets.follow_ups(tools, asked)` offers up to three fixed questions, none while a
+  proposal waits. Questions hold at most a category's name.
 - **Set up with AI:** `ai/setup.py`, page `/ai/chat/setup/` (`SetupPage`, under the Chat tab,
   so no assistant panel), `/ai/chat/setup/start/` (POST, AI on: `setup.start` creates
   request.user's one `Conversation` of kind setup, title "Set up with AI", and opens the first
@@ -2060,7 +2121,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `goals.py`, `add_term`, `update_term`, `set_term_mode` in `terms.py`, `set_tuition_year`,
   `set_contribution_room`, `set_fhsa_details` in `registered.py`, `add_account`,
   `update_account`, `end_account`, `set_account_balance` in `banking.py`, `add_category`,
-  `update_category`, `end_category` in `categories.py`, `set_transaction_category`,
+  `update_category`, `end_category` in `categories.py`, `add_transaction` (never a
+  Plaid-linked account; `usual_account` when none is named), `set_transaction_category`,
   `set_merchant_label` in `transactions.py`, `add_trip`, `update_trip`,
   `set_transaction_one_off` in `trips.py`; `base.py` has `Kind`, the schemas and parsers; strict schemas, money as text like "795.00", categories by the
   user's own expense category name, rows by `ref`); `apps/ai/proposals.py` has the lifecycle. A

@@ -2434,3 +2434,18 @@ values), CRON_SECRET rejection tests pass. Migrations that run in the build: ai 
 live.
 Files: docs/progress.md
 Next: save your Go key on AI settings and run `check_ai_models`, or try a chat on Go.
+
+## 2026-12-24: Milestone 17, Everyday Copia (branch only, waiting for your yes)
+Changed: went through the app as you'd use it every day, listed the pain points in
+docs/features/everyday-copia.md and fixed them. Statements: drop any bank's file on any page, it
+finds its account, updates the balance (undo takes it back), and Import says which dates to
+download for a bank Plaid can't read. Home opens with how you're doing, an ask box, coming up and the
+latest transactions. The assistant: Ctrl K palette, ask buttons, follow-ups, `add_transaction`.
+Transactions: one search box ("coffee over $5 last month"). Phones: tables read as lists, Copia
+installs as an app. ISSUE-5, 7, 8, 9 fixed, 11 to 14 found and fixed. Migration that runs in the
+build: imports 0009 (new columns and choices only). No new dependency.
+NOT merged: you asked to decide first, so merge-task
+wasn't run. Not checked: live AI (no key or network here), files from your real banks, a real
+phone.
+Files: apps/{imports,insights,ai,transactions,core,plaid_sync,users}/, static/, templates/, docs/
+Next: say yes and I'll open the PR and merge; then the three "Yours" tasks in Milestone 17.

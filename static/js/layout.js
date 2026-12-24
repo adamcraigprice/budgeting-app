@@ -50,7 +50,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function label(table) {
     const heads = [...table.querySelectorAll("thead th")];
-    if (heads.length < FROM || table.matches(".ledger, .stacks, .heatmap, .holdings-entry")) return;
+    if (heads.length < FROM || table.matches(".ledger, .heatmap, .holdings-entry")) return;
     const actions = heads[heads.length - 1].textContent.trim() === "Actions";
     if (heads.length >= MONTHS_FROM && !actions) return;
     table.classList.add("stacks");

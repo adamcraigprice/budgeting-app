@@ -56,6 +56,9 @@ place rather than appending notes at the bottom.
 - No background workers: work runs in a request, the daily cron or a webhook, resumable within Vercel's 300s limit
 - Money is Decimal and all math is in Python, never floats and never the LLM
 - Never run migrations at request time
+- No service worker and no on-device copies of pages: `no-store` covers the installed app too
+- Works with AI off: an ask button, follow-up or palette question is an extra, never the only way
+- A link to a merchant's transactions quotes the name (`transactions.search.exactly`)
 
 ## Commands
 Always call the venv binaries directly; the shell may not have .venv activated.

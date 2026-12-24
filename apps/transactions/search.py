@@ -25,7 +25,9 @@ from .models import TransactionKind, merchant_key
 MONTHS = {name.lower(): n for n, name in enumerate(calendar.month_name) if name}
 MONTHS |= {name.lower(): n for n, name in enumerate(calendar.month_abbr) if name} | {"sept": 9}
 MONTH = "|".join(sorted(MONTHS, key=len, reverse=True))
-MONEY = r"\$?\s?(\d[\d,]*(?:\.\d{1,2})?)"
+# At most 12 characters before the cents: more than the amount column holds is no amount.
+DIGITS = r"\d[\d,]{0,11}"
+MONEY = rf"\$?\s?({DIGITS}(?:\.\d{{1,2}})?)"
 DAY = (
     r"(?:today|yesterday|(?:this|last) (?:week|month|year)|last \d{1,3} (?:days|weeks|months)|"
     r"\d{4}-\d{2}(?:-\d{2})?|(?:19|20)\d{2}|"
@@ -48,12 +50,12 @@ def _rule(text):
 # The most specific first. A bare whole number stays a word: "7 Eleven", "Studio 54".
 AMOUNT_RULES = (
     ("between", _rule(rf"between {MONEY} and {MONEY}")),
-    ("between", _rule(rf"\$\s?(\d[\d,]*(?:\.\d\d)?)\s?(?:-|–|to)\s?{MONEY}")),
+    ("between", _rule(rf"\$\s?({DIGITS}(?:\.\d\d)?)\s?(?:-|–|to)\s?{MONEY}")),
     ("over", _rule(rf"(?:over|above|more than|>)\s?{MONEY}")),
     ("at least", _rule(rf"(?:at least|>=)\s?{MONEY}")),
     ("under", _rule(rf"(?:under|below|less than|<)\s?{MONEY}")),
     ("at most", _rule(rf"(?:at most|up to|<=)\s?{MONEY}")),
-    ("exactly", _rule(r"\$\s?(\d[\d,]*(?:\.\d\d)?)|(\d[\d,]*\.\d\d)")),
+    ("exactly", _rule(rf"\$\s?({DIGITS}(?:\.\d\d)?)|({DIGITS}\.\d\d)")),
 )
 LOOKUPS = {"over": "gt", "at least": "gte", "under": "lt", "at most": "lte"}
 DAY_RULE = _rule(rf"(?:(since|after|before|until|in|on|from)\s+)?({DAY})")

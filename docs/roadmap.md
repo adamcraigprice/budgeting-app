@@ -90,7 +90,7 @@ export or delete everything.
 
 ## Milestone 7: Later ideas
 Goal: not planned yet. Promote an item with /add-feature when it's wanted.
-- [ ] Mobile PWA
+- [x] Mobile PWA (Milestone 17: installable, no service worker, so nothing is kept offline)
 - [ ] Receipt photo scanning that splits a receipt into categories
 - [ ] Splitwise-style shared expenses and shared budgets with a partner or roommate
 - [ ] Tax season helper (T2202 tuition credits, FHSA and RRSP deduction planning)
@@ -197,6 +197,21 @@ Goal: I can use my OpenCode Go subscription for AI, and connecting any provider 
 - [x] OpenCode Go as a fourth provider, limited to its zero-retention models (no DeepSeek, never a fallback), with its key check, the session header and the no-training wording updated
 - [x] Connect your AI: one button and a provider dropdown on AI settings instead of a box per provider; connected providers listed with Replace and Delete
 - [ ] Yours: save your OpenCode Go key on AI settings, then run `check_ai_models --email <you>` (or tell me) so the six model IDs are checked against Go's live list
+
+## Milestone 17: Everyday Copia
+Goal: the things I do most days take seconds: catching up a bank Plaid can't read, seeing how I'm doing, finding a purchase, asking why. Spec: docs/features/everyday-copia.md.
+- [x] Statement intake: drop, pick or paste files; OFX/QFX/QBO from any bank; the bank and account found from the file (last 4 digits, rows already there, earlier files, the only one it fits) with the reason shown; a new account from the file; guessed columns proven by the running balance
+- [x] Closing balances: read from the file or counted forward from the last known one, confirmed on the review, saved as your own and undone with the import
+- [x] Catch-up: which accounts depend on statements, how far each is known, the exact dates to download and the steps at BMO, CIBC and Tangerine; the "not updating" banner cut to one line
+- [x] Review and recap: rows worth a look first, ready ones folded, a button that says how many; then what the import changed
+- [x] Home: one sentence on how you're doing, an ask box, Needs you (accounts to catch up included), coming up, latest transactions, a donut with its table as the legend
+- [x] The assistant within reach: Ctrl K palette (go to, find, ask), questions on six pages and beside over-budget rows, follow-ups under an answer, and `add_transaction` for cash
+- [x] Transactions: one search box that reads amounts, days, kinds and names; rows under their day; every table readable on a phone; Budgets shows progress first
+- [x] Drop a statement on any page, install Copia as an app, reload into sign-in when the session ended; ISSUE-5, 7, 8 and 9
+- [ ] Yours: drop one real file from each of your banks (a Quicken/QFX download if they have it) and tell me what reads wrong
+- [ ] Yours: add Copia to your phone's Home Screen after the deploy and say how it feels
+- [ ] Yours: ask the assistant "I paid $14.50 cash for lunch" with your own key (the new tool was only tried against fake answers here), or run `ai_eval --case cash-lunch`
+- [ ] Ask first: a passkey (Face ID, fingerprint) sign-in, so 30 idle minutes on your phone costs a glance instead of a password
 
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.

@@ -41,6 +41,8 @@ and a relink uses another of the Trial plan's 10 Items. Meanwhile, import BMO st
 the same Plaid-linked accounts; when Plaid catches up, sync merges each Plaid row into its
 matching imported row (decision "Plaid vs imported duplicates and merging accounts"). Afterwards,
 check November for doubles: ties and very different merchant names are kept as two rows.
+Since Milestone 17 the Import page lists the exact dates to download for each BMO account, BMO's
+Quicken file reads as it is, and the import updates the balance too.
 Fix: external. ISSUE-2 covers the app's side (the stale balance shown as current). Since
 Milestone 14 task 1 (2026-12-02) the app warns on every page while Plaid isn't updating an Item,
 with links to the Item Debugger and this workaround. Since task 2 (2026-12-02) that banner
@@ -62,19 +64,6 @@ lets each of you see the other's Plaid activity.
 Fix: setup guide corrected in adamcraigprice/budgeting-app#127 (Trial plan form, the review
 wait, what to enter). Close this once the friend has Production keys connected.
 
-### ISSUE-5: A Wealthsimple PDF that mentions BMO is read as a BMO statement
-Reported: 2026-12-04, by Claude (building the demo data).
-Status: open
-Area: imports (PDF statements)
-Symptom: a Wealthsimple Cash PDF with a row like "Transfer in from BMO" is saved with parser
-bmo_pdf, so the review would warn that the file's bank isn't the account's institution.
-Cause: `parsers/pdf.py` takes the first bank in `BANKS` whose name appears anywhere on page 1,
-and BMO is checked first; a transaction description counts as much as the letterhead.
-Workaround: none needed to import: the rows read correctly and only the bank label and warning
-are wrong. The demo's statements say "Transfer in from chequing".
-Fix: none yet. Likely: prefer the bank named in the lines above the table header, or the one
-named most often.
-
 ### ISSUE-6: Plaid Link's page logs a CSP violation for an inline style
 Reported: 2026-12-04, by Claude (capturing the showcase screenshots).
 Status: open
@@ -88,32 +77,56 @@ Workaround: none needed: nothing visible breaks.
 Fix: none yet. Allowing it means loosening `style-src` on the Link page, which needs your
 approval; leaving it as is costs only the console line.
 
-### ISSUE-7: Every Plaid sync writes an audit event per bank connection
-Reported: 2026-12-12, by Claude (release review).
-Status: open
-Area: Plaid sync, change log
-Symptom: expected, not yet seen: the change log fills with automatic "Changed Plaid item" rows.
-Cause: `sync._sync_balances` saves `/item/get`'s update times through `services.update`, which
-audits any changed field, and those times change on almost every sync.
-Workaround: none needed; filter the change log by "You" or "AI".
-Fix: none yet. Leave the update-status fields out of the audit diff, or save them without an
-audit event.
+## Resolved
 
-### ISSUE-8: Unexpected Plaid data stops a whole cron run
-Reported: 2026-12-12, by Claude (release review).
-Status: open
-Area: Plaid sync, daily cron
-Symptom: not seen yet. A malformed timestamp from `/item/get` or a validation error while
-saving a bank's status would stop that cron run instead of skipping one bank connection.
-Cause: the new Plaid calls only catch `Unreachable` and `PlaidError`; `sync_stale` has no
-per-item guard (the same was already true of `/accounts/get`).
-Workaround: none needed; the next cron run or Sync now retries.
-Fix: none yet. Catch ValueError and ValidationError in `_update_status_fields` and
-`_check_institution`, or guard each item in the cron loop.
+### ISSUE-11: Importing a statement never updated the account's balance
+Reported: 2026-12-24, by Claude (going through the app as you would use it).
+Status: resolved 2026-12-24
+Area: imports, net worth
+Symptom: with BMO stuck in Plaid (ISSUE-1), importing its statements added the spending but net
+worth and the account stayed at the old balance until you typed one in.
+Cause: imports read transactions only; the files' closing and running balances were ignored.
+Workaround: type the balance on the account's page.
+Fix: Milestone 17, closing balances (`apps/imports/balances.py`).
+Resolution: the review offers the file's closing balance, or one counted from the last known one;
+confirmed in the browser and by tests, and undoing the import takes it back.
+
+### ISSUE-12: The "not updating" banner filled the top of every page
+Reported: 2026-12-24, by Claude (same review).
+Status: resolved 2026-12-24
+Area: layout, Plaid
+Symptom: one stuck bank put a paragraph above every page for weeks, including pages where nothing
+could be done about it.
+Cause: the banner carried the whole explanation, on purpose, when the problem was new.
+Workaround: none.
+Fix: Milestone 17, catch-up. One line with a link to Import, the explanation under "Why?"; Home
+says it under Needs you and the import pages list the dates.
+Resolution: checked on desktop and phone widths; tests cover which pages show it.
+
+### ISSUE-13: One test took 12 minutes
+Reported: 2026-12-24, by Claude (running the suite).
+Status: resolved 2026-12-24
+Area: tests (AI toolsets)
+Symptom: the full suite sat on `test_toolsets.py` for about 12 minutes.
+Cause: a test over every combination of toolsets matched the same question's words again for each.
+Workaround: none needed.
+Fix: Milestone 17. The question is matched once; the same combinations are still checked.
+Resolution: the file runs in seconds, the whole suite in under two minutes on four workers.
+
+### ISSUE-14: A card payment with no matching account counted as income
+Reported: 2026-12-24, by Claude (importing a card statement on its own).
+Status: resolved 2026-12-24
+Area: imports, categories
+Symptom: "Payment Thank You/Paiement Merci" on a credit card statement came in as income when the
+paying account's side wasn't imported, so the month looked richer than it was.
+Cause: only a matched pair became a transfer; nothing recognised a payment by its name.
+Workaround: pick the Transfer category for the row (it's remembered).
+Fix: Milestone 17. A default rule files payment wording under Transfer, whichever way it goes.
+Resolution: tests cover both sides; your own rules still win over it.
 
 ### ISSUE-9: Small edge cases from the release review
 Reported: 2026-12-12, by Claude (release review).
-Status: open
+Status: resolved 2026-12-24
 Area: sign-in, Plaid balances, sign-up approval
 Symptom: none seen. (1) A double-pressed Sign in can show "pressed more than once" after the
 first press already signed in. (2) A Plaid balance replaces a same-day balance saved by a
@@ -121,10 +134,51 @@ statement import (only hand-entered ones are protected). (3) Approving an accoun
 lockout by the email as stored, while axes keys lockouts by the lowercased address.
 Cause: as above; (3) has no effect while sign-up lowercases emails.
 Workaround: none needed.
-Fix: none yet. (1) skip the guard for a signed-in request; (2) decide whether imports get the
-same protection; (3) lowercase the email in `reset_lockouts`.
+Fix: Milestone 17. (1) The guard is skipped for a signed-in request, and its message is dropped
+when the first press signed in. (2) Decided: a balance confirmed on an import is saved as your own
+(manual), so Plaid's same-day balance never replaces it. (3) `reset_lockouts` gets the lowercase
+address.
+Resolution: a test for each.
 
-## Resolved
+### ISSUE-8: Unexpected Plaid data stops a whole cron run
+Reported: 2026-12-12, by Claude (release review).
+Status: resolved 2026-12-24
+Area: Plaid sync, daily cron
+Symptom: not seen yet. A malformed timestamp from `/item/get` or a validation error while
+saving a bank's status would stop that cron run instead of skipping one bank connection.
+Cause: the new Plaid calls only catch `Unreachable` and `PlaidError`; `sync_stale` has no
+per-item guard (the same was already true of `/accounts/get`).
+Workaround: none needed; the next cron run or Sync now retries.
+Fix: Milestone 17. An unreadable date in Plaid's status answers counts as no answer, and
+`sync_stale` catches any error per bank connection, logs its type only and goes on.
+Resolution: tests cover a bad date and a failing connection beside a working one.
+
+### ISSUE-7: Every Plaid sync writes an audit event per bank connection
+Reported: 2026-12-12, by Claude (release review).
+Status: resolved 2026-12-24
+Area: Plaid sync, change log
+Symptom: expected, not yet seen: the change log fills with automatic "Changed Plaid item" rows.
+Cause: `sync._sync_balances` saves `/item/get`'s update times through `services.update`, which
+audits any changed field, and those times change on almost every sync.
+Workaround: none needed; filter the change log by "You" or "AI".
+Fix: Milestone 17. `PlaidItem.UNAUDITED_FIELDS` (cursors, sync and update times, the bank's
+reported status) are saved by `services.update` without an audit event.
+Resolution: a test syncs twice with new update times and no new event; `status` changes are still
+logged.
+
+### ISSUE-5: A Wealthsimple PDF that mentions BMO is read as a BMO statement
+Reported: 2026-12-04, by Claude (building the demo data).
+Status: resolved 2026-12-24
+Area: imports (PDF statements)
+Symptom: a Wealthsimple Cash PDF with a row like "Transfer in from BMO" is saved with parser
+bmo_pdf, so the review would warn that the file's bank isn't the account's institution.
+Cause: `parsers/pdf.py` takes the first bank in `BANKS` whose name appears anywhere on page 1,
+and BMO is checked first; a transaction description counts as much as the letterhead.
+Workaround: none needed to import: the rows read correctly and only the bank label and warning
+are wrong. The demo's statements say "Transfer in from chequing".
+Fix: Milestone 17, statement intake (branch claude/stoic-fermi-xuk5qd). `parsers/pdf.py` names the
+bank from the lines above the table, not from the transactions.
+Resolution: a Wealthsimple PDF with "Transfer in from BMO" reads as Wealthsimple; a test covers it.
 
 ### ISSUE-10: Two sinking-fund AI tests fail now that their goal date has passed
 Reported: 2026-12-22, by Claude (test run during the OpenCode Go task).
@@ -143,7 +197,6 @@ Fix: the default is now `budgets.models.today()`, which looks the date up on eac
 (migration budgets 0005, default only); a first fixture-only fix depended on test order
 (Django caches a field's default). OpenCode Go PR, #140.
 Resolution: both tests pass; full suite green.
-
 
 ### ISSUE-4: "Your savings rate went up" for a month that saved nothing
 Reported: 2026-12-04, by Claude (seen on the demo user's Home page).

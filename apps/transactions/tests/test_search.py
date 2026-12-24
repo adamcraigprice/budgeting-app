@@ -62,6 +62,7 @@ def test_understands(text, expected):
         ("feb 30", ["feb", "30"]),  # no such day
         ("2026-13", ["2026-13"]),
         ("last 0 days", ["last", "0", "days"]),
+        ("$9999999999999999", ["$9999999999999999"]),  # more than an amount can be
     ],
 )
 def test_the_rest_are_words(text, words):
@@ -112,6 +113,7 @@ def rows(alice, chequing):
     [
         ("", {"Tim Hortons", "Pizza Nova", "May's Diner", "Employer"}),
         ("over 50", {"Employer"}),
+        ("under $999999999999.99", {"Tim Hortons", "Pizza Nova", "May's Diner", "Employer"}),
         ("at least 50", {"Employer", "Pizza Nova"}),
         ("under $20", {"Tim Hortons"}),
         ("at most $20", {"Tim Hortons", "May's Diner"}),
