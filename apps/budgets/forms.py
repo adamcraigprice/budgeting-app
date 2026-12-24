@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from apps.banking.models import TYPE_GROUPS, AccountGroup
 from apps.core.forms import OwnedModelForm
+from apps.core.validators import plausible_date
 from apps.transactions.forms import category_choices
 from apps.transactions.models import CategoryKind
 
@@ -38,6 +39,7 @@ class BudgetForm(OwnedModelForm):
         self.fields["category"].queryset = category_choices(
             self.user, self.instance.category if self.instance.category_id else None
         ).filter(kind=CategoryKind.EXPENSE)
+        self.fields["start_date"].validators.append(plausible_date)
         # Left out of a post (an older form), it keeps the budget's current mode.
         self.fields["rollover_mode"].required = False
 

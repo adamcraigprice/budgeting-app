@@ -352,3 +352,13 @@ def test_unavailable_status_hides_nothing_when_holdings_exist(client, alice, pla
     client.force_login(alice)
     page = client.get(plaid_tfsa.get_absolute_url()).content.decode()
     assert "XEQT.TO" in page and "doesn't share holdings" not in page
+
+
+@pytest.mark.parametrize("day", ["2099-01-01", "0026-12-20"])
+def test_a_balance_on_a_mistyped_date_is_refused(client, alice, day):
+    client.force_login(alice)
+    data = {"name": "Wallet", "type": "other", "currency": "CAD"}
+    data |= {"opening_balance": "20.00", "balance_date": day}
+    page = client.post(reverse("account_create"), data).content.decode()
+    assert "hasn&#x27;t come yet" in page or "Check the year." in page
+    assert not Account.objects.exists()

@@ -123,3 +123,12 @@ def test_delete_confirms_then_deletes(client, alice, dining):
     assert "Delete the Dining budget?" in client.get(url).content.decode()
     assert client.post(url).status_code == 302
     assert not Budget.objects.exists()
+
+
+def test_a_budget_starting_decades_away_is_refused(client, alice):
+    client.force_login(alice)
+    dining = Category.objects.get(user=alice, name="Dining")
+    data = {"category": dining.pk, "amount": "250", "period": "weekly", "start_date": "2090-01-01"}
+    page = client.post(reverse("budget_create"), data).content.decode()
+    assert "years from now. Check the year." in page
+    assert not Budget.objects.exists()
