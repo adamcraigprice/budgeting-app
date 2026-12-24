@@ -18,7 +18,7 @@
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
   {# Alpine components register on alpine:init, so their scripts load before Alpine. #}
   <script src="{% static 'js/layout.js' %}" defer></script>
-  {% if user.is_authenticated %}<script src="{% static 'js/palette.js' %}" defer></script><script src="{% static 'js/drop.js' %}" defer></script>{% endif %}
+  {% if user.is_authenticated %}<script src="{% static 'js/back.js' %}" defer></script><script src="{% static 'js/palette.js' %}" defer></script><script src="{% static 'js/drop.js' %}" defer></script>{% endif %}
   {# The assistant panel (AI on; not on the chat pages, which hold the chat themselves). #}
   {% if dock %}<script src="{% static 'js/chat.js' %}" defer></script><script src="{% static 'js/dock.js' %}" defer></script>{% endif %}
   {% block alpine_components %}{% endblock %}

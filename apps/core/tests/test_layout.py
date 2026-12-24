@@ -3,8 +3,10 @@ tab row and its More menu, the account menu, Settings and the trail on its pages
 signed-out header, and the theme cookie."""
 
 import re
+from pathlib import Path
 
 import pytest
+from django.contrib.staticfiles import finders
 from django.urls import reverse
 
 from apps.core import navigation
@@ -601,3 +603,13 @@ class TestPalette:
     def test_not_for_signed_out_pages(self, client, db):
         html = client.get(reverse("account_login")).content.decode()
         assert "palette" not in html
+
+
+def test_back_closes_what_covers_the_page_on_a_phone(signed_in):
+    """The assistant and the search box fill a phone's screen: Back closes them (back.js), which
+    has to be there before the two scripts that call it."""
+    page = signed_in.get(reverse("home")).content.decode()
+    assert page.index("js/back.js") < page.index("js/palette.js")
+    for script in ("palette.js", "dock.js"):
+        code = Path(finders.find(f"js/{script}")).read_text()
+        assert "copiaCover(" in code and "copiaUncover(" in code

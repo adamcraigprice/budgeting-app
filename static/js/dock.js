@@ -7,6 +7,7 @@
 //   puts focus back on what opened it. Beside the page it is a plain region, so Tab moves
 //   between the page and the panel; as a sheet it covers the page, so it is a modal dialog
 //   and the page behind is inert.
+// - On a phone Back closes the sheet and leaves the page as it was (back.js).
 // - Whether it is open is remembered in localStorage, so it is still open after a
 //   navigation (not as a sheet, which would hide the page just opened). Storage that is
 //   blocked or full changes nothing else.
@@ -44,6 +45,7 @@ document.addEventListener("alpine:init", () => {
     init() {
       this.panel = this.$root.querySelector("#assistant-dock");
       this.ask = this.$root.querySelector("[data-dock-ask]");
+      this.shut = () => this.close();
       // With this script the link is a toggle button (Space presses it too).
       this.ask.setAttribute("role", "button");
       this.ask.addEventListener("keydown", (event) => {
@@ -147,6 +149,8 @@ document.addEventListener("alpine:init", () => {
       for (const element of this.$root.children) {
         if (element !== this.panel) element.inert = behind;
       }
+      if (behind) window.copiaCover(this.shut);
+      else window.copiaUncover(this.shut);
       this.fit();
     },
 

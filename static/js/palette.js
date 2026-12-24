@@ -68,7 +68,11 @@ document.addEventListener("DOMContentLoaded", () => {
     filter();
     dialog.showModal();
     input.focus();
+    window.copiaCover(shut); // on a phone Back closes it (back.js)
   }
+
+  const shut = () => dialog.close();
+  dialog.addEventListener("close", () => window.copiaUncover(shut));
 
   function askTyped() {
     const question = input.value.trim();
