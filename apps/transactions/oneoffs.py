@@ -21,6 +21,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.utils import timezone
+
 from apps.core import fx
 from apps.core.money import Currency
 
@@ -187,13 +189,16 @@ def _top(row):
 
 def _recurring_keys(user, rows):
     """Merchant keys of the user's recurring charges: those a recurring expense covers, and
-    those detection finds a regular run for among `rows` (unless the user dismissed it)."""
+    those detection finds a regular run for (unless the user dismissed it). It looks at the
+    LOOKBACK_MONTHS up to each merchant's latest charge in `rows`, as the Bills page does, so
+    `rows` has to run to today: three even visits to a café in one span aren't a bill when the
+    later ones aren't even."""
     from apps.planning import recurring
     from apps.planning.models import RecurringDismissal, RecurringExpense
 
     keys = set()
     for expense in RecurringExpense.objects.for_user(user):
-        keys |= recurring.expense_keys(expense)
+        keys.update(recurring.expense_keys(expense))
     dismissed = set(
         RecurringDismissal.objects.for_user(user).values_list("merchant_key", flat=True)
     )
@@ -202,7 +207,9 @@ def _recurring_keys(user, rows):
         if cad is not None and row.merchant_key:
             groups[row.merchant_key].append(recurring.Charge(row, -row.amount, cad))
     for key, charges in groups.items():
-        if key not in dismissed and recurring.regular_run(charges):
+        since = recurring.months_before(charges[-1].date, recurring.LOOKBACK_MONTHS)
+        recent = [charge for charge in charges if charge.date >= since]
+        if key not in dismissed and recurring.regular_run(recent):
             keys.add(key)
     return keys
 
@@ -243,16 +250,17 @@ class OneOffs:
     @classmethod
     def for_user(cls, user, first, last, trips=None):
         """Loads the span's rows; `trips` replaces the user's saved trips (a proposal's preview
-        of a trip not saved yet, or one with new dates)."""
-        from apps.planning.recurring import months_before
+        of a trip not saved yet, or one with new dates). They run from far enough before the
+        span to today, so whether a merchant is a bill doesn't depend on the span."""
+        from apps.planning.recurring import LOOKBACK_MONTHS, months_before
 
         rows = list(
             Transaction.objects.for_user(user)
             .filter(
                 kind=TransactionKind.EXPENSE,
                 amount__lt=0,
-                date__gte=months_before(first, WINDOW_MONTHS),
-                date__lte=last,
+                date__gte=months_before(first, LOOKBACK_MONTHS),
+                date__lte=max(last, timezone.localdate()),
             )
             .select_related("account", "category__parent")
             .order_by("date", "created_at")

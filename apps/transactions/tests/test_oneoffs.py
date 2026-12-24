@@ -10,7 +10,7 @@ from django.urls import reverse
 from apps.banking import services as banking
 from apps.core.audit import Actor
 from apps.core.models import AuditEvent
-from apps.planning.models import RecurringDismissal, RecurringExpense
+from apps.planning.models import RecurringDismissal, RecurringExpense, Trip
 from apps.transactions import services
 from apps.transactions.models import OneOff, Transaction
 from apps.transactions.oneoffs import LARGE, USER, OneOffs
@@ -168,6 +168,20 @@ def test_status_does_not_depend_on_the_span_asked_for(alice, visa):
     row = spend(alice, visa, "Air Canada", "400.00", date(2026, 10, 10), travel)
     wide, narrow = found(alice), found(alice, row.date, row.date)
     assert wide.reason(row) == narrow.reason(row)
+
+
+def test_a_merchant_is_a_bill_or_not_whatever_the_span(alice, visa, monkeypatch):
+    """Three visits a month apart look like a bill until the later ones come in any old time."""
+    monkeypatch.setattr("django.utils.timezone.localdate", lambda *a: date(2026, 12, 24))
+    Trip.objects.create(
+        user=alice, name="Trip", start_date=date(2026, 10, 1), end_date=date(2026, 10, 31)
+    )
+    dining = category(alice, "Dining")
+    days = [date(2026, 8, 18), date(2026, 9, 17), date(2026, 10, 18), date(2026, 12, 2)]
+    rows = [spend(alice, visa, "Shawarma", "27.92", day, dining) for day in days]
+    for first, last in ((YEAR_AGO, date(2026, 12, 24)), (date(2026, 8, 1), date(2026, 11, 30))):
+        reason = found(alice, first, last).reason(rows[2])
+        assert reason is not None and reason.trip == "Trip"
 
 
 def test_totals_months_and_ids(alice, visa):
