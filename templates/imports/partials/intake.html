@@ -76,7 +76,7 @@
 
         <div class="intake-account" x-show="item.state === 'ready'">
           <label>Goes into
-            <select x-model="item.account">
+            <select x-model="item.account" x-bind:data-account="item.panel" x-on:change="accountPicked">
               <option value="">Pick an account</option>
               <template x-for="account in accounts" x-bind:key="account.id">
                 <option x-bind:value="account.id" x-bind:selected="account.id === item.account" x-text="account.name"></option>
@@ -89,6 +89,7 @@
             <span x-text="item.reason"></span>
           </span>
           <span class="match" x-show="!item.account && !item.found.account" x-text="item.reason"></span>
+          <span class="match is-new" x-show="picksNew(item) && item.found.opens_new && accounts.length > 0" x-text="item.reason"></span>
         </div>
         <template x-if="picksNew(item) && item.state === 'ready'">
           <div class="intake-new">
@@ -106,8 +107,8 @@
       </li>
     </template>
   </ul>
-  <p role="alert" x-cloak x-show="error" x-text="error"></p>
   <div class="form-actions" x-bind:class="{'is-hidden': empty}">
+    <p role="alert" x-cloak x-show="error" x-text="error"></p>
     <button type="submit" class="primary" x-bind:disabled="blocked" x-text="buttonText">Upload and review</button>
     <a x-cloak x-show="reviewUrl" x-bind:href="reviewUrl">Review what was added</a>
   </div>

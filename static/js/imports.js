@@ -159,7 +159,7 @@ function register() {
         item.newCurrency = fresh.currency;
         item.newInstitution = fresh.institution_name;
       }
-      if (!item.account && fresh && this.accounts.length === 0) {
+      if (fresh && answer.opens_new) {
         item.account = NEW;
       }
       if (answer.mapping_html) {
@@ -221,6 +221,10 @@ function register() {
       this.reread(item);
     },
 
+    accountPicked() {
+      this.error = "";
+    },
+
     picksNew(item) {
       return item.account === NEW;
     },
@@ -255,8 +259,14 @@ function register() {
         this.error = this.empty ? "Add at least one statement first." : "None of these can be read.";
         return;
       }
-      if (waiting.some((item) => !item.account)) {
-        this.error = "Pick the account for every file.";
+      const unpicked = waiting.find((item) => !item.account);
+      if (unpicked) {
+        this.error = `Pick the account ${unpicked.name} goes into.`;
+        // After the message is on the page, so it can't cover the list it's about.
+        await this.$nextTick();
+        const list = this.$root.querySelector(`[data-account="${unpicked.panel}"]`);
+        list.focus();
+        list.scrollIntoView({ block: "center" });
         return;
       }
       if (waiting.some((item) => item.account === NEW && !item.newName.trim())) {

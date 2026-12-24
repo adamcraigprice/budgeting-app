@@ -1529,14 +1529,14 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
   background: var(--danger-soft);
 }
 
-main [role="alert"]:not(:empty, .messages) {
+:is(main, .drop-dialog) [role="alert"]:not(:empty, .messages) {
   margin: 0 0 var(--space-4);
   padding: var(--space-3) var(--space-4);
   background: var(--warning-soft);
   border-radius: var(--radius);
 }
 
-main [role="alert"] > :last-child {
+:is(main, .drop-dialog) [role="alert"] > :last-child {
   margin-bottom: 0;
 }
 
@@ -2628,7 +2628,7 @@ form > .paste-box {
   color: var(--danger);
 }
 
-main .intake-message[role="alert"] {
+:is(main, .drop-dialog) .intake-message[role="alert"] {
   margin: 0;
   background: var(--danger-soft);
 }
@@ -2711,10 +2711,19 @@ main .intake-message[role="alert"] {
   color: var(--success);
 }
 
+.match.is-new {
+  color: var(--text-muted);
+}
+
 .match .icon {
   width: 1.1rem;
   height: 1.1rem;
   vertical-align: middle;
+}
+
+.intake .form-actions > [role="alert"] {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 .intake-new {

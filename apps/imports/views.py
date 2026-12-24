@@ -217,6 +217,7 @@ def describe(found):
         "account": str(match.account.pk) if match.account else "",
         "reason": match.reason,
         "sure": match.sure,
+        "opens_new": match.new,
         "already": found.already,
         "needs_mapping": found.needs_mapping,
         "proven": found.proven,

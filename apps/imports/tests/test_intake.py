@@ -343,7 +343,19 @@ def test_an_account_with_another_number_is_never_matched(alice):
     make_account(alice, "Old Visa", "credit_card", last4="9999", institution_name="CIBC")
     found = intake.inspect(alice, fixture_bytes("cibc_visa.qfx"))
     assert found.match.account is None
-    assert found.match.reason == "None of your accounts fits. The file says CIBC CAD credit card"
+    # It could be the same card with a new number, so it asks.
+    assert not found.match.new and "ends in 1234, and none of yours does" in found.match.reason
+
+
+@pytest.mark.django_db
+def test_a_file_none_of_the_accounts_fits_opens_a_new_one(alice):
+    assert intake.inspect(alice, fixture_bytes("cibc_visa.qfx")).match.new
+    make_account(alice, "Chequing", institution_name="BMO")
+    found = intake.inspect(alice, fixture_bytes("cibc_visa.qfx"))
+    assert (found.match.account, found.match.new) == (None, True)
+    assert found.match.reason == (
+        "None of your accounts fits this CIBC credit card file, so it opens a new one"
+    )
     new = found.new_account
     assert (new.name, new.type, new.institution_name) == ("CIBC credit card", "credit_card", "CIBC")
 
@@ -553,6 +565,7 @@ def test_upload_with_no_account_goes_where_it_plainly_belongs(client_alice, alic
 def test_upload_with_no_account_asks_when_it_could_be_two(client_alice, alice, bmo_bank_csv):
     make_account(alice, "Chequing", institution_name="BMO")
     make_account(alice, "Bills", institution_name="BMO")
+    assert not post(client_alice, "import_check", bmo_bank_csv).json()["opens_new"]
     response = post(client_alice, "import_upload_file", bmo_bank_csv)
     assert response.status_code == 400
     assert response.json()["errors"] == ["Pick the account this statement is for."]

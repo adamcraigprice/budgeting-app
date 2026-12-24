@@ -30,11 +30,13 @@ CHECK = "Check it's the right one"
 @dataclass
 class Match:
     """The account a file most likely belongs to. `sure` is False when it's only the best guess
-    and the page should ask the user to look. Without an account, `reason` says why not."""
+    and the page should ask the user to look. Without an account, `reason` says why not, and
+    `new` is True when none could be it, so the page starts on a new account."""
 
     account: Account | None = None
     reason: str = ""
     sure: bool = False
+    new: bool = False
 
 
 @dataclass
@@ -176,6 +178,7 @@ def match_account(user, rows, details, parser="", mapping_id=None):
         for account in Account.objects.for_user(user).filter(archived=False).order_by("created_at")
         if _currency_fits(details, account) and _bank_fits(details.bank, account)
     ]
+    renumbered = []
     if details.last4:
         # Before the type: a PDF's is read from its words, its number isn't.
         numbers = _numbers(user, accounts)
@@ -186,7 +189,8 @@ def match_account(user, rows, details, parser="", mapping_id=None):
             if same[0].last4 and _type_fits(details, same[0]):
                 return Match(same[0], reason, sure=True)
             return Match(same[0], f"{reason}. {CHECK}")
-        # Another known number is another account.
+        # Another known number is another account, or the same card with a new number.
+        renumbered = [a for a in accounts if numbers[a] and _type_fits(details, a)]
         accounts = [account for account in accounts if not numbers[account]]
     accounts = [account for account in accounts if _type_fits(details, account)]
     overlaps = {account: _overlap(account, rows) for account in accounts}
@@ -207,6 +211,11 @@ def match_account(user, rows, details, parser="", mapping_id=None):
         if known and details.account_type in ("", account.type):
             return Match(account, f"Your only {details.bank} {kind}", sure=True)
         return Match(account, f"The only account it fits. {CHECK}")
+    if renumbered and not accounts:
+        return Match(
+            reason=f"Its number ends in {details.last4}, and none of yours does. Pick the account "
+            "if its number changed, or open a new one"
+        )
     return _no_match(accounts, details)
 
 
@@ -215,10 +224,10 @@ def _no_match(accounts, details):
     if accounts:
         return Match(reason="It could be more than one of your accounts")
     kind = AccountType(details.account_type).label.lower() if details.account_type else ""
-    says = " ".join(part for part in (details.bank, details.currency, kind) if part)
-    if not says:
-        return Match(reason="You have no account it fits yet")
-    return Match(reason=f"None of your accounts fits. The file says {says}")
+    currency = details.currency if details.currency != Currency.CAD else ""
+    says = " ".join(part for part in (details.bank, currency, kind) if part)
+    file = f"this {says} file" if says else "this file"
+    return Match(reason=f"None of your accounts fits {file}, so it opens a new one", new=True)
 
 
 def _numbers(user, accounts):
