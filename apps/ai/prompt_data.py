@@ -210,8 +210,9 @@ def spending(user, span):
 
 
 def budgets(user, span):
-    """Every budget active in one day, week or month: its amount for that span, spent,
-    remaining and whether it's over, plus the totals."""
+    """Every budget active in one day, week or month: its amount for that span, what earlier
+    periods carried in (an overspend is negative), spent, remaining (the carry counted) and
+    whether it's over, plus the totals."""
     result = budget_summary.overview(user, span)
     return {
         **_span(span),
@@ -221,6 +222,7 @@ def budgets(user, span):
                 "category": row.budget.category.name,
                 "budget_period": row.budget.period,
                 "amount_cad": _money(row.amount),
+                **({"carried_in_cad": _money(row.carried_in)} if row.carried_in else {}),
                 "converted_from_another_period": row.approximate,
                 "spent_cad": _money(row.spent),
                 "remaining_cad": _money(row.remaining),
@@ -230,6 +232,11 @@ def budgets(user, span):
             for row in result.rows
         ],
         "total_budgeted_cad": _money(result.total_budgeted),
+        **(
+            {"total_carried_in_cad": _money(result.total_carried_in)}
+            if result.total_carried_in
+            else {}
+        ),
         "total_spent_cad": _money(result.total_spent),
         "total_remaining_cad": _money(result.total_remaining),
         "spent_outside_budgets_cad": _money(result.unbudgeted_spent),

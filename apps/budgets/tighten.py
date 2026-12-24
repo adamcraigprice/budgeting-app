@@ -42,7 +42,7 @@ MAX_CATEGORIES = 8
 class Cap:
     category: Category
     usual: Decimal  # average week before this one
-    budget: Decimal | None  # its budget for this week, when it has one
+    budget: Decimal | None  # its budget for this week with any carry, when it has one
     spent: Decimal  # this week so far
     cap: Decimal  # for the whole week
     over_pace: bool  # spent more than the budget's share of the days gone
@@ -146,16 +146,16 @@ def week(user, today, include_one_offs=False):
     budgets = {}
     for row in summary.overview(user, span).rows:
         if row.budget.category.parent_id is None:
-            budgets[row.budget.category_id] = row.amount
+            budgets[row.budget.category_id] = row.available
 
     elapsed = (today - span.start).days + 1
     for pk in set(before) | set(this_week):
         usual = (max(before.get(pk, ZERO), ZERO) / max(len(weeks), 1)).quantize(CENT)
         spent = max(this_week.get(pk, ZERO), ZERO)
         budget = budgets.get(pk)
-        reference = min(usual, budget) if budget is not None and usual else (budget or usual)
-        if not reference:
+        if budget is None and not usual:
             continue
+        reference = min(usual, budget) if budget is not None and usual else (budget or usual)
         over_pace = budget is not None and spent > budget * elapsed / span.days
         result.caps.append(
             Cap(categories[pk], usual, budget, spent, _cap(reference, spent), over_pace)

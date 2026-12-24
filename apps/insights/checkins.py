@@ -155,7 +155,7 @@ def _budgets(user, week):
         rows.append(
             {
                 "category": row.budget.category.name,
-                "budget": str(row.amount),
+                **insight_cards.budget_figures(row),
                 "approximate": row.approximate,
                 "spent": str(_cents(row.spent)),
                 "over": row.over,

@@ -116,6 +116,6 @@ def for_group(group, today=None):
                 continue
             if each.over:
                 recap.over.append(each)
-            elif each.amount and each.spent >= each.amount * NEARLY:
+            elif each.available and each.spent >= each.available * NEARLY:
                 recap.nearly.append(each)
     return recap

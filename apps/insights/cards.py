@@ -119,6 +119,15 @@ class Card:
 # (a) Budgets on pace to overspend
 
 
+def budget_figures(row):
+    """What a budget can spend in the period, and how much of that earlier periods carried in (an
+    overspend is negative), as text: cards, check-ins and summaries keep these."""
+    figures = {"budget": str(row.available)}
+    if row.carried_in:
+        figures["budget_includes_carried_in"] = str(row.carried_in)
+    return figures
+
+
 def budget_cards(user, today):
     cards = []
     for period in (Period.WEEKLY, Period.MONTHLY):
@@ -133,10 +142,11 @@ def budget_cards(user, today):
             figures = {
                 "category": name,
                 "period": period,
-                "budget": str(row.amount),
+                **budget_figures(row),
                 "spent": str(row.spent),
                 "days_left": days_left,
             }
+            budget = _dollars(row.available) + (f" ({row.carry_note})" if row.carried_in else "")
             url = f"{reverse('budget_list')}?view={period}"
             key = f"{span.start.isoformat()}:{row.budget.pk}"
             if row.over:
@@ -146,7 +156,7 @@ def budget_cards(user, today):
                         key,
                         ALERT,
                         f"{name} is over budget",
-                        f"{name}: {_dollars(row.spent)} of {_dollars(row.amount)}, "
+                        f"{name}: {_dollars(row.spent)} of {budget}, "
                         f"{_dollars(row.over_by)} over{left}.",
                         url,
                         "See budgets",
@@ -155,14 +165,14 @@ def budget_cards(user, today):
                 )
                 continue
             pace = (row.spent * span.days / elapsed).quantize(Decimal("0.01"))
-            if days_left and pace > row.amount and row.spent >= row.amount * PACE_MIN_SHARE:
+            if days_left and pace > row.available and row.spent >= row.available * PACE_MIN_SHARE:
                 cards.append(
                     Card(
                         CardKind.BUDGET_PACE,
                         key,
                         WARNING,
                         f"{name} is on pace to go over",
-                        f"{name}: {_dollars(row.spent)} of {_dollars(row.amount)}{left}. At "
+                        f"{name}: {_dollars(row.spent)} of {budget}{left}. At "
                         f"this pace it ends near {_dollars(pace)}.",
                         url,
                         "See budgets",

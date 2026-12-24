@@ -20,7 +20,7 @@
               <td>{{ row.budget.category }} <small>{{ row.span.label }}</small></td>
               <td class="num">
                 ${{ row.available|money }}
-                {% if row.carried_in > 0 %}<small>incl. ${{ row.carried_in|money }} carried in</small>{% elif row.carried_in < 0 %}<small>after ${{ row.overspend_carried|money }} overspend carried in</small>{% endif %}
+                {% include "budgets/partials/carry.html" %}
               </td>
               <td class="num">${{ row.spent|money }}</td>
               <td class="num">{{ row.days_left }}</td>
