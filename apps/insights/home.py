@@ -13,6 +13,8 @@ from apps.imports import coverage
 from apps.imports.models import BatchStatus, ImportGroup
 from apps.planning import contributions
 from apps.transactions import transfers
+from apps.transactions.forms import UNCATEGORIZED
+from apps.transactions.models import Transaction
 
 from . import cards, checkins
 from .models import CardKind
@@ -86,14 +88,29 @@ def _day(day):
     return f"{day:%b} {day.day}"
 
 
-def _transfers(user):
-    """Money that looks moved between the user's own accounts, still counted as spending and
-    income. Works with the AI off."""
-    found = len(transfers.possible(user))
-    if not found:
+def _transfers(possible):
+    """Money that looks moved between the user's own accounts (`transfers.possible`), still
+    counted as spending and income. Works with the AI off."""
+    if not possible:
         return []
-    text = _count(found, "amount looks", "amounts look") + " moved between your own accounts."
+    text = _count(len(possible), "amount looks", "amounts look")
+    text += " moved between your own accounts."
     return [Need("transfers", text, reverse("transfer_list"), "Review")]
+
+
+def _uncategorized(user, possible):
+    """Transactions with no category, as many as the list behind the button shows. Left out when
+    each of them is already asked about above: as a possible transfer, or a suggestion."""
+    rows = Transaction.objects.for_user(user).filter(category=None)
+    waiting = set(rows.values_list("pk", flat=True))
+    asked = {pk for pair in possible for pk in pair.ids}
+    if waiting - asked and suggestions.is_ready(user):
+        asked |= set(suggestions.pending(user).values_list("transaction", flat=True))
+    if not waiting - asked:
+        return []
+    text = _count(len(waiting), "transaction needs", "transactions need") + " a category."
+    url = f"{reverse('transaction_list')}?category={UNCATEGORIZED}"
+    return [Need("uncategorized", text, url, f"Sort {'it' if len(waiting) == 1 else 'them'}")]
 
 
 def _ai(user):
@@ -152,12 +169,14 @@ def _subscriptions(audit):
 def needs(user, today, *, audit, warnings):
     """Every line, most pressing first. `audit` is `recurring.audit` and `warnings` the
     contribution room book's, which the page already holds."""
+    possible = transfers.possible(user)
     return [
         *_reconnects(user, today),
         *_behind(user, today),
         *_imports(user),
-        *_transfers(user),
+        *_transfers(possible),
         *_ai(user),
+        *_uncategorized(user, possible),
         *_checkin(user),
         *_room(warnings),
         *_subscriptions(audit),

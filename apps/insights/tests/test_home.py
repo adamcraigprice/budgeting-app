@@ -292,6 +292,7 @@ class TestNeedsYou:
             "imports",
             "proposals",
             "suggestions",
+            "uncategorized",  # the TFSA deposit
             "checkin",
             "room",
             "subscriptions",
@@ -319,7 +320,7 @@ class TestNeedsYou:
         assert "1 subscription detected, not yet confirmed." in line
         assert f'href="{reverse("recurring")}#detected">Review</a>' in line
         # One action a line.
-        assert html.count('<li class="need') == 7
+        assert html.count('<li class="need') == 8
         assert all(need(html, key).count("<a ") == 1 for key in need_keys(html))
 
     def test_never_another_users(self, signed_in, bob):
@@ -352,7 +353,19 @@ class TestNeedsYou:
         waiting_import(alice)
         assert need_keys(page(signed_in)) == ["imports", "proposals", "suggestions"]
         AISettings.objects.filter(user=alice).update(enabled=False)
-        assert need_keys(page(signed_in)) == ["imports"]
+        # The row the suggestion was for still needs a category, so the page says that instead.
+        assert need_keys(page(signed_in)) == ["imports", "uncategorized"]
+
+    def test_transactions_without_a_category(self, signed_in, category, txn):
+        txn("-30.00", None, date(2026, 10, 2))
+        line = need(page(signed_in), "uncategorized")
+        assert "1 transaction needs a category." in line and ">Sort it</a>" in line
+        txn("-12.00", None, date(2026, 10, 3))
+        txn("-9.00", category("Dining"), date(2026, 10, 3))
+        line = need(page(signed_in), "uncategorized")
+        assert "2 transactions need a category." in line
+        url = reverse("transaction_list") + "?category=none"
+        assert f'href="{url}">Sort them</a>' in line
 
     def test_decided_and_stale_proposals_dont_wait(self, signed_in, alice):
         ai_on(alice)
