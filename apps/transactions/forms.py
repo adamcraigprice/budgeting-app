@@ -188,6 +188,7 @@ class TransferForm(forms.Form):
     pair = forms.ModelChoiceField(
         queryset=Transaction.objects.none(),
         required=False,
+        blank=True,  # without it a radio list leaves "None of these" out
         widget=forms.RadioSelect,
         empty_label="None of these",
         label="Its other half",

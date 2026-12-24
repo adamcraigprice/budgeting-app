@@ -2,11 +2,12 @@ import uuid
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.functional import cached_property
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import (
     DeleteView,
@@ -474,10 +475,20 @@ class TransactionTransfer(OwnedObjectMixin, SingleObjectMixin, FormView):
         return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "candidates": transfer_candidates(self.object)}
+        return {**super().get_form_kwargs(), "candidates": self.candidates}
+
+    @cached_property
+    def candidates(self):
+        """The rows that could be its other half, the one it's linked to now included."""
+        found = transfer_candidates(self.object).values("pk")
+        return (
+            Transaction.objects.for_user(self.request.user)
+            .filter(Q(pk__in=found) | Q(pk=self.object.transfer_pair_id))
+            .select_related("account")
+        )
 
     def get_initial(self):
-        likely = transfers.likely_half(self.object, transfer_candidates(self.object))
+        likely = self.object.transfer_pair or transfers.likely_half(self.object, self.candidates)
         return {**super().get_initial(), "pair": likely}
 
     def form_valid(self, form):

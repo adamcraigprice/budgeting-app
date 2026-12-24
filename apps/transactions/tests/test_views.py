@@ -345,8 +345,11 @@ def test_marking_it_again_starts_from_its_other_half(signed_in, alice, chequing,
     assert form["pair"].value() == received.pk
     page = signed_in.get(url).content.decode()
     assert "the other half goes on counting as income" in page and "$560.64" in page
+    assert "None of these" in page
     done = signed_in.post(url, {"pair": received.pk}, follow=True).content.decode()
     assert "Marked as a transfer, and so is its other half in" in done
+    # "Change linked half" starts from the one it has.
+    assert signed_in.get(url).context["form"]["pair"].value() == received.pk
     ask = signed_in.get(reverse("transaction_unmark_transfer", args=[payment.pk])).content.decode()
     assert "counts as spending again." in ask and "counts as income again too." in ask
 
