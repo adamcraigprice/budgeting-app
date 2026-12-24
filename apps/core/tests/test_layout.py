@@ -568,6 +568,21 @@ class TestPalette:
         assert terms not in [c["url"] for c in navigation.commands()]
         assert terms in [c["url"] for c in navigation.commands(frozenset({"term_mode"}))]
 
+    def test_finds_what_people_type(self):
+        """static/js/palette.js puts a page before a form that adds one ("rent" is Bills)."""
+        rows = {c["label"]: c for c in navigation.commands()}
+        assert "rent" in rows["Bills"]["words"] and not rows["Bills"]["adds"]
+        assert "rent" in rows["Add a recurring expense"]["words"]
+        assert rows["Add a recurring expense"]["adds"]
+        assert "undo import" in rows["Import"]["words"]
+        assert "delete transaction" in rows["Transactions"]["words"]
+
+    def test_sign_out_is_one_press(self, client, alice):
+        client.force_login(alice)
+        html = client.get(reverse("home")).content.decode()
+        assert f'<a href="{reverse("account_logout")}" data-palette-sign-out>' in html
+        assert html.count("data-palette-sign-out") == 1
+
     def test_words_name_real_pages(self):
         tabs = {tab.url_name for section in navigation.NAV for tab in section.tabs}
         assert set(navigation.PAGE_WORDS) <= tabs

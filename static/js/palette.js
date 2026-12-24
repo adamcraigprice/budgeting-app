@@ -23,13 +23,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const label = (row) => row.querySelector("a > span").textContent.toLowerCase();
 
-  // How well a command fits: 0 not at all, more for a label starting with what was typed.
+  // How well a command fits: 0 not at all, more for a label starting with what was typed. On its
+  // other names alone, a page (what you have) comes before a form that adds one: "rent" is Bills.
   function score(row, words, text) {
     const name = label(row);
     const all = `${name} ${row.dataset.words}`;
     if (!words.every((word) => all.includes(word))) return 0;
     if (name.startsWith(text)) return 3;
-    return words.every((word) => name.includes(word)) ? 2 : 1;
+    if (words.every((word) => name.includes(word))) return 2;
+    return "adds" in row.dataset ? 0.5 : 1;
   }
 
   function filter() {
@@ -117,5 +119,10 @@ document.addEventListener("DOMContentLoaded", () => {
     // The dialog itself is only hit outside its content: the backdrop.
     if (event.target === dialog || event.target.closest("[data-palette-close]")) dialog.close();
     else if (event.target.closest("[data-palette-ask]")) askTyped();
+    else if (event.target.closest("[data-palette-sign-out]")) {
+      // One press, as in the account menu; the link's own page asks first.
+      event.preventDefault();
+      document.querySelector(".account-menu form").requestSubmit();
+    }
   });
 });
