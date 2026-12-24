@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
-from apps.banking.lookup import accounts_called
+from apps.banking.lookup import accounts_called, says
 from apps.banking.models import INVESTMENT_GROUPS, Account
 from apps.banking.models import Source as AccountSource
 from apps.imports.cleaning import p2p_processor
@@ -33,7 +33,7 @@ from apps.transactions.models import (
 )
 
 from .. import refs
-from .banking import find_account
+from .banking import ACCOUNT_SAID, find_account
 from .base import (
     DATE,
     LABEL,
@@ -48,7 +48,6 @@ from .base import (
     optional,
     parse_date,
     parse_money,
-    ref_property,
     typed_name,
 )
 
@@ -83,9 +82,14 @@ def _row_text(row):
 
 def usual_account(user):
     """The account a hand-added transaction goes in when the user didn't say: the one their
-    last hand-added transaction is in, else the only one kept by hand. None when neither says."""
+    last hand-added transaction is in, else the only one kept by hand."""
     accounts = Account.objects.for_user(user).filter(source=AccountSource.MANUAL, archived=False)
     choices = {a.pk: a for a in accounts if a.group not in INVESTMENT_GROUPS}
+    if not choices:
+        raise ProposalError(
+            "The user has no account kept by hand, and a linked account's transactions come from "
+            "the bank. Offer to add an account of type other for cash."
+        )
     last = (
         Transaction.objects.for_user(user)
         .filter(source=TransactionSource.MANUAL, account__in=choices)
@@ -94,7 +98,25 @@ def usual_account(user):
     )
     if last:
         return choices[last.account_id]
-    return next(iter(choices.values())) if len(choices) == 1 else None
+    if len(choices) > 1:
+        raise ProposalError(
+            "The user has no one obvious account for it. Ask which it was paid from, by the name "
+            "the app shows, then call this again with their words as the account."
+        )
+    return next(iter(choices.values()))
+
+
+def account_paid_from(user, said):
+    """The account the user named, or the usual one when they named none. "Cash" alone is how
+    they paid, unless an account is called just that."""
+    said = (said or "").strip()
+    if said and says(said, "cash"):
+        accounts = Account.objects.for_user(user).filter(archived=False)
+        if not any(says(said, account.name) for account in accounts):
+            said = ""
+    if not said:
+        return usual_account(user)
+    return find_account(user, said, among=lambda a: a.group not in INVESTMENT_GROUPS)
 
 
 class AddTransaction(Kind):
@@ -115,9 +137,11 @@ class AddTransaction(Kind):
             "description": "Optional. One of the user's category names, exactly.",
         },
         "date": {**DATE, "description": "Optional, default today."},
-        "account_ref": {
-            **ref_property("get_accounts"),
-            "description": "Optional. A ref from get_accounts, when they say which account.",
+        "account": {
+            **ACCOUNT_SAID,
+            "description": "The account, in the user's own words, whenever they name one or its "
+            "bank (\"from my BMO chequing\"). Leave it out when they don't. You aren't told "
+            "accounts' names, so don't look for it: the app finds it.",
         },
     }
     required = ("direction", "amount", "merchant")
@@ -132,14 +156,7 @@ class AddTransaction(Kind):
     writes = (Transaction, MerchantRule)
 
     def parse(self, user, arguments):
-        ref = arguments.get("account_ref")
-        account = find_account(user, ref) if ref else usual_account(user)
-        if account is None:
-            raise ProposalError(
-                "The user has no one obvious account for it. Call get_accounts and ask which "
-                "of the accounts with a ref it was paid from (a linked account's transactions "
-                "come from the bank); with none, offer to add an account of type other for cash."
-            )
+        account = account_paid_from(user, arguments.get("account"))
         category = arguments.get("category")
         return {
             "direction": arguments["direction"],

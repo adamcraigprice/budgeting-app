@@ -19,11 +19,11 @@ cases pass when nothing is proposed (the right answer asks or explains).
 
 A case about something already saved ("my rent goes up", "my Visa balance is...") lists the
 `rows` it needs (an income, recurring expense, account, category, transaction, sinking fund,
-budget, contribution room entry or trip, each with a `model` and its fields; a field value of
-"@<name>" is a row made before it, or one of the user's categories); they're added for the user
-just for that case (`seeded`) and deleted after. An expected `ref` (or `parent_ref`) of
-"@<name>" means the ref of the row with that label, name or merchant (a budget's: its
-category's name), and "@<name>" in `refs` means every such row. A proposal's `ref` is
+budget, contribution room entry, trip or account balance, each with a `model` and its fields; a
+field value of "@<name>" is a row made before it, or one of the user's categories); they're
+added for the user just for that case (`seeded`) and deleted after. An expected `ref` (or
+`parent_ref`) of "@<name>" means the ref of the row with that label, name or merchant (a
+budget's: its category's name), and "@<name>" in `refs` means every such row. A proposal's `ref` is
 scored by the row its draft names, `refs` by the transactions it names (in any order) and
 `<field>_ref` by the row in that field.
 
@@ -56,7 +56,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from apps.banking.models import Account
+from apps.banking.models import Account, BalanceSnapshot
 from apps.budgets.models import Budget, SinkingFund
 from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term, Trip
 from apps.transactions import labels
@@ -70,6 +70,7 @@ ROW_MODELS = {
     "income": IncomePeriod,
     "expense": RecurringExpense,
     "account": Account,
+    "balance": BalanceSnapshot,
     "category": Category,
     "transaction": Transaction,
     "fund": SinkingFund,
@@ -267,8 +268,8 @@ def _change_settings(user, fields, made, put_back):
 
 
 def _normal(kind, name, value):
-    """A field's value made comparable: Decimal, date, casefolded category name ("" when
-    empty), or the value as is."""
+    """A field's value made comparable: Decimal, date, casefolded category ("" when empty) or
+    account name, or the value as is."""
     what = kind.fields.get(name)
     if isinstance(value, list):
         return sorted(str(item).lower() for item in value)
@@ -278,7 +279,7 @@ def _normal(kind, name, value):
         return Decimal(str(value).removeprefix("$").replace(",", "")).quantize(Decimal("0.01"))
     if what == "date":
         return value if isinstance(value, date) else date.fromisoformat(value)
-    if what == "category":
+    if what in ("category", "manual_account"):  # an expected account is named as the user would
         return (value.name if hasattr(value, "name") else str(value)).strip().casefold()
     return value
 
@@ -489,7 +490,7 @@ def expected_quotes(user, case, today):
         for path in read["quotes"]:
             value = data
             for name in path.split("."):
-                value = value[name]
+                value = value[int(name) if isinstance(value, list) else name]
             amount = AMOUNT.search(str(value))
             if amount is None:
                 raise LookupError(path)

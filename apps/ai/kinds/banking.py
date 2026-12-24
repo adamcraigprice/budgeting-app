@@ -1,13 +1,15 @@
 """Proposal kinds for manual accounts: add one, change its name, type or whether it counts in
 net worth, archive it, and record a balance. A Plaid account has no ref (its details and
 balances come from the bank), so none of these can reach one. The AI never sees an account's
-name: get_accounts lists accounts by type, currency and balance with a ref ("acct-…"), a new
+name: it passes on the user's own words for one, matched here (`banking.lookup`), or a ref
+("acct-…") from get_accounts, which lists accounts by type, currency and balance. A new
 account's name comes from what the user typed (scanner-checked like chat text) and the model is
 told summaries without it."""
 
 from django.utils import timezone
 
 from apps.banking import services as banking_services
+from apps.banking.lookup import account_meant
 from apps.banking.models import Account, AccountType, BalanceSnapshot
 from apps.banking.models import Source as AccountSource
 from apps.core.money import Currency
@@ -24,11 +26,16 @@ from .base import (
     optional,
     parse_date,
     parse_signed_money,
-    ref_property,
     typed_name,
 )
 
-ACCOUNT_REF = ref_property("get_accounts")
+# An account the user named: their words for it, or a ref when they described one from the list.
+ACCOUNT_SAID = {
+    "type": "string",
+    "maxLength": 60,
+    "description": 'The user\'s own words for the account, e.g. "BMO savings" (no need to look '
+    "it up), or its ref from get_accounts.",
+}
 SIGNED_MONEY = {
     **MONEY,
     "description": 'In its currency: "2500.00"; for a card or loan the amount owed.',
@@ -44,15 +51,36 @@ def _type_label(value):
     return AccountType(value).label.lower() if value in AccountType.values else value
 
 
-def find_account(user, value):
-    account = refs.find(user, "account", value)
-    if account is None:
+def find_account(user, said, among=None):
+    """The one account kept by hand that `said` means: a ref from get_accounts, or the user's
+    own words. Never a guess: none, several or a linked one is an error that says what to do,
+    without their accounts' names (the AI isn't told them). `among` leaves out accounts it
+    can't be."""
+    if said.strip().lower().startswith("acct-"):
+        account = refs.find(user, "account", said)
+        if account is None:
+            raise ProposalError(
+                "There's no manual account with that ref. Pass the user's own words for the "
+                "account, or ask them which one they mean."
+            )
+        return account
+    found = account_meant(user, said, among)
+    if not found:
         raise ProposalError(
-            "There's no manual account with that ref. Call get_accounts for the accounts' "
-            "refs (accounts linked through Plaid have none: the bank keeps them up to date), "
-            "or ask the user which account they mean."
+            f"None of the user's accounts goes by \"{said}\" in the app. Don't pick another: "
+            "say so and ask what the app calls it."
         )
-    return account
+    if len(found) > 1:
+        raise ProposalError(
+            f"{len(found)} of the user's accounts could be \"{said}\". Don't pick one: ask "
+            "which, by the name the app shows for it."
+        )
+    if found[0].source != AccountSource.MANUAL:
+        raise ProposalError(
+            "That account is linked to its bank, which sends its transactions, balance and "
+            "details, so nothing is entered by hand there. Tell the user that."
+        )
+    return found[0]
 
 
 def _no_future_balance(day, today):
@@ -176,16 +204,16 @@ class UpdateAccount(Kind):
     name = "update_account"
     label = "Change an account"
     description = (
-        "Propose a new name, type or net worth choice for a manual account (its ref from "
-        "get_accounts). It's only a proposal: the user confirms it in the app."
+        "Propose a new name, type or net worth choice for a manual account. It's only a "
+        "proposal: the user confirms it in the app."
     )
     properties = {
-        "ref": ACCOUNT_REF,
+        "account": ACCOUNT_SAID,
         "name": {**LABEL, "description": "Optional. Its new name."},
         "type": {"type": "string", "enum": list(AccountType.values)},
         "include_in_net_worth": {"type": "boolean"},
     }
-    required = ("ref",)
+    required = ("account",)
     fields = {
         "account": "manual_account",
         "name": "text",
@@ -197,7 +225,7 @@ class UpdateAccount(Kind):
 
     def parse(self, user, arguments):
         values = {
-            "account": find_account(user, arguments["ref"]),
+            "account": find_account(user, arguments["account"]),
             "name": optional(arguments, "name", typed_name, "account"),
             "type": arguments.get("type") or None,
             "include_in_net_worth": arguments.get("include_in_net_worth"),
@@ -274,16 +302,16 @@ class EndAccount(Kind):
     name = "end_account"
     label = "Archive an account"
     description = (
-        "Propose archiving a manual account that's closed or unused (its ref from "
-        "get_accounts); its history stays. It's only a proposal: the user confirms it."
+        "Propose archiving a manual account that's closed or unused; its history stays. It's "
+        "only a proposal: the user confirms it."
     )
-    properties = {"ref": ACCOUNT_REF}
-    required = ("ref",)
+    properties = {"account": ACCOUNT_SAID}
+    required = ("account",)
     fields = {"account": "manual_account"}
     writes = (Account,)
 
     def parse(self, user, arguments):
-        return {"account": find_account(user, arguments["ref"])}
+        return {"account": find_account(user, arguments["account"])}
 
     def build(self, user, values):
         account = Account.objects.get(pk=values["account"].pk)
@@ -324,21 +352,21 @@ class SetAccountBalance(Kind):
     name = "set_account_balance"
     label = "Record a balance"
     description = (
-        "Propose a manual account's balance on a day (its ref from get_accounts). It's only a "
-        "proposal: the user confirms it in the app. Use only the amount the user gave."
+        "Propose a manual account's balance on a day. It's only a proposal: the user confirms "
+        "it in the app. Use only the amount the user gave."
     )
     properties = {
-        "ref": ACCOUNT_REF,
+        "account": ACCOUNT_SAID,
         "balance": SIGNED_MONEY,
         "date": {**DATE, "description": "Optional, default today."},
     }
-    required = ("ref", "balance")
+    required = ("account", "balance")
     fields = {"account": "manual_account", "balance": "money", "date": "date"}
     writes = (BalanceSnapshot,)
 
     def parse(self, user, arguments):
         return {
-            "account": find_account(user, arguments["ref"]),
+            "account": find_account(user, arguments["account"]),
             "balance": parse_signed_money(arguments["balance"]),
             "date": optional(arguments, "date", parse_date, "date"),
         }

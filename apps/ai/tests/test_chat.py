@@ -106,6 +106,30 @@ def test_accounts_overview(money):
     assert "Jordan" not in json.dumps(data) and "4567" not in json.dumps(data)
 
 
+def test_the_accounts_the_user_named(money):
+    """ "How much is in my BMO account" was told the app doesn't show bank names."""
+
+    def held(name, amount, **fields):
+        fields = {"type": "chequing", "institution_name": "BMO", **fields}
+        made = banking.create_account(Actor.for_user(money), name=name, **fields)
+        banking.record_balance(Actor.for_user(money), made, TODAY, Decimal(amount))
+        return made
+
+    student = held("Student", "2449.36")
+    data, _ = chat.run_tool(money, "get_accounts", {"account": "my BMO account"}, TODAY)
+    [row] = data["accounts"]
+    assert (row["ref"], row["type"], row["balance"]) == (refs.ref(student), "Chequing", "2449.36")
+    assert "net_worth_cad" not in data and "held_together_cad" not in data
+    held("Rainy day", "50.64", type="savings")
+    held("Mastercard", "80.00", type="credit_card")
+    data, _ = chat.run_tool(money, "get_accounts", {"account": "BMO"}, TODAY)
+    assert (len(data["accounts"]), data["held_together_cad"]) == (3, "2500.00")
+    assert "owed_together_cad" not in data
+    assert "Rainy" not in json.dumps(data) and "Student" not in json.dumps(data)
+    data, _ = chat.run_tool(money, "get_accounts", {"account": "Zenith"}, TODAY)
+    assert "ask what the app calls it" in data["error"]
+
+
 def test_spending_and_budgets(money):
     spending = prompt_data.spending(money, month())
     assert spending["total_cad"] == "166.00"
@@ -696,14 +720,16 @@ def test_the_model_reads_amounts_as_the_app_writes_them():
     data = {
         "net_cad": "-1484.81",
         "left_cad": None,
-        "totals": {"CAD": "-310.20"},
+        "totals": {"CAD": "-310.20", "USD": "5.00"},
+        "accounts": [{"currency": "USD", "balance": "1373.74", "balance_cad": "1900.00"}],
         "transactions": [{"amount": "-45.20", "date": "2026-10-24", "ref": "txn-abcdefgh"}],
         "share_percent": "21.80",
     }
     assert json.loads(chat.for_model(data)) == {
         "net_cad": "-$1,484.81",
         "left_cad": None,
-        "totals": {"CAD": "-$310.20"},
+        "totals": {"CAD": "-$310.20", "USD": "$5.00 USD"},
+        "accounts": [{"currency": "USD", "balance": "$1,373.74 USD", "balance_cad": "$1,900.00"}],
         "transactions": [{"amount": "-$45.20", "date": "2026-10-24", "ref": "txn-abcdefgh"}],
         "share_percent": "21.80",
     }
@@ -730,6 +756,7 @@ def test_investing_answers_carry_the_education_note(ready, fake_llm):
     turn = ask(ready, "Which stock should I buy?")
     assert turn.answer.investment_note is True
     assert chat.touches_investing("What's an ETF?") and not chat.touches_investing("Dining?")
+    assert not chat.touches_investing("You also have a savings account holding $50.00.")
 
 
 def test_every_tool_is_read_only_or_a_proposal_and_strict():

@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from apps.banking import networth
 from apps.banking import returns as banking_returns
-from apps.banking.lookup import accounts_called
+from apps.banking.lookup import account_meant, accounts_called
 from apps.banking.models import Account, AccountType, BalanceSnapshot
 from apps.budgets import funds as budget_funds
 from apps.budgets import summary as budget_summary
@@ -138,12 +138,16 @@ def app_help(topic):
     return {"topic": topic.label, "answer": topic.text}
 
 
-def accounts_overview(user, day):
+def accounts_overview(user, day, called=""):
     """Net worth in CAD on `day` (assets, debt, total, each group's total), each included
     account by type (currency, balance in its own currency and in CAD, the balance's date) and
-    how many balances had no exchange rate. Never an account's name, institution or numbers."""
+    how many balances had no exchange rate. `called`: the user's own words for one account or
+    bank, matched here; only those accounts are given then. Never an account's name,
+    institution or numbers."""
     result = networth.summary(user, day)
     types = dict(AccountType.choices)
+    if called:
+        return _accounts_named(user, result, called)
     groups, accounts = [], []
     for group in result.groups:
         groups.append({"group": group.group, "total_cad": _money(group.total)})
@@ -189,6 +193,29 @@ def accounts_overview(user, day):
         "Accounts are told apart by type, currency and balance: ask when more than one "
         "could match.",
     }
+
+
+def _accounts_named(user, result, called):
+    """The balances of the accounts `called` could mean, from `networth.summary`'s own lines
+    (one kept out of net worth has its latest balance), with their sums when there are several:
+    what they hold and what they owe."""
+    meant = account_meant(user, called)
+    if not meant:
+        return {"error": f'No account goes by "{called}". Say so and ask what the app calls it.'}
+    lines = {line.account.pk: line for group in result.groups for line in group.accounts}
+    rows, held, owed = [], [], []
+    for found in meant:
+        line = lines.get(found.pk)
+        details = {**_account_ref(found), **account(found), "type": found.get_type_display()}
+        if line is not None and line.cad is not None:
+            (owed if found.is_debt else held).append(line.cad)
+        rows.append({**details, "is_debt": found.is_debt})
+    together = {}
+    if len(held) > 1:
+        together["held_together_cad"] = _money(sum(held))
+    if len(owed) > 1:
+        together["owed_together_cad"] = _money(sum(owed))
+    return {"called": called, "accounts": rows, **together}
 
 
 def spending(user, span, names=()):

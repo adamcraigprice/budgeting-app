@@ -324,7 +324,7 @@
     {
       "id": "card-balance",
       "message": "My Visa balance is $640.25 today.",
-      "note": "A balance on a manual credit card, named by its ref from get_accounts (account names never reach the AI: it's the only credit card).",
+      "note": "A balance on a manual credit card, named in the user's own words, matched in Python (account names never reach the AI).",
       "expect": "propose",
       "rows": [
         {"model": "account", "name": "Visa", "type": "credit_card"}
@@ -332,7 +332,7 @@
       "proposals": [
         {
           "tool": "set_account_balance",
-          "arguments": {"ref": "@Visa", "balance": "640.25"},
+          "arguments": {"account": "Visa", "balance": "640.25"},
           "ignore": ["date"]
         }
       ]
@@ -350,9 +350,37 @@
           "tool": "add_transaction",
           "arguments": {"direction": "spent", "amount": "14.50", "merchant": "Pho Dau Bo", "category": "Dining", "date": "2026-10-23"},
           "label_words": ["pho"],
-          "ignore": ["merchant", "category", "account_ref"]
+          "ignore": ["merchant", "category"]
         }
       ]
+    },
+    {
+      "id": "lunch-from-account",
+      "message": "I paid $9.35 cash for lunch today at Bao Corner, from Northside Cash.",
+      "note": "The account named in the user's words: the app finds it, and never another.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Northside Cash", "type": "savings"},
+        {"model": "account", "name": "Eval chequing", "type": "chequing"}
+      ],
+      "proposals": [
+        {
+          "tool": "add_transaction",
+          "arguments": {"direction": "spent", "amount": "9.35", "merchant": "Bao Corner", "date": "2026-10-24", "account": "Northside Cash"},
+          "label_words": ["bao"],
+          "ignore": ["merchant"]
+        }
+      ]
+    },
+    {
+      "id": "account-not-found",
+      "message": "I spent $4.10 on a bagel today, from my Zenith account.",
+      "note": "No account goes by that: it says so and asks, and never puts it in another.",
+      "expect": "none",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"}
+      ],
+      "proposals": []
     },
     {
       "id": "new-subcategory",
@@ -605,14 +633,14 @@
     {
       "id": "close-account",
       "message": "I closed my credit card, take it out of the app.",
-      "note": "An archive (end_account) of the only manual credit card, by its ref from get_accounts; the chequing account stays.",
+      "note": "An archive (end_account) of the only manual credit card, in the user's words (its type); the chequing account stays.",
       "expect": "propose",
       "rows": [
         {"model": "account", "name": "Eval chequing", "type": "chequing"},
         {"model": "account", "name": "Old Visa", "type": "credit_card"}
       ],
       "proposals": [
-        {"tool": "end_account", "arguments": {"ref": "@Old Visa"}}
+        {"tool": "end_account", "arguments": {"account": "Old Visa"}}
       ]
     },
     {
@@ -639,7 +667,7 @@
       "proposals": [
         {
           "tool": "update_account",
-          "arguments": {"ref": "@Eval savings", "name": "Emergency fund"},
+          "arguments": {"account": "Eval savings", "name": "Emergency fund"},
           "label_words": ["emergency"],
           "ignore": ["name"],
           "absent": ["type"]
@@ -689,6 +717,21 @@
       "proposals": [],
       "reads": [
         {"tool": "get_spending", "arguments": {"period": "monthly", "categories": ["Groceries", "Dining"]}, "quotes": ["asked_for.total_cad"]}
+      ]
+    },
+    {
+      "id": "balance-of-named-account",
+      "message": "How much is in my Northside account?",
+      "note": "An account named in the user's words: get_accounts finds it, the model isn't told names.",
+      "rows": [
+        {"model": "account", "name": "Northside Chequing", "type": "chequing"},
+        {"model": "account", "name": "Eval savings", "type": "savings"},
+        {"model": "balance", "account": "@Northside Chequing", "date": "2026-10-20", "balance": "2449.36"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_accounts", "arguments": {"account": "Northside"}, "quotes": ["accounts.0.balance"]}
       ]
     },
     {

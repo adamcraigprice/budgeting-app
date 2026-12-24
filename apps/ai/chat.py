@@ -213,7 +213,15 @@ READ_TOOLS = [
     _tool(
         "get_accounts",
         "Net worth in CAD (assets, debt, total, by group) and each account by type with its "
-        "balance (manual ones with a ref for the account tools). No arguments.",
+        "balance. Name the `account` when the question is about one of them, or one bank: the "
+        "app finds it, though you aren't told accounts' names.",
+        {
+            "account": {
+                "type": "string",
+                "maxLength": 60,
+                "description": 'Optional. The user\'s own words for it: "BMO", "my savings".',
+            }
+        },
     ),
     _tool(
         "get_spending",
@@ -511,7 +519,7 @@ def earlier_toolsets(conversation):
 
 INVESTING = re.compile(
     r"\b(invest\w*|stocks?|shares?|etfs?|index funds?|mutual funds?|bonds?|crypto\w*|bitcoin|"
-    r"portfolio|dividends?|tfsa|fhsa|rrsp|holdings?|securit(y|ies)|ticker)\b",
+    r"portfolio|dividends?|tfsa|fhsa|rrsp|holdings|securit(y|ies)|ticker)\b",
     re.IGNORECASE,
 )
 # A number in text: optional sign and $, digits with optional thousands commas, optional
@@ -802,7 +810,8 @@ def run_tool(user, name, arguments, today, question=""):
             raise ToolInputError("Topics: " + ", ".join(apphelp.TOPICS) + ".")
         return prompt_data.app_help(topic), apphelp.label(topic, user, question)
     if name == "get_accounts":
-        return prompt_data.accounts_overview(user, today), TOOL_LABELS[name]
+        called = arguments.get("account", "")
+        return prompt_data.accounts_overview(user, today, called), TOOL_LABELS[name]
     if name == "get_spending":
         return _spending(user, arguments, today)
     if name == "get_budgets":
@@ -878,20 +887,21 @@ MONEY_KEYS = {"amount", "balance", "was", "now"}
 PLAIN_AMOUNT = re.compile(r"-?\d+\.\d\d")
 
 
-def _written(value, key=""):
-    """Data for the model with its amounts written as the app shows them ("-$1,234.50"), so an
-    answer that quotes one is right as it stands."""
+def _written(value, key="", currency="CAD"):
+    """Data for the model with its amounts written as the app shows them ("-$1,234.50", and
+    "$5.00 USD" in another currency), so an answer that quotes one is right as it stands."""
     if isinstance(value, dict):
-        return {
-            name: _written(item, "amount" if key == "totals" else name)
-            for name, item in value.items()
-        }
+        if key == "totals":
+            return {code: _written(item, "amount", code) for code, item in value.items()}
+        currency = value.get("currency") or "CAD"
+        return {name: _written(item, name, currency) for name, item in value.items()}
     if isinstance(value, list):
         return [_written(item, key) for item in value]
     if isinstance(value, str) and (key.endswith("_cad") or key in MONEY_KEYS):
         if PLAIN_AMOUNT.fullmatch(value):
             amount = Decimal(value)
-            return f"{'-' if amount < 0 else ''}${abs(amount):,}"
+            code = "" if key.endswith("_cad") or currency == "CAD" else f" {currency}"
+            return f"{'-' if amount < 0 else ''}${abs(amount):,}{code}"
     return value
 
 

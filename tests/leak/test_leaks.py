@@ -615,7 +615,9 @@ BUILDER_CASES = {
     "transaction": transaction_payloads,
     "account": account_payloads,
     "accounts_overview": lambda user: [
-        prompt_data.accounts_overview(user, day) for day in transaction_days(user)[-1:]
+        prompt_data.accounts_overview(user, day, called)
+        for day in transaction_days(user)[-1:]
+        for called in ("", "BMO", "CIBC", "chequing", "savings", "Zenith")
     ],
     "app_help": lambda user: [prompt_data.app_help(topic) for topic in apphelp.TOPICS.values()],
     "spending": lambda user: [
@@ -722,7 +724,8 @@ def every_tool_call(user):
     """One round of chat tool calls that, together, read everything the tools can show for
     the planted user."""
     days = transaction_days(user)
-    calls = [("get_accounts", {}), ("get_holdings", {}), ("get_investment_returns", {})]
+    calls = [("get_accounts", {"account": said}) for said in ("BMO", "chequing", "Zenith")]
+    calls += [("get_accounts", {}), ("get_holdings", {}), ("get_investment_returns", {})]
     calls += [("get_app_help", {"topic": key}) for key in apphelp.TOPICS]
     for span in every_span(user):
         for name in ("get_spending", "get_budgets"):
@@ -855,11 +858,11 @@ def every_tool_call(user):
     manual = Account.objects.for_user(user).filter(source="manual", archived=False)
     for account in manual:
         ref = refs.ref(account)
-        calls.append(("update_account", {"ref": ref, "name": "Renamed", "type": "savings"}))
-        calls.append(("end_account", {"ref": ref}))
-        calls.append(("set_account_balance", {"ref": ref, "balance": "10.00"}))
-    calls.append(("update_account", {"ref": "acct-nope", "include_in_net_worth": False}))
-    calls.append(("set_account_balance", {"ref": "acct-nope", "balance": "x"}))
+        calls.append(("update_account", {"account": ref, "name": "Renamed", "type": "savings"}))
+        calls.append(("end_account", {"account": ref}))
+        calls.append(("set_account_balance", {"account": ref, "balance": "10.00"}))
+    calls.append(("update_account", {"account": "acct-nope", "include_in_net_worth": False}))
+    calls.append(("set_account_balance", {"account": "acct-nope", "balance": "x"}))
     calls.append(("add_category", {"name": "Coffee"}))
     calls.append(("add_category", {"name": "Dining"}))
     for found in Category.objects.for_user(user).filter(archived=False)[:3]:
@@ -868,7 +871,10 @@ def every_tool_call(user):
     calls.append(("end_category", {"ref": "cat-nope"}))
     for account in manual:
         cash = {"direction": "spent", "amount": "12.50", "merchant": "Lunch"}
-        calls.append(("add_transaction", {**cash, "account_ref": refs.ref(account)}))
+        # By ref, and by the user's words that fit one, several or none: no name comes back.
+        for said in (refs.ref(account), account.get_type_display(), "BMO", "Zenith"):
+            calls.append(("add_transaction", {**cash, "account": said}))
+            calls.append(("set_account_balance", {"account": said, "balance": "10.00"}))
     calls.append(("add_transaction", {"direction": "spent", "amount": "4", "merchant": "Coffee"}))
     calls.append(("add_transaction", {"direction": "spent", "amount": "x", "merchant": "Coffee"}))
     rows = list(Transaction.objects.for_user(user).order_by("date"))

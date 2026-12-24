@@ -52,8 +52,8 @@ def drafts_for(user, case, **changes):
 
 
 def test_the_cases_have_unique_ids():
-    assert len(CASES) == 59
-    assert len({c.id for c in CASES}) == 59
+    assert len(CASES) == 62
+    assert len({c.id for c in CASES}) == 62
     assert {c.expect for c in CASES} == {"propose", "none", "answer"}
 
 
