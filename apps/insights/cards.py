@@ -25,6 +25,7 @@ from apps.core.money import Currency
 from apps.plaid_sync.models import PlaidItem, needs_reconnect
 from apps.planning import contributions, recurring
 from apps.planning.schedule import Frequency
+from apps.transactions.coverage import covers
 
 from . import trends
 from .charts import OTHER_NAME, ZERO
@@ -177,7 +178,10 @@ def budget_cards(user, today):
 def category_cards(user, today):
     month = Span.containing(Period.MONTHLY, today)
     cards = []
-    for row in trends.month_over_month(user, month).rows:
+    changes = trends.month_over_month(user, month)
+    if not changes.comparable:
+        return cards
+    for row in changes.rows:
         if row.name == OTHER_NAME or row.last_month <= 0:
             continue
         if row.change >= CATEGORY_UP_DOLLARS and row.change_share >= CATEGORY_UP_SHARE:
@@ -212,10 +216,14 @@ def projection_cards(user, today, projection=None):
     projection = projection or trends.projection(user, month, today)
     if not (projection.is_current and projection.over_plan):
         return []
-    text = (
-        f"On pace to spend {_dollars(projection.total)} this month, "
-        f"{_dollars(projection.plan_difference)} over your plan's "
-        f"{_dollars(projection.planned)}."
+    if projection.ready:
+        text = f"On pace to spend {_dollars(projection.total)} this month, "
+    else:  # no pace yet, but what's spent and due already passes the plan
+        what = "Your spending and the bills still due come to"
+        text = f"{what if projection.bills else "You've spent"} {_dollars(projection.total)} "
+        text += "this month, "
+    text += (
+        f"{_dollars(projection.plan_difference)} over your plan's {_dollars(projection.planned)}."
     )
     figures = {
         "projected": str(projection.total),
@@ -411,7 +419,13 @@ def good_news_cards(user, today):
     before, last = rates.rates[-2], rates.rates[-1]
     # Only a month that saved something: "up from -212%" to -111% is still spending more
     # than came in.
-    if before is not None and last is not None and last > 0 and last - before >= SAVINGS_UP_POINTS:
+    if (
+        before is not None
+        and last is not None
+        and last > 0
+        and last - before >= SAVINGS_UP_POINTS
+        and covers(trends.first_transaction_date(user), last_month.previous())
+    ):
         cards.append(
             Card(
                 CardKind.GOOD_NEWS,

@@ -18,7 +18,7 @@ in a run, the rest of that run's months use the template without trying again.""
 
 import json
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -31,6 +31,7 @@ from apps.budgets.periods import Period, Span
 from apps.core import services as core_services
 from apps.core.audit import Actor
 from apps.planning import contributions, recurring
+from apps.transactions.coverage import covered_before, covers
 from apps.transactions.models import Transaction
 from apps.transactions.oneoffs import LeftOut, OneOffs
 from apps.users.services import set_last_summary_date, settings_for
@@ -107,12 +108,11 @@ def due_months(user, today):
 
 def _spending(user, month):
     """Spending by group in the month and the month before (actual), and the AVERAGE_MONTHS
-    before it that the transactions cover (from the first transaction's month on), one-off
-    spending (`transactions.oneoffs`) left out of that average."""
+    before it that the transactions cover (`transactions.coverage`), one-off spending
+    (`transactions.oneoffs`) left out of that average."""
     months = charts.months_ending(month, AVERAGE_MONTHS + 1)
     first = trends.first_transaction_date(user)
-    first_month = Span.containing(Period.MONTHLY, first).start if first else month.start
-    history = [span for span in months[:-1] if span.start >= first_month]
+    history = covered_before(first, month, AVERAGE_MONTHS)
     one_offs = LeftOut()
     if history:
         one_offs = OneOffs.for_user(user, history[0].start, history[-1].end).left_out()
@@ -163,17 +163,19 @@ def _category_rows(by_group):
     return [r[2] for r in up], [r[2] for r in down]
 
 
-def _income(user, month):
+def _income(user, month, comparable):
+    """The month's income, what was kept of it and, when last month is `comparable`, its rate."""
     rates = trends.savings_rate(user, month)
     income, saved, rate = rates.income[-1], rates.saved[-1], rates.rates[-1]
+    before = rates.rates[-2] if comparable else None
     result = {
         "income": str(_cents(income)),
         "saved": str(_cents(saved)),
         "rate_percent": None if rate is None else str(rate),
-        "last_month_rate_percent": None if rates.rates[-2] is None else str(rates.rates[-2]),
+        "last_month_rate_percent": None if before is None else str(before),
     }
-    if rate is not None and rates.rates[-2] is not None:
-        result["rate_direction"] = _direction(rate - rates.rates[-2])
+    if rate is not None and before is not None:
+        result["rate_direction"] = _direction(rate - before)
     return result
 
 
@@ -284,6 +286,8 @@ def numbers(user, month, today):
     spent = _cents(sum((this for this, _last in by_group.values()), ZERO))
     last = _cents(sum((last for _this, last in by_group.values()), ZERO))
     previous = month.previous()
+    # A month the transactions only cover the end of (or not at all) has nothing to compare with.
+    comparable = covers(first, previous)
     result = {
         "month": {
             "start": month.start.isoformat(),
@@ -291,12 +295,14 @@ def numbers(user, month, today):
             "name": f"{month.start:%B %Y}",
         },
         "spent": str(spent),
-        "last_month": {"name": f"{previous.start:%B}", "spent": str(last)},
+        "last_month": {"name": f"{previous.start:%B}"},
         "months_averaged": averaged,
     }
-    if first is not None and first < month.start:
+    if comparable:
         change = spent - last
-        result["last_month"].update(change=str(abs(change)), direction=_direction(change))
+        result["last_month"].update(
+            spent=str(last), change=str(abs(change)), direction=_direction(change)
+        )
         if last > 0:
             result["last_month"]["change_percent"] = _percent(abs(change), last)
     if averaged:
@@ -309,9 +315,11 @@ def numbers(user, month, today):
         )
         if one_offs:
             result["average_leaves_out_one_offs"] = one_offs_note(one_offs)
-    result["income"] = _income(user, month)
+    result["income"] = _income(user, month, comparable)
     result["net_worth"] = _net_worth(user, month, today)
-    result["categories_up"], result["categories_down"] = _category_rows(by_group)
+    result["categories_up"], result["categories_down"] = (
+        _category_rows(by_group) if comparable else ([], [])
+    )
     result["budgets"] = _budgets(user, month)
     counted = [
         month.start + timedelta(days=n)
@@ -433,7 +441,10 @@ def template_text(data):
             f"{_versus(last['change'], last['direction'], last['spent'], last['name'])}."
         )
     else:
-        first = f"**You spent {_d(data['spent'])} in {name}.** It's your first month in the app."
+        start, end = (date.fromisoformat(data["month"][key]) for key in ("start", "end"))
+        full = data["days_counted"] > (end - start).days
+        which = "first full month" if full else "first month"
+        first = f"**You spent {_d(data['spent'])} in {name}.** It's your {which} in the app."
     if data["months_averaged"]:
         noun = f"your {data['months_averaged']}-month average"
         versus = _versus(

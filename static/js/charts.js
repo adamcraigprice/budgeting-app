@@ -303,7 +303,7 @@ document.addEventListener("alpine:init", () => {
         const datasets = [
           { label: "Spent to date", data: amounts(data.actual), borderColor: colour.expenses, backgroundColor: colour.expenses },
         ];
-        if (data.is_current) {
+        if (data.is_current && data.ready) {
           datasets.push({
             label: "Projected",
             data: amounts(data.projected),
@@ -379,7 +379,8 @@ document.addEventListener("alpine:init", () => {
                   data.partial && index === last ? PALETTE.red[colour.dark ? 2 : 3] : colour.expenses,
                 ),
               },
-              {
+              // No average until the transactions cover a full week.
+              ...(data.average === null ? [] : [{
                 label: "Average week",
                 type: "line",
                 data: data.amounts.map(() => Number(data.average)),
@@ -387,7 +388,7 @@ document.addEventListener("alpine:init", () => {
                 backgroundColor: colour.net,
                 borderDash: [4, 4],
                 pointRadius: 0,
-              },
+              }]),
             ],
           },
           options: {

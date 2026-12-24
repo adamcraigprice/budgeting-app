@@ -127,7 +127,7 @@ class TestNumbers:
             "direction": "up",
             "change_percent": "14.0",
         }
-        assert data["months_averaged"] == 3
+        assert data["months_averaged"] == 2  # July's transactions only start on the 15th
         assert (data["average_month"], data["average_change"], data["average_direction"]) == (
             "300.00",
             "42.00",
@@ -185,6 +185,20 @@ class TestNumbers:
         data = self.data(alice)
         assert data["months_averaged"] == 0 and "direction" not in data["last_month"]
         assert "first month in the app" in summaries.template_text(data)
+
+    def test_a_month_begun_near_its_end_isnt_compared_with(self, alice, category, txn):
+        txn("-25.04", category("Groceries"), date(2026, 9, 28))
+        txn("-323.73", category("Groceries"), date(2026, 10, 10))
+        txn("2000.00", category("Pay"), date(2026, 9, 29))
+        txn("2000.00", category("Pay"), date(2026, 10, 14))
+        data = self.data(alice)
+        assert data["months_averaged"] == 0 and data["last_month"] == {"name": "September"}
+        assert data["categories_up"] == [] and data["categories_down"] == []
+        assert data["income"]["last_month_rate_percent"] is None
+        text = summaries.template_text(data)
+        assert text.startswith(
+            "**You spent $323.73 in October.** It's your first full month in the app."
+        )
 
     def test_budgets_over_and_kept(self, spending, category):
         for name, amount in (("Dining", "150.00"), ("Groceries", "200.00")):
@@ -245,7 +259,7 @@ class TestTemplate:
         text = summaries.template_text(summaries.numbers(spending, OCTOBER, FIRST))
         assert text.startswith(
             "**You spent $342.00 in October**, $42.00 more than September ($300.00). That's "
-            "$42.00 more than your 3-month average ($300.00)."
+            "$42.00 more than your 2-month average ($300.00)."
         )
         assert "**What changed**" in text and "**What went well**" in text
         assert "- Income $2,000.00: you kept $1,658.00, 82.9% of it." in text

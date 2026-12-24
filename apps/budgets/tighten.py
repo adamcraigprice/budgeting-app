@@ -2,8 +2,9 @@
 user can cut back on, worked out in Python so the AI only explains it.
 
 For each top-level expense category, the usual week is the average net spending of the
-USUAL_WEEKS full weeks before this one, one-off spending (`transactions.oneoffs`: trips, large
-single purchases) left out unless asked for; this week's spending is always the actual. The
+USUAL_WEEKS full weeks before this one (fewer when the transactions start later,
+`transactions.coverage`), one-off spending (`transactions.oneoffs`: trips, large single
+purchases) left out unless asked for; this week's spending is always the actual. The
 cap starts from the usual week (or the category's budget for the week when that's lower), is cut
 by TRIM and rounded down to ROUND_TO dollars, and is never below what's already spent this week.
 What's left of the cap is spread over the days left (today included). Categories holding a
@@ -19,6 +20,7 @@ from decimal import ROUND_DOWN, ROUND_FLOOR, Decimal
 from apps.core import fx
 from apps.core.money import Currency
 from apps.planning.models import RecurringExpense
+from apps.transactions.coverage import covered_before, first_transaction_date
 from apps.transactions.models import Category, CategoryKind, Transaction, TransactionKind
 from apps.transactions.oneoffs import LeftOut, OneOffs
 
@@ -94,7 +96,8 @@ def week(user, today, include_one_offs=False):
     `include_one_offs`."""
     span = Span.containing(Period.WEEKLY, today)
     result = Tightening(span, today)
-    first = span.start - timedelta(weeks=USUAL_WEEKS)
+    weeks = covered_before(first_transaction_date(user), span, USUAL_WEEKS)
+    first = weeks[0].start if weeks else span.start
     categories = {
         c.pk: c for c in Category.objects.for_user(user).filter(kind=CategoryKind.EXPENSE)
     }
@@ -147,7 +150,7 @@ def week(user, today, include_one_offs=False):
 
     elapsed = (today - span.start).days + 1
     for pk in set(before) | set(this_week):
-        usual = (max(before.get(pk, ZERO), ZERO) / USUAL_WEEKS).quantize(CENT)
+        usual = (max(before.get(pk, ZERO), ZERO) / max(len(weeks), 1)).quantize(CENT)
         spent = max(this_week.get(pk, ZERO), ZERO)
         budget = budgets.get(pk)
         reference = min(usual, budget) if budget is not None and usual else (budget or usual)

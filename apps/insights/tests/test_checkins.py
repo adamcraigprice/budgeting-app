@@ -129,6 +129,12 @@ class TestNumbers:
         data = checkins.numbers(alice, WEEK, MONDAY)
         assert data["weeks_averaged"] == 0 and "average_week" not in data
         assert "no earlier week" in checkins.template_text(data)
+        assert data["projection"] is None  # five days of history say nothing about the month
+
+    def test_a_week_begun_near_its_end_isnt_averaged(self, alice, category, txn):
+        txn("-5.00", category("Dining"), date(2026, 10, 17))  # the Saturday before
+        txn("-20.00", category("Dining"), date(2026, 10, 21))
+        assert checkins.numbers(alice, WEEK, MONDAY)["weeks_averaged"] == 0
 
 
 class TestTemplate:

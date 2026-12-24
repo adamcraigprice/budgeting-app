@@ -216,11 +216,19 @@ class TestKeyNumbers:
         txn("-30.00", category("Dining"), date(2026, 10, 2))
         assert stat(page(signed_in), "Spent this month")[1] == "$30.00 No budgets yet"
 
-    def test_projection(self, signed_in, category, txn):
+    def test_projection(self, signed_in, category, txn, older):
         txn("-30.00", category("Dining"), date(2026, 10, 2))
         link, text = stat(page(signed_in), "Month-end projection")
         assert link == reverse("trends")
         assert text == "$30.00 at your usual pace"
+
+    def test_no_projection_before_a_month_of_transactions(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"), date(2026, 10, 2))
+        html = page(signed_in)
+        assert stat(html, "Month-end projection")[1] == (
+            "– Needs a month of transactions. Import older statements to see it sooner"
+        )
+        assert "at your usual pace" not in html
 
     def test_net_worth(self, signed_in, alice):
         balance(alice, "1500.00")

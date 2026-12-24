@@ -78,6 +78,13 @@ def money(alice):
     return alice
 
 
+@pytest.fixture
+def older(money):
+    """Alice's transactions start in January, with a transfer that counts in no total."""
+    chequing = money.account_set.get(type="chequing")
+    return spend(money, chequing, "500.00", "Transfer", date(2026, 1, 2))
+
+
 def month(day=TODAY):
     return Span.containing(Period.MONTHLY, day)
 
@@ -124,7 +131,7 @@ def test_spending_and_budgets(money):
     assert budgets["spent_outside_budgets_cad"] == "120.33"
 
 
-def test_income_expenses_with_averages(money):
+def test_income_expenses_with_averages(money, older):
     data = prompt_data.income_expenses(money, month(), 2)
     assert [
         (m["month"], m["income_cad"], m["expenses_cad"], m["net_cad"]) for m in data["months"]
@@ -137,6 +144,18 @@ def test_income_expenses_with_averages(money):
         "98.00",
         "1802.00",
     )
+    assert "transactions_start_on" not in data
+
+
+def test_averages_leave_out_months_before_the_transactions_start(money):
+    # They start on September 10: October is the only month to average, and the AI is told why.
+    data = prompt_data.income_expenses(money, month(), 3)
+    assert (data["average_income_cad"], data["average_expenses_cad"]) == ("2000.00", "166.00")
+    assert (data["transactions_start_on"], data["months_averaged"]) == ("2026-09-10", 1)
+    assert "transactions_start_on" in prompt_data.spending(money, month(date(2026, 9, 1)))
+    assert "transactions_start_on" not in prompt_data.spending(money, month())
+    profile = prompt_data.financial_profile(money, TODAY)["last_3_full_months"]
+    assert profile["average_expenses_cad"] is None and profile["months_averaged"] == 0
 
 
 def test_holdings_by_type_only(money):
@@ -315,7 +334,7 @@ def test_transaction_search_includes_subcategories(money):
     assert data["count"] == 2 and data["totals"] == {"CAD": "-50.17"}
 
 
-def test_week_tightening_tool(money):
+def test_week_tightening_tool(money, older):
     data, label = chat.run_tool(money, "get_week_tightening", {}, TODAY)
     assert label == "Tightening this week"
     assert (data["start"], data["end"], data["days_left_including_today"]) == (
@@ -341,7 +360,7 @@ def test_week_tightening_tool(money):
     assert set(data) >= {"total_saves_vs_usual_week_cad", "saves_per_month_if_kept_cad"}
 
 
-def test_financial_profile(money):
+def test_financial_profile(money, older):
     profile = prompt_data.financial_profile(money, TODAY)
     assert profile["net_worth"]["net_worth_cad"] == "1300.00"
     assert profile["this_month"]["spent_so_far_cad"] == "166.00"

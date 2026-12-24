@@ -15,7 +15,11 @@ rolled into their parent). All sums are Decimal, in Python; the browser only dra
   category named "Dining" and its subcategories, found by name) in the month.
 - `projection`: this month's spending so far, plus recurring expenses still due, plus the
   everyday pace (trailing PACE_MONTHS full months' spending, recurring charges and one-offs
-  left out, per day) for the days left; set against the monthly plan's spending."""
+  left out, per day) for the days left; set against the monthly plan's spending. With less
+  than PACE_MIN_DAYS of transactions there is no pace, so no projection (`ready`).
+
+Averages and comparisons count only months and weeks the transactions cover
+(`transactions.coverage`)."""
 
 from bisect import bisect_right
 from collections import defaultdict
@@ -32,6 +36,7 @@ from apps.core.money import Currency
 from apps.planning.models import RecurringExpense
 from apps.planning.plan import Planner
 from apps.planning.recurring import expense_keys
+from apps.transactions.coverage import covers, first_transaction_date
 from apps.transactions.models import Category, Transaction, TransactionKind
 from apps.transactions.oneoffs import LeftOut, OneOffs
 from apps.transactions.search import exactly
@@ -42,6 +47,7 @@ from .charts import OTHER_COLOR, OTHER_NAME, TOP_CATEGORIES, UNCATEGORIZED_GROUP
 WEEKS = 12
 TOP_MERCHANTS = 10
 PACE_MONTHS = 3
+PACE_MIN_DAYS = 28
 # A recurring expense's charge that posts up to this many days before its planned date is
 # that payment, so it isn't still due.
 EARLY_DAYS = 7
@@ -129,6 +135,12 @@ class MonthOverMonth:
     previous: Span
     rows: list = field(default_factory=list)  # Change, most this month first
     unconverted: int = 0
+    first: object = None  # the user's first transaction's date
+
+    @property
+    def comparable(self):
+        """Whether the transactions cover last month, so a change on it means something."""
+        return covers(self.first, self.previous)
 
     @property
     def this_total(self):
@@ -155,7 +167,9 @@ def month_over_month(user, span):
         ((g, this, last) for g, (this, last) in by_group.items() if this > 0 or last > 0),
         key=lambda item: (-item[1], -item[2], item[0].name),
     )
-    result = MonthOverMonth(span, previous, unconverted=found.unconverted)
+    result = MonthOverMonth(
+        span, previous, unconverted=found.unconverted, first=first_transaction_date(user)
+    )
     for group, this, last in ranked[:TOP_CATEGORIES]:
         result.rows.append(Change(group.name, group.color, this, last))
     rest = ranked[TOP_CATEGORIES:]
@@ -180,6 +194,7 @@ class WeekOverWeek:
     amounts: list = field(default_factory=list)
     unconverted: int = 0
     partial: bool = False  # the last week hasn't ended yet
+    first: object = None  # the user's first transaction's date
 
     @property
     def has_data(self):
@@ -191,9 +206,14 @@ class WeekOverWeek:
 
     @property
     def average(self):
-        """The average of the full weeks."""
-        full = self.amounts[:-1] if self.partial else self.amounts
-        return _cents(sum(full, ZERO) / len(full)) if full else ZERO
+        """The average of the full weeks the transactions cover, None with none yet."""
+        weeks = list(zip(self.spans, self.amounts, strict=True))
+        full = [
+            amount
+            for span, amount in (weeks[:-1] if self.partial else weeks)
+            if covers(self.first, span)
+        ]
+        return _cents(sum(full, ZERO) / len(full)) if full else None
 
 
 def week_over_week(user, span, today, count=WEEKS):
@@ -202,7 +222,13 @@ def week_over_week(user, span, today, count=WEEKS):
     while len(spans) < count:
         spans.insert(0, spans[0].previous())
     found = expense_rows(user, spans[0].start, spans[-1].end)
-    result = WeekOverWeek(spans, [ZERO] * count, found.unconverted, partial=today < last.end)
+    result = WeekOverWeek(
+        spans,
+        [ZERO] * count,
+        found.unconverted,
+        partial=today < last.end,
+        first=first_transaction_date(user),
+    )
     index = {s.start: i for i, s in enumerate(spans)}
     for row in found.rows:
         result.amounts[index[row.day - timedelta(days=row.day.weekday())]] += row.spent
@@ -442,11 +468,13 @@ class Projection:
     today: object
     days: list  # each day of the month
     actual: list  # spending to date each day so far (None after today)
-    projected: list  # projected spending to date from today on (None before today)
+    # Projected spending to date from today on (None before today, and throughout until `ready`).
+    projected: list
     spent: Decimal = ZERO  # so far this month
     bills: list = field(default_factory=list)  # recurring expenses still due
     pace: Decimal = ZERO  # everyday spending per day
-    pace_days: int = 0  # days of history the pace comes from
+    pace_days: int = 0  # days of history the pace comes from, 0 with too few to have one
+    pace_since: object = None  # the pace's first day, when it runs on to today
     planned: Decimal | None = None  # the monthly plan's spending, None with no plan
     unconverted: int = 0
     one_offs: LeftOut = field(default_factory=LeftOut)  # left out of (or counted in) the pace
@@ -462,6 +490,12 @@ class Projection:
     @property
     def has_data(self):
         return bool(self.spent or self.bills or self.pace)
+
+    @property
+    def ready(self):
+        """Whether there's a pace to project the days left with. Until there is, `total` is only
+        what's spent and the bills due, which isn't how the month will end."""
+        return bool(self.pace_days or not self.days_left)
 
     @property
     def days_left(self):
@@ -493,27 +527,29 @@ class Projection:
         return [str(day.day) for day in self.days]
 
 
-def first_transaction_date(user):
-    return (
-        Transaction.objects.for_user(user).order_by("date").values_list("date", flat=True).first()
-    )
-
-
-def _pace(user, today, bill_keys, include_one_offs=False):
-    """(everyday spending per day, days counted, LeftOut) over the PACE_MONTHS full months
+def _set_pace(result, user, today, bill_keys, include_one_offs=False):
+    """Fills in the Projection's everyday spending per day over the PACE_MONTHS full months
     before today's month, from the first transaction on, leaving out recurring expenses'
-    charges and, unless `include_one_offs`, one-off spending (`transactions.oneoffs`)."""
-    last = Span.containing(Period.MONTHLY, today).previous()
-    first = charts.months_ending(last, PACE_MONTHS)[0]
+    charges and, unless `include_one_offs`, one-off spending (`transactions.oneoffs`). With less
+    than PACE_MIN_DAYS of history before the month it runs on to today (`pace_since`); with
+    less than that altogether there's no pace: a few days say nothing about a usual one."""
+    result.one_offs = LeftOut(include=include_one_offs)
     oldest = first_transaction_date(user)
-    if oldest is None or oldest > last.end:
-        return ZERO, 0, LeftOut(include=include_one_offs)
-    start = max(first.start, oldest)
-    one_offs = OneOffs.for_user(user, start, last.end).left_out(include=include_one_offs)
-    found = expense_rows(user, start, last.end, exclude=one_offs.excluded)
+    if oldest is None:
+        return
+    months = charts.months_ending(result.span.previous(), PACE_MONTHS)
+    start, last = max(months[0].start, oldest), months[-1].end
+    since = None
+    if (last - start).days + 1 < PACE_MIN_DAYS:
+        last, since = today, start
+    days = (last - start).days + 1
+    if days < PACE_MIN_DAYS:
+        return
+    result.one_offs = OneOffs.for_user(user, start, last).left_out(include=include_one_offs)
+    found = expense_rows(user, start, last, exclude=result.one_offs.excluded)
     everyday = sum((r.spent for r in found.rows if r.merchant_key not in bill_keys), ZERO)
-    days = (last.end - start).days + 1
-    return _cents(max(everyday, ZERO) / days), days, one_offs
+    result.pace = _cents(max(everyday, ZERO) / days)
+    result.pace_days, result.pace_since = days, since
 
 
 def projection(user, span, today, include_one_offs=False):
@@ -556,7 +592,9 @@ def projection(user, span, today, include_one_offs=False):
             if not paid:
                 result.bills.append(Bill(expense, due, expense.amount))
     result.bills.sort(key=lambda bill: (bill.day, bill.expense.label.casefold()))
-    result.pace, result.pace_days, result.one_offs = _pace(user, today, bill_keys, include_one_offs)
+    _set_pace(result, user, today, bill_keys, include_one_offs)
+    if not result.ready:
+        return result
 
     due = defaultdict(lambda: ZERO)
     for bill in result.bills:

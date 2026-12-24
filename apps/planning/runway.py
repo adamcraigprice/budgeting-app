@@ -27,6 +27,7 @@ from apps.banking import networth
 from apps.banking.models import AccountGroup, AccountType
 from apps.budgets.periods import Period, Span
 from apps.insights import charts
+from apps.transactions.coverage import START_BY, covers
 from apps.transactions.models import Transaction
 from apps.transactions.oneoffs import LeftOut, OneOffs
 
@@ -39,7 +40,9 @@ TENTH = Decimal("0.1")
 TRAILING_MONTHS = (3, 6, 12)
 DEFAULT_TRAILING = 3
 HORIZON_MONTHS = 60
-COVER_DAYS = 7  # a month counts when transactions start by its 7th and reach its last 7 days
+# A month counts when the transactions cover its start (`transactions.coverage`) and reach
+# this many days from its end.
+COVER_DAYS = START_BY[Period.MONTHLY]
 DAYS_PER_MONTH = Decimal(365) / 12
 TABLE_MONTHS = 12
 INVESTMENT_TYPES = (AccountType.TFSA, AccountType.NON_REGISTERED)
@@ -213,7 +216,7 @@ def spending(user, today, months=DEFAULT_TRAILING, include_one_offs=False):
     result.unconverted = history.unconverted
     cover = timedelta(days=COVER_DAYS - 1)
     for span, amount in zip(history.spans, history.expenses, strict=True):
-        if first <= span.start + cover and result.newest >= span.end - cover:
+        if covers(first, span) and result.newest >= span.end - cover:
             result.spans.append(span)
             result.amounts.append(amount)
     if result.spans:

@@ -45,7 +45,10 @@
       </div>
       <div class="stat">
         <dt><a href="{% url 'trends' %}">Month-end projection</a></dt>
-        {% if projection.has_data %}
+        {% if projection.has_data and not projection.ready %}
+          <dd>–</dd>
+          <dd class="stat-note">Needs a month of transactions. <a href="{% url 'import_upload' %}">Import older statements</a> to see it sooner</dd>
+        {% elif projection.has_data %}
           <dd{% if projection.over_plan %} class="over"{% endif %}>${{ projection.total|money }}</dd>
           <dd class="stat-note">{% if projection.planned is not None %}${{ projection.plan_difference|money }} {% if projection.over_plan %}over{% else %}under{% endif %} your plan{% else %}at your usual pace{% endif %}</dd>
           {% if projection.one_offs %}<dd class="stat-note">leaving out ${{ projection.one_offs.amount|money }} of one-off spending</dd>{% endif %}

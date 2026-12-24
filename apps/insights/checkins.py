@@ -28,6 +28,7 @@ from apps.budgets.models import FundKind
 from apps.budgets.periods import Period, Span
 from apps.core import services as core_services
 from apps.core.audit import Actor
+from apps.transactions.coverage import covered_before
 from apps.transactions.models import Transaction
 from apps.transactions.oneoffs import LeftOut, OneOffs
 from apps.users.services import set_last_checkin_date, settings_for
@@ -95,13 +96,12 @@ def due_week(user, today):
 
 def _spending(user, week):
     """This week's spending by group (actual) and the average week's, over the AVERAGE_WEEKS
-    before it that the transactions cover (from the week holding the first transaction on),
-    one-off spending (`transactions.oneoffs`) left out of the average."""
+    before it that the transactions cover (`transactions.coverage`), one-off spending
+    (`transactions.oneoffs`) left out of the average."""
     first = trends.first_transaction_date(user)
-    history_start = week.start - timedelta(weeks=AVERAGE_WEEKS)
-    if first is not None:
-        history_start = max(history_start, Span.containing(Period.WEEKLY, first).start)
-    weeks = max((week.start - history_start).days // 7, 0)
+    history = covered_before(first, week, AVERAGE_WEEKS)
+    weeks = len(history)
+    history_start = history[0].start if history else week.start
     one_offs = LeftOut()
     if weeks:
         history_end = week.start - timedelta(days=1)
@@ -194,7 +194,7 @@ def _goals(user, week, today):
 def _projection(user, today):
     month = Span.containing(Period.MONTHLY, today)
     projection = trends.projection(user, month, today)
-    if not projection.has_data:
+    if not (projection.has_data and projection.ready):
         return None, projection
     result = {"month": f"{month.start:%Y-%m}", "projected": str(projection.total)}
     if projection.days_left and projection.one_offs:

@@ -31,7 +31,7 @@ def bobs_spending(bob, txn):
 
 
 class TestTrendsPage:
-    def test_tables_charts_and_calendar(self, signed_in, category, txn):
+    def test_tables_charts_and_calendar(self, signed_in, category, txn, older):
         txn("-30.00", category("Dining"))
         txn("-20.00", category("Dining"), day=date(2026, 9, 10))
         txn("2000.00", category("Pay"))
@@ -46,6 +46,16 @@ class TestTrendsPage:
         for name in API:
             assert reverse(name) in html
         assert "?month=2026-09" in html and "?month=2026-11" in html
+
+    def test_no_comparison_with_a_month_the_transactions_dont_cover(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"))
+        txn("-20.00", category("Dining"), day=date(2026, 9, 28))
+        html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
+        assert (
+            "Spent $30.00 in October 2026. Your transactions start on 28 September 2026, so "
+            "there's no full September to compare it with." in html
+        )
+        assert "(50.0%)" not in html
 
     def test_empty_month(self, signed_in):
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
@@ -98,7 +108,7 @@ class TestApi:
         assert data["weeks"][-1] == "2026-09-28"
         assert data["labels"][-1] == "28 Sep"
         assert data["amounts"][-1] == "30.00" and len(data["amounts"]) == 12
-        assert data["average"] == "2.50" and data["partial"] is False
+        assert data["average"] == "30.00" and data["partial"] is False
 
     def test_savings_rate(self, signed_in, category, txn):
         txn("-500.00", category("Rent"))

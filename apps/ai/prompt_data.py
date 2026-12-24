@@ -26,6 +26,7 @@ from apps.planning import scenarios as planning_scenarios
 from apps.planning import terms as planning_terms
 from apps.planning.models import IncomePeriod, RecurringExpense, Trip
 from apps.transactions import oneoffs as transaction_oneoffs
+from apps.transactions.coverage import covers, first_transaction_date
 from apps.transactions.models import Category, Transaction
 from apps.transactions.oneoffs import OneOffs
 
@@ -203,6 +204,7 @@ def spending(user, span):
             }
             for part in result.slices
         ],
+        **_history_start(first_transaction_date(user), span),
         "rows_without_exchange_rate": result.unconverted,
     }
 
@@ -249,10 +251,20 @@ def _months(result):
     ]
 
 
+def _history_start(first, span, months_averaged=None):
+    """Said when the transactions don't cover `span` (the earliest one asked about): the day they
+    start, so what's before it isn't read as no spending, and how many months were averaged."""
+    if first is None or covers(first, span):
+        return {}
+    start = {"transactions_start_on": first.isoformat()}
+    return start if months_averaged is None else {**start, "months_averaged": months_averaged}
+
+
 def income_expenses(user, span, months, include_one_offs=False):
     """Income, net spending and their difference in CAD for each of the `months` calendar
-    months ending with `span`'s month (actual), with the averages over those months: one-off
-    spending left out of them unless `include_one_offs`, and the amount said."""
+    months ending with `span`'s month (actual), with the averages over those months the
+    transactions cover (`transactions.coverage`; None with none): one-off spending left out of
+    them unless `include_one_offs`, and the amount said."""
     month = charts.month_containing(span.start)
     result = charts.income_vs_expenses(user, month, months)
     left_out = OneOffs.for_user(user, result.spans[0].start, result.spans[-1].end).left_out(
@@ -261,13 +273,20 @@ def income_expenses(user, span, months, include_one_offs=False):
     averaged = result
     if left_out.excluded:
         averaged = charts.income_vs_expenses(user, month, months, exclude=left_out.excluded)
-    count = len(result.spans)
+    first = first_transaction_date(user)
+    counted = [covers(first, span) for span in result.spans]
+
+    def average(amounts):
+        kept = [amount for amount, counts in zip(amounts, counted, strict=True) if counts]
+        return _money(sum(kept, Decimal(0)) / len(kept)) if kept else None
+
     return {
         "months": _months(result),
-        "average_income_cad": _money(sum(averaged.income, Decimal(0)) / count),
-        "average_expenses_cad": _money(sum(averaged.expenses, Decimal(0)) / count),
-        "average_net_cad": _money(sum(averaged.net, Decimal(0)) / count),
+        "average_income_cad": average(averaged.income),
+        "average_expenses_cad": average(averaged.expenses),
+        "average_net_cad": average(averaged.net),
         **_one_offs(left_out),
+        **_history_start(first, result.spans[0], sum(counted)),
         "rows_without_exchange_rate": result.unconverted,
     }
 
@@ -1065,7 +1084,11 @@ def financial_profile(user, day):
             "average_income_cad": history["average_income_cad"],
             "average_expenses_cad": history["average_expenses_cad"],
             "average_net_cad": history["average_net_cad"],
-            **{k: v for k, v in history.items() if k.startswith("one_off_spending_")},
+            **{
+                key: value
+                for key, value in history.items()
+                if key.startswith(("one_off_spending_", "transactions_start", "months_averaged"))
+            },
         },
         "budgets_this_month": {
             "count": len(month_budgets["budgets"]),
