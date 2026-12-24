@@ -3630,6 +3630,15 @@ kbd {
   vertical-align: middle;
 }
 
+/* The row a link comes back to (`#transaction-...`): clear of the top bar, and easy to find. */
+.days tr[id] {
+  scroll-margin-top: 30vh;
+}
+
+.days tr:target {
+  background: var(--accent-soft);
+}
+
 .days .c-category {
   width: 32%;
 }

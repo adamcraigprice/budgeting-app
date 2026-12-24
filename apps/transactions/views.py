@@ -52,6 +52,11 @@ def safe_next(request, default):
     return default
 
 
+def at_row(url, transaction):
+    """`url` of a list, opened where the transaction's row is."""
+    return f"{url.partition('#')[0]}#transaction-{transaction.pk}"
+
+
 # --- Categories ---
 
 
@@ -287,6 +292,8 @@ class TransactionDetail(OwnedObjectMixin, DetailView):
         context["similar_count"] = services.similar_transactions(self.object).count()
         context.update(label_context(self.object))
         mark_one_offs(self.request.user, [self.object])
+        back = safe_next(self.request, "")
+        context["back_url"] = at_row(back, self.object) if back else reverse("transaction_list")
         context["possible_transfer"] = next(
             (pair for pair in transfers.possible(self.request.user) if self.object.pk in pair.ids),
             None,
@@ -403,7 +410,8 @@ class TransactionApplyCategory(OwnedObjectMixin, DetailView):
             request,
             f"Moved {count} transaction{'s' if count != 1 else ''} to {transaction.category}.",
         )
-        return redirect(safe_next(request, transaction.get_absolute_url()))
+        back = safe_next(request, "")
+        return redirect(at_row(back, transaction) if back else transaction.get_absolute_url())
 
 
 class TransactionRegisteredFlow(OwnedObjectMixin, SingleObjectMixin, FormView):

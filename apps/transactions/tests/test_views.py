@@ -288,7 +288,8 @@ def test_htmx_recategorize_returns_the_row_and_offers_the_others(signed_in, alic
     response = signed_in.post(
         reverse("transaction_apply_category", args=[first.pk]), {"next": "/transactions/?q=costco"}
     )
-    assert response.url == "/transactions/?q=costco"
+    # Back to the same row of the same list, not to its top.
+    assert response.url == f"/transactions/?q=costco#transaction-{first.pk}"
     assert set(Transaction.objects.values_list("category", flat=True)) == {groceries.pk}
 
 
@@ -307,6 +308,18 @@ def test_the_row_keeps_its_ids_so_the_focus_comes_back(signed_in, alice, chequin
         assert f'<a id="merchant-{row.pk}"' in html
         assert 'hx-trigger="change"' in html and 'hx-sync="this:replace"' in html
     assert "js/forms.js" in page
+
+
+def test_a_transaction_goes_back_to_the_list_it_was_opened_from(signed_in, alice, chequing):
+    row = add(alice, chequing, "Costco")
+    listed = signed_in.get(reverse("transaction_list") + "?q=costco&start=2026-01-01")
+    opened = f"{row.get_absolute_url()}?next=%2Ftransactions%2F%3Fq%3Dcostco%26start%3D2026-01-01"
+    assert f'href="{opened}"' in listed.content.decode()
+    back = f"/transactions/?q=costco&amp;start=2026-01-01#transaction-{row.pk}"
+    assert f'<a href="{back}">← Back to your list</a>' in signed_in.get(opened).content.decode()
+    plain = '<a href="/transactions/">← All transactions</a>'
+    for url in (row.get_absolute_url(), row.get_absolute_url() + "?next=https://evil.example/"):
+        assert plain in signed_in.get(url).content.decode()
 
 
 def test_recategorize_without_htmx(signed_in, alice, chequing):

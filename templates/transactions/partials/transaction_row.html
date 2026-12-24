@@ -1,7 +1,7 @@
 {% load money %}<tr id="transaction-{{ transaction.pk }}">
   <td class="c-what">
     {# The ids let htmx put the focus back after it swaps the row. #}
-    <a id="merchant-{{ transaction.pk }}" href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a>
+    <a id="merchant-{{ transaction.pk }}" href="{{ transaction.get_absolute_url }}{% if next %}?next={{ next|urlencode:'' }}{% endif %}">{{ transaction.merchant_name }}</a>
     {% if transaction.pending %}<span class="badge">Pending</span>{% endif %}
     {% if transaction.one_off_reason %}<span class="badge" title="{{ transaction.one_off_reason }}; left out of forecasts">One-off · {{ transaction.one_off_reason.short }}</span>{% endif %}
     {% if transaction.registered_flow != "none" %}<span class="badge">{{ transaction.get_registered_flow_display }}</span>{% endif %}
