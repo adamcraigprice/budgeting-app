@@ -147,7 +147,7 @@ def test_the_empty_panel_offers_the_sections_starters(client, ai_user):
     assert '<input type="hidden" name="page" value="budgets">' in body
     assert '<a href="/ai/chat/?from=budgets">Open full page</a>' in body
     assert "New chat" not in body  # nothing to leave yet
-    assert chat.INVESTMENT_NOTE in body
+    assert chat.INVESTMENT_NOTE in body and "<details" not in body
 
     plan = text(client.get(PANEL + "?from=runway", **HTMX))
     assert toolsets.STARTERS["plan"][0] in plan
@@ -183,6 +183,22 @@ def test_a_question_starts_a_chat_kept_for_the_session(client, ai_user, fake_llm
     client.post(PANEL, {"message": "And last month?", "page": "budgets"}, **HTMX)
     assert Conversation.objects.filter(user=ai_user).count() == 1
     assert conversation.messages.count() == 4
+
+
+def test_an_open_chat_leaves_the_room_to_the_answer(client, ai_user):
+    """On a phone the answer had a third of the screen: the notes fold, and the question box is
+    one line with its button beside it (app.css makes it grow)."""
+    client.force_login(ai_user)
+    session = client.session
+    session[PANEL_CHAT] = str(conversation_for(ai_user).pk)
+    session.save()
+    body = text(client.get(PANEL, **HTMX))
+    messages, rest = body.split('<div class="chat-scroll">')[1].split('id="chat-form"')
+    assert "You spent $45.67." in messages
+    box, notes = rest.split('<details class="chat-notes note">')
+    assert 'rows="1"' in box and 'aria-label="Ask"' in box
+    assert "<summary>Education only, not financial advice</summary>" in notes
+    assert chat.INVESTMENT_NOTE in notes and "Don't type names" in notes
 
 
 def test_new_chat_forgets_the_panels_chat_and_keeps_it_on_the_assistant_page(client, ai_user):

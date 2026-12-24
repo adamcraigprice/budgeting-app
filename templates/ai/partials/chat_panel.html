@@ -1,4 +1,4 @@
-{% load chat_text %}
+{% load chat_text ui %}
 <div id="chat-panel" class="chat-panel">
   {% if dock %}
     {# The assistant panel on another page: this chat is kept for the session, not in the URL. #}
@@ -17,7 +17,10 @@
     <div class="empty">
       <p>AI is off. Turn it on with your own key in <a href="{% url 'ai_settings' %}">AI settings</a> to ask questions.</p>
     </div>
-  {% elif chat_messages or pending %}
+  {% else %}
+  {# In the panel this part scrolls, with the question box under it. #}
+  <div class="chat-scroll">
+  {% if chat_messages or pending %}
     <ol class="chat-log">
       {% for message in chat_messages %}
         <li class="chat-message {{ message.role }}">
@@ -93,6 +96,8 @@
       </ul>
     </div>
   {% endif %}
+  </div>
+  {% endif %}
 
   {% if error %}<ul class="messages" role="alert"><li class="message error">{{ error }}{% if key_pasted %} <a href="{% url 'ai_settings' %}">Open AI settings</a>{% endif %}</li></ul>{% endif %}
   {% if notice %}<ul class="messages" role="status"><li class="message success">{{ notice }}</li></ul>{% endif %}
@@ -125,16 +130,22 @@
       {% csrf_token %}
       <input type="hidden" name="turn" value="{{ wait_key }}">
       {% if page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
-      <label for="chat-message">Your question</label>
-      <textarea id="chat-message" name="message" rows="{% if dock %}2{% else %}3{% endif %}" maxlength="{{ max_question }}" required aria-describedby="chat-help">{{ text }}</textarea>
-      <p id="chat-help" class="helptext">Don't type names, addresses, emails, phone or account numbers: a question that contains one is blocked and nothing is sent.</p>
-      <div class="form-actions">
-        <button type="submit" class="primary">Ask</button>
-        <span id="chat-thinking" class="htmx-indicator muted" role="status">Thinking… this can take up to a minute.</span>
+      <label for="chat-message" class="visually-hidden">Your question</label>
+      <div class="chat-box">
+        <textarea id="chat-message" name="message" rows="1" maxlength="{{ max_question }}" required placeholder="Ask, or say what to change" aria-describedby="chat-help">{{ text }}</textarea>
+        <button type="submit" class="primary icon-only" aria-label="Ask">{% icon "arrow-right" %}</button>
       </div>
-      {% if answering %}<p class="note">Answers come from {{ answering }}. <a href="{% url 'ai_settings' %}">Change</a></p>{% endif %}
+      <p id="chat-thinking" class="htmx-indicator note" role="status">Thinking… this can take up to a minute.</p>
     </form>
   {% endif %}
-  {% if dock %}<p class="note">{{ investment_note }}</p>{% endif %}
+  {# In the panel the notes fold once there's a chat, so the answer has the room. #}
+  {% if dock and chat_messages %}
+    <details class="chat-notes note">
+      <summary>Education only, not financial advice</summary>
+      {% include "ai/partials/chat_notes.html" %}
+    </details>
+  {% else %}
+    <div class="chat-notes note">{% include "ai/partials/chat_notes.html" %}</div>
+  {% endif %}
 </div>
 {% if decided and assistant_waiting is not None %}{% include "ai/partials/waiting_count.html" with oob=True %}{% endif %}

@@ -1845,6 +1845,10 @@ form.card.wide > .table-scroll {
   min-width: 0;
 }
 
+.chat-layout + .callout {
+  margin-top: var(--space-5);
+}
+
 @media (max-width: 900px) {
   .chat-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -1861,6 +1865,7 @@ form.card.wide > .table-scroll {
 }
 
 .chat-message {
+  scroll-margin-bottom: 7rem; /* clear of the question box */
   max-width: 85%;
   padding: 0.65rem 0.9rem;
   border: 1px solid transparent;
@@ -1932,8 +1937,54 @@ form.card.wide > .table-scroll {
   list-style: none;
 }
 
-.chat-form textarea {
-  width: 100%;
+/* The question box: one line that grows with what's typed, its button beside it. On the chat page
+   it stays in view at the bottom while the messages scroll. */
+.chat-form {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0;
+  padding: var(--space-2) 0 var(--space-3);
+  background: var(--surface);
+}
+
+form > .chat-box {
+  flex-direction: row;
+  align-items: end;
+  max-width: none;
+  margin: 0;
+}
+
+.chat-box textarea {
+  min-height: 2.5rem;
+  max-height: 9rem;
+  font-size: var(--text-base); /* smaller, and an iPhone zooms in on it */
+  resize: none;
+  field-sizing: content;
+}
+
+.chat-form .note {
+  margin: var(--space-2) 0 0;
+}
+
+.chat-form .htmx-request.note {
+  display: block;
+}
+
+.chat-notes p {
+  margin: 0 0 var(--space-2);
+}
+
+.chat-notes > summary {
+  margin: 0;
+  color: inherit;
+  font-weight: 400;
+}
+
+@media (max-width: 899px) {
+  .chat-card .chat-form {
+    bottom: calc(3.5rem + env(safe-area-inset-bottom)); /* on top of the tab bar */
+  }
 }
 
 .chat-list ul {
@@ -2392,11 +2443,11 @@ form.card.wide > .table-scroll {
   scroll-margin-top: var(--space-4);
 }
 
-.dock .chat-log,
-.dock .chat-examples {
+.dock .chat-scroll {
   flex: 1 1 10rem;
-  min-height: 10rem;
+  min-height: 7rem;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .dock .chat-message {
@@ -2416,13 +2467,8 @@ form.card.wide > .table-scroll {
   text-align: left;
 }
 
-.dock .chat-form .helptext,
-.dock .chat-panel > .note {
+.dock .chat-notes {
   font-size: var(--text-xs);
-}
-
-.dock .chat-panel > .note {
-  margin: var(--space-3) 0 0;
 }
 
 /* Wide screens: the page narrows and the panel stands beside it. */
@@ -2462,6 +2508,7 @@ form.card.wide > .table-scroll {
     inset: 0;
     z-index: 30;
     padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: 0 50vh 0 var(--surface); /* not the page, behind an open keyboard */
   }
 }
 
@@ -3241,7 +3288,8 @@ form > .paste-box {
   margin: 0 0 var(--space-5);
 }
 
-.ask-box form {
+.ask-box form,
+.chat-box {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -3252,7 +3300,8 @@ form > .paste-box {
   border-radius: var(--radius-lg);
 }
 
-.ask-box form:focus-within {
+.ask-box form:focus-within,
+.chat-box:focus-within {
   border-color: var(--accent);
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -3263,7 +3312,8 @@ form > .paste-box {
   color: var(--accent);
 }
 
-.ask-box input[type="text"] {
+.ask-box input[type="text"],
+.chat-box textarea {
   flex: 1;
   width: 100%;
   min-width: 0;
