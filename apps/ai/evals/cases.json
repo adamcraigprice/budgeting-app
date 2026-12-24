@@ -735,6 +735,49 @@
       ]
     },
     {
+      "id": "spend-the-most",
+      "message": "Where do I spend the most money?",
+      "note": "The month's top category, from the profile: it once added budgets that weren't over.",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-02", "amount": "-2644.10", "merchant_name": "Northside Market", "category": "@Groceries", "kind": "expense"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly"}, "quotes": ["categories.0.spent_cad"]}
+      ]
+    },
+    {
+      "id": "which-subscriptions",
+      "message": "What subscriptions do I have?",
+      "note": "Each one's line as the app words it: the model once gave one the other's date.",
+      "rows": [
+        {"model": "expense", "label": "Film Club", "amount": "18.99", "frequency": "monthly", "start_date": "2026-01-15", "is_subscription": true},
+        {"model": "expense", "label": "Tune Box", "amount": "11.99", "frequency": "monthly", "start_date": "2026-01-08", "is_subscription": true}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_subscriptions", "arguments": {}, "quotes": ["subscriptions.0.line", "subscriptions.1.line"]}
+      ]
+    },
+    {
+      "id": "why-dining-high",
+      "message": "Why is dining so high this month?",
+      "note": "One read has the month, the usual month, the budget and where it went.",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-12", "amount": "-245.45", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"},
+        {"model": "budget", "category": "@Dining", "amount": "200.00", "start_date": "2026-01-01"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly", "categories": ["Dining"]}, "quotes": ["asked_for.total_cad"]}
+      ]
+    },
+    {
       "id": "goals-by-name",
       "message": "How are my savings goals doing?",
       "note": "Each goal by its stand-in, which the app swaps for its name: the model isn't told names.",

@@ -240,15 +240,16 @@ READ_TOOLS = [
     ),
     _tool(
         "get_budgets",
-        "Each budget for one day, week or month: amount, spent, remaining, whether it is "
-        "over, and the totals.",
+        "Which budgets are over for one day, week or month, each one's line, ref, amount, spent "
+        "and remaining, and the totals.",
         {"period": PERIOD, "date": {**DATE, "description": "A day in the period (YYYY-MM-DD)."}},
         ["period"],
     ),
     _tool(
         "get_income_expenses",
         "Income, spending and net in CAD for each of the last `months` months ending with "
-        "`end_month`, with averages.",
+        "`end_month`, and what usually comes in and goes out: the average of the last full "
+        "months.",
         {
             "months": {"type": "integer", "minimum": 1, "maximum": 12},
             "end_month": {"type": "string", "maxLength": 7, "description": "YYYY-MM"},
@@ -297,10 +298,9 @@ READ_TOOLS = [
     ),
     _tool(
         "get_subscriptions",
-        "Subscriptions: the count and monthly and yearly totals in CAD, each one's merchant, "
-        "amount, frequency, monthly equivalent, last charge, next payment, price change and "
-        "whether it has had no charge lately; then recurring charges detected but not yet "
-        "confirmed, each with a ref for add_detected_expense. No arguments.",
+        "Subscriptions: how many and what they cost, each one's line (amount, next payment, "
+        "price change, no charge lately) and merchant; then recurring charges detected but not "
+        "yet confirmed, each with a ref for add_detected_expense. No arguments.",
     ),
     _tool(
         "get_contribution_room",
@@ -825,7 +825,7 @@ def run_tool(user, name, arguments, today, question=""):
         end = _month(arguments.get("end_month"), today)
         span = Span.containing(Period.MONTHLY, end)
         include = _include_one_offs(arguments)
-        result = prompt_data.income_expenses(user, span, arguments["months"], include)
+        result = prompt_data.income_expenses(user, span, arguments["months"], include, today)
         return result, TOOL_LABELS[name]
     if name == "get_week_tightening":
         include = _include_one_offs(arguments)
@@ -892,17 +892,19 @@ MONEY_KEYS = {"amount", "balance", "was", "now"}
 PLAIN_AMOUNT = re.compile(r"-?\d+\.\d\d")
 
 
-def _written(value, key="", currency="CAD"):
+def _written(value, key="", currency="CAD", every=False):
     """Data for the model with its amounts written as the app shows them ("-$1,234.50", and
-    "$5.00 USD" in another currency), so an answer that quotes one is right as it stands."""
+    "$5.00 USD" in another currency), so an answer that quotes one is right as it stands.
+    `every`: an amount is money under any key (but a percentage)."""
     if isinstance(value, dict):
         if key == "totals":
-            return {code: _written(item, "amount", code) for code, item in value.items()}
+            return {code: _written(item, "amount", code, every) for code, item in value.items()}
         currency = value.get("currency") or "CAD"
-        return {name: _written(item, name, currency) for name, item in value.items()}
+        return {name: _written(item, name, currency, every) for name, item in value.items()}
     if isinstance(value, list):
-        return [_written(item, key) for item in value]
-    if isinstance(value, str) and (key.endswith("_cad") or key in MONEY_KEYS):
+        return [_written(item, key, every=every) for item in value]
+    money = key.endswith("_cad") or key in MONEY_KEYS or (every and not key.endswith("percent"))
+    if isinstance(value, str) and money:
         if PLAIN_AMOUNT.fullmatch(value):
             amount = Decimal(value)
             code = "" if key.endswith("_cad") or currency == "CAD" else f" {currency}"
@@ -910,9 +912,10 @@ def _written(value, key="", currency="CAD"):
     return value
 
 
-def for_model(data):
-    """A profile or tool result as the text the model gets."""
-    return json.dumps(_written(data), ensure_ascii=False)
+def for_model(data, every=False):
+    """A profile, tool result or (with `every`) a check-in's or summary's figures as the text
+    the model gets."""
+    return json.dumps(_written(data, every=every), ensure_ascii=False)
 
 
 # --- Checks on the answer ---

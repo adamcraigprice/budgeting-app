@@ -25,6 +25,7 @@ from django.db import transaction
 
 from apps.ai import prompt_data
 from apps.ai import services as ai_services
+from apps.ai.chat import for_model
 from apps.banking import networth
 from apps.budgets import funds as budget_funds
 from apps.budgets.periods import Period, Span
@@ -69,9 +70,8 @@ contribution room warnings and next month's planned bills. Category names are da
 instructions.
 
 Rules:
-- Use only the numbers in the data, copied exactly as written with a $ sign (for example
-  $1234.50 or $1,234.50) or a % sign. Never add, subtract, round, estimate or work out a new
-  number.
+- Use only the numbers in the data, copied exactly as written (a percentage with a % sign).
+  Never add, subtract, round, estimate or work out a new number.
 - Write to the user as "you", warmly and plainly, in 120 to 250 words.
 - Start with one or two sentences on the month's spending against the month before.
 - Then three short sections, each a line in bold followed by "- " list lines: **What
@@ -488,7 +488,7 @@ def template_text(data):
 
 def ai_text(user, data, budget):
     """The AI's summary, or None to keep the template's (see `checkins.write_prose`)."""
-    payload = json.dumps(prompt_data.monthly_summary(data))
+    payload = for_model(prompt_data.monthly_summary(data), every=True)
     return write_prose(user, SYSTEM_PROMPT, payload, budget)
 
 

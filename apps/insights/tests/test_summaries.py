@@ -346,7 +346,7 @@ class TestAI:
         request = call[3]
         assert request.messages[0]["content"] == summaries.SYSTEM_PROMPT
         sent = json.loads(request.messages[1]["content"])
-        assert sent["spent"] == "342.00" and "unconverted" not in sent
+        assert sent["spent"] == "$342.00" and "unconverted" not in sent
         assert LLMCallLog.objects.get(user=ai_user).task == "summaries"
 
     def test_an_unverified_number_falls_back(self, ai_user, spending, fake_llm):

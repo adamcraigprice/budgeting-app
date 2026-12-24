@@ -90,6 +90,7 @@ class Spending:
     asked: int  # months asked for
     spans: list = field(default_factory=list)
     amounts: list = field(default_factory=list)
+    income: list = field(default_factory=list)  # what came in, the same months
     unconverted: int = 0
     newest: object = None  # the newest transaction's date
     # The one-offs in the counted months: left out of the amounts, or counted with include.
@@ -101,9 +102,14 @@ class Spending:
 
     @property
     def average(self):
-        if not self.spans:
-            return None
-        return _cents(sum(self.amounts, ZERO) / len(self.spans))
+        return self._average(self.amounts)
+
+    @property
+    def average_income(self):
+        return self._average(self.income)
+
+    def _average(self, amounts):
+        return _cents(sum(amounts, ZERO) / len(amounts)) if amounts else None
 
 
 @dataclass
@@ -215,10 +221,11 @@ def spending(user, today, months=DEFAULT_TRAILING, include_one_offs=False):
     history = charts.income_vs_expenses(user, last_full, months, exclude=excluded)
     result.unconverted = history.unconverted
     cover = timedelta(days=COVER_DAYS - 1)
-    for span, amount in zip(history.spans, history.expenses, strict=True):
+    for span, amount, income in zip(history.spans, history.expenses, history.income, strict=True):
         if covers(first, span) and result.newest >= span.end - cover:
             result.spans.append(span)
             result.amounts.append(amount)
+            result.income.append(income)
     if result.spans:
         result.one_offs = found.left_out(
             result.spans[0].start, result.spans[-1].end, include_one_offs

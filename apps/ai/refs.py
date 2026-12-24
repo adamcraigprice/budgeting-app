@@ -112,12 +112,14 @@ def detected_ref(user, merchant_key):
 
 # Rows whose names stay out of the AI: it gets a stand-in (the reference in braces) to write in
 # their place, and the app puts the name in when it shows the answer (`with_names`). By prefix:
-# the model and what to call one that's gone.
+# the model, the field with its name and what to call one that's gone.
 NAMED = {
-    "goal": (SinkingFund, "a deleted goal"),
-    "fund": (SinkingFund, "a deleted fund"),
-    "acct": (Account, "a deleted account"),
-    "term": (Term, "a deleted term"),
+    "goal": (SinkingFund, "name", "a deleted goal"),
+    "fund": (SinkingFund, "name", "a deleted fund"),
+    "acct": (Account, "name", "a deleted account"),
+    "term": (Term, "name", "a deleted term"),
+    "exp": (RecurringExpense, "label", "a deleted expense"),
+    "inc": (IncomePeriod, "label", "deleted pay"),
 }
 STAND_IN = re.compile(
     rf"`?(?P<open>\{{)?\b(?P<ref>(?:{'|'.join(NAMED)})-[{ALPHABET}]{{{LENGTH}}})\b(?(open)\}})`?"
@@ -139,11 +141,12 @@ def with_names(user, text):
         return text
     names = {}
     for prefix in {ref.split("-")[0] for ref in wanted}:
-        for pk, name in NAMED[prefix][0].objects.for_user(user).values_list("pk", "name"):
+        model, field, _gone = NAMED[prefix]
+        for pk, name in model.objects.for_user(user).values_list("pk", field):
             names[_row_ref(prefix, user.pk, pk)] = name
 
     def shown(match):
-        gone = NAMED[match["ref"].split("-")[0]][1] if match["open"] else match.group()
+        gone = NAMED[match["ref"].split("-")[0]][-1] if match["open"] else match.group()
         return names.get(match["ref"], gone)
 
     return STAND_IN.sub(shown, text)

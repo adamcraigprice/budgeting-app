@@ -108,7 +108,7 @@ def test_manual_accounts_have_refs_and_plaid_ones_none(alice, bob):
     assert rows[refs.ref(manual)]["balance"] == "1200.00"
     assert data["not_in_net_worth"] == [
         {
-            "name": refs.stand_in(hidden),
+            "line": f"{refs.stand_in(hidden)}: Credit card, no balance yet",
             "ref": refs.ref(hidden),
             "type": "Credit card",
             "currency": "CAD",
@@ -116,7 +116,8 @@ def test_manual_accounts_have_refs_and_plaid_ones_none(alice, bob):
         }
     ]
     # A linked account has a stand-in for its name, and still no ref for the tools.
-    assert next(a for a in data["accounts"] if "ref" not in a)["name"] == refs.stand_in(plaid)
+    linked = next(a for a in data["accounts"] if "ref" not in a)
+    assert linked["line"].startswith(refs.stand_in(plaid))
     assert refs.find(alice, "account", refs.stand_in(plaid)) is None
     assert refs.find(alice, "account", refs.stand_in(manual)) == manual
     assert "Jordan" not in json.dumps(data)

@@ -4,7 +4,6 @@ the checks on answers. The model is `fake_llm`; nothing reaches a provider."""
 import json
 from datetime import date, timedelta
 from decimal import Decimal
-from unittest.mock import ANY
 
 import pytest
 from django.urls import reverse
@@ -20,7 +19,7 @@ from apps.budgets.models import Budget, FundKind, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
-from apps.planning import recurring
+from apps.planning import recurring, runway
 from apps.transactions import services as transactions
 from apps.transactions.models import Category
 
@@ -100,9 +99,14 @@ def test_accounts_overview(money):
         "1500.00",
         "200.00",
     )
-    assert sorted((a["type"], a["balance"], a["is_debt"]) for a in data["accounts"]) == [
-        ("Chequing", "1500.00", False),
-        ("Credit card", "200.00", True),
+    chequing, card = (money.account_set.get(type=t) for t in ("chequing", "credit_card"))
+    assert data["answer"] == (
+        "Net worth: $1,300.00. That's $1,500.00 in accounts less $200.00 owed on "
+        f"{refs.stand_in(card)}."
+    )
+    assert [a["line"] for a in data["accounts"]] == [
+        f"{refs.stand_in(chequing)}: Chequing, $1,500.00",
+        f"{refs.stand_in(card)}: Credit card, $200.00 owed",
     ]
     assert "Jordan" not in json.dumps(data) and "4567" not in json.dumps(data)
 
@@ -140,19 +144,18 @@ def test_spending_and_budgets(money):
     ]
     budgets = prompt_data.budgets(money, month())
     [dining] = budgets["budgets"]
+    assert dining["line"] == "Dining: $254.33 left. $45.67 spent of $300.00."
+    assert budgets["answer"] == "It isn't over."
     assert (dining["amount_cad"], dining["spent_cad"], dining["remaining_cad"]) == (
         "300.00",
         "45.67",
         "254.33",
     )
-    assert dining["over"] is False and dining["over_by_cad"] is None
     spend(money, money.account_set.first(), "-300.00", "Dining", TODAY)
-    [dining] = prompt_data.budgets(money, month())["budgets"]
-    assert (dining["over"], dining["over_by_cad"], dining["remaining_cad"]) == (
-        True,
-        "45.67",
-        "-45.67",
-    )
+    now = prompt_data.budgets(money, month())
+    [dining] = now["budgets"]
+    assert dining["line"] == "Dining: over by $45.67. $345.67 spent of $300.00."
+    assert (now["answer"], dining["remaining_cad"]) == ("Over budget: Dining by $45.67.", "-45.67")
     assert budgets["spent_outside_budgets_cad"] == "120.33"
 
 
@@ -290,7 +293,8 @@ def test_safe_to_spend_tool(money):
 
 
 def test_income_expenses_with_averages(money, older):
-    data = prompt_data.income_expenses(money, month(), 2)
+    # October isn't over: it's shown, and the averages are August's and September's.
+    data, _ = chat.run_tool(money, "get_income_expenses", {"months": 2}, TODAY)
     assert [
         (m["month"], m["income_cad"], m["expenses_cad"], m["net_cad"]) for m in data["months"]
     ] == [
@@ -298,17 +302,39 @@ def test_income_expenses_with_averages(money, older):
         ("2026-10", "2000.00", "166.00", "1834.00"),
     ]
     assert (data["average_income_cad"], data["average_expenses_cad"], data["average_net_cad"]) == (
-        "1900.00",
-        "98.00",
-        "1802.00",
+        "900.00",
+        "15.00",
+        "885.00",
+    )
+    assert [m.get("so_far") for m in data["months"]] == [None, True]
+    assert data["answer"] == (
+        "On average $900.00 comes in and $15.00 is spent a month, so $885.00 is left "
+        "(Aug to Sep 2026)."
     )
     assert "transactions_start_on" not in data
 
 
+def test_the_assistants_average_is_the_runway_pages(client, money, older, monkeypatch):
+    """It counted the month still going: "you spend $98.00 a month", beside a page's $15.00."""
+    data, _ = chat.run_tool(money, "get_income_expenses", {"months": 3}, TODAY)
+    page = runway.runway(money, TODAY, 3)
+    assert Decimal(data["average_expenses_cad"]) == page.spending.average == Decimal("10.00")
+    assert data["months_averaged"] == len(page.spending.spans) == 3
+    profile = prompt_data.financial_profile(money, TODAY)["last_3_full_months"]
+    assert profile["average_expenses_cad"] == data["average_expenses_cad"]
+    client.force_login(money)
+    monkeypatch.setattr("apps.planning.views.timezone.localdate", lambda *a, **k: TODAY)
+    assert "$10.00" in client.get(reverse("runway")).content.decode()
+
+
 def test_averages_leave_out_months_before_the_transactions_start(money):
     # They start on September 10: October is the only month to average, and the AI is told why.
-    data = prompt_data.income_expenses(money, month(), 3)
-    assert (data["average_income_cad"], data["average_expenses_cad"]) == ("2000.00", "166.00")
+    data = prompt_data.income_expenses(money, month(), 3, day=TODAY)
+    assert (data["average_income_cad"], data["months_averaged"]) == (None, 0)
+    assert data["answer"] == "There's no full month of transactions to average yet."
+    spend(money, money.account_set.first(), "-4.00", "Dining", date(2026, 10, 30))
+    data = prompt_data.income_expenses(money, month(), 3, day=date(2026, 11, 1))
+    assert (data["average_income_cad"], data["average_expenses_cad"]) == ("2000.00", "170.00")
     assert (data["transactions_start_on"], data["months_averaged"]) == ("2026-09-10", 1)
     assert "transactions_start_on" in prompt_data.spending(money, month(date(2026, 9, 1)))
     assert "transactions_start_on" not in prompt_data.spending(money, month())
@@ -527,15 +553,10 @@ def test_financial_profile(money, older):
         f"{names[1]}: Credit card, $200.00 owed",
     ]
     assert profile["this_month"]["spent_so_far_cad"] == "166.00"
-    assert profile["this_month"]["top_categories"][0]["category"] == "Groceries"
+    assert profile["this_month"]["most_went_to"][0] == "Groceries: $120.33 (72.5%)"
     assert profile["last_3_full_months"]["from"] == "2026-07"
     assert profile["last_3_full_months"]["average_income_cad"] == "600.00"
-    assert profile["budgets_this_month"] == {
-        "count": 1,
-        "over": [],
-        "total_budgeted_cad": "300.00",
-        "total_spent_cad": "45.67",
-    }
+    assert profile["budgets_this_month"] == ["Dining: $254.33 left. $45.67 spent of $300.00."]
 
 
 # --- The cached profile ---
@@ -920,11 +941,12 @@ def test_runway_tool(alice):
     assert data["liquid_savings_cad"] == "2000.00"
     assert data["spending_months_averaged"] == ["2026-09"]
     assert data["average_monthly_spending_cad"] == "1000.00"
-    expected = {"months": "2.0", "runs_out_around": "2026-12-24"}
-    assert list(data)[0] == "runway_with_planned_income"
-    assert data["runway_with_planned_income"] == {**expected, "counts": ANY}
-    assert data["runway_if_no_income_at_all"] == expected
-    assert data["runway_if_tfsa_and_non_registered_were_spent_too"] is None
+    assert list(data)[0] == "answer"
+    assert data["answer"] == (
+        "Your savings last about 2 months, until around Dec 24, with no planned income to add "
+        "in that time."
+    )
+    assert "if_asked_with_tfsa_and_non_registered_too" not in data
     assert data["months"][0] == {
         "month": "2026-10",
         "from": "2026-10-25",
@@ -1223,45 +1245,37 @@ def test_subscriptions_tool(alice):
     data, label = chat.run_tool(alice, "get_subscriptions", {}, TODAY)
     assert label == "Subscriptions"
     assert list(data) == [
-        "subscriptions_count",
+        "answer",
         "monthly_total_cad",
         "yearly_total_cad",
         "subscriptions",
-        "detected_subscriptions_not_confirmed",
         "detected_not_confirmed",
         "note",
     ]
-    assert data["subscriptions_count"] == 2
+    assert data["answer"] == "2 subscriptions, $28.99 a month ($347.88 a year)."
     assert data["monthly_total_cad"] == "28.99"  # 18.99 + 30 / 3
     assert data["yearly_total_cad"] == "347.88"  # 18.99 x 12 + 30 x 4
     netflix, gym = data["subscriptions"]
     assert netflix == {
+        "line": "Netflix: $18.99 a month, next on Nov 3. It went up from $16.99 to $18.99.",
         "merchant": "Netflix",
         "category": "Subscriptions",
-        "amount_cad": "18.99",
-        "frequency": "monthly",
         "monthly_cad": "18.99",
         "last_charge": "2026-10-03",
-        "next_payment": "2026-11-03",
-        "price_change": {"was": "16.99", "now": "18.99", "currency": "CAD"},
-        "no_charge_lately": False,
     }
-    assert gym["merchant"] is None and gym["no_charge_lately"] is True
-    assert gym["frequency"] == "quarterly" and gym["next_payment"] == "2027-01-10"
-    assert data["detected_subscriptions_not_confirmed"] == 0
+    # Never charged: only the label they typed names it, so the app puts that in.
+    assert gym["merchant"] is None
+    ending = ": $30.00 every 3 months, next on Jan 10, 2027. No charge lately."
+    assert gym["line"].startswith("{exp-") and gym["line"].endswith(ending)
+    assert refs.with_names(alice, gym["line"]).startswith("Gym with")
     [detected] = recurring.audit(alice, TODAY).candidates
     assert data["detected_not_confirmed"] == [
         {
+            "line": "Venmo: $40.00 a month, next on Nov 1. 3 charges so far.",
             "ref": refs.detected_ref(alice, detected.merchant_key),
             "merchant": "Venmo",
             "category": None,
-            "amount_cad": "40.00",
-            "frequency": "monthly",
-            "monthly_cad": "40.00",
-            "charges": 3,
             "last_charge": "2026-10-01",
-            "next_expected": "2026-11-01",
-            "price_change": None,
             "likely_subscription": False,
         }
     ]

@@ -8,6 +8,29 @@ def money(amount):
     return f"{'-' if amount < 0 else ''}${abs(amount):,.2f}"
 
 
+PER = {
+    "daily": "a day",
+    "weekly": "a week",
+    "biweekly": "every 2 weeks",
+    "semimonthly": "twice a month",
+    "monthly": "a month",
+    "quarterly": "every 3 months",
+    "yearly": "a year",
+}
+
+
+def per(amount, frequency):
+    """ "$11.99 a month"; a one-time cost is "$50.00 once"."""
+    return f"{money(amount)} {PER.get(frequency, 'once')}"
+
+
+def months(first, last):
+    """ "Sep to Nov 2026", or "Dec 2026 to Jan 2027", for two days' months."""
+    if (first.year, first.month) == (last.year, last.month):
+        return f"{last:%b %Y}"
+    return f"{first:%b}{'' if first.year == last.year else f' {first.year}'} to {last:%b %Y}"
+
+
 def day(when, today):
     """ "Dec 23", or "Feb 24, 2027" outside this year."""
     words = f"{when:%b} {when.day}"

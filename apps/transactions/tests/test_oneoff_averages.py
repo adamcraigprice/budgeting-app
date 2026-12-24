@@ -141,7 +141,7 @@ def test_income_expenses_months_are_actual_and_averages_leave_one_offs_out(alice
     span = Span.containing(Period.MONTHLY, date(2026, 9, 1))
     data = prompt_data.income_expenses(alice, span, 3)
     assert [m["expenses_cad"] for m in data["months"]] == ["200.00", "1700.00", "840.00"]
-    assert list(data)[1:5] == [
+    assert list(data)[2:6] == [
         "average_income_cad",
         "average_expenses_cad",
         "average_net_cad",

@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import date
 from html import unescape
 
@@ -220,8 +221,16 @@ class TestAI:
         request = call[3]
         assert request.max_tokens == checkins.AI_MAX_TOKENS
         sent = json.loads(request.messages[1]["content"])
-        assert sent["spent"] == "232.00" and "cards" not in sent and "insight_cards" in sent
+        assert sent["spent"] == "$232.00" and "cards" not in sent and "insight_cards" in sent
         assert LLMCallLog.objects.get(user=ai_user).task == "summaries"
+
+    def test_its_figures_and_dates_read_as_the_app_writes_them(self, ai_user, spending, fake_llm):
+        # It said "projected at $2260.96" and "2026-10-31": the data's own way of writing them.
+        fake_llm.replies = [reply("You spent $232.00 in the week to 2026-10-25.")]
+        assert self.generate(ai_user).text == "You spent $232.00 in the week to Oct 25."
+        sent = fake_llm.calls[0][3].messages[1]["content"]
+        amounts = re.findall(r"-?\$?[\d,]+\.\d\d\b", sent)
+        assert amounts and all("$" in amount for amount in amounts)
 
     def test_an_unverified_number_falls_back(self, ai_user, spending, fake_llm):
         fake_llm.replies = [reply("You spent about $230 this week.")]
