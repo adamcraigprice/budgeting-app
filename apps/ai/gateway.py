@@ -198,6 +198,8 @@ class Result:
     data: object = None
     # The provider whose daily limit sent this call to `provider` ("" when it didn't fall back).
     fallback_from: str = ""
+    # The model ran out of room (`max_tokens`, thinking included), so `text` stops where it was.
+    cut_off: bool = False
 
 
 def _check_messages(messages):
@@ -683,4 +685,5 @@ class _Attempt:
             tool_calls=tool_calls,
             data=data,
             fallback_from=fallback_from,
+            cut_off=reply.finish_reason in providers.CUT_OFF,
         )

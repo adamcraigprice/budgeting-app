@@ -135,7 +135,7 @@ def test_max_tokens_never_goes_above_the_tasks_cap(ai_user, fake_llm):
     assert [call[3].max_tokens for call in fake_llm.calls] == [cap, 100]
 
 
-def test_the_chat_asks_groq_for_1200_tokens_and_others_for_4000(alice, fake_llm):
+def test_the_chat_asks_groq_for_1200_tokens_and_gives_thinking_models_room(alice, fake_llm):
     """Groq charges a call its whole max_tokens against the minute up front, so the chat asks
     it for 1,200; the other providers keep the task's 4,000."""
     make_key(alice)
@@ -147,7 +147,7 @@ def test_the_chat_asks_groq_for_1200_tokens_and_others_for_4000(alice, fake_llm)
     settings.save()
     gateway.call(alice, "chat", USER)
     sent = [(call[0], call[3].max_tokens) for call in fake_llm.calls]
-    assert sent == [("groq", 1200), ("groq", 1200), ("anthropic", 4000)]
+    assert sent == [("groq", 1200), ("groq", 1200), ("anthropic", 6000)]
 
 
 def test_the_monthly_cap_stops_calls_before_sending(ai_user, fake_llm):

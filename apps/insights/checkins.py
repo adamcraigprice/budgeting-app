@@ -329,7 +329,7 @@ def template_text(data):
 def write_prose(user, system_prompt, payload, budget):
     """The AI's text for a check-in or summary from `payload` (JSON the app built), or None to
     keep the template's: AI off, any gateway error (a rate limit is never waited out here), an
-    empty or overlong answer, a scanner hit or a number the app didn't send."""
+    empty, overlong or cut-off answer, a scanner hit or a number the app didn't send."""
     if not ai_services.settings_for(user).enabled:
         return None
     messages = [
@@ -349,7 +349,7 @@ def write_prose(user, system_prompt, payload, budget):
     except gateway.GatewayError:
         return None
     text = (result.text or "").strip()
-    if not text or len(text) > MAX_TEXT or scanner.kinds(text):
+    if not text or result.cut_off or len(text) > MAX_TEXT or scanner.kinds(text):
         return None
     if unverified_numbers(text, [payload]):
         return None

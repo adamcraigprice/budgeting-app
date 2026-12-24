@@ -630,6 +630,37 @@ def test_the_last_call_is_told_to_answer(ready, fake_llm):
     assert told == [fake_llm.calls[-1][3].messages[-1]["content"]]
 
 
+@pytest.mark.parametrize("reason", ["length", "max_tokens"])
+def test_an_answer_cut_off_is_asked_for_again_shorter(ready, fake_llm, reason):
+    """An answer that stopped mid-sentence was saved as if it were finished."""
+    half = reply("Your biggest payees aren't stores: Northdale", finish_reason=reason)
+    fake_llm.replies = [half, reply("Loblaws, $120.33.")]
+    turn = ask(ready)
+    assert turn.answer.content == "Loblaws, $120.33."
+    asked = [m["content"] for m in fake_llm.calls[-1][3].messages]
+    assert asked[-1].endswith(chat.BE_SHORT) and sum(chat.BE_SHORT in m for m in asked) == 1
+    assert chat.BE_SHORT not in turn.question.content
+
+
+def test_an_answer_cut_off_twice_says_so(ready, fake_llm):
+    fake_llm.replies = [reply("Your biggest payees aren't", finish_reason="length")]
+    turn = ask(ready)
+    assert len(fake_llm.calls) == 2
+    assert turn.answer.content == f"Your biggest payees aren't…\n\n{chat.CUT_SHORT}"
+    # All thinking and no answer: an error, and nothing saved.
+    fake_llm.replies = [reply("", finish_reason="length")]
+    with pytest.raises(chat.ChatError, match="empty answer"):
+        ask(ready, conversation=turn.conversation)
+
+
+def test_a_cut_off_last_call_isnt_asked_again(ready, fake_llm):
+    looking = reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")])
+    half = reply("You have", finish_reason="length")
+    fake_llm.replies = [looking] * (chat.MAX_ROUNDS - 1) + [half]
+    assert ask(ready).answer.content.endswith(chat.CUT_SHORT)
+    assert len(fake_llm.calls) == chat.MAX_ROUNDS
+
+
 def test_a_proposal_survives_a_model_that_never_answers(ready, fake_llm):
     looking = reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")])
     said = {"category": "Dining", "amount": "200.00", "period": "monthly"}

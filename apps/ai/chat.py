@@ -75,6 +75,12 @@ LAST_STEP = (
     "\n\nThat was your last tool call. Answer the user now, in words, from what you have. If "
     "something is missing, say what, and what they can do about it in the app."
 )
+# Added before asking once more, when an answer ran out of room.
+BE_SHORT = (
+    "\n\nYour last answer was cut off for length. Answer now, whole, in at most three short "
+    "sentences from what you already have."
+)
+CUT_SHORT = "This answer was cut short. Ask again, or ask for one part of it."
 OUT_OF_STEPS = (
     f"The AI looked things up {MAX_ROUNDS} times and still had no answer, so nothing changed. "
     "Ask for one part of it at a time."
@@ -1009,7 +1015,8 @@ def _converse(user, messages, context, budget, today, on_wait=None):
 
     The last of MAX_ROUNDS is for the answer: the results before it say so. When the model still
     calls a tool there, what it proposed is kept and Python says so; with nothing proposed it's
-    a ChatError."""
+    a ChatError. An answer that ran out of room is asked for once more, shorter; cut off again,
+    it says so."""
     started = context.rounds
     while context.rounds < MAX_ROUNDS:
         if budget.remaining() < SECONDS_PER_CALL:
@@ -1035,9 +1042,15 @@ def _converse(user, messages, context, budget, today, on_wait=None):
         context.tokens_in += result.tokens_in
         context.tokens_out += result.tokens_out
         if not result.tool_calls:
-            if not result.text.strip():
+            text = result.text.strip()
+            if result.cut_off:
+                if context.rounds < MAX_ROUNDS and not messages[-1]["content"].endswith(BE_SHORT):
+                    messages[-1]["content"] += BE_SHORT
+                    continue
+                text = text and f"{text}…\n\n{CUT_SHORT}"
+            if not text:
                 raise ChatError("The AI gave an empty answer. Try asking another way.")
-            return dates_in_words(result.text.strip(), today)
+            return dates_in_words(text, today)
         messages.append(gateway.assistant_message(result))
         for call in result.tool_calls:
             used = toolsets.of(call.name)

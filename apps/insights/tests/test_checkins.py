@@ -229,6 +229,10 @@ class TestAI:
         assert checkin.written_by == WrittenBy.TEMPLATE
         assert checkin.text.startswith("**You spent $232.00")
 
+    def test_prose_cut_off_falls_back(self, ai_user, spending, fake_llm):
+        fake_llm.replies = [reply("Spending was lower this week, and", finish_reason="length")]
+        assert self.generate(ai_user).written_by == WrittenBy.TEMPLATE
+
     def test_a_rate_limit_falls_back_without_a_retry(self, ai_user, spending, fake_llm):
         fake_llm.replies = [RateLimited(retry_after=2)]
         checkin = self.generate(ai_user)
