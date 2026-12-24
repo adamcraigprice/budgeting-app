@@ -248,8 +248,18 @@ def test_spending_says_why_a_category_is_high(money):
             "over_by_cad": "25.67",
         }
     ]
-    assert (asked["usual_month_cad"], asked["usual_month_is_the_average_of"]) == ("70.00", 3)
-    assert (asked["month_before_cad"], asked["month_before_by_this_day_cad"]) == ("60.00", "30.00")
+    # Never the whole of September beside it: the AI called that "the same stretch".
+    assert asked["compared"] == (
+        "By this day in September: $30.00. A whole month is usually $70.00 (the average of the "
+        "last 3)."
+    )
+    past, _ = chat.run_tool(
+        money,
+        "get_spending",
+        {"period": "monthly", "date": "2026-09-30", "categories": ["dining"]},
+        TODAY,
+    )
+    assert past["asked_for"]["compared"].startswith("August: $90.00. ")
     assert [m["merchant"] for m in asked["top_merchants"]] == ["Sushi Bar", "Pizza Nova"]
 
 

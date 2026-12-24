@@ -353,8 +353,9 @@ def _budget_line(row):
 
 
 def _against_other_months(user, span, categories, day):
-    """For one month: the month before (by the same day, when `span` is still going) and the
-    average of the last full ones with data, in the same `categories`."""
+    """For one month, in a sentence: the month before (only up to the same day, when `span` is
+    still going) and the average of the last full ones with data, in the same `categories`.
+    Words, because with the figures side by side the AI took one for the other."""
     if span.period != Period.MONTHLY or span != Span.containing(Period.MONTHLY, span.start):
         return {}
     before = span.previous()
@@ -362,18 +363,17 @@ def _against_other_months(user, span, categories, day):
     if not months:
         return {}
     spent = [charts.spending_in(user, month, categories) for month in months]
-    result = {
-        "month_before_cad": _money(spent[-1]),
-        "usual_month_cad": _money(sum(spent) / len(spent)),
-        "usual_month_is_the_average_of": len(spent),
-    }
+    name = f"{before.start:%B}"
     if day is not None and span.start <= day < span.end:
         same_day = min(before.start + (day - span.start), before.end)
-        so_far = Span(before.period, before.start, same_day)
-        result["month_before_by_this_day_cad"] = _money(
-            charts.spending_in(user, so_far, categories)
-        )
-    return result
+        so_far = charts.spending_in(user, Span(before.period, before.start, same_day), categories)
+        said = f"By this day in {name}: {words.money(so_far)}."
+    else:
+        said = f"{name}: {words.money(spent[-1])}."
+    if len(spent) > 1:
+        usual = words.money(sum(spent) / len(spent))
+        said += f" A whole month is usually {usual} (the average of the last {len(spent)})."
+    return {"compared": said}
 
 
 def _budget_said(row, noun):
