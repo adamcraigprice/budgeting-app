@@ -213,7 +213,9 @@ def test_cancelling_what_ends_before_the_scenario_says_why_nothing_changes(clien
     # The AI reads the notes too: no label in them.
     assert result.notes == [
         "The expense you're cancelling has no payments from Nov 1, 2026 to Apr 30, 2027 "
-        "(it ends Oct 31, 2026), so cancelling it changes nothing."
+        "(it ends Oct 31, 2026), so cancelling it changes nothing.",
+        "Recent spending is an average of past months, so it still counts what you paid for that "
+        "expense then.",
     ]
     client.force_login(saver)
     page = client.get(reverse("scenarios")).content.decode()

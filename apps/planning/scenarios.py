@@ -521,6 +521,12 @@ class _Builder:
                 f"The expense you're cancelling has no payments from {dates.full(start)} to "
                 f"{dates.full(self.last)}{ends}, so cancelling it changes nothing."
             )
+            averaged = self.spending.spans
+            if averaged and _first_payment(expense, averaged[0].start, averaged[-1].end):
+                self.notes.append(
+                    "Recent spending is an average of past months, so it still counts what you "
+                    "paid for that expense then."
+                )
         frequency = dict(Frequency.choices)[expense.frequency].lower()
         tail = f"{_money(expense.amount)} {frequency}, from {dates.full(start)}"
         return f"Cancel {expense.label} ({tail})", f"Cancel a recurring expense ({tail})"
