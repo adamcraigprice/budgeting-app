@@ -3,8 +3,9 @@ from dataclasses import asdict
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
 from django.template.loader import render_to_string
 from django.urls import reverse_lazy
@@ -300,8 +301,23 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
     context_object_name = "group"
     template_name = "imports/import_group.html"
 
-    def review_form(self, data=None):
-        rows = list(
+    def get(self, request, *args, **kwargs):
+        if "suggested" in request.GET:
+            return self.suggested()
+        return super().get(request, *args, **kwargs)
+
+    def suggested(self):
+        """The rows the AI has something for, printed as on the review. imports.js puts them in
+        place, so what was picked or unticked while the AI worked stays."""
+        self.object = self.get_object()
+        rows = self.waiting_rows().filter(Q(ai_category__isnull=False) | ~Q(ai_merchant_name=""))
+        form = ReviewForm(user=self.object.user, rows=list(rows))
+        return render(
+            self.request, "imports/partials/suggested_rows.html", {"files": form.review_files()}
+        )
+
+    def waiting_rows(self):
+        return (
             ImportRow.objects.filter(batch__in=self.object.pending_batches())
             .select_related(
                 "category",
@@ -314,6 +330,9 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             )
             .order_by("batch__created_at", "position")
         )
+
+    def review_form(self, data=None):
+        rows = list(self.waiting_rows())
         activity_rows = list(
             PendingInvestmentRow.objects.filter(batch__in=self.object.pending_batches())
             .select_related("batch__account")

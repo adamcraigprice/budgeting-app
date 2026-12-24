@@ -1,0 +1,2 @@
+{# ImportGroupReview.suggested: the rows with an AI suggestion, for static/js/imports.js. #}
+<table>{% for file in files %}{% for row, include, category, rename in file.rows %}{% include "imports/partials/review_row.html" with currency=file.batch.account.currency years=file.batch.crosses_years %}{% endfor %}{% endfor %}</table>

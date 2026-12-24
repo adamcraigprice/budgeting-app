@@ -406,6 +406,37 @@ function register() {
       this.picked = new Set();
       this.follows = new Map();
       this.count();
+      document.addEventListener("htmx:afterSettle", () => this.fillIn());
+    },
+
+    // The AI answers while the review is being worked on: its rows go in one by one, except
+    // where a category was picked (or is being picked) already. Ticks are never touched.
+    async fillIn() {
+      const notice = document.querySelector(".ai-run[data-suggested]");
+      if (!notice) return;
+      const url = notice.dataset.suggested;
+      delete notice.dataset.suggested; // once for each answer
+      try {
+        const response = await fetch(url, { credentials: "same-origin" });
+        if (!response.ok || response.redirected) throw new Error(response.status);
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        page.querySelectorAll("tr").forEach((row) => this.suggest(row));
+      } catch {
+        notice.querySelector(".message").textContent =
+          "The AI's suggestions couldn't be shown. Carry on without them, or refresh the page to see them, which starts your changes here over.";
+      }
+    },
+
+    suggest(row) {
+      const name = row.querySelector('select[name^="category_"]').name;
+      const list = this.$root.querySelector(`select[name="${name}"]`);
+      if (!list || this.picked.has(list) || this.follows.has(list)) return;
+      if (list === document.activeElement) return;
+      const mine = list.closest("tr");
+      mine.querySelector(".c-category").replaceWith(row.querySelector(".c-category"));
+      // A tidier name comes with its own tick, unless the row has one already.
+      const what = mine.querySelector(".c-what");
+      if (!what.querySelector("input")) what.replaceWith(row.querySelector(".c-what"));
     },
 
     changed(event) {

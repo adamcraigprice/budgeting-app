@@ -173,9 +173,20 @@ def test_run_answers_a_notice_for_a_review(client, ai_user, account, llm):  # no
     client.force_login(ai_user)
     response = client.post(reverse("ai_suggestion_run"), {"group": str(batch.group.pk)})
     page = response.content.decode()
-    assert "The AI suggested something for 1 row" in page
-    assert batch.group.get_absolute_url() in page
+    assert "The AI suggested something for 1 row, marked AI below" in page
+    assert "efresh" not in page  # that would undo what was picked on the review meanwhile
+    url = f"{batch.group.get_absolute_url()}?suggested"
+    assert f'data-suggested="{url}"' in page
+    # imports.js puts these rows on the page: only the ones the AI has something for.
+    found = client.get(url).content.decode()
+    assert found.count('<tr data-merchant="wdgt wrld mkt"') == found.count("<tr") == 1
+    assert "suggested Shopping" in found and "<html" not in found
     assert not Transaction.objects.filter(user=ai_user).exists()
+
+
+def test_another_users_suggested_rows_are_a_404(client, review, bob):
+    client.force_login(bob)
+    assert client.get(f"{review.get_absolute_url()}?suggested").status_code == 404
 
 
 def test_run_for_saved_rows_links_to_the_suggestions(client, ai_user, account, llm):  # noqa: F811
