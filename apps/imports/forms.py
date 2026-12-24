@@ -1,46 +1,28 @@
+from collections import Counter
+from dataclasses import dataclass
+from decimal import Decimal
+
 from django import forms
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
-from apps.banking.models import Account
+from apps.banking.models import Account, AccountType
+from apps.core.money import Currency
 from apps.core.validators import no_account_numbers
-from apps.transactions.models import Category
+from apps.transactions.models import Category, CategorySource
 
-from .models import AmountStyle, ColumnMapping, ImportGroup
+from .models import AmountStyle, BatchKind, ColumnMapping, ImportBatch, ImportGroup
 from .parsers.mapped import DATE_FORMATS
 from .services import MAX_FILE_BYTES
 
+# Ready rows fold away from this many on.
+FOLD_READY = 8
 
-class UploadForm(forms.Form):
-    account = forms.ModelChoiceField(
-        queryset=Account.objects.none(), help_text="The account this statement is for."
-    )
-    file = forms.FileField(
-        label="Statement file",
-        help_text=(
-            "A CSV export, PDF statement, Qtrade activity .xls or Disnat activity .xlsx, up to "
-            "4 MB. It's read in memory, never stored."
-        ),
-        # With JavaScript, the upload page lets this pick several files (static/js/imports.js).
-        widget=forms.ClearableFileInput(
-            attrs={
-                "accept": (
-                    ".csv,text/csv,.pdf,application/pdf,.xls,application/vnd.ms-excel,.xlsx,"
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                ),
-                "x-on:change": "pick",
-            }
-        ),
-    )
-    # Set when adding a file to an earlier upload's review.
-    group = forms.ModelChoiceField(
-        queryset=ImportGroup.objects.none(), required=False, widget=forms.HiddenInput
-    )
 
-    def __init__(self, *args, user, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["account"].queryset = Account.objects.for_user(user).filter(archived=False)
-        self.fields["group"].queryset = ImportGroup.objects.for_user(user)
+class CheckForm(forms.Form):
+    """A file to read and describe (ImportCheck); nothing is saved."""
+
+    file = forms.FileField()
 
     def clean_file(self):
         upload = self.cleaned_data["file"]
@@ -49,15 +31,175 @@ class UploadForm(forms.Form):
         return upload
 
 
+class UploadForm(CheckForm):
+    """A file and the account it goes into: a picked one, a new one described by the `new_*`
+    fields, or neither, which leaves it to the file (see ImportUpload.account_for)."""
+
+    account = forms.ModelChoiceField(
+        queryset=Account.objects.none(),
+        required=False,
+        empty_label="Match it for me",
+        help_text="Leave it to be matched by the statement's number, bank or transactions.",
+    )
+    file = forms.FileField(
+        label="Statement file",
+        help_text=(
+            "A Quicken (QFX), QuickBooks (QBO) or OFX download, a CSV, a PDF statement, or a "
+            "brokerage activity export, up to 4 MB. It's read in memory, never stored."
+        ),
+        # With JavaScript, the upload page lets this pick several files (static/js/imports.js).
+        widget=forms.ClearableFileInput(
+            attrs={
+                "accept": (
+                    ".csv,.tsv,.txt,text/csv,.ofx,.qfx,.qbo,application/x-ofx,.pdf,application/pdf,.xls,application/vnd.ms-excel,.xlsx,"
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                ),
+                "x-on:change": "picked",
+            }
+        ),
+    )
+    # Set when adding a file to an earlier upload's review.
+    group = forms.ModelChoiceField(
+        queryset=ImportGroup.objects.none(), required=False, widget=forms.HiddenInput
+    )
+
+    # A new account for the file, opened with the import (the upload page fills these from it).
+    new_name = forms.CharField(
+        max_length=100, required=False, validators=[no_account_numbers], label="Account name"
+    )
+    new_type = forms.ChoiceField(
+        choices=[("", ""), *AccountType.choices], required=False, label="Type"
+    )
+    new_currency = forms.ChoiceField(
+        choices=[("", ""), *Currency.choices], required=False, label="Currency"
+    )
+    new_institution = forms.CharField(
+        max_length=100, required=False, validators=[no_account_numbers], label="Bank"
+    )
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["account"].queryset = Account.objects.for_user(user).filter(archived=False)
+        self.fields["group"].queryset = ImportGroup.objects.for_user(user)
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("new_type") and not cleaned.get("new_name"):
+            self.add_error("new_name", "Name the new account.")
+        return cleaned
+
+    def new_account(self):
+        """The new account's fields, or None when the form doesn't ask for one."""
+        if self.cleaned_data["account"] or not self.cleaned_data["new_type"]:
+            return None
+        return {
+            "name": self.cleaned_data["new_name"],
+            "type": self.cleaned_data["new_type"],
+            "currency": self.cleaned_data["new_currency"] or Currency.CAD,
+            "institution_name": self.cleaned_data["new_institution"],
+        }
+
+
+@dataclass
+class ReviewFile:
+    """One file on the review: its rows as (row, include, category, rename), sorted into the ones
+    worth a look, the ones that are ready, and the ones already there."""
+
+    batch: ImportBatch
+    rows: list
+    offer: object = None  # a balances.Offer
+    balance: object = None
+    save: object = None
+
+    @property
+    def is_activity(self):
+        return self.batch.kind == BatchKind.INVESTMENT_ACTIVITY
+
+    @property
+    def already(self):
+        return [each for each in self.rows if each[0].is_duplicate]
+
+    @property
+    def look(self):
+        return [each for each in self.rows if not each[0].is_duplicate and needs_a_look(each[0])]
+
+    @property
+    def ready(self):
+        return [
+            each for each in self.rows if not each[0].is_duplicate and not needs_a_look(each[0])
+        ]
+
+    @property
+    def groups(self):
+        """(key, title, help, rows, open) for the groups that have rows. The ready ones fold
+        away when they're many: they're the ones there's nothing to do about."""
+        ready = self.ready
+        groups = [
+            (
+                "look",
+                "Worth a look",
+                "No category yet, or one we're less sure of.",
+                self.look,
+                True,
+            ),
+            ("ready", "Ready", self.ready_summary, ready, len(ready) <= FOLD_READY),
+            (
+                "already",
+                "Already there",
+                "They start unticked. Tick one only if it really happened twice.",
+                self.already,
+                False,
+            ),
+        ]
+        return [group for group in groups if group[3]]
+
+    @property
+    def ready_summary(self):
+        """ "Groceries 5, Dining 3": enough to spot a wrong one without opening the group."""
+        names = Counter(
+            "Transfer" if row.has_transfer_match else str(row.category) for row, *_ in self.ready
+        )
+        return ", ".join(f"{name} {count}" for name, count in names.most_common())
+
+    @property
+    def money_out(self):
+        return -sum((row.amount for row, *_ in self.rows if row.amount < 0), Decimal(0))
+
+    @property
+    def money_in(self):
+        return sum((row.amount for row, *_ in self.rows if row.amount > 0), Decimal(0))
+
+
+def needs_a_look(row):
+    """True for a row whose category is missing, the AI's, or borrowed from a rule for another
+    merchant. Built-in rules (Loblaws is groceries) and matched transfers speak for themselves."""
+    if row.has_transfer_match:
+        return False
+    if row.ai_category_id is not None or row.category_id is None:
+        return True
+    return row.is_low_confidence and row.category_source != CategorySource.RULE
+
+
 class ReviewForm(forms.Form):
     """An include checkbox and a category picker per row, for every file in the review. Choices
     are built once, not per row, so a long statement doesn't run a query for every dropdown.
     A brokerage activity file's rows (`activity_rows`) get an include checkbox only, and none
-    when they're already in the ledger: those are always skipped."""
+    when they're already in the ledger: those are always skipped.
 
-    def __init__(self, *args, user, rows, activity_rows=(), **kwargs):
+    `offers` ({batch pk: balances.Offer}) adds each file's closing balance: an amount and a tick
+    to save it."""
+
+    def __init__(self, *args, user, rows, activity_rows=(), offers=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.rows = rows
+        self.offers = offers or {}
+        for pk, offer in self.offers.items():
+            self.fields[f"balance_{pk}"] = forms.DecimalField(
+                max_digits=14, decimal_places=2, required=False, initial=offer.amount
+            )
+            self.fields[f"save_balance_{pk}"] = forms.BooleanField(
+                required=False, initial=offer.ticked, label="Update the balance"
+            )
         self.activity_rows = list(activity_rows)
         for row in self.activity_rows:
             if not row.is_duplicate:
@@ -101,6 +243,41 @@ class ReviewForm(forms.Form):
             include = None if row.is_duplicate else self[f"activity_{row.pk}"]
             by_batch.setdefault(row.batch, []).append((row, include, None, None))
         return sorted(by_batch.items(), key=lambda item: item[0].created_at)
+
+    def review_files(self):
+        """A ReviewFile per file, in upload order."""
+        found = []
+        for batch, rows in self.batches():
+            offer = self.offers.get(batch.pk)
+            fields = (
+                {"balance": self[f"balance_{batch.pk}"], "save": self[f"save_balance_{batch.pk}"]}
+                if offer
+                else {}
+            )
+            found.append(ReviewFile(batch, rows, offer, **fields))
+        return found
+
+    def clean(self):
+        cleaned = super().clean()
+        for pk in self.offers:
+            if (
+                cleaned.get(f"save_balance_{pk}")
+                and f"balance_{pk}" in cleaned
+                and cleaned[f"balance_{pk}"] is None
+            ):
+                self.add_error(f"balance_{pk}", "Type the balance, or untick it.")
+        return cleaned
+
+    def closing(self):
+        """{batch pk: amount} for the balances left ticked; None counts it again from the rows
+        that were kept, which is what an untouched counted balance means."""
+        found = {}
+        for pk, offer in self.offers.items():
+            amount = self.cleaned_data[f"balance_{pk}"]
+            if not self.cleaned_data[f"save_balance_{pk}"] or amount is None:
+                continue
+            found[pk] = None if offer.counted and amount == offer.amount else amount
+        return found
 
     def excluded(self):
         """Unticked rows of both kinds (duplicate activity rows are skipped anyway)."""
@@ -152,6 +329,13 @@ class MappingForm(forms.Form):
         label="Currency column",
         help_text="Optional. Rows in another currency than the account are refused.",
     )
+    balance_column = forms.TypedChoiceField(
+        coerce=int,
+        empty_value=None,
+        required=False,
+        label="Running balance column",
+        help_text="Optional. Gives the closing balance to update the account with.",
+    )
 
     VALUE_FIELDS = (
         "date_column",
@@ -162,6 +346,7 @@ class MappingForm(forms.Form):
         "debit_column",
         "credit_column",
         "currency_column",
+        "balance_column",
     )
 
     def __init__(self, *args, names, has_header, samples=None, **kwargs):
@@ -173,7 +358,13 @@ class MappingForm(forms.Form):
         columns = [(str(index), f"{index + 1}. {name}") for index, name in enumerate(names)]
         for name in ("date_column", "description_column"):
             self.fields[name].choices = [("", "Pick a column")] + columns
-        for name in ("amount_column", "debit_column", "credit_column", "currency_column"):
+        for name in (
+            "amount_column",
+            "debit_column",
+            "credit_column",
+            "currency_column",
+            "balance_column",
+        ):
             self.fields[name].choices = [("", "None")] + columns
         if not has_header:
             for index, name in enumerate(names):

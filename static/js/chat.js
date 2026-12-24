@@ -7,6 +7,34 @@
 // The countdown is visual (aria-hidden); a polite live region says the reason and the time
 // left when the wait starts, every 15 seconds and when it's over. Without this script the
 // server's text still shows, and the hidden htmx trigger or the "Try now" button resumes.
+//
+// It also holds one-tap questions: a [data-ask] button (the `ask` template tag) asks its
+// question in the chat on the page, or in the assistant panel, which dock.js opens first.
+(() => {
+  // Puts the question in the chat's box and sends it. False while there's no box to use (the
+  // panel is still loading, or another question is being answered).
+  window.copiaAsk = (question) => {
+    const form = document.getElementById("chat-form");
+    const box = form && form.querySelector("#chat-message");
+    if (!box || box.disabled) return false;
+    box.value = question;
+    form.requestSubmit();
+    return true;
+  };
+
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-ask]");
+    if (!button || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    const detail = { question: button.dataset.ask, opener: button };
+    if (document.getElementById("assistant-dock")) {
+      window.dispatchEvent(new CustomEvent("copia:ask", { detail }));
+    } else if (!window.copiaAsk(detail.question)) {
+      window.location.assign(button.href);
+    }
+  });
+})();
+
 document.addEventListener("alpine:init", () => {
   const POLL_MS = 2000;
   const TICK_MS = 1000;

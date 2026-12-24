@@ -1,6 +1,6 @@
 """Wealthsimple CSV exports (the CSV beside each monthly statement). The layouts come from
 Wealthsimple's documented export format and haven't yet been checked against a real file (see
-docs/progress.md). The balance column is never read.
+docs/progress.md). The balance column gives the closing balance offered on the review.
 """
 
 from .base import CSVLayout
@@ -22,6 +22,7 @@ WEALTHSIMPLE_CASH = CSVLayout(
     date_format="%Y-%m-%d",
     type_column="transaction",
     skip_types=TRADES,
+    balance_column="balance",
 )
 
 # date,transaction,description,amount,balance,currency
@@ -37,4 +38,5 @@ WEALTHSIMPLE_INVESTMENT = CSVLayout(
     type_column="transaction",
     skip_types=TRADES,
     currency_column="currency",
+    balance_column="balance",
 )

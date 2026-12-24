@@ -6,20 +6,24 @@ Layouts with a header row are found by that header; headerless ones (CIBC) by th
 file's first line. The user's own column mappings (mapped.py) are tried after the built-in
 layouts, and a file nothing recognises raises UnknownLayout with a preview to map it from.
 
-A PDF statement is first turned into lines of cells by pdf.py (everything above its transaction
-table already dropped) and read the same way, by the layout its header names or a mapping.
+An OFX file (ofx.py: Quicken, QuickBooks or Microsoft Money downloads) is one documented format
+for every bank. A PDF statement is first turned into lines of cells by pdf.py (everything above
+its transaction table already dropped) and read the same way, by the layout its header names or
+a mapping.
 """
 
 import csv
 import io
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field, replace
 
 from django.core.exceptions import ValidationError
 
-from . import activity, pdf
+from . import activity, ofx, pdf
 from .base import CSVLayout, DebitCreditLayout, ParsedRow
 from .bmo import BMO_BANK, BMO_CREDIT_CARD
 from .cibc import CIBC_BANK, CIBC_CREDIT_CARD
+from .details import Details, closing
 from .mapped import MappedLayout, preview
 from .wealthsimple import WEALTHSIMPLE_CASH, WEALTHSIMPLE_INVESTMENT
 
@@ -34,8 +38,9 @@ LAYOUTS = [
 BY_NAME = {layout.name: layout for layout in LAYOUTS}
 
 SUPPORTED = (
-    "BMO, CIBC and Wealthsimple CSV exports, Wealthsimple, Qtrade and Disnat activity exports, "
-    "and PDF statements"
+    "Quicken, QuickBooks and OFX downloads from any bank, CSV exports (BMO, CIBC and "
+    "Wealthsimple by themselves, any other after a quick check of its columns), PDF statements, "
+    "and Wealthsimple, Qtrade and Disnat activity exports"
 )
 UNRECOGNISED = (
     f"This file isn't a statement layout we recognise yet. Supported so far: {SUPPORTED}."
@@ -65,20 +70,24 @@ class NoRows(ValidationError):
 
 @dataclass
 class ParseResult:
-    layout: CSVLayout | DebitCreditLayout | MappedLayout  # or a pdf.PDFLayout
+    layout: CSVLayout | DebitCreditLayout | MappedLayout | ofx.OFXLayout  # or a pdf.PDFLayout
     rows: list[ParsedRow]
     skipped: int  # lines after the header that weren't transactions
-
-
-def decode(data):
-    try:
-        return data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return data.decode("cp1252", errors="replace")
+    details: Details = field(default_factory=Details)
 
 
 def lines(data):
-    return csv.reader(io.StringIO(decode(data)))
+    text = activity.decode(data)
+    return csv.reader(io.StringIO(text), delimiter=delimiter(text))
+
+
+def delimiter(text):
+    """What separates the file's columns: a comma, unless more of the first lines are split by
+    tabs (rows pasted from a bank's web page) or semicolons (French exports)."""
+    split = Counter()
+    for line in [line for line in text.splitlines()[:100] if line.strip()][:HEADER_SEARCH_LINES]:
+        split.update({mark: 1 for mark in ",\t;" if line.count(mark) >= 2})
+    return max(",\t;", key=lambda mark: split[mark])
 
 
 def bank_for(parser):
@@ -87,6 +96,8 @@ def bank_for(parser):
         return pdf.PARSER_BANKS[parser]
     if parser in activity.BY_NAME:
         return activity.BY_NAME[parser].bank
+    if parser == ofx.NAME:
+        return ""  # any bank's; ParseResult.details says which
     layout = BY_NAME.get(parser)
     return layout.bank if layout else ""
 
@@ -96,7 +107,12 @@ def parse(data, mappings=(), layouts=None, debt=False):
     UnknownLayout when the file could be mapped). `mappings` are the user's ColumnMappings, tried
     after the built-in layouts; `layouts` replaces both (reading a file with a new mapping).
     `debt` says the file is for a debt account, which decides a PDF's single amount column's
-    sign."""
+    sign and how the closing balance reads (owed, not held)."""
+    if ofx.is_ofx(data):
+        layout, rows, skipped, details = ofx.parse(activity.decode(data), MAX_ROWS)
+        if not rows:
+            raise NoRows()
+        return ParseResult(layout=layout, rows=rows, skipped=skipped, details=details)
     if pdf.is_pdf(data):
         table = pdf.read(data)
         source = table.all_lines()
@@ -106,6 +122,7 @@ def parse(data, mappings=(), layouts=None, debt=False):
     if layouts is None:
         layouts = builtin + [MappedLayout.from_mapping(mapping) for mapping in mappings]
     layout, rows, skipped, first_line = None, [], 0, True
+    steps, last4 = [], ""
     try:
         for line_number, cells in enumerate(source):
             blank = not any(cell.strip() for cell in cells)
@@ -120,11 +137,14 @@ def parse(data, mappings=(), layouts=None, debt=False):
                     continue
             if blank:
                 continue
+            if step := layout.step(cells):
+                steps.append(step)
             row = layout.parse_row(cells)
             if row is None:
                 skipped += 1
                 continue
             rows.append(row)
+            last4 = last4 or layout.last4(cells)
             if len(rows) > MAX_ROWS:
                 raise ValidationError(
                     f"This file has more than {MAX_ROWS:,} transactions. "
@@ -136,7 +156,25 @@ def parse(data, mappings=(), layouts=None, debt=False):
         raise UnknownLayout(preview(table.all_lines()) if table else preview_of(data))
     if not rows:
         raise NoRows()
-    return ParseResult(layout=layout, rows=rows, skipped=skipped)
+    details = file_details(layout, rows, last4, closing(steps, debt), table)
+    return ParseResult(layout=layout, rows=rows, skipped=skipped, details=details)
+
+
+def file_details(layout, rows, last4, closed, table):
+    """The file's Details: what a PDF prints about its account, over what the rows' own columns
+    say (their running balance, a card number, a currency)."""
+    details = pdf.details(table, rows) if table else Details()
+    currencies = {row.currency for row in rows if row.currency}
+    balance, balance_date = closed or (None, None)
+    return replace(
+        details,
+        bank=details.bank or layout.bank,
+        account_type=details.account_type or layout.account_type,
+        last4=details.last4 or last4,
+        currency=currencies.pop() if len(currencies) == 1 else "",
+        balance=details.balance if details.balance is not None else balance,
+        balance_date=details.balance_date if details.balance is not None else balance_date,
+    )
 
 
 def preview_of(data):

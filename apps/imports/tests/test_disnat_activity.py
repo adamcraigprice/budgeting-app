@@ -641,8 +641,8 @@ def test_upload_page_reviews_disnat(client_alice, tfsa, disnat_activity_xlsx):
     page = client_alice.get(batch.group.get_absolute_url())
     assert page.status_code == 200
     content = page.content.decode()
-    assert "Disnat activity export into TFSA" in content
-    assert "14 activity rows found" in content
+    assert "Disnat activity export" in content
+    assert "14 activity rows" in content
     assert "VANGUARD S&amp;P 500 INDEX ETF" in content
     assert "USD" in content
     assert "Contribution" in content

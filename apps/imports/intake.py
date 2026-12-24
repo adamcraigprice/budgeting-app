@@ -1,0 +1,269 @@
+"""Reading a dropped statement before anything is saved: what the file is, which account it
+belongs to and why, and how its rows read. The upload page shows this per file, so the user
+confirms a pairing instead of filling in a form.
+
+Nothing here writes. The file is parsed in memory and forgotten; the upload that follows sends
+it again. Matching is plain rules over the user's own accounts, in the order the evidence is
+worth: the last 4 digits, transactions already there, earlier files like it, then the only
+account it could be. When two accounts are equally likely it says so and picks neither."""
+
+from collections import Counter
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from apps.banking.models import INVESTMENT_GROUPS, Account, AccountType
+from apps.core.money import Currency
+from apps.transactions.models import Transaction
+
+from . import cleaning, parsers
+from .models import BatchKind, BatchStatus, ColumnMapping, ImportBatch, Parser
+from .parsers.details import Details, bank_named
+from .parsers.mapped import MappedLayout, Preview, number_column
+
+PREVIEW_ROWS = 5
+# Rows an account must already hold to be recognised by them (one can be a coincidence).
+OVERLAP_ROWS = 2
+
+
+@dataclass
+class Match:
+    """The account a file most likely belongs to. `sure` is False when it's only the best guess
+    and the page should ask the user to look."""
+
+    account: Account | None = None
+    reason: str = ""
+    sure: bool = False
+
+
+@dataclass
+class NewAccount:
+    """What the file says a new account for it would be."""
+
+    name: str
+    type: str
+    currency: str
+    institution_name: str
+
+
+@dataclass
+class Inspection:
+    label: str  # "BMO credit card CSV"
+    kind: str = BatchKind.TRANSACTIONS
+    rows: list = field(default_factory=list)
+    details: Details = field(default_factory=Details)
+    match: Match = field(default_factory=Match)
+    new_account: NewAccount | None = None
+    # For a layout nobody has mapped yet: the guessed columns, and whether the file's own
+    # running balance proves them.
+    preview: Preview | None = None
+    guess: dict | None = None
+    proven: bool = False
+    already: int = 0  # rows the matched account already has
+
+    @property
+    def needs_mapping(self):
+        return self.preview is not None
+
+    @property
+    def first_date(self):
+        return min((row.date for row in self.rows), default=None)
+
+    @property
+    def last_date(self):
+        return max((row.date for row in self.rows), default=None)
+
+    @property
+    def money_in(self):
+        return sum((row.amount for row in self.rows if row.amount > 0), Decimal(0))
+
+    @property
+    def money_out(self):
+        return -sum((row.amount for row in self.rows if row.amount < 0), Decimal(0))
+
+    def examples(self):
+        """(date, merchant, amount) for the first rows, cleaned the way an import cleans them."""
+        return [
+            (row.date, cleaning.clean_merchant(row.description, row.amount), row.amount)
+            for row in self.rows[:PREVIEW_ROWS]
+        ]
+
+
+def inspect(user, data, mapping=None):
+    """The file's Inspection. `mapping` (MappingForm values) reads it with those columns instead
+    of the guessed ones. Raises ValidationError for a file that can't be read at all."""
+    if mapping is None and not parsers.pdf.is_pdf(data) and not parsers.ofx.is_ofx(data):
+        found = parsers.activity.parse(data, parsers.MAX_ROWS)
+        if found is not None:
+            return _activity(user, found)
+    mappings = list(ColumnMapping.objects.for_user(user))
+    if mapping is None:
+        try:
+            result = parsers.parse(data, mappings=mappings)
+        except parsers.UnknownLayout as unknown:
+            return _unknown(user, data, unknown.preview, unknown.preview.guess())
+        # A card's PDF counts purchases as positive, which only its account type says.
+        if result.details.account_type == AccountType.CREDIT_CARD:
+            result = parsers.parse(data, mappings=mappings, debt=True)
+        saved = result.layout.mapping_id if result.layout.name == Parser.COLUMN_MAPPING else None
+        inspection = Inspection(
+            label=Parser(result.layout.name).label, rows=result.rows, details=result.details
+        )
+        return _matched(user, inspection, result.layout.name, saved)
+    return _unknown(user, data, parsers.preview_of(data), mapping)
+
+
+def _unknown(user, data, preview, guess):
+    """A file whose layout isn't saved yet, read with the guessed or posted columns."""
+    inspection = Inspection(label="New layout", preview=preview, guess=guess)
+    needed = {"date_column", "date_format", "description_column", "amount_style"}
+    if needed <= {key for key, value in guess.items() if value not in (None, "")}:
+        layout = MappedLayout(
+            has_header=preview.has_header,
+            header_hash=preview.header_hash,
+            column_count=preview.column_count,
+            number_column=number_column(preview.names),
+            **{k: v for k, v in guess.items() if k in MappedLayout.__dataclass_fields__},
+        )
+        try:
+            result = parsers.parse(data, layouts=[layout])
+        except (parsers.UnknownLayout, parsers.NoRows):
+            return inspection
+        inspection.rows, inspection.details = result.rows, result.details
+        inspection.proven = preview.proves(guess)
+    return _matched(user, inspection, Parser.COLUMN_MAPPING, None)
+
+
+def _activity(user, found):
+    """A brokerage activity export: it goes to an investment account, whatever its rows say."""
+    layout = found.layout
+    inspection = Inspection(
+        label=Parser(layout.name).label,
+        kind=BatchKind.INVESTMENT_ACTIVITY,
+        rows=found.rows,
+        details=Details(bank=layout.bank),
+    )
+    accounts = [
+        account
+        for account in Account.objects.for_user(user).filter(archived=False)
+        if account.group in INVESTMENT_GROUPS and _bank_fits(layout.bank, account)
+    ]
+    earlier = _used_before(user, accounts, layout.name, None, layout.bank)
+    if earlier:
+        inspection.match = Match(earlier, "Your last file like this went here", sure=True)
+    elif len(accounts) == 1:
+        inspection.match = Match(
+            accounts[0], f"Your only {layout.bank} investment account", sure=True
+        )
+    return inspection
+
+
+def _matched(user, inspection, parser, mapping_id):
+    inspection.match = match_account(user, inspection.rows, inspection.details, parser, mapping_id)
+    if inspection.match.account:
+        inspection.already = _overlap(inspection.match.account, inspection.rows)
+    inspection.new_account = new_account_for(inspection.details)
+    return inspection
+
+
+def match_account(user, rows, details, parser="", mapping_id=None):
+    """The user's active account this file belongs to (see the module docstring), as a Match."""
+    accounts = [
+        account
+        for account in Account.objects.for_user(user).filter(archived=False).order_by("created_at")
+        if _fits(details, account)
+    ]
+    if details.last4:
+        same = [account for account in accounts if account.last4 == details.last4]
+        if len(same) == 1:
+            return Match(same[0], f"The number ends in {details.last4}", sure=True)
+        # Another known number is another account.
+        accounts = [account for account in accounts if not account.last4]
+    overlaps = {account: _overlap(account, rows) for account in accounts}
+    best = max(overlaps.values(), default=0)
+    if best >= OVERLAP_ROWS:
+        found = [account for account, count in overlaps.items() if count == best]
+        if len(found) == 1:
+            return Match(found[0], f"{best} of these transactions are already there", sure=True)
+    if earlier := _used_before(user, accounts, parser, mapping_id, details.bank):
+        return Match(earlier, "Your last file like this went here", sure=True)
+    if len(accounts) == 1:
+        account = accounts[0]
+        known = bool(details.bank) and bool(account.institution_name)
+        kind = account.get_type_display().lower()
+        if known:
+            return Match(account, f"Your only {details.bank} {kind}", sure=True)
+        return Match(account, "The only account it fits. Check it's the right one")
+    return Match()
+
+
+def _fits(details, account):
+    """False when the file and the account say different things about the same fact."""
+    if details.currency and details.currency != account.currency:
+        return False
+    if not _bank_fits(details.bank, account):
+        return False
+    if account.group in INVESTMENT_GROUPS:
+        return not details.account_type
+    if details.account_type:
+        card = details.account_type in (AccountType.CREDIT_CARD, AccountType.LINE_OF_CREDIT)
+        if card != account.is_debt:
+            return False
+        # A file that says chequing isn't a savings account's.
+        cash = {AccountType.CHEQUING, AccountType.SAVINGS}
+        if {details.account_type, account.type} <= cash:
+            return details.account_type == account.type
+    return True
+
+
+def _bank_fits(bank, account):
+    """Banks agree, or one side doesn't say."""
+    institution = account.institution_name.casefold()
+    if not bank or not institution:
+        return True
+    return bank_named([account.institution_name]) == bank or (bank.casefold() in institution)
+
+
+def _overlap(account, rows):
+    """How many of the rows' dates and amounts the account already has (each counted once)."""
+    if not rows:
+        return 0
+    days = [row.date for row in rows]
+    saved = Counter(
+        Transaction.objects.filter(
+            user=account.user_id, account=account, date__range=(min(days), max(days))
+        ).values_list("date", "amount")
+    )
+    return sum((saved & Counter((row.date, row.amount) for row in rows)).values())
+
+
+def _used_before(user, accounts, parser, mapping_id, bank):
+    """The account the user's earlier files in this layout went to, when it's always the same."""
+    batches = ImportBatch.objects.for_user(user).filter(
+        parser=parser, account__in=accounts, status__in=[BatchStatus.PARSED, BatchStatus.COMMITTED]
+    )
+    if parser == Parser.COLUMN_MAPPING:
+        if mapping_id is None:
+            return None
+        batches = batches.filter(mapping=mapping_id)
+    elif parser in (Parser.OFX, Parser.PDF_STATEMENT):
+        # Any bank's: only this bank's files are files like it.
+        if not bank:
+            return None
+        batches = batches.filter(bank_name=bank)
+    used = set(batches.values_list("account", flat=True))
+    if len(used) != 1:
+        return None
+    return next(account for account in accounts if account.pk in used)
+
+
+def new_account_for(details):
+    """The account this file would open, with a name to start from."""
+    type_ = details.account_type or AccountType.CHEQUING
+    currency = details.currency if details.currency in Currency.values else Currency.CAD
+    label = AccountType(type_).label.lower()
+    return NewAccount(
+        name=f"{details.bank} {label}" if details.bank else "",
+        type=type_,
+        currency=currency,
+        institution_name=details.bank,
+    )

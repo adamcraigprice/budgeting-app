@@ -10,7 +10,8 @@
 // - Whether it is open is remembered in localStorage, so it is still open after a
 //   navigation (not as a sheet, which would hide the page just opened). Storage that is
 //   blocked or full changes nothing else.
-// - A starter question fills the question box; it is sent only when the user presses Ask.
+// - A starter question fills the question box; it is sent only when the user presses Ask. A
+//   one-tap question (chat.js, [data-ask]) opens the panel and is asked as soon as it can be.
 // Without this script the Ask button is a plain link to the Assistant page.
 document.addEventListener("alpine:init", () => {
   const KEY = "assistant-open";
@@ -38,6 +39,7 @@ document.addEventListener("alpine:init", () => {
     sheet: false,
     opener: null,
     refocus: false,
+    question: "",
 
     init() {
       this.panel = this.$root.querySelector("#assistant-dock");
@@ -66,6 +68,11 @@ document.addEventListener("alpine:init", () => {
       });
       document.body.addEventListener("htmx:afterSettle", (event) => {
         if (this.inPanel(event.target)) this.settled();
+      });
+      window.addEventListener("copia:ask", (event) => {
+        this.question = event.detail.question;
+        this.show(event.detail.opener);
+        this.send();
       });
       const failed = (event) => {
         if (this.inPanel(event.target)) this.failed();
@@ -146,7 +153,13 @@ document.addEventListener("alpine:init", () => {
       target.focus({ preventScroll: true });
     },
 
+    // Asks the one-tap question, now or once the chat has loaded (settled).
+    send() {
+      if (this.question && window.copiaAsk(this.question)) this.question = "";
+    },
+
     settled() {
+      this.send();
       const log = this.panel.querySelector(".chat-log");
       if (log) log.scrollTop = log.scrollHeight;
       if (this.open && this.refocus) this.focusInside();

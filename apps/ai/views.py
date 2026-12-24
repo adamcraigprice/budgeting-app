@@ -659,7 +659,9 @@ class _ChatView(View):
         """Called with the chat a question or a resume ended in."""
 
     def get(self, request, *args, **kwargs):
-        context = _chat_context(request, self.get_conversation())
+        # A one-tap question (`{% ask %}`) followed without JS arrives typed in, not asked.
+        text = request.GET.get("ask", "")[: chat.MAX_QUESTION]
+        context = _chat_context(request, self.get_conversation(), text)
         return _full_page(request, context)
 
     def post(self, request, *args, **kwargs):

@@ -20,10 +20,12 @@ import io
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from statistics import median
 
 from django.core.exceptions import ValidationError
 
+from . import details as account_details
 from .mapped import CREDIT_WORDS, DEBIT_WORDS, DESCRIPTION_WORDS, MappedLayout, header_hash
 
 # Keeps a statement's parse well inside Vercel's 300s limit.
@@ -89,14 +91,27 @@ AMOUNT = re.compile(
     r"(?P<close>\))?\s?(?P<suffix>-|CR)?$",
     re.IGNORECASE,
 )
-BANKS = (
-    ("bmo_pdf", "BMO", re.compile(r"\bBMO\b|\bBank of Montreal\b", re.IGNORECASE)),
-    ("cibc_pdf", "CIBC", re.compile(r"\bCIBC\b", re.IGNORECASE)),
-    ("wealthsimple_pdf", "Wealthsimple", re.compile(r"\bWealthsimple\b", re.IGNORECASE)),
-)
 OTHER_BANK = "pdf_statement"
 # ImportBatch.parser values for PDFs read without a mapping, and the bank each one names.
-PARSER_BANKS = {name: bank for name, bank, _ in BANKS} | {OTHER_BANK: ""}
+PARSER_BANKS = {
+    "bmo_pdf": "BMO",
+    "cibc_pdf": "CIBC",
+    "wealthsimple_pdf": "Wealthsimple",
+    OTHER_BANK: "",
+}
+# "Closing balance", "New balance on Oct 31", "Total amount owing": what the account holds or
+# owes at the end of the statement.
+CLOSING_BALANCE = re.compile(
+    r"\b(?:closing|new|ending|current|statement)\s+(?:account\s+|statement\s+)?balance\b"
+    r"|\btotal\s+(?:amount\s+)?(?:owing|owed)\b",
+    re.IGNORECASE,
+)
+PRINTED_AMOUNT = re.compile(
+    r"(?:-\s?)?\$?\s?(?<![\d,.])\d{1,3}(?:,\d{3})*\.\d{2}(?!\d)(?:\s?CR\b|-(?!\d))?", re.IGNORECASE
+)
+CARD_WORDS = re.compile(r"\b(?:minimum payment|credit limit|available credit)\b", re.IGNORECASE)
+# A statement's end is at most this long after its last transaction (a due date is later).
+STATEMENT_TAIL_DAYS = 31
 
 
 def is_pdf(data):
@@ -166,6 +181,10 @@ class Table:
     parser: str = OTHER_BANK
     columns: list[Column] = field(default_factory=list)
     end: date | None = None  # the date a missing year is counted back from
+    bank: str = ""
+    # Text lines (cells joined by \\x1f) that aren't transactions, read for the account's details
+    # and never kept: page 1's, and every line about a balance.
+    printed: list[str] = field(default_factory=list)
 
     def all_lines(self):
         return ([self.labels] if self.labels else []) + self.lines
@@ -384,10 +403,13 @@ def read(data, today=None):
             "bank again, or export a CSV."
         )
     gap = cell_gap(lines)
-    first_page = " ".join(line.text for line in lines if line.page == 1)
-    parser = next((name for name, _, pattern in BANKS if pattern.search(first_page)), OTHER_BANK)
-    table = Table(labels=None, parser=parser, end=find_end(lines, today))
+    table = Table(labels=None, end=find_end(lines, today))
     header_lines = headers(lines, gap)
+    table.bank = bank_of(lines, header_lines, gap, table.end)
+    table.parser = next(
+        (name for name, bank in PARSER_BANKS.items() if bank and bank == table.bank), OTHER_BANK
+    )
+    table.printed = printed(lines, gap, table.end)
     header_pages = {lines[index].page for index in header_lines}
     columns, previous, previous_line, page, last_dates = None, None, None, 0, None
     for index, line in enumerate(lines):
@@ -438,6 +460,78 @@ def read(data, today=None):
         else:
             previous = None
     return table
+
+
+def is_transaction(line, gap, end):
+    """True for a line that starts with a date, as a transaction does."""
+    return parse_date(line.cells(gap)[0][0], end) is not None
+
+
+def bank_of(lines, header_lines, gap, end):
+    """Whose statement this is: the bank named above the first page's transaction table, else
+    the one named most in the lines that aren't transactions (a footer), else the one named most
+    on page 1. A transfer "from BMO" on another bank's statement doesn't make it BMO's."""
+    first_header = min(header_lines, default=0)
+    above = lines[:first_header] if lines[first_header].page == 1 else []
+    others = [line for line in lines if not is_transaction(line, gap, end)]
+    first_page = [line for line in lines if line.page == 1]
+    for group in (above, others, first_page):
+        if bank := account_details.bank_named(line.text for line in group):
+            return bank
+    return ""
+
+
+def printed(lines, gap, end):
+    return [
+        "\x1f".join(text for text, _, _ in line.cells(gap)).translate(MINUS_SIGNS)
+        for line in lines
+        if (line.page == 1 and not is_transaction(line, gap, end))
+        or CLOSING_BALANCE.search(line.text)
+    ]
+
+
+def details(table, rows):
+    """The Details the statement prints about its account: its bank, type, the last 4 digits of
+    its number, and the closing balance on the statement's own date."""
+    text = "\n".join(table.printed)
+    if CARD_WORDS.search(text):
+        account_type = account_details.CREDIT_CARD
+    elif re.search(r"\bsavings\b", text, re.IGNORECASE):
+        account_type = account_details.SAVINGS
+    elif re.search(r"\bchequing\b", text, re.IGNORECASE):
+        account_type = account_details.CHEQUING
+    else:
+        account_type = ""
+    balance = printed_balance(table.printed)
+    return account_details.Details(
+        bank=table.bank,
+        account_type=account_type,
+        last4=account_details.printed_last4(table.printed),
+        balance=balance,
+        balance_date=statement_date(text, rows) if balance is not None else None,
+    )
+
+
+def printed_balance(lines):
+    """The first amount after the last closing balance named in `lines` (a summary at the top is
+    repeated, or corrected, by the table's own last line), or None."""
+    found = None
+    for line in lines:
+        if name := CLOSING_BALANCE.search(line):
+            if amount := PRINTED_AMOUNT.search(line, name.end()):
+                found = Decimal(parse_amount(amount.group()))
+    return found
+
+
+def statement_date(text, rows):
+    """The statement's closing date: the first full date printed on or after the last
+    transaction's, else the last transaction's own (a payment due date is weeks later)."""
+    last = max(row.date for row in rows)
+    found = [day for match in FULL_DATE.finditer(text) if (day := parse_date(match.group(), None))]
+    return min(
+        (day for day in found if last <= day <= last + timedelta(days=STATEMENT_TAIL_DAYS)),
+        default=last,
+    )
 
 
 def continues(starts, previous_starts):
@@ -501,6 +595,7 @@ def layout_for(table, debt=False):
     return PDFLayout(
         has_header=True,
         header_hash=header_hash(table.labels),
+        balance_column=min(balance, default=None),
         column_count=len(table.labels),
         date_column=date_column,
         description_column=description,

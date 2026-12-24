@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 from django.utils import timezone
 
+from apps.banking.models import INVESTMENT_GROUPS
 from apps.core import services
 from apps.transactions import services as transactions
 from apps.transactions.aliases import AliasBook
@@ -15,7 +16,7 @@ from apps.transactions.labels import LabelBook
 from apps.transactions.models import CategoryKind, CategorySource, RuleSource, Transaction
 from apps.transactions.rules import Categorizer
 
-from . import activity, cleaning, intelligence, parsers
+from . import activity, balances, cleaning, intelligence, parsers
 from .models import (
     BatchKind,
     BatchStatus,
@@ -49,7 +50,7 @@ def create_batch(actor, account, data, group=None, mapping=None):
         raise ValidationError("Add files to your own imports only.")
     if len(data) > MAX_FILE_BYTES:
         raise ValidationError("Statement files can be at most 4 MB.")
-    if mapping is None and not parsers.pdf.is_pdf(data):
+    if mapping is None and not parsers.pdf.is_pdf(data) and not parsers.ofx.is_ofx(data):
         found = parsers.activity.parse(data, parsers.MAX_ROWS)
         if found is not None:
             if group is not None:
@@ -72,13 +73,17 @@ def create_batch(actor, account, data, group=None, mapping=None):
         if result.layout.name == parsers.mapped.NAME:
             column_mapping = ColumnMapping.objects.get(pk=result.layout.mapping_id)
     else:
-        result, column_mapping = parse_with_new_mapping(actor, account.user, data, mapping)
+        result, column_mapping = parse_with_new_mapping(
+            actor, account.user, data, mapping, debt=account.is_debt
+        )
     check_currency(result.rows, account)
     if group is None:
         group = services.create(actor, ImportGroup, user=account.user)
     else:
         group = _with_room(group, len(result.rows))
     dates = [row.date for row in result.rows]
+    details = result.details
+    remember_last4(actor, account, details)
     batch = services.create(
         actor,
         ImportBatch,
@@ -92,6 +97,8 @@ def create_batch(actor, account, data, group=None, mapping=None):
         skipped_count=result.skipped,
         first_date=min(dates),
         last_date=max(dates),
+        bank_name=details.bank,
+        **closing_fields(account, details),
     )
     rows = []
     label_book = LabelBook(account.user)
@@ -122,6 +129,25 @@ def create_batch(actor, account, data, group=None, mapping=None):
     return batch
 
 
+def remember_last4(actor, account, details):
+    """Saves the last 4 digits the file says on an account that has none, now that the user has
+    paired them, so the next file finds the account by itself."""
+    if details.last4 and not account.last4 and not account.is_plaid:
+        services.update(actor, account, last4=details.last4)
+
+
+def closing_fields(account, details):
+    """The batch's closing balance, when the file has one the account can use. A statement's
+    balance on an investment account is its cash, not what it's worth, so that's left out."""
+    if details.balance is None or details.balance_date is None:
+        return {}
+    if account.group in INVESTMENT_GROUPS:
+        return {}
+    # A file made tonight in another time zone can be dated tomorrow.
+    day = min(details.balance_date, timezone.localdate())
+    return {"closing_balance": details.balance, "closing_date": day}
+
+
 def _with_room(group, count):
     """The group, locked, after checking it can take `count` more rows (both kinds count)."""
     group = ImportGroup.objects.select_for_update().get(pk=group.pk)
@@ -138,7 +164,7 @@ def _with_room(group, count):
     return group
 
 
-def parse_with_new_mapping(actor, user, data, values):
+def parse_with_new_mapping(actor, user, data, values, debt=False):
     """Reads the file with the mapping in `values`, then saves it: over the user's mapping for
     the same header if there is one, else as a new one. Returns (ParseResult, ColumnMapping)."""
     preview = parsers.preview_of(data)
@@ -160,7 +186,7 @@ def parse_with_new_mapping(actor, user, data, values):
     # The same header's saved mapping is updated below, so the unique constraint waits for that.
     unsaved.full_clean(validate_constraints=False)
     try:
-        result = parsers.parse(data, layouts=[MappedLayout.from_mapping(unsaved)])
+        result = parsers.parse(data, layouts=[MappedLayout.from_mapping(unsaved)], debt=debt)
     except (parsers.UnknownLayout, parsers.NoRows):
         raise ValidationError(
             "No transactions could be read with these columns. Check the date column and its "
@@ -197,11 +223,12 @@ def check_currency(rows, account):
 
 
 @db_transaction.atomic
-def confirm_group(actor, group, excluded=(), categories=None, renames=()):
+def confirm_group(actor, group, excluded=(), categories=None, renames=(), closing=None):
     """Confirms every batch in the group still waiting for review, all or nothing (see
     confirm_batch for `excluded`, `categories` and `renames`; `excluded` holds pending
-    activity row IDs too), then links the transfers whose rows kept a transfer category.
-    Returns the confirmed batches."""
+    activity row IDs too), then links the transfers whose rows kept a transfer category and
+    saves the closing balances the review kept: `closing` maps batch IDs to the amount, or None
+    to count it from what was imported (balances.save). Returns the confirmed batches."""
     services.check_can_write(actor, group.user)
     batches = list(group.pending_batches())
     if not batches:
@@ -213,7 +240,11 @@ def confirm_group(actor, group, excluded=(), categories=None, renames=()):
     link_transfers(actor, transfers)
     # Only now: deleting one file's rows clears the other files' matches with them.
     ImportRow.objects.filter(batch__in=confirmed).delete()
-    return confirmed
+    closing = closing or {}
+    # Oldest first, so a counted balance starts from one an earlier file states.
+    keep = sorted((batch for batch in confirmed if batch.pk in closing), key=lambda b: b.last_date)
+    saved = {batch.pk: balances.save(actor, batch, closing[batch.pk]) for batch in keep}
+    return [saved.get(batch.pk, batch) for batch in confirmed]
 
 
 @db_transaction.atomic
@@ -334,11 +365,12 @@ def discard_batch(actor, batch):
 @db_transaction.atomic
 def undo_batch(actor, batch):
     """Deletes the transactions this import created, including any you've edited since (for a
-    brokerage activity file, its investment transactions)."""
+    brokerage activity file, its investment transactions), and the closing balance it added."""
     batch = _locked(actor, batch, BatchStatus.COMMITTED, "Only an imported batch can be undone.")
     for transaction in batch.transactions.all():
         transactions.delete_imported_transaction(actor, transaction)
     activity.delete_imported(actor, batch)
+    batch = balances.take_back(actor, batch)
     return services.update(actor, batch, status=BatchStatus.UNDONE, undone_at=timezone.now())
 
 

@@ -1,0 +1,1 @@
+{% load ui %}{% if on %}<a class="button ask-chip {{ style }}" href="{{ url }}" data-ask="{{ question }}"{% if label != question %} aria-label="Ask: {{ question }}" title="{{ question }}"{% endif %}>{% icon "sparkles" %}<span>{{ label }}</span></a>{% endif %}

@@ -560,6 +560,7 @@ EXEMPT_ROUTES = {
     "label_list": "lists request.user's labels only (apps/transactions/tests/test_views.py)",
     "one_off_list": "lists request.user's one-offs only (transactions/tests/test_oneoffs.py)",
     "import_list": "lists request.user's imports only (apps/imports/tests/test_views.py)",
+    "import_check": "matches request.user's accounts only (imports/tests/test_intake.py)",
     "import_upload": "imports into one of request.user's accounts (imports/tests/test_views.py)",
     "import_upload_file": "the same, in JSON; the group must be request.user's (test_views.py)",
     "column_mapping_list": "lists request.user's mappings only (imports/tests/test_mappings.py)",

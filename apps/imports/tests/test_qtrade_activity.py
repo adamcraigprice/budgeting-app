@@ -412,8 +412,8 @@ def test_upload_page_reviews_qtrade(client_alice, tfsa, qtrade_activity_xls):
     page = client_alice.get(batch.group.get_absolute_url())
     assert page.status_code == 200
     content = page.content.decode()
-    assert "Qtrade activity export into TFSA" in content
-    assert "11 activity rows found" in content
+    assert "Qtrade activity export" in content
+    assert "11 activity rows" in content
     assert "VANGUARD S&amp;P 500 INDEX ETF" in content
     assert "Contribution" in content
     assert "4520123456789012" not in content

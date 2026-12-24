@@ -1,0 +1,114 @@
+{# Drop, pick or paste statements (static/js/imports.js). On the import page, and in the dialog that opens when a file is dropped on any other page. #}
+{% load ui %}
+<form method="post" action="{% url 'import_upload' %}" enctype="multipart/form-data" class="intake" x-data="importUpload" x-on:submit.prevent="upload" data-check-url="{% url 'import_check' %}" data-file-url="{% url 'import_upload_file' %}">
+  {% csrf_token %}
+  {{ accounts|json_script }}
+  {{ form.non_field_errors }}
+  {{ form.group }}
+  <div class="drop-zone" x-bind:class="{'is-over': over}" x-on:dragover.prevent="dragOver" x-on:dragleave="dragLeave" x-on:drop.prevent.stop="drop($event)">
+    {% icon "upload" %}
+    <p class="drop-title">Drop your statements here</p>
+    {{ form.file.errors }}
+    <p class="actions">
+      <label class="button primary" x-cloak for="{{ form.file.id_for_label }}">Choose files</label>
+      {{ form.file }}
+      <button type="button" x-cloak x-show="!uploading" x-on:click="togglePaste">{% icon "clipboard-paste" %} Paste rows</button>
+    </p>
+    <p class="helptext">Quicken (QFX), QuickBooks (QBO) or OFX, CSV or PDF, from any bank. Read in memory, never stored.</p>
+  </div>
+  <details class="intake-help">
+    <summary>Which file should I download?</summary>
+    <p>If your bank offers <strong>Quicken (QFX)</strong>, <strong>QuickBooks (QBO)</strong> or <strong>OFX</strong>, pick that: it carries the account's last 4 digits and closing balance, so there's nothing to set up. A CSV or the monthly PDF works too.</p>
+    <p class="note">Read so far: {{ supported }}.</p>
+  </details>
+  <div x-show="false">
+    {{ form.account.errors }}
+    {{ form.account.label_tag }} {{ form.account }}
+    <small class="helptext">{{ form.account.help_text }}</small>
+  </div>
+  <div class="card paste-box" x-cloak x-show="pasting">
+    <label for="pasted-rows">Paste the transactions from your bank's page</label>
+    <textarea id="pasted-rows" rows="6" x-model="pasted" placeholder="Select the rows of the table on your bank's website, copy them, and paste them here"></textarea>
+    <div class="form-actions"><button type="button" class="primary" x-on:click="addPasted">Read these rows</button></div>
+  </div>
+  {% if mapping_form %}
+    <section class="card">
+      <h2>Which column is which?</h2>
+      <p role="alert">We haven't seen this layout before. Say which column is which, then pick the same file again: it isn't kept between steps. Files in this layout are read the same way from now on.</p>
+      {% include "imports/partials/mapping_fields.html" %}
+    </section>
+  {% endif %}
+  <ul class="intake-files" aria-live="polite">
+    <template x-for="item in files" x-bind:key="item.key">
+      <li class="card intake-file" x-bind:class="{'is-failed': item.state === 'failed', 'is-done': item.state === 'done'}">
+        <div class="intake-head">
+          <span class="intake-icon" x-show="item.state === 'reading' || item.state === 'sending'">{% icon "loader-circle" %}</span>
+          <span class="intake-icon" x-show="item.state === 'ready' || item.state === 'done'">{% icon "file-text" %}</span>
+          <span class="intake-icon" x-show="item.state === 'failed'">{% icon "triangle-alert" %}</span>
+          <div class="intake-title">
+            <strong x-text="item.name"></strong>
+            <span class="muted" x-show="item.state !== 'failed'" x-text="summary(item)"></span>
+            <span class="muted" x-show="item.state === 'ready'" x-text="totals(item)"></span>
+          </div>
+          <button type="button" class="icon-button" x-show="item.state === 'ready' || item.state === 'failed'" x-on:click="remove(item)" x-bind:aria-label="'Remove ' + item.name">{% icon "x" %}</button>
+        </div>
+        <p class="intake-message" role="alert" x-show="item.message" x-text="item.message"></p>
+
+        <template x-if="item.state !== 'reading' && item.found.needs_mapping">
+          <div class="intake-mapping" x-show="item.state === 'ready'">
+            <p x-show="item.found.examples.length > 0"><strong>New layout. Does this read right?</strong> <span class="badge success" x-show="item.found.proven">The running balance adds up on every row</span></p>
+            <p x-show="item.found.examples.length === 0"><strong>New layout.</strong> Say which column is which below.</p>
+            <table class="intake-examples" x-show="item.found.examples.length > 0">
+              <tbody>
+                <template x-for="(row, index) in item.found.examples" x-bind:key="index">
+                  <tr><td x-text="row.date"></td><td x-text="row.text"></td><td class="num" x-text="row.amount"></td></tr>
+                </template>
+              </tbody>
+            </table>
+            <p class="actions">
+              <button type="button" class="small" x-show="item.found.examples.length > 0" x-on:click="swap(item)">In and out are swapped</button>
+              <button type="button" class="small" x-on:click="toggleColumns(item)" x-text="item.editing ? 'Hide the columns' : 'Change the columns'"></button>
+            </p>
+            <div x-show="item.editing" x-bind:data-panel="item.panel" x-on:change="reread(item)"></div>
+            <p class="note">Files in this layout are read the same way from now on.</p>
+          </div>
+        </template>
+
+        <div class="intake-account" x-show="item.state === 'ready'">
+          <label>Goes into
+            <select x-model="item.account">
+              <option value="">Pick an account</option>
+              <template x-for="account in accounts" x-bind:key="account.id">
+                <option x-bind:value="account.id" x-bind:selected="account.id === item.account" x-text="account.name"></option>
+              </template>
+              <option value="new" x-bind:selected="picksNew(item)">New account…</option>
+            </select>
+          </label>
+          <span class="match" x-show="item.found.account && item.account === item.found.account" x-bind:class="{'is-sure': item.sure}">
+            <span x-show="item.sure">{% icon "circle-check" %}</span><span x-show="!item.sure">{% icon "triangle-alert" %}</span>
+            <span x-text="item.reason"></span>
+          </span>
+          <span class="match" x-show="!item.account">It could be more than one of your accounts</span>
+        </div>
+        <template x-if="picksNew(item) && item.state === 'ready'">
+          <div class="intake-new">
+            <label>Name <input type="text" maxlength="100" x-model="item.newName" placeholder="BMO chequing"></label>
+            <label>Type
+              <select x-model="item.newType">{% for value, label in account_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+            </label>
+            <label>Bank <input type="text" maxlength="100" x-model="item.newInstitution"></label>
+            <label>Currency
+              <select x-model="item.newCurrency">{% for value, label in currencies %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+            </label>
+          </div>
+        </template>
+        <p class="note" x-show="item.state === 'ready' && item.found.already > 0 && item.account === item.found.account"><span x-text="item.found.already"></span> of these look like they're already there, so they'll start unticked.</p>
+      </li>
+    </template>
+  </ul>
+  <p role="alert" x-cloak x-show="error" x-text="error"></p>
+  <div class="form-actions" x-bind:class="{'is-hidden': empty}">
+    <button type="submit" class="primary" x-bind:disabled="blocked" x-text="buttonText">Upload and review</button>
+    <a x-cloak x-show="reviewUrl" x-bind:href="reviewUrl">Review what was added</a>
+  </div>
+</form>
