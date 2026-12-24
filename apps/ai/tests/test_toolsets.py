@@ -3,6 +3,7 @@ in Python (the question's words, the page the chat was opened from, toolsets use
 within 6,500 estimated tokens with Groq's max_tokens; `use_tools` loads another. The model is
 `fake_llm`; nothing reaches a provider."""
 
+import functools
 import itertools
 import json
 from datetime import date
@@ -156,7 +157,8 @@ def test_the_budget_leaves_a_follow_up_room_in_a_free_minute():
 def test_every_combination_the_picker_can_produce_fits_the_budget(heavy, monkeypatch):
     """Any toolsets used earlier, in any order of the first two, and any one asked for with
     use_tools: the call stays under 6,500 estimated tokens with Groq's 2,000 max_tokens.
-    (A set of toolsets sends the same tools in any order, so each set is estimated once.)"""
+    (A set of toolsets sends the same tools in any order, so each set is estimated once; the
+    question never changes, so its words are matched once.)"""
     user, profile, question = heavy
     messages, _ = chat._first_messages(user, None, question, TODAY, profile)
     prompt = gateway.estimate_tokens({"messages": messages})
@@ -169,6 +171,7 @@ def test_every_combination_the_picker_can_produce_fits_the_budget(heavy, monkeyp
         return estimated[key]
 
     monkeypatch.setattr(chat, "_tokens_with", cached)
+    monkeypatch.setattr(toolsets, "from_words", functools.cache(toolsets.from_words))
     sets_checked = {}
     keys = list(toolsets.TOOLSETS)
     checked = 0
