@@ -106,8 +106,18 @@ def test_manual_accounts_have_refs_and_plaid_ones_none(alice, bob):
     assert set(rows) == {refs.ref(manual), None}
     assert rows[refs.ref(manual)]["balance"] == "1200.00"
     assert data["not_in_net_worth"] == [
-        {"ref": refs.ref(hidden), "type": "Credit card", "currency": "CAD", "balance": None}
+        {
+            "name": refs.stand_in(hidden),
+            "ref": refs.ref(hidden),
+            "type": "Credit card",
+            "currency": "CAD",
+            "balance": None,
+        }
     ]
+    # A linked account has a stand-in for its name, and still no ref for the tools.
+    assert next(a for a in data["accounts"] if "ref" not in a)["name"] == refs.stand_in(plaid)
+    assert refs.find(alice, "account", refs.stand_in(plaid)) is None
+    assert refs.find(alice, "account", refs.stand_in(manual)) == manual
     assert "Jordan" not in json.dumps(data)
     with pytest.raises(ValueError):
         refs.ref(plaid)
@@ -143,7 +153,7 @@ def test_funds_have_refs_in_get_goals_and_funds(alice):
         user=alice, name="Gifts", target_amount="500", target_date=date(2026, 12, 15)
     )
     [item] = prompt_data.goals_and_funds(alice, TODAY)["items"]
-    assert item["kind"] == "sinking_fund" and item["ref"] == refs.ref(fund)
+    assert item["kind"] == "sinking fund" and item["ref"] == refs.ref(fund)
 
 
 # --- Toolsets ---

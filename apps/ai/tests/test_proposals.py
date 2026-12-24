@@ -701,7 +701,7 @@ def test_a_chat_turn_bundles_its_proposals_and_tells_the_model_the_effect(ready,
     }
     assert set(second["preview"]) == {"rows", "notes"}
     system = fake_llm.calls[0][3].messages[0]["content"]
-    assert "one bundle" in system and "get_week_tightening" in system
+    assert "one bundle" in system
 
 
 def test_a_chat_draft_that_is_already_over_is_refused(alice):

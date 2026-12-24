@@ -491,7 +491,8 @@ def expected_quotes(user, case, today):
             value = data
             for name in path.split("."):
                 value = value[int(name) if isinstance(value, list) else name]
-            amount = AMOUNT.search(str(value))
+            # A row's reference: the answer writes it for the row's name.
+            amount = refs.STAND_IN.fullmatch(str(value)) or AMOUNT.search(str(value))
             if amount is None:
                 raise LookupError(path)
             found.append((path, amount.group()))

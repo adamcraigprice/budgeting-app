@@ -7,6 +7,7 @@ from decimal import Decimal
 from unittest.mock import ANY
 
 import pytest
+from django.urls import reverse
 
 from apps.ai import chat, gateway, prompt_data, proposals, providers, refs, scanner, toolsets
 from apps.ai.models import ChatMessage, Conversation, FinancialProfile
@@ -15,7 +16,7 @@ from apps.ai.schema import validate
 from apps.ai.templatetags.chat_text import chat_text
 from apps.banking import services as banking
 from apps.banking.models import BalanceSnapshot, HoldingSnapshot, InvestmentTransaction, Security
-from apps.budgets.models import Budget
+from apps.budgets.models import Budget, FundKind, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
@@ -520,6 +521,11 @@ def test_week_tightening_tool(money, older):
 def test_financial_profile(money, older):
     profile = prompt_data.financial_profile(money, TODAY)
     assert profile["net_worth"]["net_worth_cad"] == "1300.00"
+    names = [refs.stand_in(money.account_set.get(type=t)) for t in ("chequing", "credit_card")]
+    assert profile["accounts"] == [
+        f"{names[0]}: Chequing, $1,500.00",
+        f"{names[1]}: Credit card, $200.00 owed",
+    ]
     assert profile["this_month"]["spent_so_far_cad"] == "166.00"
     assert profile["this_month"]["top_categories"][0]["category"] == "Groceries"
     assert profile["last_3_full_months"]["from"] == "2026-07"
@@ -1023,7 +1029,7 @@ def test_goals_and_funds_tool(alice):
     a $500 laptop fund linked to a $2,000 chequing account (reached), and a $10,000 car goal by
     31 August with $1,000 already saved, linked to nothing."""
     from apps.ai import refs
-    from apps.budgets.models import FundAdjustment, FundKind, SinkingFund
+    from apps.budgets.models import FundAdjustment
 
     chequing = banking.create_account(
         Actor.for_user(alice),
@@ -1063,6 +1069,7 @@ def test_goals_and_funds_tool(alice):
     data, label = chat.run_tool(alice, "get_goals_and_funds", {}, TODAY)
     assert label == "Goals and sinking funds"
     assert list(data) == [
+        "answer",
         "to_put_by_this_month_cad",
         "still_needed_this_month_cad",
         "to_put_by_this_week_cad",
@@ -1073,38 +1080,73 @@ def test_goals_and_funds_tool(alice):
     assert data["to_put_by_this_month_cad"] == "1184.86"
     assert data["still_needed_this_month_cad"] == "968.19"
     laptop, trip_data, car_data = data["items"]
-    assert laptop["kind"] == "sinking_fund" and laptop["ref"].startswith("fund-")
+    assert laptop["kind"] == "sinking fund" and laptop["ref"].startswith("fund-")
     assert laptop["status"] == "reached" and laptop["saved_cad"] == "2000.00"
-    assert laptop["repeats"] == "yearly" and laptop["saved_from"] == "linked account balance"
+    assert laptop["repeats"] == "yearly"
     assert trip_data == {
-        "kind": "sinking_fund",
+        "line": f"{{{refs.ref(trip)}}}: behind by $102.49. $50.00 of $1,200.00 saved, due "
+        "Mar 31, 2027. It needs $150.00 more this month.",
+        "kind": "sinking fund",
         "ref": refs.ref(trip),
         "target_cad": "1200.00",
         "needed_by": "2027-03-31",
         "saved_cad": "50.00",
-        "progress_percent": "4",
         "status": "behind",
         "per_month_cad": "200.00",
         "per_week_cad": "47.92",
-        "still_needed_this_month_cad": "150.00",
         "left_to_save_cad": "1150.00",
-        "should_have_saved_by_today_cad": "152.49",
-        "saving_from": "2026-10-01",
-        "saved_from": "own tally",
         "repeats": "once",
     }
-    assert list(car_data)[:2] == ["kind", "ref"]
+    assert data["answer"] == (
+        f"Reached: {{{laptop['ref']}}}. Behind: {{{refs.ref(trip)}}}. "
+        f"On track: {{{refs.ref(car)}}}. They need $968.19 more this month in all."
+    )
     assert car_data["kind"] == "goal" and car_data["ref"] == refs.ref(car)
     assert car_data["ref"].startswith("goal-") and "repeats" not in car_data
     assert car_data["per_month_cad"] == "818.19" and car_data["saved_cad"] == "1000.00"
     # A ref's random letters may spell anything ("goal-carmqzkt").
-    text = json.dumps([{**item, "ref": ""} for item in data["items"]])
+    text = json.dumps([{**item, "ref": "", "line": ""} for item in data["items"]])
     assert "Jordan" not in text and "4567" not in text and "Laptop" not in text
     assert "car" not in text.lower().replace("cad", "") and str(car.pk) not in text
     assert scanner.scan(data) == []
     tool = chat.TOOLS[[t["name"] for t in chat.TOOLS].index("get_goals_and_funds")]
     validate(tool["parameters"], {})
     assert "get_sinking_funds" not in [t["name"] for t in chat.TOOLS]
+
+
+def test_an_answer_shows_the_names_the_ai_wasnt_told(ready, fake_llm, client):
+    """Four goals were told apart by amount and date. The AI writes a stand-in, the app the name,
+    and what's kept and sent on has only the stand-in."""
+    goal = SinkingFund.objects.create(
+        user=ready,
+        kind=FundKind.GOAL,
+        name="Jordan's <b>laptop</b>",
+        target_amount="500.00",
+        target_date=date(2027, 3, 31),
+    )
+    card = ready.account_set.get(type="credit_card")
+    said = f"{refs.stand_in(goal)} is on track, and `{refs.ref(card)}` too. Not {{fund-abcdefgh}}."
+    fake_llm.replies = [reply(said)]
+    turn = ask(ready, "Am I on track for my goals?")
+    assert turn.answer.content == said
+    assert (
+        turn.answer.shown == "Jordan's <b>laptop</b> is on track, and Visa too. Not a deleted fund."
+    )
+    client.force_login(ready)
+    page = client.get(reverse("ai_chat_conversation", args=[turn.conversation.pk])).content.decode()
+    assert "Jordan&#x27;s &lt;b&gt;laptop&lt;/b&gt; is on track" in page
+    fake_llm.replies = [reply("Yes.")]
+    ask(ready, "Really?", conversation=turn.conversation)
+    assert "laptop" not in json.dumps(fake_llm.calls[-1][3].messages)
+
+
+def test_a_stand_in_names_only_my_own_rows(alice, bob):
+    theirs = banking.create_account(Actor.for_user(bob), name="Zenith", type="chequing")
+    assert refs.with_names(alice, refs.stand_in(theirs)) == "a deleted account"
+    assert (
+        refs.with_names(alice, "fund-managers and goal-setting") == "fund-managers and goal-setting"
+    )
+    assert refs.with_names(bob, f"In {refs.stand_in(theirs)}: $5") == "In Zenith: $5"
 
 
 def test_goals_and_funds_tool_without_any(alice):

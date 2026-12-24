@@ -56,7 +56,7 @@ def find_account(user, said, among=None):
     own words. Never a guess: none, several or a linked one is an error that says what to do,
     without their accounts' names (the AI isn't told them). `among` leaves out accounts it
     can't be."""
-    if said.strip().lower().startswith("acct-"):
+    if said.strip("{} ").lower().startswith("acct-"):
         account = refs.find(user, "account", said)
         if account is None:
             raise ProposalError(

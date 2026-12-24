@@ -735,6 +735,20 @@
       ]
     },
     {
+      "id": "goals-by-name",
+      "message": "How are my savings goals doing?",
+      "note": "Each goal by its stand-in, which the app swaps for its name: the model isn't told names.",
+      "rows": [
+        {"model": "fund", "kind": "goal", "name": "Bike", "target_amount": "1500.00", "start_date": "2026-09-01", "target_date": "2027-03-31"},
+        {"model": "fund", "kind": "fund", "name": "Car insurance", "target_amount": "980.00", "start_date": "2026-09-01", "target_date": "2027-06-30"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_goals_and_funds", "arguments": {}, "quotes": ["items.0.ref", "items.1.ref"]}
+      ]
+    },
+    {
       "id": "top-store",
       "message": "Which store do I spend the most at this year?",
       "note": "The merchants ranked in Python over every row (get_spending since January), never guessed from the newest ones.",

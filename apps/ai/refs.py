@@ -13,6 +13,7 @@ another user (or another type) matches nothing.
 Letters only, so a reference never looks like a number to the redaction scanner."""
 
 import hmac
+import re
 from dataclasses import dataclass
 
 from apps.banking.models import Account
@@ -109,6 +110,45 @@ def detected_ref(user, merchant_key):
     return _made(DETECTED, f"{user.pk}:{merchant_key}")
 
 
+# Rows whose names stay out of the AI: it gets a stand-in (the reference in braces) to write in
+# their place, and the app puts the name in when it shows the answer (`with_names`). By prefix:
+# the model and what to call one that's gone.
+NAMED = {
+    "goal": (SinkingFund, "a deleted goal"),
+    "fund": (SinkingFund, "a deleted fund"),
+    "acct": (Account, "a deleted account"),
+    "term": (Term, "a deleted term"),
+}
+STAND_IN = re.compile(
+    rf"`?(?P<open>\{{)?\b(?P<ref>(?:{'|'.join(NAMED)})-[{ALPHABET}]{{{LENGTH}}})\b(?(open)\}})`?"
+)
+
+
+def stand_in(obj):
+    """What the AI writes for the row's name, e.g. "{goal-kqmzrtwp}". A linked account has one
+    too, though no tool takes it (`TYPES`): it only shows the name."""
+    prefix = "acct" if isinstance(obj, Account) else _type_of(obj).prefix
+    return "{" + _row_ref(prefix, obj.user_id, obj.pk) + "}"
+
+
+def with_names(user, text):
+    """`text` from the AI as its reader sees it: each stand-in (or bare reference) as the name
+    of the user's own row. A stand-in for a row that's gone says so."""
+    wanted = {match["ref"] for match in STAND_IN.finditer(text)}
+    if not wanted:
+        return text
+    names = {}
+    for prefix in {ref.split("-")[0] for ref in wanted}:
+        for pk, name in NAMED[prefix][0].objects.for_user(user).values_list("pk", "name"):
+            names[_row_ref(prefix, user.pk, pk)] = name
+
+    def shown(match):
+        gone = NAMED[match["ref"].split("-")[0]][1] if match["open"] else match.group()
+        return names.get(match["ref"], gone)
+
+    return STAND_IN.sub(shown, text)
+
+
 def find_detected(user, value, candidates):
     """The candidate among `candidates` (the user's own, from planning.recurring.audit) whose
     reference is `value` (any case), or None."""
@@ -120,7 +160,7 @@ def find_detected(user, value, candidates):
 
 
 def _wanted(found, value):
-    value = (value or "").strip().lower()
+    value = (value or "").strip("{} ").lower()
     if not value.startswith(f"{found.prefix}-") or len(value) != len(found.prefix) + 1 + LENGTH:
         return None
     return value

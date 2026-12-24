@@ -33,7 +33,7 @@ from apps.transactions.coverage import covered_before, covers, first_transaction
 from apps.transactions.models import Category, Transaction
 from apps.transactions.oneoffs import OneOffs
 
-from . import refs, scanner
+from . import refs, scanner, words
 
 __all__ = [
     "account",
@@ -144,12 +144,24 @@ def app_help(topic):
     return {"topic": topic.label, "answer": topic.text}
 
 
+def _account_line(row):
+    """An account of `accounts_overview` in words: "{acct-kqmzrtwp}: Chequing, $2,449.36"."""
+    line = f"{row['name']}: {row['type']}, "
+    if row["balance"] is None:
+        return line + "no balance yet"
+    line += words.money(row["balance"])
+    if row["currency"] != "CAD":
+        line += f" {row['currency']}"
+        line += f" ({words.money(row['balance_cad'])} CAD)" if row["balance_cad"] else ""
+    return line + (" owed" if row["is_debt"] else "")
+
+
 def accounts_overview(user, day, called=""):
     """Net worth in CAD on `day` (assets, debt, total, each group's total), each included
     account by type (currency, balance in its own currency and in CAD, the balance's date) and
     how many balances had no exchange rate. `called`: the user's own words for one account or
-    bank, matched here; only those accounts are given then. Never an account's name,
-    institution or numbers."""
+    bank, matched here; only those accounts are given then. Never an account's name (`name` is
+    its stand-in, `refs.stand_in`), institution or numbers."""
     result = networth.summary(user, day)
     types = dict(AccountType.choices)
     if called:
@@ -160,6 +172,7 @@ def accounts_overview(user, day, called=""):
         for line in group.accounts:
             accounts.append(
                 {
+                    "name": refs.stand_in(line.account),
                     **_account_ref(line.account),
                     "type": types.get(line.account.type, line.account.type),
                     "group": group.group,
@@ -178,6 +191,7 @@ def accounts_overview(user, day, called=""):
     )
     others = [
         {
+            "name": refs.stand_in(other),
             **_account_ref(other),
             "type": types.get(other.type, other.type),
             "currency": other.currency,
@@ -195,9 +209,6 @@ def accounts_overview(user, day, called=""):
         "accounts": accounts,
         "balances_without_exchange_rate": result.unconverted,
         **extra,
-        "note": "A manual account's ref is for the account tools; Plaid accounts have none. "
-        "Accounts are told apart by type, currency and balance: ask when more than one "
-        "could match.",
     }
 
 
@@ -212,7 +223,12 @@ def _accounts_named(user, result, called):
     rows, held, owed = [], [], []
     for found in meant:
         line = lines.get(found.pk)
-        details = {**_account_ref(found), **account(found), "type": found.get_type_display()}
+        details = {
+            "name": refs.stand_in(found),
+            **_account_ref(found),
+            **account(found),
+            "type": found.get_type_display(),
+        }
         if line is not None and line.cad is not None:
             (owed if found.is_debt else held).append(line.cad)
         rows.append({**details, "is_debt": found.is_debt})
@@ -781,41 +797,60 @@ def trips(user, day):
     }
 
 
-def _fund(status):
-    """One goal or fund: its kind and `ref` first (update_goal takes it), then
-    the numbers. Never its name or its linked account's name."""
-    fund = status.fund
-    data = {"kind": "goal" if fund.is_goal else "sinking_fund", "ref": refs.ref(fund)}
-    data.update(
-        {
-            "target_cad": _money(status.target),
-            "needed_by": status.due.isoformat(),
-            "saved_cad": _money(status.saved),
-            "progress_percent": str(status.progress),
-            "status": status.state,
-            "per_month_cad": None if status.overdue else _money(status.per_month),
-            "per_week_cad": None if status.overdue else _money(status.per_week),
-            "still_needed_this_month_cad": _money(status.this_month),
-            "left_to_save_cad": _money(status.remaining),
-            "should_have_saved_by_today_cad": _money(status.expected),
-            "saving_from": status.cycle_start.isoformat(),
-            "saved_from": "linked account balance" if fund.account_id else "own tally",
-        }
+def _fund_line(status):
+    """A goal or fund in words, ready to quote."""
+    state = status.state_label.lower()
+    if status.state == budget_funds.State.BEHIND:
+        state += f" by {words.money(status.behind_by)}"
+    if status.state == budget_funds.State.NOT_STARTED:
+        state = f"starts {words.day(status.fund.start_date, status.today)}"
+    line = (
+        f"{refs.stand_in(status.fund)}: {state}. {words.money(status.saved)} of "
+        f"{words.money(status.target)} saved, due {words.day(status.due, status.today)}."
     )
-    if not fund.is_goal:
-        data["repeats"] = fund.frequency
+    if status.this_month:
+        line += f" It needs {words.money(status.this_month)} more this month."
     if status.unknown:
-        data["note"] = "Its linked account has no balance yet, so it counts $0 saved."
+        line += " Its linked account has no balance yet, so it counts $0 saved."
     if status.overdue:
-        data["note"] = "Past its date and short: it no longer counts in the plan."
-    return data
+        line += " Past its date and short, so it no longer counts in the plan."
+    return line
+
+
+def _fund(status):
+    """One goal or fund: its line in words, its kind and `ref` (update_goal takes it), then the
+    numbers. Never its name (the line has its stand-in) or its linked account's name."""
+    fund = status.fund
+    return {
+        "line": _fund_line(status),
+        "kind": "goal" if fund.is_goal else "sinking fund",
+        "ref": refs.ref(fund),
+        "target_cad": _money(status.target),
+        "needed_by": status.due.isoformat(),
+        "saved_cad": _money(status.saved),
+        "status": status.state,
+        "per_month_cad": None if status.overdue else _money(status.per_month),
+        "per_week_cad": None if status.overdue else _money(status.per_week),
+        "left_to_save_cad": _money(status.remaining),
+        **({} if fund.is_goal else {"repeats": fund.frequency}),
+    }
+
+
+def _funds_answer(book):
+    """How the goals and funds are doing, in one sentence each way: "On track: … Behind: …"."""
+    by_state = {}
+    for status in book.active:
+        by_state.setdefault(status.state_label, []).append(refs.stand_in(status.fund))
+    said = [f"{label}: {words.listed(names)}." for label, names in by_state.items()]
+    if book.this_month:
+        said.append(f"They need {words.money(book.this_month)} more this month in all.")
+    return " ".join(said)
 
 
 def goals_and_funds(user, day):
-    """Active savings goals and sinking funds (budgets.funds): the month's totals first, then
-    each item's kind and ref, target, date, saved so far, required per
-    month and per week, progress and status, soonest first. Never a goal's or fund's name or
-    its linked account's name: items are told apart by kind, target and date."""
+    """Active savings goals and sinking funds (budgets.funds): how they're doing in words, the
+    month's totals, then each item, soonest first. Never a goal's or fund's name (a stand-in,
+    `refs.stand_in`) or its linked account's name."""
     book = budget_funds.Book(user, day)
     if not book.active:
         return {
@@ -826,21 +861,15 @@ def goals_and_funds(user, day):
         }
     month = Span.containing(Period.MONTHLY, day)
     return {
+        "answer": _funds_answer(book),
         "to_put_by_this_month_cad": _money(book.month_total(month)),
         "still_needed_this_month_cad": _money(book.this_month),
         "to_put_by_this_week_cad": _money(
             sum((s.per_week for s in book.active if s.counts and s.started), Decimal("0.00"))
         ),
         "items": [_fund(status) for status in book.active],
-        "note": (
-            "Goals and sinking funds share the same maths. Per month and per week are (target "
-            "- saved when the month or week began) over the months or weeks left, this one "
-            "included, rounded up. The plan counts each per-month amount, and safe to spend "
-            "today takes off what's still needed this month. Status: reached, due, "
-            "not_started, on_track or behind (saved_cad against an even path from "
-            "saving_from: should_have_saved_by_today_cad). Name a goal or fund to update_goal by "
-            "its ref only."
-        ),
+        "note": "Behind means less saved than an even path to the date. The plan counts each "
+        "per-month amount, and safe to spend takes off what's still needed this month.",
     }
 
 
@@ -1266,10 +1295,7 @@ def financial_profile(user, day):
         "net_worth": {
             key: overview[key] for key in ("net_worth_cad", "assets_cad", "debt_cad", "groups")
         },
-        "accounts": [
-            {key: line[key] for key in ("type", "currency", "balance", "balance_cad")}
-            for line in overview["accounts"]
-        ],
+        "accounts": [_account_line(row) for row in overview["accounts"]],
         "this_month": {
             "month": this_month["month"],
             "income_so_far_cad": this_month["income_cad"],

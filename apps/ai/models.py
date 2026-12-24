@@ -291,6 +291,13 @@ class ChatMessage(OwnedModel):
         return f"{self.role} message"
 
     @property
+    def shown(self):
+        """The text as the user reads it: the names the AI wasn't told put in."""
+        from . import refs
+
+        return refs.with_names(self.user, self.content)
+
+    @property
     def by_app(self):
         """The app answered this itself, with no AI call (`ai.apphelp`)."""
         return any(isinstance(used, dict) and used.get("instant") for used in self.tools_used)

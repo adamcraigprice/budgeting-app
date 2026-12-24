@@ -28,7 +28,7 @@
           {% if message.role == "user" %}
             <div class="chat-body">{{ message.content|linebreaks }}</div>
           {% else %}
-            <div class="chat-body">{{ message.content|chat_text }}</div>
+            <div class="chat-body">{{ message.shown|chat_text }}</div>
             {% if message.unverified_numbers %}
               <p class="chat-check" role="note">Check these in the app: {{ message.unverified_numbers|join:", " }} didn't come from the app's numbers.</p>
             {% endif %}
