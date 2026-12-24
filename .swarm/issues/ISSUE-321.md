@@ -1,0 +1,26 @@
+# ISSUE-321: A date typed wrong by decades is saved without a word
+Status: OPEN
+Severity: S2
+Owner: fixer-money
+Area: Add a transaction, add an account
+Tester: 3, cycle 1
+Rubric: 4, 8
+
+## Persona and goal
+The owner mistypes the year.
+
+## Steps to reproduce
+demo@example.com, 390 or 1280 wide.
+1. /transactions/new/ with the date 2062-12-20, Save.
+2. /banking/accounts/new/ with an opening balance dated 2030-01-01, Save.
+3. /budgets/new/ with a start date of 2090-01-01, Save.
+
+## Expected, and what happened
+Expected: "That's 36 years from now. Is the year right?", or a refusal of dates far ahead.
+Happened: all three saved with no question. The transaction then sits on top of the list as the newest one, and belongs to no month anybody looks at.
+
+## Suspected files and cause
+No upper limit on `date` in the transaction, balance and budget forms. About a year ahead leaves room for post-dated entries.
+
+## History
+- cycle 1: logged

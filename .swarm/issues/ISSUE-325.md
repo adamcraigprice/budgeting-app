@@ -1,0 +1,23 @@
+# ISSUE-325: Some mistakes are explained in the framework's words
+Status: OPEN
+Severity: S3
+Owner: fixer-shell
+Area: Forms
+Tester: 3, cycle 1
+Rubric: 3
+
+## Persona and goal
+The owner types a negative amount.
+
+## Steps to reproduce
+demo@example.com. Amount -5 on /budgets/new/, /budgets/funds/new/, /planning/goals/new/, /planning/income/new/ and /planning/expenses/new/.
+
+## Expected, and what happened
+Expected: the good wording already on Add a transaction: "Enter an amount above zero."
+Happened: "Ensure this value is greater than or equal to 0.01.", and on other fields the same with 2000, 2009 or 10000.
+
+## Suspected files and cause
+Django's default `MinValueValidator` and `MaxValueValidator` messages. One place to change them: the shared form base class.
+
+## History
+- cycle 1: logged

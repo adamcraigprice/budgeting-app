@@ -1,0 +1,24 @@
+# ISSUE-309: A question asked with no connection just comes back, with no reason
+Status: OPEN
+Severity: S2
+Owner: fixer-ai
+Area: Chat, assistant sheet
+Tester: 3, cycle 1
+Rubric: 8, 9, 3
+
+## Persona and goal
+The owner asks something as the bus enters a tunnel.
+
+## Steps to reproduce
+demo@example.com, 390 x 844 phone, light.
+1. Open the assistant, turn the connection off, type a question, tap Ask.
+
+## Expected, and what happened
+Expected: "No connection. Your question is still here: try again."
+Happened: the dots show briefly, then vanish. The question is back in the box and nothing says why, so it looks as if the tap did nothing. An empty gap stays above the example questions. Failures at the AI provider are explained well; only a failed connection is silent. Screenshot: t3/shots/j6g-offline.png.
+
+## Suspected files and cause
+`static/js/chat.js`: the `htmx:afterRequest` handler puts the question back on failure but shows no message.
+
+## History
+- cycle 1: logged

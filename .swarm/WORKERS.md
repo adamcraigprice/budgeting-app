@@ -5,7 +5,7 @@ Read .swarm/RUBRIC.md first. The environment scripts are in `W=/tmp/claude-0/s/1
 ## Hard rules (all workers)
 - Never deploy, never push, never touch `main` or `production`, never open a pull request.
 - Never read, print or ask for keys or `.env`. The real OpenCode key isn't on this machine: the
-  network adds it. In the app's key form the OpenCode Go key to type is the word `proxy-injected`.
+  network adds it. In the app's key form (20 characters or more) type `proxy-injected-placeholder` as the OpenCode Go key.
 - Made-up data only: the seeded users, or people you invent at example.com.
 - Never call an AI provider except through the app on your own server. A guard outside the app counts
   what each call costs and refuses more once your share is used (`bash $W/budget.sh` shows it; a
@@ -90,4 +90,5 @@ CLAUDE.md: say in your final reply what should be logged there. All rules in CLA
 to request.user, Decimal money worked out in Python, every AI call through the gateway, no banking
 identifiers to the AI, the AI only proposes, strict CSP (no inline styles or scripts), migrations only when
 there's no simpler way. A fix must not make another screen worse: check who else uses what you change.
+A ticket with an `Owner:` line is only for that fixer.
 Before finishing, list the tickets again: testers keep adding them. Stop when none in your area is OPEN.
