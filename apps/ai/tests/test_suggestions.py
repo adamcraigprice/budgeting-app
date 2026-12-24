@@ -421,6 +421,51 @@ def test_processor_rows_send_only_the_processor_and_get_no_name(ai_user, account
     assert "quinlan" not in json.dumps(llm.prompts).casefold()
 
 
+# --- Transfers between the user's own accounts ---
+
+
+def test_money_moved_between_own_accounts_isnt_asked_about(ai_user, account, llm):
+    other = banking.create_account(Actor.for_user(ai_user), name="CIBC", type="chequing")
+    out = saved(account, "E-transfer (sent)", amount="-500.00")
+    into = saved(other, "E-transfer (received)", amount="500.00")
+    run(ai_user)
+    assert llm.sent("transactions") == []
+    transactions.dismiss_transfer(Actor.for_user(ai_user), out, into)
+    run(ai_user)
+    assert len(llm.sent("transactions")) == 2
+
+
+def test_a_waiting_suggestion_hides_while_the_row_may_be_a_transfer(ai_user, account, llm):
+    out = saved(account, "Mystery", amount="-500.00")
+    llm.categories["Mystery"] = "Shopping"
+    run(ai_user)
+    assert suggestions.pending_count(ai_user) == suggestions.pending(ai_user).count() == 1
+    other = banking.create_account(Actor.for_user(ai_user), name="CIBC", type="chequing")
+    into = saved(other, "Deposit", amount="500.00")
+    assert suggestions.pending_count(ai_user) == suggestions.pending(ai_user).count() == 0
+    transactions.dismiss_transfer(Actor.for_user(ai_user), out, into)
+    assert suggestions.pending_count(ai_user) == suggestions.pending(ai_user).count() == 1
+
+
+def test_an_e_transfer_from_nobody_named_is_never_called_pay(ai_user, account, llm):
+    received = saved(account, "E-transfer (received)", amount="500.00")
+    deposit = saved(account, "Direct Dep", amount="900.00")
+    llm.categories |= {"E-transfer (received)": "Pay", "Direct Dep": "Pay"}
+    run(ai_user)
+    assert Suggestion.objects.get(transaction=received).status == SuggestionStatus.EMPTY
+    assert Suggestion.objects.get(transaction=deposit).category == category(ai_user, "Pay")
+
+
+def test_accepting_one_e_transfers_category_teaches_nothing_about_the_rest(ai_user, account, llm):
+    row = saved(account, "E-transfer (sent)", amount="-900.00")
+    llm.categories["E-transfer (sent)"] = "Rent"
+    run(ai_user)
+    suggestions.accept(Actor.for_user(ai_user), Suggestion.objects.get(transaction=row))
+    row.refresh_from_db()
+    assert row.category == category(ai_user, "Rent")
+    assert not MerchantRule.objects.exists()
+
+
 # --- Accepting and dismissing ---
 
 

@@ -19,6 +19,7 @@ from apps.core.timebudget import TimeBudget
 from apps.core.views import OwnedObjectMixin
 from apps.imports.models import ImportGroup
 from apps.transactions import services as transaction_services
+from apps.transactions import transfers
 from apps.transactions.models import MerchantAlias
 
 from . import (
@@ -427,6 +428,7 @@ class SuggestionList(TemplateView):
             aliases=MerchantAlias.objects.for_user(user),
             ai_enabled=suggestions.is_ready(user),
             queued=suggestions.queued_count(user),
+            transfer_count=len(transfers.possible(user)),
         )
         return context
 
@@ -536,7 +538,7 @@ class SuggestionAcceptAll(TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["count"] = suggestions.pending(self.request.user).count()
+        context["count"] = suggestions.pending_count(self.request.user)
         return context
 
     def post(self, request, *args, **kwargs):

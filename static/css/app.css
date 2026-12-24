@@ -1728,7 +1728,8 @@ form.card {
 .swatch.pink { background: #db2777; }
 
 form.card.upload,
-form.card.wide {
+form.card.wide,
+form.card.wide > .table-scroll {
   max-width: none;
 }
 

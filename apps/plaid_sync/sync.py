@@ -23,7 +23,7 @@ from apps.banking.models import Account
 from apps.core import services
 from apps.imports.cleaning import clean_merchant, clean_name, strip_identifiers
 from apps.imports.intelligence import TRANSFER_DAYS, is_settled
-from apps.transactions import dedupe
+from apps.transactions import dedupe, transfers
 from apps.transactions import services as transaction_services
 from apps.transactions.aliases import AliasBook
 from apps.transactions.labels import LabelBook
@@ -465,8 +465,12 @@ class _PageSync:
         """Links each new row to the other half of its transfer when one of the two looks like
         a transfer (Plaid says so, or it's in a transfer category): the opposite amount in
         another account within TRANSFER_DAYS, never a row the user settled in another
-        category. Each half must be the other's one closest match, so a tie on either side
-        links nothing."""
+        category or two they said aren't a transfer. Each half must be the other's one closest
+        match, so a tie on either side links nothing. Then the pairs the user has taught
+        (`transfers.link_sure`)."""
+        if not new_rows:
+            return
+        self.dismissed = {frozenset(ids) for ids in transfers.dismissed_pairs(self.item.user)}
         for row in new_rows:
             row.refresh_from_db()
             if row.transfer_pair_id or is_settled(row):
@@ -476,9 +480,9 @@ class _PageSync:
                 continue
             transaction_services.mark_transfer(self.actor, row, pair, source=CategorySource.RULE)
             self.result.transfers += 1
+        self.result.transfers += transfers.link_sure(self.actor, self.item.user)
 
-    @staticmethod
-    def _candidates(row, transfer_like):
+    def _candidates(self, row, transfer_like):
         def looks_like_transfer(each):
             return each.pk in transfer_like or each.kind == TransactionKind.TRANSFER
 
@@ -486,6 +490,7 @@ class _PageSync:
             candidate
             for candidate in transfer_candidates(row, TRANSFER_DAYS).select_related("category")
             if not is_settled(candidate)
+            and frozenset((row.pk, candidate.pk)) not in self.dismissed
             and (looks_like_transfer(row) or looks_like_transfer(candidate))
         ]
 

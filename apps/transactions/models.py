@@ -357,6 +357,28 @@ class MerchantAlias(OwnedModel):
         return f"{self.merchant_key} → {self.name}"
 
 
+class TransferDismissal(OwnedModel):
+    """The user said these two opposite amounts aren't one transfer between their accounts, so
+    `transfers.possible` doesn't offer them again and a sync doesn't link them."""
+
+    money_out = models.ForeignKey(Transaction, on_delete=models.CASCADE, related_name="+")
+    money_in = models.ForeignKey(Transaction, on_delete=models.CASCADE, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["money_out", "money_in"], name="one_dismissal_per_transfer_pair"
+            )
+        ]
+
+    def __str__(self):
+        return f"Not a transfer: {self.money_out} and {self.money_in}"
+
+    def clean(self):
+        if {self.money_out.user_id, self.money_in.user_id} != {self.user_id}:
+            raise ValidationError("Pick two of your own transactions.")
+
+
 def transfer_candidates(transaction, days=5):
     """Unpaired transactions that could be the other half: opposite amount, same currency,
     another account, within `days` days."""

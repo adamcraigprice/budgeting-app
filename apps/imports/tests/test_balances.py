@@ -200,6 +200,22 @@ def test_card_payment_is_a_transfer_not_income(actor, stated):
     assert payment.kind == TransactionKind.TRANSFER
 
 
+def test_recap_points_at_possible_transfers(client_alice, actor, alice, stated):
+    from apps.transactions import services as transactions
+
+    services.confirm_group(actor, stated.group)
+    assert recap.for_group(stated.group).possible_transfers == 0
+    bought = Transaction.objects.filter(amount__lt=0).first()
+    other = banking.create_account(actor, user=alice, name="Cash", type="chequing")
+    transactions.create_transaction(
+        actor, account=other, date=bought.date, merchant_name="Deposit", amount=-bought.amount
+    )
+    Transaction.objects.filter(pk=bought.pk).update(category=None, category_source="")
+    assert recap.for_group(stated.group).possible_transfers == 1
+    page = client_alice.get(stated.group.get_absolute_url()).content.decode()
+    assert "1 amount looks moved between your own accounts." in page
+
+
 def test_recap_adds_up_the_import(actor, alice, stated):
     dining = Category.objects.for_user(alice).get(name="Dining")
     budgets.create_budget(

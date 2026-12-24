@@ -524,6 +524,60 @@ def test_both_halves_of_a_transfer_are_linked(fake_plaid, item, chequing, saving
     assert "1 transfer linked" in result.summary()
 
 
+def test_two_halves_the_user_said_no_to_stay_apart(fake_plaid, item, chequing, savings):
+    def halves(day):
+        return [
+            synced("out", date=day, amount=Decimal("500"), **transfer_category("TRANSFER_OUT")),
+            synced(
+                "in",
+                account_id="acc-sav",
+                date=day,
+                amount=Decimal("-500"),
+                **transfer_category("TRANSFER_IN"),
+            ),
+        ]
+
+    fake_plaid.sync_pages = [sync_page(added=halves(date(2026, 10, 20)))]
+    run(item)
+    out = Transaction.objects.get(plaid_transaction_id="out")
+    transaction_services.unmark_transfer(Actor.for_user(item.user), out)
+    more = synced("out-2", date=date(2026, 10, 21), amount=Decimal("3"))
+    fake_plaid.sync_pages = [sync_page(added=[more], modified=halves(date(2026, 10, 21)))]
+    run(item)
+    assert not Transaction.objects.filter(transfer_pair__isnull=False).exists()
+
+
+def test_a_transfer_the_user_marked_once_is_linked_the_next_time(
+    fake_plaid, item, chequing, savings
+):
+    def halves(name, amount):
+        return [
+            synced(
+                f"out-{name}",
+                amount=Decimal(amount),
+                description="INTERAC E-TRANSFER SENT ALEX EXAMPLE",
+                merchant_name="",
+            ),
+            synced(
+                f"in-{name}",
+                account_id="acc-sav",
+                amount=-Decimal(amount),
+                description="INTERAC E-TRANSFER RECEIVED ALEX EXAMPLE",
+                merchant_name="",
+            ),
+        ]
+
+    fake_plaid.sync_pages = [sync_page(added=halves("a", "500"))]
+    assert run(item).transfers == 0  # opposite amounts alone are never linked unasked
+    first = Transaction.objects.get(plaid_transaction_id="out-a")
+    second = Transaction.objects.get(plaid_transaction_id="in-a")
+    transaction_services.mark_transfer(Actor.for_user(item.user), first, second)
+    fake_plaid.sync_pages = [sync_page(added=halves("b", "80"))]
+    assert run(item).transfers == 1
+    linked = Transaction.objects.get(plaid_transaction_id="out-b")
+    assert linked.transfer_pair.plaid_transaction_id == "in-b"
+
+
 def test_one_half_looking_like_a_transfer_is_enough(fake_plaid, alice, item, chequing, savings):
     # An imported row in the other account, unpaired and uncategorized.
     Transaction.objects.create(

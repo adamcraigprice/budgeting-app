@@ -23,6 +23,7 @@ from .models import (
     Transaction,
     TransactionKind,
     TransactionSource,
+    TransferDismissal,
     auto_registered_flow,
     merchant_key,
     transfer_candidates,
@@ -555,6 +556,9 @@ def mark_transfer(actor, transaction, pair=None, source=CategorySource.USER):
     category = transfer_category(actor, transaction.user)
     if transaction.transfer_pair_id and transaction.transfer_pair_id != getattr(pair, "pk", None):
         _unlink(actor, transaction)
+    if pair is not None:
+        for dismissal in _dismissals(transaction, pair):
+            services.delete(actor, dismissal)
     for half, other in ((transaction, pair), (pair, transaction)):
         if half is not None:
             _set_category(actor, half, category, source, transfer_pair=other)
@@ -563,14 +567,36 @@ def mark_transfer(actor, transaction, pair=None, source=CategorySource.USER):
 
 @db_transaction.atomic
 def unmark_transfer(actor, transaction):
-    """Unlinks both halves and leaves them uncategorized, counted by their sign again."""
+    """Unlinks both halves and leaves them uncategorized, counted by their sign again. The two
+    aren't offered as a transfer again."""
     services.check_can_write(actor, transaction.user)
     pair = transaction.transfer_pair
     if pair is not None:
         _unlink(actor, transaction)
         _set_category(actor, Transaction.objects.get(pk=pair.pk), None, "")
+        dismiss_transfer(actor, transaction, pair)
     _set_category(actor, transaction, None, "")
     return transaction
+
+
+@db_transaction.atomic
+def dismiss_transfer(actor, transaction, pair):
+    """The user said these two aren't one transfer: the app stops offering and linking them."""
+    services.check_can_write(actor, transaction.user)
+    found = _dismissals(transaction, pair).first()
+    if found:
+        return found
+    out, into = sorted((transaction, pair), key=lambda half: half.amount)
+    return services.create(
+        actor, TransferDismissal, user=transaction.user, money_out=out, money_in=into
+    )
+
+
+def _dismissals(transaction, pair):
+    halves = (transaction.pk, pair.pk)
+    return TransferDismissal.objects.filter(
+        user=transaction.user_id, money_out__in=halves, money_in__in=halves
+    )
 
 
 def _set_category(actor, transaction, category, source, **fields):

@@ -151,7 +151,15 @@ PAGE_WORDS = {
     "plaid_connections": "plaid banks sync link",
     "investment_returns": "investments holdings",
 }
-SETTINGS_COMMANDS = (
+# Pages with no tab of their own.
+MORE_COMMANDS = (
+    Command(
+        "Transfers between your accounts",
+        "transfer_list",
+        "e-transfer moved money own accounts match pair",
+        "receipt",
+        "Spending",
+    ),
     Command("Settings", "settings", "theme dark light term mode password", "settings"),
     Command("Categories", "category_list", "rename", "settings", "Settings"),
     Command("Labels", "label_list", "merchant names e-transfer", "settings", "Settings"),
@@ -185,7 +193,7 @@ def commands(flags=frozenset()):
             words = PAGE_WORDS.get(tab.url_name, "")
             found = Command(tab.label, tab.url_name, words, section.icon, hint)
             rows.append(row(found, section.show_tabs and tab.page != "" and index < PAGES_FIRST))
-    return rows + [row(found, False) for found in SETTINGS_COMMANDS]
+    return rows + [row(found, False) for found in MORE_COMMANDS]
 
 
 # Pages under Settings that have a key of their own for the assistant panel (the rest of

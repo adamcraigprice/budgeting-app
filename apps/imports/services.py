@@ -11,6 +11,7 @@ from django.utils import timezone
 from apps.banking.models import INVESTMENT_GROUPS, Account
 from apps.core import services
 from apps.transactions import services as transactions
+from apps.transactions import transfers as own_transfers
 from apps.transactions.aliases import AliasBook
 from apps.transactions.labels import LabelBook
 from apps.transactions.models import CategoryKind, CategorySource, RuleSource, Transaction
@@ -250,6 +251,7 @@ def confirm_group(actor, group, excluded=(), categories=None, renames=(), closin
         confirm_batch(actor, batch, excluded, categories, transfers, renames) for batch in batches
     ]
     link_transfers(actor, transfers)
+    own_transfers.link_sure(actor, group.user)
     # Only now: deleting one file's rows clears the other files' matches with them.
     ImportRow.objects.filter(batch__in=confirmed).delete()
     closing = closing or {}

@@ -113,6 +113,7 @@
           {% for row in recap.nearly %}
             <li class="warning">{% icon "triangle-alert" %}<span><a href="{% url 'budget_list' %}">{{ row.budget.category }}</a> has {{ row.remaining|signed_money }} left this month.</span></li>
           {% endfor %}
+          {% if recap.possible_transfers %}<li>{% icon "arrow-right" %}<span>{{ recap.possible_transfers }} amount{{ recap.possible_transfers|pluralize }} look{{ recap.possible_transfers|pluralize:"s," }} moved between your own accounts. <a href="{% url 'transfer_list' %}">Review {{ recap.possible_transfers|pluralize:"it,them" }}</a></span></li>{% endif %}
           {% if recap.uncategorized %}<li>{% icon "receipt" %}<span>{{ recap.uncategorized }} transaction{{ recap.uncategorized|pluralize }} still {{ recap.uncategorized|pluralize:"needs,need" }} a category. <a href="{% url 'transaction_list' %}?category=none">Sort {{ recap.uncategorized|pluralize:"it,them" }}</a></span></li>{% endif %}
           <li>{% icon "circle-check" %}<span>Changed your mind? <a href="#files">Undo a file</a> and its transactions go too.</span></li>
         </ul>

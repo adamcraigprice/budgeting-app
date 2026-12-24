@@ -1,0 +1,1 @@
+{% comment %}The transfers waiting to be marked: `count`. Nothing when there are none.{% endcomment %}{% if count %}<p class="note">{{ count }} amount{{ count|pluralize }} look{{ count|pluralize:"s," }} moved between your own accounts. <a href="{% url 'transfer_list' %}">Review {{ count|pluralize:"it,them" }}</a></p>{% endif %}

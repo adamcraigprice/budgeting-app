@@ -559,6 +559,7 @@ EXEMPT_ROUTES = {
     "transaction_list": "lists request.user's transactions only (transactions/tests/test_views.py)",
     "transaction_create": "creates a transaction in one of request.user's accounts (test_views.py)",
     "label_list": "lists request.user's labels only (apps/transactions/tests/test_views.py)",
+    "transfer_list": "acts only on request.user's own pairs (transactions/tests/test_transfers.py)",
     "one_off_list": "lists request.user's one-offs only (transactions/tests/test_oneoffs.py)",
     "import_list": "lists request.user's imports only (apps/imports/tests/test_views.py)",
     "import_check": "matches request.user's accounts only (imports/tests/test_intake.py)",

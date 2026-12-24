@@ -12,6 +12,7 @@ from apps.ai import proposals, suggestions
 from apps.imports import coverage
 from apps.imports.models import BatchStatus, ImportGroup
 from apps.planning import contributions
+from apps.transactions import transfers
 
 from . import cards, checkins
 from .models import CardKind
@@ -85,6 +86,16 @@ def _day(day):
     return f"{day:%b} {day.day}"
 
 
+def _transfers(user):
+    """Money that looks moved between the user's own accounts, still counted as spending and
+    income. Works with the AI off."""
+    found = len(transfers.possible(user))
+    if not found:
+        return []
+    text = _count(found, "amount looks", "amounts look") + " moved between your own accounts."
+    return [Need("transfers", text, reverse("transfer_list"), "Review")]
+
+
 def _ai(user):
     """Proposals and suggestions waiting, with AI on. A proposal left for EXPIRY_DAYS is about
     to be marked expired (`proposals.expire_stale`), so it doesn't count."""
@@ -97,7 +108,7 @@ def _ai(user):
         found.append(
             Need("proposals", f"{text} waiting for your OK.", reverse("ai_proposals"), "Review")
         )
-    suggested = suggestions.pending(user).count()
+    suggested = suggestions.pending_count(user)
     if suggested:
         text = _count(suggested, "category suggestion", "category suggestions")
         url = reverse("ai_suggestions")
@@ -145,6 +156,7 @@ def needs(user, today, *, audit, warnings):
         *_reconnects(user, today),
         *_behind(user, today),
         *_imports(user),
+        *_transfers(user),
         *_ai(user),
         *_checkin(user),
         *_room(warnings),
