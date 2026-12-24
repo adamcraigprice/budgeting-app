@@ -45,6 +45,7 @@ from .checkins import (
     _cents,
     _d,
     _percent,
+    goals_moved,
     left_out_text,
     one_offs_note,
     write_prose,
@@ -77,6 +78,8 @@ Rules:
   saying so when it has nothing.
 - End with one practical suggestion for next month that adds no new numbers.
 - Plain text only: short paragraphs, "- " lists and **bold**. No headings, links or tables.
+- A negative amount saved, or saved into goals or funds, is money that went the other way (more
+  spent than came in, or taken out of them): say so in words and write it without the minus sign.
 - Education only: never recommend a specific investment or product."""
 
 
@@ -346,19 +349,29 @@ def _versus(change, direction, amount, noun):
     return f"{_d(change)} {word} than {noun} ({_d(amount)})"
 
 
+def _overspent(income):
+    """Whether more was spent than came in: nobody keeps minus 111% of their pay."""
+    return income["rate_percent"] is not None and Decimal(income["saved"]) < 0
+
+
 def _changed(data):
     lines = []
     income = data["income"]
-    if income["rate_percent"] is not None:
+    if income["rate_percent"] is None:
+        lines.append("No income recorded this month.")
+    elif _overspent(income):
+        lines.append(f"Income {_d(income['income'])}, less than you spent.")
+    else:
         text = (
             f"Income {_d(income['income'])}: you kept {_d(income['saved'])}, "
             f"{income['rate_percent']}% of it"
         )
-        if income["last_month_rate_percent"] is not None:
-            text += f" ({income['last_month_rate_percent']}% in {data['last_month']['name']})"
+        before = income["last_month_rate_percent"]
+        if before is not None and Decimal(before) >= 0:
+            text += f" ({before}% in {data['last_month']['name']})"
+        elif before is not None:
+            text += f" (in {data['last_month']['name']} you spent more than came in)"
         lines.append(text + ".")
-    else:
-        lines.append("No income recorded this month.")
     worth = data["net_worth"]
     if worth:
         text = f"Net worth {_d(worth['end'])} at the month's end"
@@ -385,9 +398,9 @@ def _went_well(data):
     if data["no_spend_days"]:
         lines.append(f"No-spend days: {data['no_spend_days']} of {data['days_counted']}.")
     goals = data["goals"]
-    put_by = Decimal(goals["goals_saved"]) + Decimal(goals["funds_saved"])
-    if put_by > 0:
-        lines.append(f"{_d(put_by)} put into goals and sinking funds.")
+    put_by = [text for text in goals_moved(goals) if " into " in text]
+    if put_by:
+        lines.append(f"Put {' and '.join(put_by)}.")
     if goals["reached"]:
         noun = "goal or fund" if goals["reached"] == 1 else "goals or funds"
         lines.append(f"{goals['reached']} {noun} reached the target.")
@@ -396,6 +409,15 @@ def _went_well(data):
 
 def _to_watch(data):
     lines = []
+    income = data["income"]
+    if _overspent(income):
+        lines.append(
+            f"You spent {_d(abs(Decimal(income['saved'])))} more than came in "
+            f"({_d(income['income'])} in, {_d(data['spent'])} out)."
+        )
+    taken_out = [text for text in goals_moved(data["goals"]) if " out of " in text]
+    if taken_out:
+        lines.append(f"Took {' and '.join(taken_out)}.")
     for row in data["budgets"]["rows"]:
         if row["over"]:
             lines.append(

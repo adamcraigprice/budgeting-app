@@ -64,6 +64,8 @@ Rules:
   goals, and anything from the insight cards.
 - End with one practical suggestion for the coming week that adds no new numbers.
 - Plain text only: short paragraphs, "- " lists and **bold**. No headings, links or tables.
+- A negative amount saved, or saved into goals or funds, is money that went the other way (more
+  spent than came in, or taken out of them): say so in words and write it without the minus sign.
 - Education only: never recommend a specific investment or product."""
 
 
@@ -248,7 +250,19 @@ def numbers(user, week, today):
 
 
 def _d(amount):
-    return f"${Decimal(amount):,.2f}"
+    amount = Decimal(amount)
+    return f"{'−' if amount < 0 else ''}${abs(amount):,.2f}"
+
+
+def goals_moved(goals):
+    """What went into goals and into sinking funds, or came out of them: ["$35.00 into goals",
+    "$20.00 out of sinking funds"]."""
+    moved = []
+    for key, noun in (("goals_saved", "goals"), ("funds_saved", "sinking funds")):
+        amount = Decimal(goals[key])
+        if amount:
+            moved.append(f"{_d(abs(amount))} {'into' if amount > 0 else 'out of'} {noun}")
+    return moved
 
 
 def _compare(change, direction, average, noun="your average week"):
@@ -301,8 +315,8 @@ def template_text(data):
     lines += ["", f"No-spend days: {data['no_spend_days']} of 7."]
     goals = data["goals"]
     if goals["active"]:
-        put_by = Decimal(goals["goals_saved"]) + Decimal(goals["funds_saved"])
-        text = f"Goals and sinking funds: {_d(put_by)} put by this week"
+        moved = " and ".join(goals_moved(goals)) or "nothing put by"
+        text = f"Goals and sinking funds: {moved} this week"
         if goals["behind"]:
             text += f", {goals['behind']} behind"
         lines.append(text + ".")

@@ -7,7 +7,7 @@ from django.db import connection
 from apps.ai.models import LLMCallLog
 from apps.ai.providers import RateLimited
 from apps.ai.tests.conftest import reply
-from apps.budgets.models import Budget, FundKind, SinkingFund
+from apps.budgets.models import Budget, FundAdjustment, FundKind, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.models import AuditEvent
@@ -252,6 +252,57 @@ class TestNumbers:
         }
         older = summaries.numbers(spending, OCTOBER.previous(), FIRST)
         assert older["next_month"] is None
+
+
+class TestSpendingMoreThanCameIn:
+    @pytest.fixture
+    def overspent(self, alice, category, txn):
+        for month, spent in ((8, "-10.00"), (9, "-1200.00"), (10, "-1395.92")):
+            txn(spent, category("Rent"), date(2026, month, 2))
+        txn("400.00", category("Pay"), date(2026, 9, 3))
+        txn("660.74", category("Pay"), date(2026, 10, 3))
+        goal = SinkingFund.objects.create(
+            user=alice,
+            kind=FundKind.GOAL,
+            name="Car",
+            target_amount="2000.00",
+            starting_amount="900.00",
+            start_date=date(2026, 7, 1),
+            target_date=date(2027, 6, 30),
+        )
+        FundAdjustment.objects.create(
+            user=alice, fund=goal, date=date(2026, 10, 9), amount="-607.61"
+        )
+        return alice
+
+    def test_it_says_so_in_words(self, overspent):
+        data = summaries.numbers(overspent, OCTOBER, FIRST)
+        text = summaries.template_text(data)
+        assert "- Income $660.74, less than you spent." in text
+        watch = text.split("**What to watch**")[1]
+        assert "- You spent $735.18 more than came in ($660.74 in, $1,395.92 out)." in watch
+        assert "- Took $607.61 out of goals." in watch
+        assert "$-" not in text and "-1" not in text and "kept" not in text
+
+    def test_the_page_says_so_too(self, client, overspent):
+        client.force_login(overspent)
+        handled_through(overspent, date(2026, 9, 30))
+        (summary,) = summaries.generate(overspent, FIRST, budget())
+        html = client.get(summary.get_absolute_url()).content.decode()
+        assert "$735.18 less than you spent" in html
+        assert "Goals: $607.61 taken out; sinking funds: $0.00 put by" in html
+        assert "$-" not in html and "% kept" not in html
+
+    def test_a_better_month_after_one(self, alice, category, txn, older):
+        txn("-1200.00", category("Rent"), date(2026, 9, 2))
+        txn("400.00", category("Pay"), date(2026, 9, 3))
+        txn("-500.00", category("Rent"), date(2026, 10, 2))
+        txn("1000.00", category("Pay"), date(2026, 10, 3))
+        text = summaries.template_text(summaries.numbers(alice, OCTOBER, FIRST))
+        assert (
+            "- Income $1,000.00: you kept $500.00, 50.0% of it (in September you spent more than "
+            "came in)."
+        ) in text
 
 
 class TestTemplate:
