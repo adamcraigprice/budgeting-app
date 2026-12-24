@@ -3,7 +3,10 @@ of tabs for its pages. A new page slots in by adding a `Tab` to its section here
 puts it in the row's "More" menu); base.html draws whatever this lists, and marks the section
 and tab whose pages hold the current path. Set-up-once pages (AI settings, Categories, Labels,
 column mappings, two-factor, your data) are in no section: they belong to Settings, which is in
-the account menu, and `SETTINGS` says which of the Settings page's groups each sits in."""
+the account menu, and `SETTINGS` says which of the Settings page's groups each sits in.
+
+`commands` lists the same pages for the search-or-ask palette (static/js/palette.js), after the
+things people come to add (`ACTIONS`)."""
 
 from dataclasses import dataclass
 
@@ -107,6 +110,82 @@ SETTINGS = (
     Group("Your data", "your-data", ("/privacy/", "/settings/data/", "/settings/changes/")),
     Group("Getting started", "getting-started"),
 )
+
+
+@dataclass(frozen=True)
+class Command:
+    """Something the palette can open. `words` are other names people type for it."""
+
+    label: str
+    url_name: str
+    words: str = ""
+    icon: str = "plus"
+    hint: str = ""  # where it is
+
+
+ACTIONS = (
+    Command("Import a statement", "import_upload", "upload csv pdf qfx ofx bank file", "upload"),
+    Command("Add a transaction", "transaction_create", "cash purchase spent expense"),
+    Command("Add a budget", "budget_create", "limit cap category"),
+    Command("Add a recurring expense", "expense_create", "bill rent subscription"),
+    Command("Add income", "income_create", "pay salary job paycheque"),
+    Command("Add a goal", "goal_create", "save savings target"),
+    Command("Add an account", "account_create", "cash wallet card balance"),
+    Command("Plan a trip", "trip_create", "travel vacation holiday"),
+)
+# Other names people type for a page.
+PAGE_WORDS = {
+    "transaction_list": "spending purchases history",
+    "budget_list": "limits caps left",
+    "insights": "check-in alerts",
+    "trends": "charts projection savings rate months",
+    "plan": "income expenses month",
+    "goal_list": "sinking funds savings",
+    "recurring": "subscriptions recurring",
+    "runway": "how long savings last",
+    "scenarios": "what if",
+    "contribution_room": "tfsa fhsa rrsp tuition",
+    "account_list": "balances cards",
+    "net_worth": "assets debt",
+    "import_list": "statements uploads",
+    "plaid_connections": "plaid banks sync link",
+    "investment_returns": "investments holdings",
+}
+SETTINGS_COMMANDS = (
+    Command("Settings", "settings", "theme dark light term mode password", "settings"),
+    Command("Categories", "category_list", "rename", "settings", "Settings"),
+    Command("Labels", "label_list", "merchant names e-transfer", "settings", "Settings"),
+    Command("AI settings", "ai_settings", "key provider model groq", "settings", "Settings"),
+)
+# Shown before anything is typed: the actions and the first pages of each section with money in
+# it (the Assistant is one press away on every page).
+PAGES_FIRST = 2
+
+
+def commands(flags=frozenset()):
+    """What the palette offers, as template-ready dicts: `label`, `url`, `words`, `icon`, `hint`
+    and `first` (shown before anything is typed). Tabs whose flag isn't on are left out."""
+
+    def row(command, first):
+        return {
+            "label": command.label,
+            "url": reverse(command.url_name),
+            "words": command.words,
+            "icon": command.icon,
+            "hint": command.hint,
+            "first": first,
+        }
+
+    rows = [row(action, True) for action in ACTIONS]
+    for section in NAV:
+        for index, tab in enumerate(section.tabs):
+            if tab.flag and tab.flag not in flags:
+                continue
+            hint = section.label if section.show_tabs else ""
+            words = PAGE_WORDS.get(tab.url_name, "")
+            found = Command(tab.label, tab.url_name, words, section.icon, hint)
+            rows.append(row(found, section.show_tabs and tab.page != "" and index < PAGES_FIRST))
+    return rows + [row(found, False) for found in SETTINGS_COMMANDS]
 
 
 # Pages under Settings that have a key of their own for the assistant panel (the rest of

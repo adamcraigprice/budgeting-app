@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load money %}
+{% load ask money %}
 
 {% block title %}Runway · Copia{% endblock %}
 
@@ -13,6 +13,7 @@
       <a class="button" href="{% url 'net_worth' %}">Net worth</a>
     </div>
   </header>
+  {% ask_about %}
 
   <div class="toolbar">
     <nav class="segmented" aria-label="Average spending over">

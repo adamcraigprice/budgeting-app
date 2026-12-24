@@ -1,0 +1,7 @@
+{% load ui %}
+{# Where the last answer could go next. Buttons in the chat itself, so they work the same in the panel and on the chat page (static/js/chat.js). #}
+<ul class="follow-ups" aria-label="Ask next">
+  {% for question in questions %}
+    <li><button type="button" class="small ask-chip" data-ask="{{ question }}">{% icon "sparkles" %}<span>{{ question }}</span></button></li>
+  {% endfor %}
+</ul>

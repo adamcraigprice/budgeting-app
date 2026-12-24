@@ -245,6 +245,79 @@ def starters_for(page=None):
     return STARTERS[SECTION_OF.get(page or "", "home")]
 
 
+# One-tap questions on a page itself (`{% ask_about %}`), by its key: what the page shows
+# answered, not repeated. The app wrote them, so pressing one asks it.
+PAGE_QUESTIONS = {
+    "budgets": (
+        "Where could I cut back for the rest of the month?",
+        "Tighten my budget this week.",
+    ),
+    "trends": (
+        "What changed in my spending compared with last month?",
+        "Where did I spend the most over the last 3 months?",
+    ),
+    "recurring": (
+        "Which subscriptions cost me the most in a year?",
+        "Can I cover my bills until my next pay?",
+    ),
+    "goals": (
+        "Am I on track for my savings goals?",
+        "What would it take to reach my goals sooner?",
+    ),
+    "runway": (
+        "How could I make my savings last longer?",
+        "What if I spent $100 less a month on dining?",
+    ),
+    "net_worth": ("How is my net worth split?", "How long would my savings last?"),
+}
+
+# What to ask next, by the read tool an answer used. Each stands on its own, since the toolsets
+# it needs come from its words and from the chat's earlier questions.
+FOLLOW_UPS = {
+    "get_spending": (
+        "How does that compare with last month?",
+        "What were my biggest purchases this month?",
+        "Where could I cut back?",
+    ),
+    "get_budgets": (
+        "Where could I cut back for the rest of the month?",
+        "Tighten my budget this week.",
+    ),
+    "get_week_tightening": ("Set those caps as my budgets.",),
+    "get_income_expenses": (
+        "What changed in my spending this month?",
+        "How long would my savings last?",
+    ),
+    "get_accounts": ("How long would my savings last?", "Am I on track for my savings goals?"),
+    "get_runway": (
+        "What if I spent $100 less a month on dining?",
+        "Where could I cut back?",
+    ),
+    "get_scenario": ("How long would my savings last with that?",),
+    "get_goals_and_funds": ("What would it take to reach my goals sooner?",),
+    "get_plan_items": ("Can I cover my bills until my next pay?",),
+    "get_subscriptions": (
+        "Which subscriptions cost me the most in a year?",
+        "What if I cancelled the priciest one?",
+    ),
+    "find_transactions": ("How much is that in total this year?",),
+    "get_trips": ("How much did my trips cost this year?",),
+}
+MAX_FOLLOW_UPS = 3
+
+
+def follow_ups(tools, asked=()):
+    """Up to MAX_FOLLOW_UPS questions to offer under an answer that used `tools` (names), without
+    those already `asked` in the chat."""
+    said = {" ".join(text.split()).casefold() for text in asked}
+    offered = []
+    for name in tools:
+        for question in FOLLOW_UPS.get(name, ()):
+            if question.casefold() not in said and question not in offered:
+                offered.append(question)
+    return offered[:MAX_FOLLOW_UPS]
+
+
 OF_TOOL = {name: toolset.key for toolset in TOOLSETS.values() for name in toolset.tools}
 
 

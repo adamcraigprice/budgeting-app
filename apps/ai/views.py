@@ -37,6 +37,7 @@ from .forms import ConnectForm, KeyForm, ModelsForm, TokenCapForm
 from .models import (
     AIProposal,
     CallStatus,
+    ChatRole,
     Conversation,
     ConversationKind,
     CredentialStatus,
@@ -573,6 +574,7 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
         for message in chat_messages:
             message.shown_bundles = [proposals.present_bundle(b) for b in message.bundles.all()]
     pending = chat.pending_for(user, conversation) if current.enabled else None
+    can_ask = current.enabled and not pending
     return {
         "conversation": conversation,
         "chat_messages": chat_messages,
@@ -594,8 +596,23 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
         "dock": dock,
         "full_page": full_page,
         "starters": toolsets.starters_for(page) if dock else (),
+        "follow_ups": _follow_ups(conversation, chat_messages) if can_ask else (),
         "investment_note": chat.INVESTMENT_NOTE,
     }
+
+
+def _follow_ups(conversation, chat_messages):
+    """What to ask after the chat's last answer. Nothing while one of its proposals waits (the
+    decision comes first), or in the setup chat, whose topics say what's next."""
+    if not chat_messages or conversation.kind != ConversationKind.CHAT:
+        return ()
+    last = chat_messages[-1]
+    if last.role != ChatRole.ASSISTANT or any(bundle.waiting for bundle in last.shown_bundles):
+        return ()
+    names = {label: name for name, label in chat.TOOL_LABELS.items()}
+    used = [label["label"] if isinstance(label, dict) else label for label in last.tools_used]
+    asked = [message.content for message in chat_messages if message.role == ChatRole.USER]
+    return toolsets.follow_ups([names.get(label) for label in used], asked)
 
 
 def _wait_key(request):

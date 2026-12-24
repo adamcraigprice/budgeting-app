@@ -92,7 +92,8 @@ def test_an_ai_change_whose_proposal_is_gone_says_so(client, alice):
     proposal.bundle.delete()
     client.force_login(alice)
     response = client.get(URL)
-    assert "/ai/proposals/" not in response.text
+    main = response.text.split("<main", 1)[1].split("</main>", 1)[0]
+    assert "/ai/proposals/" not in main
     assert "has been deleted" in response.text
 
 

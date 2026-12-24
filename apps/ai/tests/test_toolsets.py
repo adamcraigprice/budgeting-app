@@ -311,3 +311,33 @@ def test_the_chat_page_carries_the_opening_page(client, ai_user, fake_llm):
     fake_llm.replies = [reply("Which category?")]
     client.post(reverse("ai_chat"), {"message": "Change it", "page": "budgets"})
     assert "set_category_budget" in offered(fake_llm)
+
+
+# --- Questions the app offers ---
+
+
+def test_offered_questions_are_ones_the_chat_can_take():
+    offered = [q for questions in toolsets.PAGE_QUESTIONS.values() for q in questions]
+    offered += [q for questions in toolsets.FOLLOW_UPS.values() for q in questions]
+    for question in offered:
+        assert len(question) <= chat.MAX_QUESTION
+        assert not scanner.scan(question), question
+    assert set(toolsets.PAGE_QUESTIONS) <= set(toolsets.PAGES)
+    # Every one is under a read tool that exists, told apart by its label in a saved answer.
+    reads = {name for name in chat.TOOL_LABELS if name.startswith(("get_", "find_"))}
+    assert set(toolsets.FOLLOW_UPS) <= reads
+    assert len({chat.TOOL_LABELS[name] for name in reads}) == len(reads)
+
+
+def test_follow_ups_come_from_what_the_answer_looked_at():
+    found = toolsets.follow_ups(["get_spending", "get_budgets"])
+    assert found[0] == "How does that compare with last month?"
+    assert len(found) == toolsets.MAX_FOLLOW_UPS
+    assert toolsets.follow_ups([None, "use_tools"]) == []
+
+
+def test_a_question_already_asked_isnt_offered_again():
+    asked = ["how does that  compare with LAST month?"]
+    assert "How does that compare with last month?" not in toolsets.follow_ups(
+        ["get_spending"], asked
+    )

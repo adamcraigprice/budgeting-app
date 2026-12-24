@@ -12,6 +12,7 @@
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
   {# Alpine components register on alpine:init, so their scripts load before Alpine. #}
   <script src="{% static 'js/layout.js' %}" defer></script>
+  {% if user.is_authenticated %}<script src="{% static 'js/palette.js' %}" defer></script>{% endif %}
   {# The assistant panel (AI on; not on the chat pages, which hold the chat themselves). #}
   {% if dock %}<script src="{% static 'js/chat.js' %}" defer></script><script src="{% static 'js/dock.js' %}" defer></script>{% endif %}
   {% block alpine_components %}{% endblock %}
@@ -25,6 +26,8 @@
     {% if user.is_authenticated %}
       <aside class="sidebar">
         <a class="brand" href="{% url 'home' %}">Copia</a>
+        {# Hidden until its script can open it (static/js/palette.js). #}
+        <button type="button" class="palette-open" data-palette-open aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="{% static 'vendor/icons.svg' %}#search"></use></svg><span>{% if assistant_waiting is not None %}Search or ask{% else %}Search{% endif %}</span><kbd>Ctrl K</kbd></button>
         <nav class="site-nav" aria-label="Main">
           <ul>
             {% for item in nav.sections %}
@@ -141,6 +144,7 @@
       </aside>
     {% endif %}
   </div>
+  {% if user.is_authenticated %}{% include "core/partials/palette.html" %}{% endif %}
   {% block body_end %}{% endblock %}
 </body>
 </html>

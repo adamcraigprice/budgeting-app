@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load money %}
+{% load ask money %}
 
 {% block title %}Bills · Copia{% endblock %}
 
@@ -11,6 +11,7 @@
     </div>
     <div class="actions"><a class="button primary" href="{% url 'expense_create' %}">Add a recurring expense</a></div>
   </header>
+  {% ask_about %}
 
   {% include "planning/partials/subscription_headline.html" %}
   {% if audit.unconverted %}<p class="note">{{ audit.unconverted }} USD charge{{ audit.unconverted|pluralize }} {{ audit.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ audit.unconverted|pluralize:"is,are" }} left out.</p>{% endif %}

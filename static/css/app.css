@@ -3126,3 +3126,201 @@ main .intake-message[role="alert"] {
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
+
+.ask-about {
+  margin: 0 0 var(--space-5);
+}
+
+/* What to ask next, under the last answer. */
+.follow-ups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+/* The question just sent, and three dots until the answer comes. */
+.chat-message.thinking .chat-body {
+  display: flex;
+  gap: 0.3rem;
+  padding: 0.35rem 0;
+}
+
+.chat-message.thinking span {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+  animation: thinking 1.2s infinite ease-in-out;
+}
+
+.chat-message.thinking span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.chat-message.thinking span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes thinking {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+
+  30% {
+    opacity: 1;
+  }
+}
+
+/* ---------- Search or ask (static/js/palette.js) ---------- */
+
+.palette-open {
+  justify-content: flex-start;
+  gap: var(--space-3);
+  margin: 0 var(--space-1);
+  padding: 0.45rem var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.palette-open .icon {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.palette-open kbd {
+  margin-left: auto;
+}
+
+kbd {
+  padding: 0.05rem 0.35rem;
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: var(--text-xs);
+}
+
+.palette {
+  width: min(38rem, calc(100vw - 2 * var(--space-4)));
+  max-width: none;
+  max-height: none;
+  margin: 12vh auto auto;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+
+.palette::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.palette-box {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.palette-box > .icon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.palette-box input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0.35rem 0;
+  background: none;
+  border: 0;
+  outline: none;
+  font-size: var(--text-lg);
+}
+
+.palette-list {
+  max-height: min(26rem, 60vh);
+  margin: 0;
+  padding: var(--space-2);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.palette-list a,
+.palette-list button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 0.55rem var(--space-3);
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+}
+
+.palette-list a > span,
+.palette-list button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-list small {
+  margin-left: auto;
+}
+
+.palette-list .icon {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--text-muted);
+}
+
+.palette-list li[data-typed="ask"] .icon {
+  color: var(--accent);
+}
+
+/* The row Enter takes: the focused one, or the first while typing. */
+.palette-list a:hover,
+.palette-list button:hover,
+.palette-list :focus-visible,
+.palette-box:focus-within + .palette-list > li:nth-child(1 of :not([hidden])) > * {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+@media (max-width: 899px) {
+  .palette-open {
+    margin: 0 0 0 auto;
+    padding: 0.45rem;
+    border: 0;
+    background: none;
+  }
+
+  .palette-open > span,
+  .palette-open kbd {
+    display: none;
+  }
+
+  .palette {
+    margin-top: var(--space-3);
+  }
+}

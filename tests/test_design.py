@@ -178,9 +178,10 @@ def test_stylesheet_keeps_surfaces_borderless():
 
 
 def test_icon_sprite_holds_the_icons_in_use():
-    """The navigation's, and every {% icon "name" %} in the templates: nothing missing (it would
-    draw as a blank) and nothing extra."""
+    """The navigation's, the palette's, and every {% icon "name" %} in the templates: nothing
+    missing (it would draw as a blank) and nothing extra."""
     used = {section.icon for section in navigation.NAV}
+    used |= {command["icon"] for command in navigation.commands(frozenset({"term_mode"}))}
     for template in (ROOT / "templates").rglob("*.html"):
         used |= set(re.findall(r'{% icon "([a-z0-9-]+)" %}', template.read_text()))
     sprite = Path(finders.find("vendor/icons.svg")).read_text()

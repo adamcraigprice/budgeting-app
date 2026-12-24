@@ -50,6 +50,7 @@
         </li>
       {% endif %}
     </ol>
+    {% if follow_ups %}{% include "ai/partials/follow_ups.html" with questions=follow_ups %}{% endif %}
   {% elif dock %}
     {# A starter fills the question box (static/js/dock.js); it is sent only by pressing Ask. #}
     <div class="chat-examples">

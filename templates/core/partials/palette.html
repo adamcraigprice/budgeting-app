@@ -1,0 +1,19 @@
+{# Search or ask, from any page: Ctrl K (Cmd K on a Mac), "/" or the button in the sidebar (static/js/palette.js). Every row is a plain link or button, so it's read and reached like any other; typing only hides the ones that don't match. #}
+{% load ui %}
+<dialog id="palette" class="palette" aria-label="Search or ask">
+  <div class="palette-box">
+    {% icon "search" %}
+    <label for="palette-input" class="visually-hidden">{% if assistant_waiting is not None %}Go to a page, find a purchase or ask a question{% else %}Go to a page or find a purchase{% endif %}</label>
+    <input id="palette-input" type="text" autocomplete="off" spellcheck="false" maxlength="1000" placeholder="{% if assistant_waiting is not None %}Go to, find or ask…{% else %}Go to or find…{% endif %}">
+    <button type="button" class="link" data-palette-close>Close</button>
+  </div>
+  <ul class="palette-list">
+    {% if assistant_waiting is not None %}
+      <li data-typed="ask" hidden><button type="button" data-palette-ask data-url="{% url 'ai_chat' %}">{% icon "sparkles" %}<span>Ask “<span data-typed-text></span>”</span></button></li>
+    {% endif %}
+    <li data-typed="find" hidden><a href="{% url 'transaction_list' %}" data-palette-find>{% icon "search" %}<span>Find “<span data-typed-text></span>” in transactions</span></a></li>
+    {% for command in nav.commands %}
+      <li data-words="{{ command.words }}"{% if not command.first %} data-later{% endif %}><a href="{{ command.url }}">{% icon command.icon %}<span>{{ command.label }}</span><small class="muted">{{ command.hint }}</small></a></li>
+    {% endfor %}
+  </ul>
+</dialog>

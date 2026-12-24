@@ -326,7 +326,7 @@ class TestSidebar:
 
     def test_settings_groups(self, signed_in):
         html = signed_in.get(reverse("settings")).content.decode()
-        main = html.split('<main id="main"', 1)[1]
+        main = html.split('<main id="main"', 1)[1].split("</main>", 1)[0]
         assert re.findall(r"<h2 id=\"([a-z-]+)\">([^<]+)</h2>", main) == [
             (group.anchor, group.label) for group in navigation.SETTINGS
         ]
@@ -544,3 +544,45 @@ def test_names_shown_outside_the_app_say_copia(settings):
 
     assert plaid_client.CLIENT_NAME == "Copia"
     assert settings.MFA_TOTP_ISSUER == "Copia"
+
+
+class TestPalette:
+    """Search or ask (templates/core/partials/palette.html); static/js/palette.js runs it."""
+
+    def test_lists_every_page_and_the_things_to_add(self, client, alice):
+        client.force_login(alice)
+        html = client.get(reverse("account_list")).content.decode()
+        palette = html.split('<dialog id="palette"', 1)[1].split("</dialog>", 1)[0]
+        for section in navigation.NAV:
+            for tab in section.tabs:
+                shown = not tab.flag  # term mode is off
+                assert (f'href="{reverse(tab.url_name)}"' in palette) is shown, tab.label
+        for url_name in ("import_upload", "transaction_create", "category_list", "settings"):
+            assert f'href="{reverse(url_name)}"' in palette
+        # Its button waits for the script, so it's never one that does nothing.
+        button = html.split("data-palette-open", 1)[1].split(">", 1)[0]
+        assert button.endswith("hidden")
+
+    def test_a_flagged_page_is_listed_when_its_flag_is_on(self):
+        terms = reverse("terms")
+        assert terms not in [c["url"] for c in navigation.commands()]
+        assert terms in [c["url"] for c in navigation.commands(frozenset({"term_mode"}))]
+
+    def test_words_name_real_pages(self):
+        tabs = {tab.url_name for section in navigation.NAV for tab in section.tabs}
+        assert set(navigation.PAGE_WORDS) <= tabs
+
+    def test_offers_to_ask_only_with_ai_on(self, client, alice):
+        from apps.ai.tests.conftest import make_key, make_settings
+
+        client.force_login(alice)
+        assert "data-palette-ask" not in client.get(reverse("home")).content.decode()
+        make_key(alice)
+        make_settings(alice, enabled=True)
+        # On the chat page too, which has no panel.
+        for name in ("home", "ai_chat"):
+            assert "data-palette-ask" in client.get(reverse(name)).content.decode()
+
+    def test_not_for_signed_out_pages(self, client, db):
+        html = client.get(reverse("account_login")).content.decode()
+        assert "palette" not in html

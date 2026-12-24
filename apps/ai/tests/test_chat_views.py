@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 
 from apps.ai import chat
-from apps.ai.models import CallStatus, ChatMessage, Conversation, LLMCallLog
+from apps.ai.models import AISettings, CallStatus, ChatMessage, Conversation, LLMCallLog
 from apps.ai.providers import RawToolCall
 
 from .conftest import reply
@@ -327,3 +327,63 @@ def test_a_question_sends_the_pages_wait_key(client, ai_user, fake_llm, monkeypa
     client.post(reverse("ai_chat"), {"message": "Hi", "turn": key}, **HTMX)
     client.post(reverse("ai_chat"), {"message": "Hi", "turn": "not-a-uuid"}, **HTMX)
     assert keys[0] == key and uuid.UUID(keys[1])
+
+
+# --- Questions one press away ---
+
+
+def used(conversation, *labels):
+    conversation.messages.filter(role="assistant").update(tools_used=list(labels))
+
+
+def test_an_answer_offers_what_to_ask_next(client, ai_user):
+    conversation = conversation_for(ai_user)
+    client.force_login(ai_user)
+    page = text(client.get(conversation.get_absolute_url()))
+    assert "follow-ups" not in page  # it looked nothing up
+    used(conversation, "Spending", {"label": "Scenario", "url": "/planning/scenarios/"})
+    page = text(client.get(conversation.get_absolute_url()))
+    assert 'data-ask="How does that compare with last month?"' in page
+    assert page.count('class="small ask-chip"') == 3
+
+
+def test_no_follow_ups_while_a_proposal_waits_or_with_ai_off(client, ai_user, fake_llm):
+    client.force_login(ai_user)
+    budget = '{"category": "Dining", "amount": "250", "period": "monthly"}'
+    fake_llm.replies = [
+        reply("", tool_calls=[RawToolCall("1", "get_accounts", "{}")]),
+        reply("", tool_calls=[RawToolCall("2", "set_category_budget", budget)]),
+        reply("I've drafted it; confirm it to set it."),
+    ]
+    client.post(reverse("ai_chat"), {"message": "Set my dining budget to $250 a month"})
+    conversation = Conversation.objects.get()
+    page = text(client.get(conversation.get_absolute_url()))
+    assert "Confirm" in page and "follow-ups" not in page
+
+    conversation.bundles.all().delete()
+    url = conversation.get_absolute_url()
+    assert "follow-ups" in text(client.get(url))
+    AISettings.objects.filter(user=ai_user).update(enabled=False)
+    assert "follow-ups" not in text(client.get(url))
+
+
+@pytest.mark.parametrize(
+    "name", ["budget_list", "trends", "recurring", "goal_list", "runway", "net_worth"]
+)
+def test_pages_offer_their_own_questions_with_ai_on(client, alice, name):
+    from apps.ai import toolsets
+
+    from .conftest import make_key, make_settings
+
+    client.force_login(alice)
+    assert "ask-about" not in text(client.get(reverse(name)))
+    make_key(alice)
+    make_settings(alice, enabled=True)
+    response = client.get(reverse(name))
+    page = text(response)
+    questions = toolsets.PAGE_QUESTIONS[response.context["nav"]["page"]]
+    assert questions
+    for question in questions:
+        assert f'data-ask="{question}"' in page
+    # Without JS the link opens the Assistant page with the question typed in, from this page.
+    assert f"&from={response.context['nav']['page']}" in page

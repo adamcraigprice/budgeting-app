@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static money %}
+{% load ask static money %}
 
 {% block title %}Net worth · Copia{% endblock %}
 
@@ -12,6 +12,7 @@
       <p class="muted">In CAD: USD balances count at the Bank of Canada rate for the day they're valued, and debt is subtracted. Archived accounts and accounts not marked "In net worth" are left out.{% if summary.unconverted %} {{ summary.unconverted }} USD balance{{ summary.unconverted|pluralize }} {{ summary.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ summary.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
     </div>
   </header>
+  {% ask_about %}
 
   {% if summary.has_data %}
     <dl class="stats">
