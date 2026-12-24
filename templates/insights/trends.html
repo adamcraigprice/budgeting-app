@@ -12,14 +12,14 @@
       <p class="muted">Amounts are in CAD; USD transactions count at the Bank of Canada rate on their date.{% if savings.unconverted %} {{ savings.unconverted }} USD transaction{{ savings.unconverted|pluralize }} in these 12 months {{ savings.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ savings.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
     </div>
   </header>
+  {% ask_about %}
+
   {% if not has_transactions %}
     <div class="empty">
       <p>Once your transactions are in, Trends shows where this month is heading, how it compares with last month, and your savings rate, top merchants and no-spend days.</p>
       <a class="button primary" href="{% url 'import_upload' %}">Import a statement</a>
     </div>
   {% else %}
-  {% ask_about %}
-
   <div class="toolbar">
     <h2>{{ span.label }}{% if is_this_month %} <small>(this month)</small>{% endif %}</h2>
     <p class="pager">
