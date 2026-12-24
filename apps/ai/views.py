@@ -23,6 +23,7 @@ from apps.transactions import transfers
 from apps.transactions.models import MerchantAlias
 
 from . import (
+    apphelp,
     chat,
     connections,
     data_rules,
@@ -630,8 +631,13 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
     chat_messages = []
     if conversation:
         chat_messages = list(conversation.messages.prefetch_related("bundles__proposals"))
+        question = ""
         for message in chat_messages:
             message.shown_bundles = [proposals.present_bundle(b) for b in message.bundles.all()]
+            if message.role == ChatRole.USER:
+                question = message.content
+            else:
+                _present_sources(message, question)
     pending = chat.pending_for(user, conversation) if current.enabled else None
     can_ask = current.enabled and not pending
     return {
@@ -663,6 +669,23 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
         else "",
         "investment_note": chat.INVESTMENT_NOTE,
     }
+
+
+def _present_sources(answer, question):
+    """What the page says an answer is from: `looked_at` ({"label", "url"}; its proposals show
+    as cards instead) and `help_links`, the buttons for the app pages it's about."""
+    named = [used if isinstance(used, dict) else {"label": used} for used in answer.tools_used]
+    topics = [used for used in named if "links" in used]
+    answer.looked_at = [
+        used for used in named if used not in topics and used["label"] != chat.PROPOSAL_LABEL
+    ]
+    if topics:
+        label = topics[0]["label"] if len(topics) == 1 else chat.TOOL_LABELS["get_app_help"]
+        answer.looked_at.append({"label": label})
+    if answer.by_app:
+        answer.help_links = [link for topic in topics for link in topic["links"]]
+    else:
+        answer.help_links = apphelp.buttons(topics, question, answer.content)
 
 
 def _follow_ups(conversation, chat_messages):

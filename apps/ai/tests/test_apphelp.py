@@ -176,6 +176,37 @@ def test_the_panel_shows_who_answered_and_the_buttons(client, ai_user, fake_llm)
     assert "Looked at" not in html and "Open this scenario" not in html
 
 
+def test_an_answer_that_read_many_topics_shows_one_topics_buttons(client, ai_user, fake_llm):
+    topics = ["security", "ai_keys", "ai_models", "banks", "ai_privacy"]
+    calls = [RawToolCall(t, "get_app_help", json.dumps({"topic": t})) for t in topics]
+    fake_llm.replies = [
+        reply(tool_calls=calls),
+        reply("Open AI settings and press Turn off."),
+    ]
+    client.force_login(ai_user)
+    asked = "how do I turn off the thing that answers me when I pay my bills"
+    html = client.post(
+        reverse("ai_panel"), {"message": asked}, headers={"HX-Request": "true"}
+    ).content.decode()
+    assert '<p class="note">Looked at: App help</p>' in html
+    assert "&#x27;label&#x27;" not in html and "{" not in html.split('class="chat-log"')[1][:3000]
+    (row,) = re.findall(r'<p class="chat-links">(.*?)</p>', html)
+    assert re.findall(r">([^<]+)</a>", row) == ["Open AI settings", "Models per task"]
+
+
+@pytest.mark.parametrize(
+    "question, answer, shown",
+    [
+        ("how do i add an ai key", "Go to Settings.", "Add an AI key"),  # what was asked
+        ("where is it", "It's in Bank connections.", "Open bank connections"),  # what it names
+        ("where is it", "It's there.", "Import a statement"),  # else the last one read
+    ],
+)
+def test_the_buttons_fit_the_answer(ai_user, question, answer, shown):
+    read = [apphelp.label(apphelp.TOPICS[t], ai_user) for t in ("ai_keys", "banks", "import")]
+    assert apphelp.buttons(read, question, answer)[0]["label"] == shown
+
+
 def test_the_question_can_still_go_to_the_ai(client, ai_user, fake_llm):
     client.force_login(ai_user)
     asked = "switch my plan from claude to something else"

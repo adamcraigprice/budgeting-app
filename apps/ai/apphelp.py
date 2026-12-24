@@ -266,3 +266,34 @@ def label(topic, user, question=""):
     """What the chat keeps with an answer that used `topic`: its name and links. The page shows
     them; the AI never gets them."""
     return {"label": f"App help: {topic.label}", "links": topic.links(user, question)}
+
+
+# Buttons under one of the AI's answers, which may have read several topics to find the right one.
+MAX_BUTTONS = 3
+FILLER = {"open", "see", "read", "check", "change", "add", "your", "the", "an", "was", "and"}
+
+
+def _words(text):
+    return set(re.findall(r"[a-z0-9-]{2,}", text.casefold())) - FILLER
+
+
+def buttons(labels, question, answer):
+    """The links to show under an answer that read these topics (`label`s, in the order read):
+    one topic's. It's the one the question asks about, else one whose page the answer names,
+    else the last one read."""
+    asked = {
+        f"App help: {topic.label}"
+        for topic in TOPICS.values()
+        if topic.asks and re.search(topic.asks, question, re.IGNORECASE)
+    }
+    said = _words(answer)
+    with_pages = [each for each in reversed(labels) if each["links"]]
+    best = max(
+        with_pages,
+        key=lambda each: (
+            each["label"] in asked,
+            any(_words(link["label"]) <= said for link in each["links"]),
+        ),
+        default={"links": []},
+    )
+    return best["links"][:MAX_BUTTONS]
