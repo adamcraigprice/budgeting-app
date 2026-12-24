@@ -22,6 +22,8 @@
   {# The assistant panel (AI on; not on the chat pages, which hold the chat themselves). #}
   {% if dock %}<script src="{% static 'js/chat.js' %}" defer></script><script src="{% static 'js/dock.js' %}" defer></script>{% endif %}
   {% block alpine_components %}{% endblock %}
+  {# After every script that answers a form itself. #}
+  <script src="{% static 'js/forms.js' %}" defer></script>
   <script src="{% static 'vendor/alpine-csp.min.js' %}" defer></script>
   <script src="{% static 'vendor/chart.umd.min.js' %}" defer></script>
   {% block head %}{% endblock %}

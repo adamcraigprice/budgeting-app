@@ -51,7 +51,7 @@ def test_email_templates_exist():
     assert len(EMAIL_TEMPLATES) >= 10
 
 
-@pytest.mark.parametrize("asset", ["css/app.css", "js/layout.js"])
+@pytest.mark.parametrize("asset", ["css/app.css", "js/layout.js", "js/forms.js"])
 def test_layout_assets_exist(asset):
     path = finders.find(asset)
     assert path and Path(path).stat().st_size > 500

@@ -1007,6 +1007,55 @@ button:disabled {
   opacity: 0.55;
 }
 
+/* A form on its way (static/js/forms.js): the button keeps its size, with a ring over it. */
+button[aria-busy="true"] {
+  position: relative;
+  cursor: progress;
+}
+
+button[aria-busy="true"]:not(.link) {
+  color: transparent;
+}
+
+button.link[aria-busy="true"] {
+  opacity: 0.55;
+}
+
+button[aria-busy="true"]:not(.link)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: auto;
+  border: 2px solid var(--text-muted);
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+button.primary[aria-busy="true"]::after {
+  border-color: var(--accent-contrast);
+  border-right-color: transparent;
+}
+
+button.danger[aria-busy="true"]::after {
+  border-color: var(--danger-contrast);
+  border-right-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button[aria-busy="true"]::after {
+    animation: spin 0.9s linear infinite;
+  }
+}
+
+/* What forms.js says under a form's buttons (it looks like any other alert); a line of its own in
+   a row of them. */
+form > .form-note[role="alert"]:last-child {
+  flex: 1 1 100%;
+  margin: var(--space-4) 0 0;
+}
+
 /* A row of options where one is on: chart style, budget period, theme. */
 .segmented {
   display: inline-flex;

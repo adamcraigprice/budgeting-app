@@ -15,25 +15,6 @@ document.addEventListener("alpine:init", () => {
   }));
 });
 
-// The sign-in form: one press sends it; the button stays disabled for a few seconds so a
-// double click doesn't send it twice (the server refuses a repeat anyway, apps/users/login.py).
-document.addEventListener("submit", (event) => {
-  const form = event.target;
-  if (!(form instanceof HTMLFormElement)) return;
-  // Not form.action: a field or button named "action" would be found instead.
-  if (!(form.getAttribute("action") || "").endsWith("/accounts/login/")) return;
-  const buttons = form.querySelectorAll("button[type=submit], input[type=submit]");
-  buttons.forEach((button) => {
-    // After this submit has been sent, or the click wouldn't count as the submitter.
-    setTimeout(() => {
-      button.disabled = true;
-    }, 0);
-    setTimeout(() => {
-      button.disabled = false;
-    }, 3000);
-  });
-});
-
 // A tab row wider than the screen scrolls; the current tab starts in view.
 document.addEventListener("DOMContentLoaded", () => {
   const tab = document.querySelector(".section-tabs > ul [aria-current]");

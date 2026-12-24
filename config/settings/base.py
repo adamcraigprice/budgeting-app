@@ -76,6 +76,8 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
+    # After messages and the user: a form sent again as it was goes where the first one went.
+    "apps.core.middleware.SentTwiceMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     # Last, so it sees the response of a locked-out login.
     "axes.middleware.AxesMiddleware",
