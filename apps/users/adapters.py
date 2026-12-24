@@ -11,6 +11,7 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import redirect
+from django.urls import reverse
 
 from apps.core import crypto
 
@@ -79,6 +80,13 @@ class ApprovalAccountAdapter(DefaultAccountAdapter):
                 return redirect("signup_pending")
             return None
         return super().pre_login(request, user, **kwargs)
+
+    def get_email_verification_redirect_url(self, email_address):
+        # The link was opened in another browser than the sign-up (an email app's own, say):
+        # the waiting page, not a sign-in form that could only lead there.
+        if email_address.user.is_pending_approval:
+            return reverse("signup_pending")
+        return super().get_email_verification_redirect_url(email_address)
 
     def login(self, request, user):
         # The one place a session is started: never for a pending or inactive account,
