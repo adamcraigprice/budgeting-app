@@ -254,16 +254,17 @@ class TransactionCreate(FormView):
     template_name = "transactions/transaction_form.html"
 
     def get_initial(self):
-        """`?account=<id>` preselects one of the user's accounts (from an account's page)."""
-        initial = super().get_initial()
+        """`?account=<id>` preselects one of the user's accounts (from an account's page).
+        Otherwise it's the one they last typed an entry for, or the only one they have."""
+        accounts = Account.objects.for_user(self.request.user)
         try:
-            account_id = uuid.UUID(self.request.GET.get("account", ""))
+            account = accounts.filter(pk=uuid.UUID(self.request.GET.get("account", ""))).first()
         except ValueError:
-            return initial
-        account = Account.objects.for_user(self.request.user).filter(pk=account_id).first()
-        if account:
-            initial["account"] = account
-        return initial
+            account = None
+        account = account or services.usual_account(
+            self.request.user, accounts.filter(archived=False)
+        )
+        return {**super().get_initial(), "account": account}
 
     def get_form_kwargs(self):
         user = self.request.user

@@ -518,3 +518,35 @@ def test_a_search_with_no_matches_offers_the_assistant_with_ai_on(signed_in, ali
     make_settings(alice, enabled=True)
     page = signed_in.get(url, {"q": "biggest splurge"}).content.decode()
     assert 'data-ask="biggest splurge"' in page
+
+
+def test_a_typed_in_entry_starts_from_the_last_account_used(signed_in, alice, bob, chequing, visa):
+    url = reverse("transaction_create")
+
+    def starts_from(query=""):
+        return signed_in.get(url + query).context["form"].initial["account"]
+
+    assert starts_from() is None  # two accounts, none used yet
+    add(alice, visa)
+    imported = add(alice, chequing)
+    Transaction.objects.filter(pk=imported.pk).update(source="import")
+    assert starts_from() == visa
+    assert starts_from(f"?account={chequing.pk}") == chequing
+    visa.archived = True
+    visa.save()
+    assert starts_from() == chequing  # the only one left
+    names = list(signed_in.get(url).context["form"].fields)
+    assert names[:5] == ["amount", "direction", "merchant_name", "account", "date"]
+
+
+def test_a_date_decades_away_is_refused(signed_in, chequing):
+    data = {
+        "account": chequing.pk,
+        "date": "2062-12-20",
+        "merchant_name": "Cafe",
+        "direction": "out",
+        "amount": "3.00",
+    }
+    page = signed_in.post(reverse("transaction_create"), data).content.decode()
+    assert "years from now. Check the year." in page
+    assert not Transaction.objects.exists()

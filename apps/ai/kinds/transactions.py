@@ -84,26 +84,19 @@ def usual_account(user):
     """The account a hand-added transaction goes in when the user didn't say: the one their
     last hand-added transaction is in, else the only one kept by hand."""
     accounts = Account.objects.for_user(user).filter(source=AccountSource.MANUAL, archived=False)
-    choices = {a.pk: a for a in accounts if a.group not in INVESTMENT_GROUPS}
+    choices = [a for a in accounts if a.group not in INVESTMENT_GROUPS]
     if not choices:
         raise ProposalError(
             "The user has no account kept by hand, and a linked account's transactions come from "
             "the bank. Offer to add an account of type other for cash."
         )
-    last = (
-        Transaction.objects.for_user(user)
-        .filter(source=TransactionSource.MANUAL, account__in=choices)
-        .order_by("-created_at")
-        .first()
-    )
-    if last:
-        return choices[last.account_id]
-    if len(choices) > 1:
+    account = transaction_services.usual_account(user, choices)
+    if account is None:
         raise ProposalError(
             "The user has no one obvious account for it. Ask which it was paid from, by the name "
             "the app shows, then call this again with their words as the account."
         )
-    return next(iter(choices.values()))
+    return account
 
 
 def account_paid_from(user, said):

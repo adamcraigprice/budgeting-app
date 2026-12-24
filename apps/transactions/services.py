@@ -237,6 +237,21 @@ def kind_for(amount, category):
     return TransactionKind.EXPENSE if amount < 0 else TransactionKind.INCOME
 
 
+def usual_account(user, accounts):
+    """Which of `accounts` a typed-in entry starts from: the one the user last typed one for,
+    else the only one there is, else None."""
+    choices = {account.pk: account for account in accounts}
+    last = (
+        Transaction.objects.for_user(user)
+        .filter(source=TransactionSource.MANUAL, account__in=choices)
+        .order_by("-created_at")
+        .first()
+    )
+    if last:
+        return choices[last.account_id]
+    return next(iter(choices.values())) if len(choices) == 1 else None
+
+
 @db_transaction.atomic
 def create_transaction(actor, *, account, merchant_name, amount, category=None, **fields):
     """Saves a manual transaction. A chosen category teaches the merchant rule; without one, the
