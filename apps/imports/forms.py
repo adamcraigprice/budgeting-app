@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
@@ -20,16 +21,30 @@ from .services import MAX_FILE_BYTES
 # Ready rows fold away from this many on.
 FOLD_READY = 8
 
+EMPTY_FILE = "This file is empty. Download it from your bank again."
+PHOTO = (
+    "This is a picture, and pictures can't be read. Download the statement itself from your bank, "
+    "as Quicken (QFX), CSV or PDF."
+)
+# How PNG, JPEG, GIF, WebP and HEIC (an iPhone's photos) files start.
+IMAGE = re.compile(
+    rb"\x89PNG|\xff\xd8\xff|GIF8|RIFF....WEBP|....ftyp(?:hei|hev|mif|msf|avif)", re.S
+)
+
 
 class CheckForm(forms.Form):
     """A file to read and describe (ImportCheck); nothing is saved."""
 
-    file = forms.FileField()
+    file = forms.FileField(error_messages={"empty": EMPTY_FILE})
 
     def clean_file(self):
         upload = self.cleaned_data["file"]
         if upload.size > MAX_FILE_BYTES:
             raise forms.ValidationError("Statement files can be at most 4 MB.")
+        start = upload.read(12)
+        upload.seek(0)
+        if IMAGE.match(start):
+            raise forms.ValidationError(PHOTO)
         return upload
 
 
@@ -45,6 +60,7 @@ class UploadForm(CheckForm):
     )
     file = forms.FileField(
         label="Statement file",
+        error_messages={"empty": EMPTY_FILE},
         help_text=(
             "A Quicken (QFX), QuickBooks (QBO) or OFX download, a CSV, a PDF statement, or a "
             "brokerage activity export, up to 4 MB. It's read in memory, never stored."

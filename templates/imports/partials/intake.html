@@ -7,7 +7,7 @@
   {{ form.group }}
   <div class="drop-zone" x-bind:class="{'is-over': over}" x-on:dragover.prevent="dragOver" x-on:dragleave="dragLeave" x-on:drop.prevent.stop="drop($event)">
     {% icon "upload" %}
-    <p class="drop-title">Drop your statements here</p>
+    <p class="drop-title"><span class="by-mouse">Drop your statements here</span><span class="by-touch">Add your statements</span></p>
     {{ form.file.errors }}
     <p class="actions">
       <label class="button primary" x-cloak for="{{ form.file.id_for_label }}">Choose files</label>
@@ -28,7 +28,8 @@
   </div>
   <div class="card paste-box" x-cloak x-show="pasting">
     <label for="pasted-rows">Paste the transactions from your bank's page</label>
-    <textarea id="pasted-rows" rows="6" x-model="pasted" placeholder="Select the rows of the table on your bank's website, copy them, and paste them here"></textarea>
+    <textarea id="pasted-rows" rows="6" x-model="pasted" aria-describedby="pasted-help" placeholder="Dec 23, 2026  LCBO WATERLOO  $22.40"></textarea>
+    <small class="helptext" id="pasted-help">Select the rows of the table on your bank's website and copy them. Each needs its date with the year, what it was, and the amount.</small>
     <div class="form-actions"><button type="button" class="primary" x-on:click="addPasted">Read these rows</button></div>
   </div>
   {% if mapping_form %}
@@ -40,7 +41,7 @@
   {% endif %}
   <ul class="intake-files" aria-live="polite">
     <template x-for="item in files" x-bind:key="item.key">
-      <li class="card intake-file" x-bind:class="{'is-failed': item.state === 'failed', 'is-done': item.state === 'done'}">
+      <li class="card intake-file" x-bind:data-file="item.panel" x-bind:class="{'is-failed': item.state === 'failed', 'is-done': item.state === 'done'}">
         <div class="intake-head">
           <span class="intake-icon" x-show="item.state === 'reading' || item.state === 'sending'">{% icon "loader-circle" %}</span>
           <span class="intake-icon" x-show="item.state === 'ready' || item.state === 'done'">{% icon "file-text" %}</span>
@@ -107,7 +108,7 @@
       </li>
     </template>
   </ul>
-  <div class="form-actions" x-bind:class="{'is-hidden': empty}">
+  <div class="form-actions" data-actions x-bind:class="{'is-hidden': empty}">
     <p role="alert" x-cloak x-show="error" x-text="error"></p>
     <button type="submit" class="primary" x-bind:disabled="blocked" x-text="buttonText">Upload and review</button>
     <a x-cloak x-show="reviewUrl" x-bind:href="reviewUrl">Review what was added</a>

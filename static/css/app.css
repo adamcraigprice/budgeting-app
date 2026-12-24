@@ -2658,12 +2658,33 @@ form.card.wide > .table-scroll {
   font-weight: 650;
 }
 
+/* Nothing can be dropped with a finger. */
+.by-touch {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .by-mouse {
+    display: none;
+  }
+
+  .by-touch {
+    display: inline;
+  }
+}
+
 .drop-zone:focus-within {
   border-color: var(--accent);
 }
 
 form > .paste-box {
   max-width: none;
+}
+
+/* Clear of the top bar and a phone's tab bar when scrolled to (imports.js, reveal). */
+.intake-file,
+.intake [data-actions] {
+  scroll-margin-block: 5rem;
 }
 
 .intake-files {

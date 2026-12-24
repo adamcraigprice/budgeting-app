@@ -17,6 +17,12 @@ from .base import ParsedRow, normalise_header, parse_amount, parse_date, running
 from .details import adds_up, last4
 
 NAME = "column_mapping"
+# The same answer for a file and for pasted text (static/js/imports.js).
+NO_TRANSACTIONS = (
+    "We don't recognise any transactions in this. Each one needs a date with its year, a "
+    "description and an amount. Download the statement from your bank as Quicken (QFX), CSV or "
+    "PDF, or copy the whole table from its page and paste it."
+)
 
 # Offered on the mapping form, in this order (the first that fits a column's samples is guessed).
 DATE_FORMATS = [
@@ -334,8 +340,8 @@ def display(value):
 
 
 def preview(lines):
-    """A Preview of CSV `lines` (lists of cells), or a ValidationError when there's neither a
-    header row nor a first line that looks like a transaction."""
+    """A Preview of CSV `lines` (lists of cells), or a ValidationError when no line has a date,
+    since then no answer to "which column is which?" could read it."""
     from ..cleaning import strip_identifiers
 
     header, data, first = None, [], True
@@ -358,11 +364,8 @@ def preview(lines):
         data.append(cells)
         if len(data) >= GUESS_ROWS:
             break
-    if not any(looks_like_data(cells) for cells in data):
-        raise ValidationError(
-            "This file isn't a statement layout we recognise yet, and it has no "
-            "transactions we can find to map."
-        )
+    if not any(is_date(cell) for cells in data for cell in cells):
+        raise ValidationError(NO_TRANSACTIONS)
     if header is None:
         count = max(len(trimmed(cells)) for cells in data[:SAMPLE_ROWS])
         names = [f"Column {index + 1}" for index in range(count)]

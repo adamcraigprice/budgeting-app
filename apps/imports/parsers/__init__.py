@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 
 from django.core.exceptions import ValidationError
 
-from . import activity, ofx, pdf
+from . import activity, ofx, pasted, pdf
 from .base import CSVLayout, DebitCreditLayout, ParsedRow
 from .bmo import BMO_BANK, BMO_CREDIT_CARD
 from .cibc import CIBC_BANK, CIBC_CREDIT_CARD
@@ -43,7 +43,8 @@ SUPPORTED = (
     "and Wealthsimple, Qtrade and Disnat activity exports"
 )
 UNRECOGNISED = (
-    f"This file isn't a statement layout we recognise yet. Supported so far: {SUPPORTED}."
+    "We don't recognise this kind of file. Download the statement from your bank as Quicken "
+    "(QFX), CSV or PDF."
 )
 
 # The header has to appear within this many lines.
@@ -78,7 +79,7 @@ class ParseResult:
 
 def lines(data):
     text = activity.decode(data)
-    return csv.reader(io.StringIO(text), delimiter=delimiter(text))
+    return pasted.rows(text) or csv.reader(io.StringIO(text), delimiter=delimiter(text))
 
 
 def delimiter(text):

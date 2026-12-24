@@ -97,17 +97,26 @@ function register() {
       this.pasting = !this.pasting;
     },
 
-    addPasted() {
+    // The box keeps its text until it has been read, so a mistake can be fixed and sent again.
+    async addPasted() {
       if (!this.pasted.trim()) {
         return;
       }
-      this.add([new File([this.pasted], "Pasted rows.txt", { type: "text/plain" })]);
-      this.pasted = "";
-      this.pasting = false;
+      this.files = this.files.filter((item) => !(item.pasted && item.state === "failed"));
+      const text = this.pasted;
+      const file = new File([text], "Pasted rows.txt", { type: "text/plain" });
+      const [item] = await this.add([file], true);
+      if (item.state === "ready" && this.pasted === text) {
+        this.pasted = "";
+        this.pasting = false;
+        this.reveal(item);
+      }
     },
 
-    add(files) {
+    // Resolves with the new items once each has been read.
+    async add(files, pasted = false) {
       this.error = "";
+      const added = [];
       for (const file of files) {
         panels += 1;
         this.files.push({
@@ -127,9 +136,28 @@ function register() {
           newInstitution: "",
           mapped: false,
           editing: false,
+          pasted,
         });
-        this.read(this.files[this.files.length - 1]);
+        added.push(this.files[this.files.length - 1]);
       }
+      if (added.length === 0) return added;
+      const read = Promise.all(added.map((item) => this.read(item)));
+      this.reveal(added[0]);
+      await read;
+      this.reveal(added[0]);
+      return added;
+    },
+
+    // On a phone the list starts below the screen: brings the file and the button under it into
+    // view, and does nothing when they already are.
+    async reveal(item) {
+      await this.$nextTick();
+      // x-show shows things a moment later, and they count in where the button ends up.
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+      const card = this.$root.querySelector(`[data-file="${item.panel}"]`);
+      if (!card) return;
+      this.$root.querySelector("[data-actions]").scrollIntoView({ block: "nearest" });
+      card.scrollIntoView({ block: card.getBoundingClientRect().top < 0 ? "start" : "nearest" });
     },
 
     remove(item) {

@@ -89,7 +89,10 @@ def test_utf8_with_byte_order_mark():
     ],
 )
 def test_unrecognised_files_are_rejected(data):
-    with pytest.raises(ValidationError, match="isn't a statement layout we recognise"):
+    with pytest.raises(
+        ValidationError,
+        match="isn't a statement layout we recognise|don't recognise any transactions",
+    ):
         parsers.parse(data)
 
 
@@ -162,7 +165,10 @@ def test_cibc_lines_with_both_or_neither_amount_are_skipped():
 
 def test_headerless_layouts_are_only_detected_on_the_first_line():
     data = csv_bytes("Some report title", "2026-10-01,COFFEE,4.50,")
-    with pytest.raises(ValidationError, match="isn't a statement layout we recognise"):
+    with pytest.raises(
+        ValidationError,
+        match="isn't a statement layout we recognise|don't recognise any transactions",
+    ):
         parsers.parse(data)
 
 

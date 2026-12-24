@@ -15,7 +15,7 @@ from apps.banking.models import Account
 from apps.core.audit import Actor
 from apps.imports import intake, parsers, services
 from apps.imports.models import ColumnMapping, ImportBatch
-from apps.imports.parsers import details, pdf
+from apps.imports.parsers import details, pasted, pdf
 from apps.imports.parsers.base import parse_amount
 from apps.transactions import services as transactions
 
@@ -323,8 +323,67 @@ def test_cheque_and_account_numbers_arent_amounts(alice):
 
 @pytest.mark.django_db
 def test_a_file_with_nothing_in_it_is_refused(alice):
-    with pytest.raises(ValidationError, match="no transactions we can find"):
+    with pytest.raises(ValidationError, match="recognise any transactions"):
         intake.inspect(alice, b"hello there, nothing to see\r\nat all, in here\r\n")
+
+
+@pytest.mark.django_db
+def test_columns_arent_asked_for_when_none_can_be_a_date(alice):
+    with pytest.raises(ValidationError, match="a date with its year"):
+        intake.inspect(alice, b"Day,What,Amount\r\nTuesday,LCBO,22.40\r\n")
+
+
+ONE_CELL_A_LINE = "\n".join(
+    ["Dec 23, 2026", "LCBO WATERLOO", "$22.40"]
+    + ["Dec 24, 2026", "INDIGO", "$34.99"]
+    + ["Dec 24, 2026", "HYDRO", "$8.00", ""]
+)
+PASTED = {
+    "one cell a line": ONE_CELL_A_LINE,
+    "with the page's headings": "Transactions\nDate\nDetails\nAmount\n" + ONE_CELL_A_LINE,
+    "with blank lines": ONE_CELL_A_LINE.replace("\n", "\r\n\r\n"),
+    "spaces between columns": "Dec 23, 2026   LCBO WATERLOO   $ 22.40\n"
+    "Dec 24, 2026   INDIGO   $ 34.99\nDec 24, 2026   HYDRO   $ 8.00",
+    "one space": "Date Details Amount\n2026-12-23 LCBO WATERLOO 22.40\n2026-12-24 INDIGO 34.99\n"
+    "2026-12-24 HYDRO 8.00",
+}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("text", PASTED.values(), ids=PASTED)
+def test_rows_copied_from_a_web_page_are_read(alice, text):
+    found = intake.inspect(alice, text.encode())
+    assert [(row.date, row.description, row.amount) for row in found.rows] == [
+        (date(2026, 12, 23), "LCBO WATERLOO", Decimal("-22.40")),
+        (date(2026, 12, 24), "INDIGO", Decimal("-34.99")),
+        (date(2026, 12, 24), "HYDRO", Decimal("-8.00")),
+    ]
+
+
+@pytest.mark.django_db
+def test_a_date_over_several_pasted_rows_counts_for_each(alice):
+    text = "Dec 23, 2026\nLCBO\n-$22.40\n$977.60\nREFUND\n$5.00\n$982.60\n"
+    text += "Dec 24, 2026\nINDIGO\n− $34.99\n$947.61\n"
+    found = intake.inspect(alice, text.encode())
+    assert [(row.date.day, row.amount) for row in found.rows] == [
+        (23, Decimal("-22.40")),
+        (23, Decimal("5.00")),
+        (24, Decimal("-34.99")),
+    ]
+    assert found.proven
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Dec 23\nLCBO WATERLOO\n$22.40\n",  # no year
+        "2026-12-23 LCBO 22.40\nPending\n2026-12-24 INDIGO 34.99\n",  # a row we'd lose
+        "Dec 23, 2026\nLCBO\n$22.40\nDec 24, 2026\nINDIGO\n$34.99\n$900.00\n",  # uneven
+    ],
+)
+def test_pasted_rows_that_cant_be_told_apart_are_refused(alice, text):
+    assert pasted.rows(text) is None
 
 
 # --- Matching -----------------------------------------------------------------------------------
@@ -665,3 +724,24 @@ def test_the_form_alone_for_a_file_dropped_on_another_page(client_alice, alice, 
     assert 'class="intake"' in page and "<html" not in page and "csrfmiddlewaretoken" in page
     assert "My chequing" in page and "Bob" not in page
     assert client_alice.post(reverse("import_intake")).status_code == 405
+
+
+# --- Files that aren't statements ---------------------------------------------------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("name", "data", "words"),
+    [
+        ("empty.csv", b"", "This file is empty. Download it from your bank again."),
+        ("IMG_1.png", b"\x89PNG\r\n\x1a\n" + b"\0" * 40, "This is a picture"),
+        ("IMG_1.HEIC", b"\0\0\0\x18ftypheic" + b"\0" * 40, "This is a picture"),
+        ("note.txt", b"hello this is a note about lunch\nnothing here\n", "any transactions"),
+    ],
+)
+@pytest.mark.parametrize("url", ["import_check", "import_upload_file"])
+def test_a_file_that_isnt_a_statement_says_what_to_do(client, alice, url, name, data, words):
+    client.force_login(alice)
+    response = client.post(reverse(url), {"file": SimpleUploadedFile(name, data)})
+    assert response.status_code == 400
+    assert words in response.json()["errors"][0] and "ownload" in response.json()["errors"][0]
