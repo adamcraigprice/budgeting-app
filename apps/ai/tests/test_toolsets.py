@@ -98,6 +98,15 @@ def test_words_pick_toolsets_earliest_mention_first():
     assert toolsets.from_words("My T2202 says $6,800") == ["registered"]
     assert toolsets.from_words("Turn on term mode") == ["terms"]
     assert toolsets.from_words("How long will my savings last?") == ["forecasts"]
+    for question in (
+        "Can I buy a $300 jacket?",
+        "What can I safely spend this week?",
+        "Do I have enough for concert tickets?",
+        "Can I cover my bills until my next pay?",
+        "How much do I have left to spend?",
+    ):
+        assert toolsets.from_words(question)[0] == "budgets", question
+    assert toolsets.from_words("Can I afford a $1,800 apartment?") == ["budgets", "forecasts"]
     assert toolsets.from_words("How much TFSA room do I have?") == ["registered"]
     assert toolsets.from_words("What's my return on my RRSP?")[:1] == ["accounts"]
     assert toolsets.from_words("How did my TFSA do this year?")[:1] == ["accounts"]
@@ -119,7 +128,8 @@ def test_candidates_put_requested_then_page_then_words_then_earlier():
 def test_each_eval_question_picks_the_toolsets_its_tools_need(case, alice):
     """The eval's questions alone (no page, no earlier chat) get the tools they should call; a
     setup case's every turn, in its topic."""
-    needed = {toolsets.of(p.tool) for p in case.proposals} - {None}
+    tools = [p.tool for p in case.proposals] + [read["tool"] for read in case.reads]
+    needed = {toolsets.of(name) for name in tools} - {None}
     script = chat.Script.setup(alice, case.setup_topic) if case.setup_topic else None
     picked = set()
     for step in case.steps:

@@ -120,6 +120,14 @@ def category_breakdown(user, span):
     return result
 
 
+def spending_in(user, span, categories):
+    """The period's net spending in `categories` (ids) together: a row counts once, whichever of
+    them it's in."""
+    wanted = {pk: pk for pk in categories}
+    rows = _rows(user, TransactionKind.EXPENSE, span, span, wanted, CategoryBreakdown(span))
+    return -sum((amount for _day, amount, found in rows if found in wanted), ZERO)
+
+
 def spending_over_time(user, span, count=MONTHS):
     """Monthly net spending for the `count` months ending with `span`: the TOP_CATEGORIES
     groups with the most spending over the whole range, then the rest as OTHER_NAME."""

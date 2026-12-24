@@ -52,9 +52,9 @@ def drafts_for(user, case, **changes):
 
 
 def test_the_cases_have_unique_ids():
-    assert len(CASES) == 55
-    assert len({c.id for c in CASES}) == 55
-    assert {c.expect for c in CASES} == {"propose", "none"}
+    assert len(CASES) == 59
+    assert len({c.id for c in CASES}) == 59
+    assert {c.expect for c in CASES} == {"propose", "none", "answer"}
 
 
 def test_every_propose_tool_has_a_case():
@@ -362,6 +362,33 @@ def test_a_turn_held_to_none_fails_when_it_proposes(alice):
     ]
 
 
+def test_a_question_passes_when_the_answer_states_the_apps_figure(alice):
+    case = next(c for c in CASES if c.id == "food-total")
+    with evals.seeded(alice, case) as case:
+        quotes = evals.expected_quotes(alice, case, TODAY)
+    assert quotes == [("asked_for.total_cad", "$1,165.75")]
+    assert evals.score(case, [], "You spent $1,165.75 on food.", quotes=quotes).passed
+    result = evals.score(case, [], "Groceries $1,120.30, dining $45.45.", quotes=quotes)
+    assert not result.passed
+    assert "doesn't state asked_for.total_cad ($1,165.75)" in result.problems[0]
+    assert not evals.score(case, drafts_for(alice, COOP), "$1,165.75", quotes=quotes).passed
+
+
+@pytest.mark.parametrize(
+    "reads, problem",
+    [
+        ([], "lists its reads"),
+        ([{"tool": "add_goal", "arguments": {}, "quotes": []}], "unknown read tool"),
+        ([{"tool": "get_spending", "arguments": {}, "quotes": []}], "missing 'period'"),
+        ([{"tool": "get_accounts", "arguments": {}, "quotes": ["nope"]}], "no amount at 'nope'"),
+    ],
+)
+def test_the_offline_check_finds_broken_reads(alice, reads, problem):
+    case = Case(id="bad", message="How much?", expect="answer", proposals=[], reads=reads)
+    problems = evals.check_case(alice, case, TODAY)
+    assert any(problem in p for p in problems), problems
+
+
 def test_scores_count_each_tool(alice):
     case = next(c for c in CASES if c.id == "setup-budgets")
     result = evals.score(case, drafts_for(alice, case)[:1])
@@ -413,7 +440,7 @@ def test_a_dry_run_proposes_like_a_turn_and_saves_nothing(ready, fake_llm):
     assert evals.score(COOP, turn.drafts, turn.answer).passed
     assert (turn.rounds, turn.tokens_in, turn.tokens_out, turn.errors) == (2, 2100, 45, [])
     system = fake_llm.calls[0][3].messages[0]["content"]
-    assert f"Today is {TODAY.isoformat()}." in system
+    assert f"Today is {TODAY.isoformat()} (Sunday)." in system
     assert fake_llm.calls[0][3].messages[1] == {"role": "user", "content": COOP.message}
     assert all(not model.objects.exists() for model in SAVED)
     assert LLMCallLog.objects.filter(user=ready).count() == 2

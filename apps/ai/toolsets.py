@@ -53,10 +53,13 @@ TOOLSETS = {
     for toolset in (
         Toolset(
             "budgets",
-            "budgets, this week's tightening caps, setting a category budget",
-            ("get_budgets", "get_week_tightening", "set_category_budget"),
-            r"budget|tighten|over ?spen|\bcaps?\b|\blimit|cut back|spend less|safe to spend|"
-            r"only spend|spend (?:only|at most|no more)",
+            "safe to spend, can I afford a purchase, budgets, this week's tightening caps, setting "
+            "a category budget",
+            ("get_safe_to_spend", "get_budgets", "get_week_tightening", "set_category_budget"),
+            r"budget|tighten|over ?spen|\bcaps?\b|\blimit|cut back|spend less|safe(?:ly)?\b|"
+            r"only spend|spend (?:only|at most|no more)|afford|splurge|treat myself|"
+            r"\bcan i (?:still )?(?:buy|get|spend|cover)\b|\benough (?:money|cash|left|for|to)\b|"
+            r"(?:left|have) to spend|until (?:my )?(?:next )?pay",
         ),
         Toolset(
             "plan",
@@ -294,6 +297,10 @@ FOLLOW_UPS = {
         "How does that compare with last month?",
         "What were my biggest purchases this month?",
         "Where could I cut back?",
+    ),
+    "get_safe_to_spend": (
+        "Where could I cut back for the rest of the month?",
+        "Can I cover my bills until my next pay?",
     ),
     "get_budgets": (
         "Where could I cut back for the rest of the month?",

@@ -618,7 +618,16 @@ BUILDER_CASES = {
         prompt_data.accounts_overview(user, day) for day in transaction_days(user)[-1:]
     ],
     "app_help": lambda user: [prompt_data.app_help(topic) for topic in apphelp.TOPICS.values()],
-    "spending": lambda user: [prompt_data.spending(user, span) for span in every_span(user)],
+    "spending": lambda user: [
+        prompt_data.spending(user, span, names)
+        for span in every_span(user)
+        for names in ((), ("Dining", "Groceries", "Nope"))
+    ],
+    "safe_to_spend": lambda user: [
+        prompt_data.safe_to_spend(with_funds(with_plan(with_budgets(user))), day, price)
+        for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
+        for price in (None, Decimal("5"), Decimal("100000"))
+    ],
     "budgets": lambda user: [
         prompt_data.budgets(with_budgets(user), span) for span in every_span(user)
     ],
@@ -723,6 +732,14 @@ def every_tool_call(user):
         (
             "get_income_expenses",
             {"months": 6, "end_month": days[-1].strftime("%Y-%m"), "include_one_offs": True},
+        )
+    )
+    calls.append(("get_safe_to_spend", {}))
+    calls.append(("get_safe_to_spend", {"price": "$300"}))
+    calls.append(
+        (
+            "get_spending",
+            {"period": "monthly", "since": days[0].isoformat(), "categories": ["Dining"]},
         )
     )
     calls.append(("get_week_tightening", {}))

@@ -18,7 +18,7 @@ from apps.budgets import summary as budget_summary
 from apps.budgets import tighten
 from apps.budgets.periods import CENT, Period, Span
 from apps.imports.cleaning import PERSON_TRANSFER_MERCHANTS, p2p_processor
-from apps.insights import charts
+from apps.insights import afford, charts
 from apps.planning import contributions as planning_contributions
 from apps.planning import recurring as planning_recurring
 from apps.planning import runway as planning_runway
@@ -48,6 +48,7 @@ __all__ = [
     "monthly_summary",
     "plan_items",
     "runway",
+    "safe_to_spend",
     "scenario",
     "spending",
     "subscriptions",
@@ -58,6 +59,7 @@ __all__ = [
     "week_tightening",
 ]
 
+TENTH = Decimal("0.1")
 # Rows `transaction_search` lists at most; its totals still count every matching row.
 MAX_TRANSACTIONS = 50
 # Income periods and recurring expenses `plan_items` lists at most, each.
@@ -189,11 +191,13 @@ def accounts_overview(user, day):
     }
 
 
-def spending(user, span):
-    """Net spending in CAD in one day, week or month, by top-level category (largest first,
-    with its share of the total)."""
+def spending(user, span, names=()):
+    """Net spending in CAD over `span`, by top-level category (largest first, with its share of
+    the total). `names`: categories or subcategories the question is about; their total together
+    comes first, worked out here because the model never adds up."""
     result = charts.category_breakdown(user, span)
     return {
+        **_spent_together(user, span, names, result.total),
         **_span(span),
         "total_cad": _money(result.total),
         "categories": [
@@ -207,6 +211,33 @@ def spending(user, span):
         **_history_start(first_transaction_date(user), span),
         "rows_without_exchange_rate": result.unconverted,
     }
+
+
+def _spent_together(user, span, names, everything):
+    """{"asked_for": …}: what the `names` the user has come to together (and its share of
+    `everything`), each one's own amount, and the names that aren't theirs. A subcategory named
+    with its parent counts once."""
+    if not names:
+        return {}
+    found = {name: _categories_named(user, name) for name in dict.fromkeys(names)}
+    known = {name: ids for name, ids in found.items() if ids}
+    asked = {}
+    if known:
+        total = charts.spending_in(user, span, set().union(*known.values()))
+        asked = {
+            "total_cad": _money(total),
+            "share_percent": str((total * 100 / everything).quantize(TENTH))
+            if everything
+            else None,
+            "each": [
+                {"category": name, "spent_cad": _money(charts.spending_in(user, span, ids))}
+                for name, ids in known.items()
+            ],
+        }
+    unknown = [name for name in found if name not in known]
+    if unknown:
+        asked["no_category_called"] = unknown
+    return {"asked_for": asked}
 
 
 def budgets(user, span):
@@ -296,6 +327,38 @@ def income_expenses(user, span, months, include_one_offs=False):
         **_history_start(first, result.spans[0], sum(counted)),
         "rows_without_exchange_rate": result.unconverted,
     }
+
+
+def safe_to_spend(user, day, price=None):
+    """What's safe to spend on `day` (insights.afford): the answer in words first (with a
+    `price`, whether that purchase fits), then its figures and what's left of each budget active
+    today. Category names and totals only."""
+    result = afford.now(user, day)
+    data = {
+        "answer": result.verdict(price) if price is not None else result.summary(),
+        "safe_to_spend_today_cad": _money(result.safe.total_per_day),
+        "safe_to_spend_rest_of_week_cad": _money(result.safe_until),
+    }
+    if result.has_budgets:
+        data["left_in_budgets_this_month_cad"] = _money(result.month.total_remaining)
+        data["budgets"] = [
+            {
+                "category": row.budget.category.name,
+                "period": row.budget.period,
+                "left_cad": _money(row.left),
+                "per_day_cad": _money(row.per_day),
+            }
+            for row in result.safe.rows
+        ]
+    data["goals_and_funds_still_need_this_month_cad"] = _money(result.safe.funds_this_month)
+    if result.has_cash:
+        data["cash_less_credit_cards_cad"] = _money(result.funds.liquid)
+    pay = result.coming.next_pay
+    if pay is None:
+        return {**data, "bills_due_in_next_2_weeks_cad": _money(result.coming.due)}
+    data["bills_due_before_next_pay_cad"] = _money(result.coming.due)
+    data["next_pay"] = {"date": pay.date.isoformat(), "amount_cad": _money(pay.amount)}
+    return data
 
 
 def week_tightening(user, day, include_one_offs=False):

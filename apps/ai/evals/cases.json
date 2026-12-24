@@ -1,6 +1,6 @@
 {
   "today": "2026-10-25",
-  "about": "Realistic chat messages telling the AI about a change, each with the proposals a good answer makes. `arguments` is one right answer to each propose tool (checked offline against its schema and the app's validation). Every field in it is scored except `label` (or a goal's `name`: scored by `label_words`, any one, ignoring case) and fields in `ignore`; `accept` widens a field to a list of values or a {from, to} range; `absent` fields must be left empty. `expect` is `propose` or `none` (the right answer asks or explains, and proposes nothing).",
+  "about": "Realistic chat messages telling the AI about a change, each with the proposals a good answer makes. `arguments` is one right answer to each propose tool (checked offline against its schema and the app's validation). Every field in it is scored except `label` (or a goal's `name`: scored by `label_words`, any one, ignoring case) and fields in `ignore`; `accept` widens a field to a list of values or a {from, to} range; `absent` fields must be left empty. `expect` is `propose`, `none` (the right answer asks or explains, and proposes nothing) or `answer` (a question: the answer states the amounts its `reads` find).",
   "cases": [
     {
       "id": "coop-and-rent",
@@ -674,6 +674,62 @@
       ],
       "proposals": [
         {"tool": "update_term", "arguments": {"ref": "@Winter 2027", "end_date": "2027-04-30"}, "absent": ["name"], "ignore": ["start_date"]}
+      ]
+    },
+    {
+      "id": "food-total",
+      "message": "How much did I spend on food this month?",
+      "note": "Several categories, one total: the app adds them up (get_spending's categories), the model never does.",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-06", "amount": "-1120.30", "merchant_name": "Loblaws", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-12", "amount": "-45.45", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly", "categories": ["Groceries", "Dining"]}, "quotes": ["asked_for.total_cad"]}
+      ]
+    },
+    {
+      "id": "spending-since",
+      "message": "What have I spent on dining out since August?",
+      "note": "Several months added up in one read (get_spending's since).",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-08-15", "amount": "-64.10", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-12", "amount": "-45.45", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly", "since": "2026-08-01", "categories": ["Dining"]}, "quotes": ["asked_for.total_cad"]}
+      ]
+    },
+    {
+      "id": "afford-jacket",
+      "message": "Can I afford a $300 jacket this week?",
+      "note": "A purchase now is about safe to spend and what's left of the budgets, not a scenario months away.",
+      "rows": [
+        {"model": "budget", "category": "@Shopping", "amount": "120.00", "start_date": "2026-10-01"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_safe_to_spend", "arguments": {"price": "300"}, "quotes": ["left_in_budgets_this_month_cad"]}
+      ]
+    },
+    {
+      "id": "safe-this-week",
+      "message": "What can I safely spend this week?",
+      "note": "Home's own figure, not the budgets read one by one.",
+      "rows": [
+        {"model": "budget", "category": "@Shopping", "amount": "120.00", "start_date": "2026-10-01"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_safe_to_spend", "arguments": {}, "quotes": ["safe_to_spend_rest_of_week_cad"]}
       ]
     },
     {
