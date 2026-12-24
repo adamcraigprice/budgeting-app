@@ -299,20 +299,15 @@ def model_override(provider, model):
 
 
 def _route(user, current, task):
-    """(provider, model, credential): the user's pick when they still hold a working key for
-    its provider, else the default provider's model for the task (or `model_override`'s)."""
+    """(provider, model, credential) for a task: `routing.pick`'s (or `model_override`'s)."""
     forced = _override.get()
     if forced is not None:
         provider, model = forced
         return provider, model, _credential(user, provider)
     provider, model = routing.pick(
-        current.provider, current.task_models, task, services.connected_providers(user)
+        current.provider, current.task_models, task, services.connected_models(user)
     )
-    credential = _credential(user, provider)
-    if credential is None and provider != current.provider:
-        provider, model = current.provider, routing.default_model(current.provider, task)
-        credential = _credential(user, provider)
-    return provider, model, credential
+    return provider, model, _credential(user, provider)
 
 
 def _month_start(now=None):
@@ -535,7 +530,7 @@ def call(
         deadline,
         waits,
     )
-    second = _fallback_route(user, provider, model, task)
+    second = _fallback_route(user, provider, model)
     try:
         return attempt.run(provider, model, credential, quiet_daily=second is not None)
     except RateLimited as error:
@@ -567,16 +562,13 @@ def _reset_order(error):
     return (error.resets_at is None, error.resets_at or timezone.now())
 
 
-def _fallback_route(user, provider, model, task):
+def _fallback_route(user, provider, model):
     """(provider, model, credential) a daily-limited call retries on, or None: never inside
     `model_override` (the eval measures one model) and only with the user's own working key."""
     if _override.get() is not None:
         return None
-    other = routing.fallback(provider, model, task)
-    if other is None:
-        return None
-    credential = _credential(user, other[0])
-    return (*other, credential) if credential is not None else None
+    other = routing.fallback(provider, model, services.connected_models(user))
+    return (*other, _credential(user, other[0])) if other else None
 
 
 def _check_cap(user, current, provider, model, task, estimate, max_tokens):

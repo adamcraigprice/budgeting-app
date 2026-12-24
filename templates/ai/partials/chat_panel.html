@@ -118,6 +118,7 @@
         <button type="submit" class="primary">Ask</button>
         <span id="chat-thinking" class="htmx-indicator muted" role="status">Thinking… this can take up to a minute.</span>
       </div>
+      {% if answering %}<p class="note">Answers come from {{ answering }}. <a href="{% url 'ai_settings' %}">Change</a></p>{% endif %}
     </form>
   {% endif %}
   {% if dock %}<p class="note">{{ investment_note }}</p>{% endif %}

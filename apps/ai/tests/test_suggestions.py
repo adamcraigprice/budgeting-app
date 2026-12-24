@@ -167,7 +167,7 @@ def test_one_call_per_batch_with_low_reasoning_and_output_sized_to_it(ai_user, a
         saved(account, merchant)
     run(ai_user)
     (request,) = llm.requests
-    assert request.model == "openai/gpt-oss-20b"
+    assert request.model == "openai/gpt-oss-120b"
     assert request.reasoning_effort == "low"
     assert request.max_tokens == suggestions.OUTPUT_BASE + 3 * suggestions.OUTPUT_PER_ROW
     assert request.max_tokens < 2000
@@ -179,7 +179,7 @@ def test_a_separate_names_model_gets_its_own_call(ai_user, account, llm):
     from apps.ai.models import AISettings
 
     AISettings.objects.filter(user=ai_user).update(
-        task_models={"merchant_names": "groq:openai/gpt-oss-120b"}
+        task_models={"merchant_names": "groq:openai/gpt-oss-20b"}
     )
     row = saved(account, "Amzn Mktp Ca")
     llm.categories["Amzn Mktp Ca"] = "Shopping"
@@ -187,7 +187,7 @@ def test_a_separate_names_model_gets_its_own_call(ai_user, account, llm):
     run(ai_user)
     first, second = llm.requests
     assert llm.prompts[0]["rename"] == []
-    assert (first.model, second.model) == ("openai/gpt-oss-20b", "openai/gpt-oss-120b")
+    assert (first.model, second.model) == ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
     assert llm.prompts[1]["merchants"] == [[0, "Amzn Mktp Ca"]]
     suggestion = Suggestion.objects.get(transaction=row)
     assert (suggestion.category.name, suggestion.merchant_name) == ("Shopping", "Amazon")
@@ -337,7 +337,7 @@ def test_a_rate_limit_on_the_names_call_keeps_the_whole_batch_queued(ai_user, ac
     from apps.ai.models import AISettings
 
     AISettings.objects.filter(user=ai_user).update(
-        task_models={"merchant_names": "groq:openai/gpt-oss-120b"}
+        task_models={"merchant_names": "groq:openai/gpt-oss-20b"}
     )
     row = saved(account, "Amzn Mktp Ca")
     llm.categories["Amzn Mktp Ca"] = "Shopping"

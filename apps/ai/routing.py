@@ -1,6 +1,8 @@
-"""Which model each AI task uses. Every task has a size; each provider has a default model per
-size, and a user may pick any offered model of a provider they hold a key for, per task
-(`AISettings.task_models`). The gateway resolves a task through `resolve()`.
+"""Which model each AI task uses: the best one the user's key offers, for every task, unless
+they picked another for it on the Advanced page (`AISettings.task_models`; decisions.md, "The best
+model your key offers, for every task"). `MODELS` ranks each provider's models, best first, and
+`offered` is what the key's own model list had when it was saved (`LLMCredential.offered_models`),
+so a model the key can't use is never the default. The gateway resolves a task through `pick()`.
 
 Each task also caps the output tokens of one request (`max_tokens`); a caller may ask for
 less, never more. Reasoning models (GPT-OSS, Claude) spend part of it thinking, so the caps leave
@@ -33,8 +35,10 @@ OPENCODE_GO = "opencode_go"
 class Task:
     key: str
     label: str
-    size: str
     max_tokens: int
+    # What the task does, in the Advanced page's words. Blank: no call uses the task yet, so the
+    # page doesn't offer a choice that would do nothing.
+    hint: str = ""
     # (provider, cap) pairs where this task's cap is lower than `max_tokens`.
     provider_max_tokens: tuple = ()
 
@@ -50,17 +54,42 @@ class Model:
 
 
 GROQ_CHAT_MAX_TOKENS = 1200
+# The quick jobs' cap: room to think for a big model that does (THINKS_UNASKED), and the size
+# their batches were measured at on Groq.
+QUICK_MAX_TOKENS = 4000
+GROQ_QUICK_MAX_TOKENS = 2000
 
 TASKS = (
-    Task("categorize", "Category suggestions", SMALL, 2000),
-    Task("merchant_names", "Tidier merchant names", SMALL, 2000),
-    Task("chat", "Chat answers", LARGE, 4000, ((GROQ, GROQ_CHAT_MAX_TOKENS),)),
-    Task("proposals", "Proposals from chat", LARGE, 4000),
-    Task("scenarios", "Scenarios", LARGE, 3000),
-    Task("summaries", "Check-ins and monthly summaries", LARGE, 3000),
+    Task(
+        "chat",
+        "Chat answers",
+        4000,
+        "Your questions, and the changes it suggests.",
+        ((GROQ, GROQ_CHAT_MAX_TOKENS),),
+    ),
+    Task(
+        "categorize",
+        "Category suggestions",
+        QUICK_MAX_TOKENS,
+        "A quick job a lighter model does well.",
+        ((GROQ, GROQ_QUICK_MAX_TOKENS),),
+    ),
+    Task(
+        "merchant_names",
+        "Tidier merchant names",
+        QUICK_MAX_TOKENS,
+        "A quick job. On the same model as categories, both are asked in one go.",
+        ((GROQ, GROQ_QUICK_MAX_TOKENS),),
+    ),
+    Task("summaries", "Check-ins and monthly summaries", 3000, "The words around the numbers."),
+    Task("proposals", "Proposals from chat", 4000),
+    Task("scenarios", "Scenarios", 3000),
 )
+# The tasks a user may pick a model for.
+PICKABLE = tuple(task for task in TASKS if task.hint)
 TASKS_BY_KEY = {task.key: task for task in TASKS}
 
+# Best first: the first one a key offers runs every task the user hasn't picked a model for.
 MODELS = {
     GROQ: (
         Model("openai/gpt-oss-120b", "GPT-OSS 120B", LARGE),
@@ -91,14 +120,6 @@ MODELS = {
         Model("minimax-m3.1-flash", "MiniMax M3.1 Flash", SMALL),
     ),
 }
-
-DEFAULTS = {
-    GROQ: {LARGE: "openai/gpt-oss-120b", SMALL: "openai/gpt-oss-20b"},
-    CLOUDFLARE: {LARGE: "@cf/openai/gpt-oss-120b", SMALL: "@cf/openai/gpt-oss-20b"},
-    ANTHROPIC: {LARGE: "claude-opus-5-5", SMALL: "claude-haiku-5-5"},
-    OPENCODE_GO: {LARGE: "glm-5.4", SMALL: "glm-5.3-flash"},
-}
-
 
 # Each user's monthly token budget (input + output) unless they set their own on the AI
 # activity page, and the range they may pick from.
@@ -131,18 +152,26 @@ def model_label(provider, model_id):
     return model_id
 
 
+# Providers whose models may think before answering without taking an effort from us
+# (`reasoning_effort`). A caller sizes max_tokens to its answer because Groq charges the whole
+# cap up front; here that size would cut the answer off mid-thought, and only tokens used are
+# charged, so the task's own cap applies.
+THINKS_UNASKED = (ANTHROPIC, OPENCODE_GO)
+
+
 def max_tokens(task_key, requested=None, provider=None):
     """The output-token cap for one request of this task on `provider`: the caller's ask,
     never above the task's own cap (for that provider)."""
     cap = TASKS_BY_KEY[task_key].cap_for(provider)
-    return cap if requested is None else max(1, min(int(requested), cap))
+    if requested is None or provider in THINKS_UNASKED:
+        return cap
+    return max(1, min(int(requested), cap))
 
 
 # Reasoning efforts a caller may ask for, and the (provider, model) pairs that take one.
 # Groq and Cloudflare take `reasoning_effort` (low/medium/high) for their GPT-OSS models
 # (checked live: "low" cut a short answer's reasoning from 68 to 37 tokens on Groq, and from
-# 59 to 19 on Cloudflare's gpt-oss-120b, 2026-11-18). Claude doesn't reason unless asked to,
-# so it isn't sent one.
+# 59 to 19 on Cloudflare's gpt-oss-120b, 2026-11-18). The others aren't sent one.
 REASONING_EFFORTS = ("low", "medium", "high")
 
 
@@ -158,8 +187,16 @@ def reasoning_effort(provider, model_id, requested):
     return ""
 
 
-def default_model(provider, task_key):
-    return DEFAULTS[provider][TASKS_BY_KEY[task_key].size]
+def usable_models(provider, offered=None):
+    """The provider's models this key can use, best first: those in `offered` (model IDs), or
+    all of them when that isn't known or names none of the app's."""
+    found = [model for model in MODELS[provider] if model.id in (offered or ())]
+    return found or list(MODELS[provider])
+
+
+def best_model(provider, offered=None):
+    """The ID of the best model this key can use."""
+    return usable_models(provider, offered)[0].id
 
 
 # Interactive tasks go first to the faster provider when the user's default is Groq, they hold
@@ -172,25 +209,21 @@ FAST_FIRST = {"chat": CLOUDFLARE, "proposals": CLOUDFLARE}
 
 
 def pick(provider, task_models, task_key, connected):
-    """(provider, model id) for a task given the providers the user holds a working key for:
-    `resolve`, except an interactive task without a pick goes to FAST_FIRST's provider when
-    the default is Groq and that key is connected."""
-    fast = FAST_FIRST.get(task_key)
-    if (
-        provider == GROQ
-        and fast in connected
-        and parse_choice(task_models.get(task_key, "")) is None
-    ):
-        return fast, default_model(fast, task_key)
-    return resolve(provider, task_models, task_key)
-
-
-def resolve(provider, task_models, task_key):
-    """(provider, model id) for a task: the user's pick when it's still offered and its provider
-    is one of theirs (the caller checks the key), else the default provider's model for the
-    task's size."""
+    """(provider, model id) for a task. `connected`: the providers the user holds a working key
+    for, each with the model IDs that key offers (None: not known), as
+    `services.connected_models` gives them. The user's own pick wins while its key works and
+    offers it. Otherwise it's the best model of the default provider, except that an
+    interactive task goes to FAST_FIRST's provider when the default is Groq and that key is
+    connected."""
     picked = parse_choice(task_models.get(task_key, ""))
-    return picked or (provider, default_model(provider, task_key))
+    if picked and picked[0] in connected:
+        usable = {model.id for model in usable_models(picked[0], connected[picked[0]])}
+        if picked[1] in usable:
+            return picked
+    fast = FAST_FIRST.get(task_key)
+    if provider == GROQ and fast in connected:
+        return fast, best_model(fast, connected[fast])
+    return provider, best_model(provider, connected.get(provider))
 
 
 # Provider fallback (decisions.md, "Provider fallback on a daily limit"): when a call is refused
@@ -203,23 +236,16 @@ SAME_WEIGHTS = (
 )
 
 
-def model_size(provider, model_id):
-    for model in MODELS.get(provider, ()):
-        if model.id == model_id:
-            return model.size
-    return None
-
-
-def fallback(provider, model_id, task_key):
+def fallback(provider, model_id, connected):
     """(provider, model id) to retry a daily-limited call on: the other free provider's model
-    with the same weights, else its default for the model's size (the task's when the model
-    isn't an offered one). None for a provider without a fallback."""
+    with the same weights when that key offers it, else the best it does. None for a provider
+    without a fallback, or without a working key for it (`connected`, as `pick` takes it)."""
     other = FALLBACKS.get(provider)
-    if other is None:
+    if other is None or other not in connected:
         return None
+    usable = {model.id for model in usable_models(other, connected[other])}
     for groq_id, cloudflare_id in SAME_WEIGHTS:
         pair = {GROQ: groq_id, CLOUDFLARE: cloudflare_id}
-        if pair[provider] == model_id:
+        if pair[provider] == model_id and pair[other] in usable:
             return other, pair[other]
-    size = model_size(provider, model_id) or TASKS_BY_KEY[task_key].size
-    return other, DEFAULTS[other][size]
+    return other, best_model(other, connected[other])

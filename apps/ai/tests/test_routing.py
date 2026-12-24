@@ -6,12 +6,44 @@ from django.core.exceptions import ValidationError
 from apps.ai import routing
 from apps.ai.models import AISettings, Provider
 
+BEST = {
+    "groq": "openai/gpt-oss-120b",
+    "cloudflare": "@cf/openai/gpt-oss-120b",
+    "anthropic": "claude-opus-5-5",
+    "opencode_go": "glm-5.4",
+}
 
-def test_every_provider_has_a_default_model_of_each_size_it_offers():
-    for provider in Provider.values:
-        offered = {model.id: model.size for model in routing.MODELS[provider]}
-        for size in (routing.LARGE, routing.SMALL):
-            assert offered[routing.DEFAULTS[provider][size]] == size
+
+@pytest.mark.parametrize("provider", Provider.values)
+def test_every_task_uses_the_keys_best_model(provider):
+    for task in routing.TASKS:
+        assert routing.pick(provider, {}, task.key, {provider: None}) == (provider, BEST[provider])
+
+
+def test_the_best_model_is_the_best_one_the_key_offers():
+    offered = {"opencode_go": ["minimax-m4", "glm-5.3-flash"]}
+    assert routing.pick("opencode_go", {}, "chat", offered) == ("opencode_go", "minimax-m4")
+    # A list with none of the app's models says nothing about them: the usual ranking stands.
+    assert routing.best_model("opencode_go", []) == "glm-5.4"
+
+
+def test_a_pick_wins_while_its_key_works_and_offers_it():
+    picks = {"chat": "anthropic:claude-sonnet-5-5"}
+    both = {"groq": None, "anthropic": None}
+    assert routing.pick("groq", picks, "chat", both) == ("anthropic", "claude-sonnet-5-5")
+    assert routing.pick("groq", picks, "chat", {"groq": None}) == ("groq", BEST["groq"])
+    without = {"groq": None, "anthropic": ["claude-haiku-5-5"]}
+    assert routing.pick("groq", picks, "chat", without) == ("groq", BEST["groq"])
+
+
+def test_only_tasks_a_call_uses_can_be_picked():
+    """A choice for a task nothing calls would do nothing."""
+    assert [task.key for task in routing.PICKABLE] == [
+        "chat",
+        "categorize",
+        "merchant_names",
+        "summaries",
+    ]
 
 
 def test_choices_round_trip_and_unknown_models_dont_parse():
@@ -19,11 +51,6 @@ def test_choices_round_trip_and_unknown_models_dont_parse():
     assert routing.parse_choice(value) == ("cloudflare", "@cf/openai/gpt-oss-120b")
     assert routing.parse_choice("groq:claude-opus-5-5") is None
     assert routing.parse_choice("nope") is None
-
-
-def test_resolve_falls_back_to_the_default_provider():
-    assert routing.resolve("anthropic", {}, "categorize") == ("anthropic", "claude-haiku-5-5")
-    assert routing.resolve("groq", {"chat": "bad:value"}, "chat") == ("groq", "openai/gpt-oss-120b")
 
 
 @pytest.mark.django_db
@@ -45,12 +72,6 @@ def test_groq_models_are_in_its_live_list():
     assert routing.all_model_ids("groq") <= live
 
 
-def test_small_defaults():
-    assert routing.DEFAULTS["groq"]["small"] == "openai/gpt-oss-20b"
-    assert routing.DEFAULTS["cloudflare"]["small"] == "@cf/openai/gpt-oss-20b"
-    assert routing.DEFAULTS["anthropic"]["small"] == "claude-haiku-5-5"
-
-
 def test_every_task_caps_its_output():
     for task in routing.TASKS:
         assert 0 < task.max_tokens <= 8000
@@ -66,3 +87,12 @@ def test_a_task_can_cap_one_provider_lower():
     for provider in ("cloudflare", "anthropic", None):
         assert routing.max_tokens("chat", provider=provider) == 4000
     assert routing.max_tokens("proposals", provider="groq") == 4000
+
+
+def test_models_that_think_unasked_get_the_tasks_whole_cap():
+    """A batch sizes max_tokens to its answer; a model that thinks first would be cut off."""
+    for provider in ("anthropic", "opencode_go"):
+        assert routing.max_tokens("categorize", 700, provider) == 4000
+    for provider in ("groq", "cloudflare"):
+        assert routing.max_tokens("categorize", 700, provider) == 700
+    assert routing.max_tokens("categorize", provider="groq") == 2000

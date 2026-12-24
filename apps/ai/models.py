@@ -40,6 +40,10 @@ class LLMCredential(OwnedModel):
         max_length=10, choices=CredentialStatus.choices, default=CredentialStatus.CONNECTED
     )
     validated_at = models.DateTimeField()
+    # Which of the app's models (routing.MODELS) the key's own model list had when it was
+    # checked, best first. None: not known (the list couldn't be read, or the key was saved
+    # before this was kept).
+    offered_models = models.JSONField(null=True, blank=True)
 
     class Meta:
         ordering = ["provider"]
@@ -71,9 +75,10 @@ class AISettings(OwnedModel):
     defaults apply (`services.settings_for`)."""
 
     enabled = models.BooleanField(default=False)
-    # The provider whose default models run every task the user hasn't picked a model for.
+    # The provider whose best model runs every task the user hasn't picked a model for.
     provider = models.CharField(max_length=12, choices=Provider.choices, default=Provider.GROQ)
-    # {task key: "provider:model id"} (routing.choice_value); a missing task uses the default.
+    # {task key: "provider:model id"} (routing.choice_value), picked on the Advanced page; a
+    # missing task is automatic.
     task_models = models.JSONField(default=dict, blank=True)
     # Tokens (in + out) the gateway may spend for this user in a calendar month.
     monthly_token_cap = models.PositiveIntegerField(
@@ -91,10 +96,6 @@ class AISettings(OwnedModel):
 
     def __str__(self):
         return "AI settings"
-
-    def model_for(self, task_key):
-        """(provider, model id) for a task (routing.resolve)."""
-        return routing.resolve(self.provider, self.task_models, task_key)
 
     def clean(self):
         if not isinstance(self.task_models, dict):

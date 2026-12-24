@@ -426,6 +426,21 @@ main:focus {
   font-weight: 600;
 }
 
+/* A row with buttons (AI settings' keys): they sit at the end, or under the text on a phone. */
+.settings-links > li > .form-actions {
+  flex: 0 1 auto;
+  margin: 0;
+}
+
+.settings-links + h3 {
+  margin-top: var(--space-6);
+}
+
+.form-actions + .note,
+.form-actions + details {
+  margin-top: var(--space-4);
+}
+
 /* A switch between two sibling pages (Goals, Sinking funds), straight under the page header. */
 main > nav.segmented {
   margin-bottom: var(--space-5);

@@ -46,17 +46,18 @@ def test_only_zero_retention_models_are_offered():
     assert not any(model_id.startswith("opencode-go/") for model_id in offered)
 
 
-def test_defaults_are_offered_models_of_the_right_size():
-    for size, model_id in routing.DEFAULTS[routing.OPENCODE_GO].items():
-        assert routing.model_size(routing.OPENCODE_GO, model_id) == size
-    assert routing.default_model(routing.OPENCODE_GO, "chat") == "glm-5.4"
-    assert routing.default_model(routing.OPENCODE_GO, "categorize") == "glm-5.3-flash"
+def test_the_best_model_is_the_first_the_key_offers():
+    assert routing.best_model(routing.OPENCODE_GO) == "glm-5.4"
+    assert routing.best_model(routing.OPENCODE_GO, ["qwen4-max", "kimi-k3"]) == "kimi-k3"
 
 
 def test_never_a_fallback_and_never_falls_back():
     assert routing.OPENCODE_GO not in routing.FALLBACKS
     assert routing.OPENCODE_GO not in routing.FALLBACKS.values()
-    assert routing.fallback(routing.OPENCODE_GO, "glm-5.4", "chat") is None
+    assert (
+        routing.fallback(routing.OPENCODE_GO, "glm-5.4", {"opencode_go": None, "groq": None})
+        is None
+    )
 
 
 def test_no_reasoning_effort_is_sent():

@@ -119,34 +119,92 @@ def test_a_key_for_another_provider_doesnt_turn_on_the_default(alice):
         services.set_enabled(actor(alice), True)
 
 
-def test_set_models_saves_picks_from_connected_providers(alice):
+OPENCODE_KEY = "sk-" + "o" * 44 + "c0de"
+
+
+def test_a_key_is_saved_with_the_models_it_offers(alice, fake_keycheck):
+    fake_keycheck.live["opencode_go"] = {"minimax-m4", "kimi-k3", "something-else"}
+    credential = services.connect_key(actor(alice), "opencode_go", OPENCODE_KEY)
+    assert credential.offered_models == ["kimi-k3", "minimax-m4"]  # best first
+    fake_keycheck.live["opencode_go"] = {"glm-5.4"}
+    services.replace_key(actor(alice), credential, OPENCODE_KEY)
+    assert LLMCredential.objects.get().offered_models == ["glm-5.4"]
+
+
+def test_an_unreadable_model_list_doesnt_stop_a_good_key(alice, fake_keycheck):
+    fake_keycheck.live["groq"] = keycheck.Unreachable()
+    assert services.connect_key(actor(alice), "groq", GROQ_KEY).offered_models is None
+    assert services.model_for(alice, "chat") == ("groq", "openai/gpt-oss-120b")
+
+
+def test_a_first_key_becomes_the_default_whoever_it_is_from(alice, fake_keycheck):
+    """It used to stay Groq, so AI couldn't be turned on with any other first key."""
+    services.connect_key(actor(alice), "opencode_go", OPENCODE_KEY)
+    assert services.settings_for(alice).provider == "opencode_go"
+    assert not services.settings_for(alice).enabled
+    assert services.set_enabled(actor(alice), True).enabled
+
+
+def test_another_key_never_takes_over_by_itself(alice, fake_keycheck):
+    make_key(alice)
+    make_settings(alice, enabled=True)
+    services.connect_key(actor(alice), "opencode_go", OPENCODE_KEY)
+    assert services.settings_for(alice).provider == "groq"
+
+
+def test_use_provider_switches_and_turns_ai_on(alice, fake_keycheck):
+    make_key(alice)
+    make_key(alice, provider="opencode_go", api_key=OPENCODE_KEY)
+    make_settings(alice, enabled=True, task_models={"categorize": "groq:openai/gpt-oss-20b"})
+    fake_keycheck.live["opencode_go"] = {"kimi-k3"}
+    current = services.use_provider(actor(alice), "opencode_go")
+    assert (current.enabled, current.provider) == (True, "opencode_go")
+    # A key saved before the list was kept gets it now.
+    assert services.model_for(alice, "chat") == ("opencode_go", "kimi-k3")
+    # The user's own picks stay.
+    assert services.model_for(alice, "categorize") == ("groq", "openai/gpt-oss-20b")
+
+
+def test_use_provider_needs_a_working_key(alice, bob, fake_keycheck):
+    make_key(bob, provider="anthropic", api_key="sk-ant-" + "x" * 40)
+    with pytest.raises(ValidationError, match="Add an Anthropic key first"):
+        services.use_provider(actor(alice), "anthropic")
+    make_key(alice, status=CredentialStatus.INVALID)
+    with pytest.raises(ValidationError, match="isn't working"):
+        services.use_provider(actor(alice), "groq")
+    with pytest.raises(PermissionDenied):
+        services.use_provider(actor(bob), "groq", user=alice)
+    assert not AISettings.objects.filter(enabled=True).exists()
+
+
+def test_task_models_save_picks_from_connected_providers(alice):
     make_key(alice)
     make_key(alice, provider="anthropic", api_key="sk-ant-" + "x" * 40)
-    current = services.set_models(
+    current = services.set_task_models(
         actor(alice),
-        "groq",
         {
             "chat": "anthropic:claude-sonnet-5-5",
-            "categorize": "groq:openai/gpt-oss-20b",  # the default: not stored
+            # The same as automatic today, and still a pick: it holds after a switch.
+            "categorize": "groq:openai/gpt-oss-120b",
             "summaries": "",
         },
     )
-    assert current.task_models == {"chat": "anthropic:claude-sonnet-5-5"}
-    assert current.model_for("chat") == ("anthropic", "claude-sonnet-5-5")
-    assert current.model_for("categorize") == ("groq", "openai/gpt-oss-20b")
-    assert current.model_for("proposals") == ("groq", "openai/gpt-oss-120b")
+    assert current.task_models == {
+        "chat": "anthropic:claude-sonnet-5-5",
+        "categorize": "groq:openai/gpt-oss-120b",
+    }
+    assert services.model_for(alice, "chat") == ("anthropic", "claude-sonnet-5-5")
+    assert services.model_for(alice, "summaries") == ("groq", "openai/gpt-oss-120b")
 
 
-def test_set_models_refuses_providers_without_a_key(alice):
+def test_task_models_refuse_providers_without_a_key(alice):
     make_key(alice)
     with pytest.raises(ValidationError, match="Anthropic"):
-        services.set_models(actor(alice), "anthropic", {})
-    with pytest.raises(ValidationError, match="Anthropic"):
-        services.set_models(actor(alice), "groq", {"chat": "anthropic:claude-opus-5-5"})
+        services.set_task_models(actor(alice), {"chat": "anthropic:claude-opus-5-5"})
     with pytest.raises(ValidationError, match="Unknown"):
-        services.set_models(actor(alice), "groq", {"chat": "groq:not-a-model"})
+        services.set_task_models(actor(alice), {"chat": "groq:not-a-model"})
     with pytest.raises(ValidationError, match="Unknown"):
-        services.set_models(actor(alice), "groq", {"mystery": "groq:openai/gpt-oss-20b"})
+        services.set_task_models(actor(alice), {"mystery": "groq:openai/gpt-oss-20b"})
 
 
 def test_deleting_the_default_providers_key_turns_ai_off_and_drops_its_picks(alice):
@@ -171,7 +229,7 @@ def test_deleting_another_providers_key_keeps_ai_on(alice):
     current = services.delete_key(actor(alice), anthropic)
     assert current.enabled
     assert current.task_models == {}
-    assert current.model_for("chat") == ("groq", "openai/gpt-oss-120b")
+    assert services.model_for(alice, "chat") == ("groq", "openai/gpt-oss-120b")
 
 
 def test_delete_without_settings_saves_none(alice):

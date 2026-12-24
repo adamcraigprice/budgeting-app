@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 import pytest
 from django.utils import timezone
 
-from apps.ai import keycheck
+from apps.ai import keycheck, routing
 from apps.ai.models import AISettings, LLMCredential
 
 GROQ_KEY = "gsk_" + "g" * 48 + "1234"
@@ -15,11 +15,14 @@ ANTHROPIC_KEY = "sk-ant-api03-" + "k" * 80 + "wxyz"
 
 @dataclass
 class FakeKeyCheck:
-    """Stands in for keycheck.validate: `outcome` per provider is None (accepted),
+    """Stands in for keycheck.validate and list_models: `outcome` per provider is None (accepted),
     keycheck.Rejected or keycheck.Unreachable. Records (provider, api_key, account_id)."""
 
     outcome: dict = field(default_factory=dict)
     calls: list = field(default_factory=list)
+    # The model IDs a provider's list has for the key (default: every model the app offers), or
+    # an exception.
+    live: dict = field(default_factory=dict)
 
     def validate(self, provider, api_key, account_id=""):
         self.calls.append((provider, api_key, account_id))
@@ -27,11 +30,18 @@ class FakeKeyCheck:
         if error is not None:
             raise error
 
+    def list_models(self, provider, api_key, account_id=""):
+        found = self.live.get(provider, routing.all_model_ids(provider))
+        if isinstance(found, Exception):
+            raise found
+        return found
+
 
 @pytest.fixture
 def fake_keycheck(monkeypatch):
     fake = FakeKeyCheck()
     monkeypatch.setattr(keycheck, "validate", fake.validate)
+    monkeypatch.setattr(keycheck, "list_models", fake.list_models)
     return fake
 
 

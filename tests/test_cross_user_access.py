@@ -612,6 +612,7 @@ EXEMPT_ROUTES = {
     "plaid_webhook": "public; Plaid-signed webhooks only (plaid_sync/tests/test_webhooks.py)",
     "ai_settings": "shows request.user's AI settings and key hints only (ai/tests/test_views.py)",
     "ai_toggle": "turns request.user's own AI on or off; no owned object in the URL",
+    "ai_use": "switches request.user's own settings to a key of theirs, named by provider only",
     "ai_models": "saves request.user's own model choices; no owned object in the URL",
     "ai_key_connect": "saves a key for request.user; the form names a provider only",
     "ai_key_create": "saves a key for request.user; the URL names a provider only",

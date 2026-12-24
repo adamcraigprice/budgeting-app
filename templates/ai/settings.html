@@ -11,99 +11,89 @@
     <div class="actions"><a class="button" href="{% url 'ai_activity' %}">AI activity</a></div>
   </header>
 
-  <section class="card" aria-labelledby="ai-toggle">
-    <h2 id="ai-toggle">AI is {% if settings.enabled %}on{% else %}off{% endif %}</h2>
-    <p>{% if settings.enabled %}<span class="badge success">On</span> AI features use your {{ settings.get_provider_display }} key.{% else %}<span class="badge">Off</span> The app works fully without AI. Nothing is sent to an AI provider while it's off.{% endif %}</p>
-    {% if not settings.enabled and not default_has_key %}
-      <p>To turn it on, add a {{ settings.get_provider_display }} key below{% if has_key %} or choose a default provider you have a key for{% endif %}.</p>
+  <section class="card" aria-labelledby="ai-keys">
+    <h2 id="ai-keys">Your AI <span class="badge{% if overview.broken %} danger{% elif settings.enabled %} success{% endif %}">{% if settings.enabled %}On{% else %}Off{% endif %}</span></h2>
+    {% if overview.broken %}
+      <p class="message error" role="alert">Your {{ settings.get_provider_display }} key stopped working, so AI features can't answer. Replace it{% if overview.connected %}, or switch to another key{% endif %}.</p>
+    {% elif settings.enabled %}
+      <p>Answers come from <strong>{{ overview.model }}</strong> with your {{ overview.answers }} key.</p>
+    {% elif overview.rows %}
+      <p>AI is off and nothing is sent to an AI provider. The app works fully without it.</p>
+    {% else %}
+      <p>No AI is connected yet. The app works fully without it. Groq is free and a good place to start.</p>
     {% endif %}
-    <form method="post" action="{% url 'ai_toggle' %}" class="form-actions">
-      {% csrf_token %}
-      {% if settings.enabled %}
-        <button type="submit" name="enabled" value="off">Turn AI off</button>
-      {% else %}
-        <button type="submit" name="enabled" value="on" class="primary"{% if not default_has_key %} disabled{% endif %}>Turn AI on</button>
-      {% endif %}
-    </form>
+
+    {% if overview.rows %}
+      <ul class="settings-links">
+        {% for row in overview.rows %}
+          <li>
+            <div>
+              <p class="item-title">{{ row.label }}{% if not row.working %} <span class="badge danger">Not working</span>{% elif row.in_use %} <span class="badge success">In use</span>{% endif %}</p>
+              <p>{{ row.does }}</p>
+              <p class="note">Key <code>{{ row.credential.api_key_hint }}</code>{% if row.credential.account_id %}, account ID <code>{{ row.credential.account_id_hint }}</code>{% endif %}. Checked {{ row.credential.validated_at|date:"M j, Y" }}.</p>
+            </div>
+            <div class="form-actions">
+              {% if row.can_use %}
+                <form method="post" action="{% url 'ai_use' %}">
+                  {% csrf_token %}
+                  <button type="submit" name="provider" value="{{ row.provider }}" class="primary small">{% if settings.enabled %}Switch to {{ row.label }}{% else %}Turn on with {{ row.label }}{% endif %}</button>
+                </form>
+              {% endif %}
+              <a class="button small" href="{% url 'ai_key_replace' row.credential.pk %}">Replace key</a>
+              <a class="button small" href="{% url 'ai_key_delete' row.credential.pk %}" aria-label="Delete the {{ row.label }} key">Delete</a>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% if not overview.rows %}
+      <div class="form-actions"><a class="button primary" href="{% url 'ai_key_connect' %}">Connect your AI</a></div>
+    {% elif overview.addable %}
+      <h3>Add another key</h3>
+      <p class="muted">Keep as many as you like and switch between them here. Adding one doesn't replace the others.</p>
+      <div class="form-actions">
+        {% for item in overview.addable %}<a class="button small" href="{% url 'ai_key_create' item.provider %}">Add {{ item.article }} key</a>{% endfor %}
+      </div>
+    {% endif %}
+
+    <p class="note">Each provider checks a key before it's saved. Keys are encrypted and only their last 4 characters are shown, but the person running this app could technically read them, so use keys you can revoke.</p>
+    {% if settings.enabled %}
+      <form method="post" action="{% url 'ai_toggle' %}" class="form-actions">
+        {% csrf_token %}
+        <button type="submit" name="enabled" value="off" class="small">Turn AI off</button>
+      </form>
+    {% endif %}
   </section>
+
+  {% if overview.rows %}
+    <section class="card" aria-labelledby="ai-models">
+      <h2 id="ai-models">Models</h2>
+      {% if overview.picks %}
+        <p>You picked a model for {{ overview.picks|length }} task{{ overview.picks|pluralize }}. Everything else uses the best model your key offers.</p>
+        <ul>
+          {% for pick in overview.picks %}<li>{{ pick.label }}: {{ pick.model }} <span class="muted">({{ pick.provider }})</span></li>{% endfor %}
+        </ul>
+      {% else %}
+        <p>Automatic: every task uses the best model your key offers.</p>
+      {% endif %}
+      {% if overview.ignored %}<p class="note">The model you picked for {{ overview.ignored|join:", " }} isn't available with your keys now, so the best model runs it.</p>{% endif %}
+      {% if fallback %}
+        {% if fallback.ready %}
+          <p>When {{ fallback.provider_label }}'s daily limit runs out, the AI carries on with your {{ fallback.other_label }} key, on the same model where both have it, until {{ fallback.provider_label }} resets. Neither provider trains on your prompts.</p>
+        {% else %}
+          <p class="muted">Add a {{ fallback.other_label }} key (also free) and the AI carries on with it when {{ fallback.provider_label }}'s daily limit runs out.</p>
+        {% endif %}
+        {% if fallback.answered %}
+          <p><span class="badge warning">Fallback</span> {{ fallback.answered.get_provider_display }} answered at {{ fallback.answered.created_at|time:"TIME_FORMAT" }} because {{ fallback.answered.get_fallback_from_display }}'s daily limit ran out.</p>
+        {% endif %}
+      {% endif %}
+      {% if overview.connected %}<div class="form-actions"><a class="button" href="{% url 'ai_models' %}">Advanced: choose models per task</a></div>{% endif %}
+    </section>
+  {% endif %}
 
   <section class="card" aria-labelledby="ai-data">
     <h2 id="ai-data">What the AI sees</h2>
-    <div class="grid">
-      <div>
-        <h3>The AI may see:</h3>
-        <ul>
-          {% for line in allowed %}<li>{{ line }}</li>{% endfor %}
-        </ul>
-      </div>
-      <div>
-        <h3>The AI never sees:</h3>
-        <ul>
-          {% for line in never %}<li>{{ line }}</li>{% endfor %}
-        </ul>
-      </div>
-    </div>
-    <p>{{ no_training }}</p>
-  </section>
-
-  <section class="card" aria-labelledby="ai-keys">
-    <h2 id="ai-keys">Your AI</h2>
-    <p class="muted">Each provider checks a key before it's saved. Keys are encrypted and only their last 4 characters are shown, but the person running this app could technically read them, so use keys you can revoke.</p>
-    {% if connections %}
-      <table>
-        <thead><tr><th scope="col">Provider</th><th scope="col">Key</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-        <tbody>
-          {% for p in connections %}
-            {% with credential=p.credential %}
-              <tr>
-                <td>{{ p.provider_label }}{% if p.provider == settings.provider %} <small class="muted">(default)</small>{% endif %}</td>
-                <td><code>{{ credential.api_key_hint }}</code>{% if credential.account_id %}<br><small class="muted">Account ID <code>{{ credential.account_id_hint }}</code></small>{% endif %}</td>
-                <td>{% if credential.status == "connected" %}<span class="badge success">Connected</span>{% else %}<span class="badge danger">Invalid</span> {{ p.provider_label }} no longer accepts this key. Replace it.{% endif %}<br><small class="muted">Last checked {{ credential.validated_at }}</small></td>
-                <td class="form-actions">
-                  <a class="button small" href="{% url 'ai_key_replace' credential.pk %}">Replace key</a>
-                  <a class="button small" href="{% url 'ai_key_delete' credential.pk %}">Delete</a>
-                </td>
-              </tr>
-            {% endwith %}
-          {% endfor %}
-        </tbody>
-      </table>
-    {% else %}
-      <p>No AI is connected yet. Groq is free and a good place to start.</p>
-    {% endif %}
-    <div class="form-actions">
-      {% if can_connect %}
-        <a class="button{% if not connections %} primary{% endif %}" href="{% url 'ai_key_connect' %}">{% if connections %}Connect another AI{% else %}Connect your AI{% endif %}</a>
-      {% else %}
-        <p class="muted">Every provider is connected.</p>
-      {% endif %}
-    </div>
-  </section>
-
-  <section class="card" aria-labelledby="ai-models">
-    <h2 id="ai-models">Models per task</h2>
-    <p class="muted">Small models handle quick jobs like categories; large models handle chat and planning. Default provider: {{ settings.get_provider_display }}.</p>
-    <table>
-      <thead><tr><th scope="col">Task</th><th scope="col">Model</th></tr></thead>
-      <tbody>
-        {% for task in tasks %}
-          <tr><td>{{ task.label }}</td><td>{{ task.model_label }} <small class="muted">({{ task.provider_label }}{% if not task.picked %}, default{% endif %})</small></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% if fallback %}
-      <h3>When a daily limit runs out</h3>
-      {% if fallback.ready %}
-        <p>When {{ fallback.provider_label }}'s daily limit runs out, the AI carries on with your {{ fallback.other_label }} key, on the same model where both have it, until {{ fallback.provider_label }} resets. Neither provider trains on your prompts.</p>
-      {% else %}
-        <p class="muted">Add a {{ fallback.other_label }} key (also free) and the AI carries on with it when {{ fallback.provider_label }}'s daily limit runs out.</p>
-      {% endif %}
-      {% if fallback.answered %}
-        <p><span class="badge warning">Fallback</span> {{ fallback.answered.get_provider_display }} answered at {{ fallback.answered.created_at|time:"TIME_FORMAT" }} because {{ fallback.answered.get_fallback_from_display }}'s daily limit ran out.</p>
-      {% endif %}
-    {% endif %}
-    <div class="form-actions">
-      {% if has_key %}<a class="button" href="{% url 'ai_models' %}">Choose models</a>{% else %}<p class="muted">Add a key to choose models.</p>{% endif %}
-    </div>
+    {% include "ai/partials/what_ai_sees.html" %}
   </section>
 {% endblock %}

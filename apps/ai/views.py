@@ -23,6 +23,7 @@ from apps.transactions.models import MerchantAlias
 
 from . import (
     chat,
+    connections,
     data_rules,
     gateway,
     proposals,
@@ -33,14 +34,13 @@ from . import (
     suggestions,
     toolsets,
 )
-from .forms import ConnectForm, KeyForm, ModelsForm, TokenCapForm
+from .forms import ConnectForm, KeyForm, TaskModelsForm, TokenCapForm
 from .models import (
     AIProposal,
     CallStatus,
     ChatRole,
     Conversation,
     ConversationKind,
-    CredentialStatus,
     LLMCallLog,
     LLMCredential,
     PendingTurn,
@@ -60,43 +60,22 @@ def _provider_context(provider):
 
 
 class AISettingsPage(TemplateView):
-    """The toggle, what the AI may and may never see, the user's connected AI providers (with
-    one Connect your AI button for another), and the model each task uses."""
+    """The user's AI keys first (which one is in use, what each runs, a button to switch, and
+    one to add another), then the models, then what the AI may and may never see."""
 
     template_name = "ai/settings.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
-        current = services.settings_for(user)
-        saved = {c.provider: c for c in LLMCredential.objects.for_user(user)}
-        connected = [p for p, c in saved.items() if c.status == CredentialStatus.CONNECTED]
+        found = connections.overview(user)
         context.update(
-            settings=current,
+            overview=found,
+            settings=found.settings,
             allowed=data_rules.ALLOWED,
             never=data_rules.NEVER,
             no_training=data_rules.NO_TRAINING,
-            connections=[
-                {**_provider_context(value), "credential": saved[value]}
-                for value in Provider.values
-                if value in saved
-            ],
-            can_connect=len(saved) < len(Provider.values),
-            has_key=bool(connected),
-            default_has_key=current.provider in connected,
-            fallback=_fallback_context(user, current, connected),
-            tasks=[
-                {
-                    "label": task.label,
-                    "provider_label": Provider(provider).label,
-                    "model_label": routing.model_label(provider, model_id),
-                    "picked": task.key in current.task_models,
-                }
-                for task in routing.TASKS
-                for provider, model_id in [
-                    routing.pick(current.provider, current.task_models, task.key, connected)
-                ]
-            ],
+            fallback=_fallback_context(user, found.settings, found.connected),
         )
         return context
 
@@ -136,33 +115,76 @@ class AIToggle(View):
         return redirect("ai_settings")
 
 
+class AIUse(View):
+    """POST `provider`: makes that saved key the one the AI uses, and turns AI on (the button
+    says so). Only ever changes request.user's settings."""
+
+    def post(self, request):
+        provider = request.POST.get("provider", "")
+        if provider not in Provider.values:
+            raise Http404
+        try:
+            services.use_provider(Actor.for_user(request.user), provider)
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        else:
+            messages.success(request, _now_using(request.user, provider))
+        return redirect("ai_settings")
+
+
+def _now_using(user, provider):
+    """What switching to a key did: the model that answers now, and the tasks that stay on a
+    model the user picked."""
+    found = connections.overview(user)
+    label = Provider(provider).label
+    text = f"The AI now uses your {label} key, with {routing.model_label(*_automatic_chat(found))}."
+    if found.picks:
+        kept = connections.listed(f"{p['label']} ({p['model']})" for p in found.picks)
+        text += f" Your own picks stay: {kept}. Change them under Advanced."
+    return text
+
+
+def _automatic_chat(found):
+    return connections.automatic(found.settings, found.connected)["chat"]
+
+
 class AIModels(FormView):
-    form_class = ModelsForm
+    """Advanced: a model for each task. Left alone, every task uses the best model of the key
+    in use; `reset` puts them all back to that."""
+
+    form_class = TaskModelsForm
     template_name = "ai/models_form.html"
 
     def dispatch(self, request, *args, **kwargs):
-        self.connected = services.connected_providers(request.user)
-        if not self.connected:
+        self.found = connections.overview(request.user)
+        if not self.found.connected:
             messages.error(request, "Add a key first: models are offered from your own keys.")
             return redirect("ai_settings")
         return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "connected": self.connected}
+        return {
+            **super().get_form_kwargs(),
+            "connected": self.found.connected,
+            "automatic": connections.automatic(self.found.settings, self.found.connected),
+        }
 
     def get_initial(self):
-        current = services.settings_for(self.request.user)
-        initial = {f"task_{task}": value for task, value in current.task_models.items()}
-        provider = current.provider if current.provider in self.connected else self.connected[0]
-        return {**initial, "provider": provider}
+        return {f"task_{task}": value for task, value in self.found.settings.task_models.items()}
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(overview=self.found, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        if "reset" in request.POST:
+            services.set_task_models(Actor.for_user(request.user), {})
+            messages.success(request, "Every task uses the best model of your key again.")
+            return redirect("ai_settings")
+        return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
         try:
-            services.set_models(
-                Actor.for_user(self.request.user),
-                form.cleaned_data["provider"],
-                form.task_models(),
-            )
+            services.set_task_models(Actor.for_user(self.request.user), form.task_models())
         except ValidationError as error:
             form.add_error(None, error)
             return self.form_invalid(form)
@@ -211,22 +233,55 @@ class KeyConnect(FormView):
         return {"provider": self.picked or self.available[0]}
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(guides=_guides(), **kwargs)
+        current = services.settings_for(self.request.user)
+        connected = services.connected_models(self.request.user)
+        return super().get_context_data(
+            guides=_guides(),
+            # The key the AI uses now, when it works: the second button keeps it.
+            using=current.get_provider_display()
+            if current.enabled and current.provider in connected
+            else "",
+            enabled=current.enabled,
+            allowed=data_rules.ALLOWED,
+            never=data_rules.NEVER,
+            no_training=data_rules.NO_TRAINING,
+            **kwargs,
+        )
 
     def form_valid(self, form):
+        """Saves the key; `use=now` (the first button, "Connect and use it") also makes it the
+        one the AI uses and turns AI on. Anything else only saves it."""
         provider = Provider(form.cleaned_data["provider"])
+        actor = Actor.for_user(self.request.user)
         try:
-            services.connect_key(
-                Actor.for_user(self.request.user),
+            credential = services.connect_key(
+                actor,
                 provider,
                 form.cleaned_data["api_key"],
                 form.cleaned_data.get("account_id", ""),
             )
+            if self.request.POST.get("use") == "now":
+                services.use_provider(actor, provider)
         except ValidationError as error:
             form.add_error(None, error)
             return self.form_invalid(form)
-        messages.success(self.request, f"{provider.label} accepted this key.")
+        text = f"{provider.label} accepted this key."
+        if self.request.POST.get("use") == "now":
+            text += f" {_now_using(self.request.user, provider)}"
+        messages.success(self.request, text)
+        _warn_no_models(self.request, credential)
         return redirect("ai_settings")
+
+
+def _warn_no_models(request, credential):
+    """Says so when the key's own list has none of the models the app uses."""
+    if credential.offered_models == []:
+        label = Provider(credential.provider).label
+        messages.warning(
+            request,
+            f"None of the models Copia uses are in this key's list, so answers may fail. Check "
+            f"what your {label} plan includes.",
+        )
 
 
 class KeyReplace(OwnedObjectMixin, SingleObjectMixin, FormView):
@@ -248,7 +303,7 @@ class KeyReplace(OwnedObjectMixin, SingleObjectMixin, FormView):
 
     def form_valid(self, form):
         try:
-            services.replace_key(
+            credential = services.replace_key(
                 Actor.for_user(self.request.user),
                 self.object,
                 form.cleaned_data["api_key"],
@@ -259,6 +314,7 @@ class KeyReplace(OwnedObjectMixin, SingleObjectMixin, FormView):
             return self.form_invalid(form)
         label = Provider(self.object.provider).label
         messages.success(self.request, f"{label} accepted the new key.")
+        _warn_no_models(self.request, credential)
         return redirect("ai_settings")
 
 
@@ -590,6 +646,7 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
         "text": text,
         "error": error,
         "ai_enabled": current.enabled,
+        "answering": connections.answering(user, current),
         "max_question": chat.MAX_QUESTION,
         "page": page,
         "examples": EXAMPLE_QUESTIONS,

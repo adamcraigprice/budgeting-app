@@ -14,8 +14,8 @@ on its own. A person-to-person processor's row, a transfer between people and an
 merchant are never grouped (their merchant text doesn't say what the money was for). A batch
 is up to BATCH_SIZE groups from the next FETCH_ROWS queued rows.
 
-Each batch is one gateway call on the small model (`categorize`, low reasoning effort, output
-tokens sized to the batch) with a strict JSON answer giving each row a category and, where
+Each batch is one gateway call (`categorize`, low reasoning effort, output tokens sized to the
+batch) with a strict JSON answer giving each row a category and, where
 allowed, a tidier name. It sends only `prompt_data.transaction` (date, cleaned merchant, amount,
 currency, current category) as compact rows, the user's category names, and the ids that may
 get a name: never a person-to-person processor's row (its merchant is only the processor's
