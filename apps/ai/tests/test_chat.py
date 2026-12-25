@@ -92,6 +92,28 @@ def month(day=TODAY):
 # --- Builders: numbers computed in Python ---
 
 
+def test_a_budget_is_sent_with_the_amount_the_user_set(money):
+    """A $55.00 budget with more than that overspent before was sent as $0.00 (ISSUE-804)."""
+    chequing = money.account_set.get(type="chequing")
+    spend(money, chequing, "-172.15", "Groceries", date(2026, 10, 14), merchant="Loblaws")
+    Budget.objects.create(
+        user=money,
+        category=Category.objects.get(user=money, name="Groceries"),
+        amount=Decimal("55.00"),
+        period="weekly",
+        start_date=date(2026, 1, 1),
+        rollover_mode="carry_forward",
+        rollover_since=date(2026, 10, 12),
+    )
+    wanted = {"period": "monthly", "categories": ["Groceries"]}
+    [sent] = chat.run_tool(money, "get_spending", wanted, TODAY)[0]["asked_for"]["budgets"]
+    assert (sent["amount_cad"], sent["carried_in_cad"]) == ("55.00", "-117.15")
+    week = Span.containing(Period.WEEKLY, TODAY)
+    lines = [b["line"] for b in prompt_data.budgets(money, week)["budgets"]]
+    assert sent["line"] in lines  # word for word what get_budgets says
+    assert sent["line"].endswith("spent of $55.00 (after $117.15 overspend carried in).")
+
+
 def test_accounts_overview(money):
     data = prompt_data.accounts_overview(money, TODAY)
     assert (data["net_worth_cad"], data["assets_cad"], data["debt_cad"]) == (
@@ -241,6 +263,7 @@ def test_spending_says_why_a_category_is_high(money):
     assert asked["total_cad"] == "325.67"
     assert asked["budgets"] == [
         {
+            "line": "Dining: over by $25.67. $325.67 spent of $300.00.",
             "category": "Dining",
             "period": "monthly",
             "amount_cad": "300.00",

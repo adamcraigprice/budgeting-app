@@ -119,10 +119,11 @@ class Card:
 
 def budget_figures(row):
     """What a budget can spend in the period, and what earlier periods carried into that, as
-    text: cards, check-ins and summaries keep these."""
+    text: cards, check-ins and summaries keep these. `budget_set` is the amount the user set,
+    for the AI (`prompt_data`), when something was carried in."""
     figures = {"budget": str(row.available)}
     if row.carry_note:
-        figures["budget_note"] = row.carry_note
+        figures |= {"budget_set": str(row.amount), "budget_note": row.carry_note}
     return figures
 
 

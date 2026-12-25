@@ -6,6 +6,7 @@ from html import unescape
 import pytest
 from django.db import connection
 
+from apps.ai import prompt_data
 from apps.ai.models import CallStatus, LLMCallLog
 from apps.ai.providers import ProviderError, RateLimited
 from apps.ai.tests.conftest import reply
@@ -156,6 +157,11 @@ class TestNumbers:
         (row,) = data["budgets"]["rows"]
         assert (row["budget"], row["over"], row["difference"]) == ("200.00", False, "20.00")
         assert row["budget_note"] == "incl. $50.00 carried in"
+        # The AI gets the amount the user set, and the carry beside it.
+        sent = prompt_data.checkin(data)
+        (row,) = sent["budgets"]["rows"]
+        assert (row["budget"], row["budget_note"]) == ("150.00", "plus $50.00 carried in")
+        assert "budget_set" not in json.dumps(sent)
         assert "Budgets: 1 on track, 0 over." in checkins.template_text(data)
 
     def test_a_first_week_has_no_average(self, alice, category, txn):

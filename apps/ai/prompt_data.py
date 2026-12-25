@@ -339,14 +339,17 @@ def _own_budgets(user, day, categories):
 
 
 def _budget_line(row):
-    """A budget in its own period: over or left, never for the reader to work out."""
+    """A budget in its own period, worded as `budgets` words it: over or left, and what was
+    carried in beside the amount the user set, never for the reader to work out."""
     state = (
         {"over_by_cad": _money(row.over_by)} if row.over else {"left_cad": _money(row.remaining)}
     )
     return {
+        "line": _budget_said(row, row.budget.period),
         "category": row.budget.category.name,
         "period": row.budget.period,
-        "amount_cad": _money(row.available),
+        "amount_cad": _money(row.amount),
+        **({"carried_in_cad": _money(row.carried_in)} if row.carried_in else {}),
         "spent_cad": _money(row.spent),
         **state,
     }
@@ -1400,13 +1403,29 @@ def financial_profile(user, day):
     }
 
 
+def _budget_set(figures):
+    """A kept budget's figures (`insights.cards.budget_figures`) with the amount the user set,
+    and what was carried in as words beside it: with an overspend taken off already, a $55.00
+    budget was sent as "$0.00"."""
+    if "budget_set" not in figures:
+        return figures
+    sent = {key: value for key, value in figures.items() if key != "budget_set"}
+    note = figures["budget_note"].replace("incl.", "plus")
+    return {**sent, "budget": figures["budget_set"], "budget_note": note}
+
+
+def _budgets_kept(budgets):
+    return {**budgets, "rows": [_budget_set(row) for row in budgets["rows"]]}
+
+
 def checkin(numbers):
     """A weekly check-in's figures (`insights.checkins.numbers`) for the AI: the week's spending
     against the average week, the top categories by name, budgets by category, no-spend days,
     goal and fund totals, this month's projection and each insight card's kind and figures,
     all as text. Never a card's title or text: they name merchants, goals, funds and banks."""
     sent = {key: value for key, value in numbers.items() if key not in ("cards", "unconverted")}
-    sent["insight_cards"] = [card["figures"] for card in numbers.get("cards", [])]
+    sent["budgets"] = _budgets_kept(numbers["budgets"])
+    sent["insight_cards"] = [_budget_set(card["figures"]) for card in numbers.get("cards", [])]
     return sent
 
 
@@ -1416,6 +1435,7 @@ def monthly_summary(numbers):
     budgets by category, no-spend days, goal and fund totals, recurring charges and room
     warnings, all as text. Never the name of a goal, fund, recurring expense or merchant."""
     sent = {key: value for key, value in numbers.items() if key not in ("unconverted",)}
+    sent["budgets"] = _budgets_kept(numbers["budgets"])
     goals = numbers["goals"]
     sent["goals"] = {
         **{key: value for key, value in goals.items() if key != "behind"},
