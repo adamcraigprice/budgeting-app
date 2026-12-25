@@ -573,8 +573,9 @@ class Projection:
 
     @property
     def mostly_unplanned(self):
-        """Over the plan because the plan leaves most of the spending out, not because of what's
-        in it: one small budget against a whole month. Said in other words, never as a warning."""
+        """Over the plan because the plan covers less than half of the spending, not because of
+        what's in it: one small budget against a whole month. This one place decides it: nothing
+        then says "over plan" or warns, and Home's tile and Trends say how much is covered."""
         return self.over_plan and self.unplanned * 2 > self.known
 
     @property

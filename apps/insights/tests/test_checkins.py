@@ -184,8 +184,9 @@ class TestNumbers:
         assert "planned" not in data["projection"]
         assert "direction" not in data["projection"] and "difference" not in data["projection"]
         text = checkins.template_text(data)
-        assert "only Dining has a budget" in text and "over your plan" not in text
-        assert "Your plan covers $20.00 of the " in text and "$50.00" not in text
+        assert "plan" not in text and "$50.00" not in text
+        assert not any(card["kind"] == "projection" for card in data["cards"])
+        assert "over_by" not in json.dumps(prompt_data.checkin(data)["projection"])
 
     def test_a_week_begun_near_its_end_isnt_averaged(self, alice, category, txn):
         txn("-5.00", category("Dining"), date(2026, 10, 17))  # the Saturday before
