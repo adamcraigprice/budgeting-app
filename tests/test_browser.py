@@ -69,6 +69,16 @@ def chequing(alice):
     return Account.objects.create(user=alice, name="Everyday", type="chequing")
 
 
+def wait_for_step(page, covered):
+    """Until the history is on the step of something covering the page, or off it (back.js).
+    Playwright's own wait_for_function is refused by the page's CSP."""
+    for _ in range(100):
+        if page.evaluate("Boolean(history.state?.covered)") == covered:
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"covered is still {not covered}")
+
+
 def stop(route):
     """What the browser's Stop does to a page change: the page stays as it is."""
     route.abort("aborted")
@@ -153,6 +163,65 @@ def test_no_search_box_before_there_were_dialogs(open_page, alice):
 # --- One press, one form (forms.js) ---
 
 
+SAVE = "main form button[type=submit]"
+
+
+def test_a_second_press_while_the_first_is_on_its_way_sends_nothing(open_page, alice, chequing):
+    page = open_page(alice)
+    fill_in_purchase(page)
+    held = []
+    page.route(f"**{reverse('transaction_create')}", lambda route: held.append(route))
+    # Pressed from inside the page: Playwright waits for a page change before it presses again.
+    press = "(b) => [0, 100, 200].forEach((ms) => setTimeout(() => b.click(), ms))"
+    page.eval_on_selector(SAVE, press)
+    page.wait_for_timeout(400)
+    assert len(held) == len(page.posts) == 1
+    held[0].continue_()
+    page.wait_for_url(lambda url: reverse("transaction_create") not in url)
+    assert Transaction.objects.for_user(alice).count() == 1 and page.failures == []
+
+
+def test_offline_a_form_stays_with_what_was_typed(open_page, alice, chequing):
+    page = open_page(alice)
+    fill_in_purchase(page)
+    page.context.set_offline(True)
+    page.click(SAVE)
+    page.get_by_text("You're offline, so nothing was saved").wait_for()
+    assert page.posts == [] and page.input_value("[name=merchant_name]") == "Loblaws"
+    page.context.set_offline(False)
+    page.click(SAVE)
+    page.wait_for_url(lambda url: reverse("transaction_create") not in url)
+    assert Transaction.objects.for_user(alice).count() == 1
+
+
+def test_a_signal_that_lets_nothing_through_keeps_the_form_on_a_phone(open_page, alice, chequing):
+    """The phone says it's connected, but nothing answers: asked first, so nothing is lost."""
+    page = open_page(alice, **PHONE)
+    page.clock.install()
+    fill_in_purchase(page)
+    page.clock.fast_forward(6_000)  # past the page's own answer, which is enough for 5 seconds
+    page.route("**/*", stop)
+    page.tap(SAVE)
+    page.get_by_text("Copia didn't answer, so nothing was saved").wait_for()
+    assert page.posts == [] and page.input_value("[name=merchant_name]") == "Loblaws"
+    page.unroute("**/*")
+    page.tap(SAVE)
+    page.wait_for_url(lambda url: reverse("transaction_create") not in url)
+    assert len(page.posts) == 1
+    assert Transaction.objects.for_user(alice).count() == 1
+
+
+def test_a_page_older_than_the_session_keeps_the_form(open_page, alice, chequing, client):
+    page = open_page(alice)
+    page.clock.install()
+    fill_in_purchase(page)
+    page.clock.fast_forward("31:00")
+    client.logout()  # ends the session the page has, as 30 idle minutes do
+    page.click(SAVE)
+    page.get_by_text("so you're signed out and nothing was saved").wait_for()
+    assert page.posts == [] and page.input_value("[name=merchant_name]") == "Loblaws"
+
+
 def test_a_button_outside_its_form_stops_waiting_too(open_page, alice):
     """Cancel while signing in with a code belongs to a form further down the page (ISSUE-924)."""
     EmailAddress.objects.create(user=alice, email=alice.email, verified=True, primary=True)
@@ -194,5 +263,38 @@ def test_a_question_from_the_search_box_arrives_on_a_phone(open_page, alice):
     # Back shows the page it was asked on, with nothing over it, and needs one press only.
     page.go_back()
     page.wait_for_url(f"**{reverse('ai_setup')}")
-    page.wait_for_function("!history.state?.covered")
+    wait_for_step(page, False)
     assert not page.locator("dialog[open]").count()
+
+
+class TestBackOnAPhone:
+    def test_back_closes_the_search_box_and_leaves_the_page(self, open_page, alice):
+        page = open_page(alice, **PHONE)
+        page.goto(reverse("transaction_list"))
+        page.goto(reverse("home"))
+        page.locator("[data-palette-open]:visible").first.tap()
+        page.locator("dialog.palette[open]").wait_for()
+        page.go_back()
+        page.locator("dialog.palette[open]").wait_for(state="detached")
+        assert page.url.endswith(reverse("home"))
+        page.go_back()
+        page.wait_for_url(f"**{reverse('transaction_list')}")
+
+    def test_closing_it_by_hand_leaves_no_extra_step(self, open_page, alice):
+        page = open_page(alice, **PHONE)
+        page.goto(reverse("transaction_list"))
+        page.goto(reverse("home"))
+        page.locator("[data-palette-open]:visible").first.tap()
+        wait_for_step(page, True)
+        page.keyboard.press("Escape")
+        wait_for_step(page, False)
+        page.go_back()
+        page.wait_for_url(f"**{reverse('transaction_list')}")
+
+    def test_a_wide_page_keeps_its_history(self, open_page, alice):
+        page = open_page(alice)
+        page.goto(reverse("home"))
+        before = page.evaluate("history.length")
+        page.keyboard.press("Control+k")
+        page.locator("dialog.palette[open]").wait_for()
+        assert page.evaluate("history.length") == before
