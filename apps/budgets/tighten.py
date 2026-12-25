@@ -42,10 +42,15 @@ MAX_CATEGORIES = 8
 class Cap:
     category: Category
     usual: Decimal  # average week before this one
-    budget: Decimal | None  # its budget for this week with any carry, when it has one
+    budget_row: summary.BudgetRow | None  # its budget for this week, when it has one
     spent: Decimal  # this week so far
     cap: Decimal  # for the whole week
     over_pace: bool  # spent more than the budget's share of the days gone
+
+    @property
+    def budget(self):
+        """What its budget can spend this week, any carry counted."""
+        return self.budget_row.available if self.budget_row else None
 
     @property
     def left(self):
@@ -146,19 +151,20 @@ def week(user, today, include_one_offs=False):
     budgets = {}
     for row in summary.overview(user, span).rows:
         if row.budget.category.parent_id is None:
-            budgets[row.budget.category_id] = row.available
+            budgets[row.budget.category_id] = row
 
     elapsed = (today - span.start).days + 1
     for pk in set(before) | set(this_week):
         usual = (max(before.get(pk, ZERO), ZERO) / max(len(weeks), 1)).quantize(CENT)
         spent = max(this_week.get(pk, ZERO), ZERO)
-        budget = budgets.get(pk)
+        row = budgets.get(pk)
+        budget = row.available if row else None
         if budget is None and not usual:
             continue
         reference = min(usual, budget) if budget is not None and usual else (budget or usual)
         over_pace = budget is not None and spent > budget * elapsed / span.days
         result.caps.append(
-            Cap(categories[pk], usual, budget, spent, _cap(reference, spent), over_pace)
+            Cap(categories[pk], usual, row, spent, _cap(reference, spent), over_pace)
         )
     result.caps.sort(key=lambda cap: (-cap.saves, cap.category.name.casefold()))
     del result.caps[MAX_CATEGORIES:]

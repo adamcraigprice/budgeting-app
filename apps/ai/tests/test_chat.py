@@ -112,6 +112,10 @@ def test_a_budget_is_sent_with_the_amount_the_user_set(money):
     lines = [b["line"] for b in prompt_data.budgets(money, week)["budgets"]]
     assert sent["line"] in lines  # word for word what get_budgets says
     assert sent["line"].endswith("spent of $55.00 (after $117.15 overspend carried in).")
+    caps = chat.run_tool(money, "get_week_tightening", {}, TODAY)[0]["categories"]
+    [cap] = [c for c in caps if c["category"] == "Groceries"]
+    assert (cap["budget_this_week_cad"], cap["carried_in_cad"]) == ("55.00", "-117.15")
+    assert cap["over_budget_pace"]  # the overspend still counts: nothing is left to spend
 
 
 def test_accounts_overview(money):

@@ -338,6 +338,15 @@ def _own_budgets(user, day, categories):
     ]
 
 
+def _amount_set(row, key="amount_cad"):
+    """The amount the user set, with what was carried in beside it (an overspend is negative),
+    never taken off: a $55.00 budget was sent as "0.00"."""
+    return {
+        key: _money(row.amount),
+        **({"carried_in_cad": _money(row.carried_in)} if row.carried_in else {}),
+    }
+
+
 def _budget_line(row):
     """A budget in its own period, worded as `budgets` words it: over or left, and what was
     carried in beside the amount the user set, never for the reader to work out."""
@@ -348,8 +357,7 @@ def _budget_line(row):
         "line": _budget_said(row, row.budget.period),
         "category": row.budget.category.name,
         "period": row.budget.period,
-        "amount_cad": _money(row.amount),
-        **({"carried_in_cad": _money(row.carried_in)} if row.carried_in else {}),
+        **_amount_set(row),
         "spent_cad": _money(row.spent),
         **state,
     }
@@ -421,8 +429,7 @@ def budgets(user, span):
                 "ref": refs.ref(row.budget),
                 "category": row.budget.category.name,
                 "budget_period": row.budget.period,
-                "amount_cad": _money(row.amount),
-                **({"carried_in_cad": _money(row.carried_in)} if row.carried_in else {}),
+                **_amount_set(row),
                 "spent_cad": _money(row.spent),
                 "remaining_cad": _money(row.remaining),
             }
@@ -552,8 +559,8 @@ def safe_to_spend(user, day, price=None):
 def week_tightening(user, day, include_one_offs=False):
     """Caps for the rest of the week holding `day` in the categories that can be cut back
     (budgets.tighten): spent so far, the usual week (one-offs left out unless
-    `include_one_offs`), the cap, what's left of it and per day, and what it saves against a
-    usual week."""
+    `include_one_offs`), the budget set for the week and what was carried in, the cap, what's
+    left of it and per day, and what it saves against a usual week."""
     result = tighten.week(user, day, include_one_offs)
     return {
         **_span(result.span),
@@ -563,7 +570,11 @@ def week_tightening(user, day, include_one_offs=False):
                 "category": cap.category.name,
                 "spent_this_week_cad": _money(cap.spent),
                 "usual_week_cad": _money(cap.usual),
-                "budget_this_week_cad": _money(cap.budget) if cap.budget is not None else None,
+                **(
+                    _amount_set(cap.budget_row, "budget_this_week_cad")
+                    if cap.budget_row
+                    else {"budget_this_week_cad": None}
+                ),
                 "over_budget_pace": cap.over_pace,
                 "suggested_weekly_cap_cad": _money(cap.cap),
                 "left_this_week_cad": _money(cap.left),
