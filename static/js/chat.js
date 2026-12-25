@@ -119,7 +119,8 @@
   const NEXT = ".follow-ups, .ask-ai"; // what to do after the last answer
 
   // What was asked shows in the chat at once, with a sign the AI is on it: an answer can take a
-  // while. The answer replaces the whole panel; a request that fails puts the question back.
+  // while. The answer replaces the whole panel; a request that fails puts the question back
+  // and says why.
   function bubble(role, who) {
     const item = document.createElement("li");
     item.className = `chat-message ${role}`;
@@ -131,6 +132,21 @@
     body.className = "chat-body";
     item.append(name, body);
     return { item, body };
+  }
+
+  // Says what went wrong where the server's own messages go (chat_panel.html).
+  function problem(panel, text) {
+    const message = document.createElement("li");
+    message.className = "message error";
+    message.textContent = text;
+    const list = document.createElement("ul");
+    list.className = "messages";
+    list.setAttribute("role", "alert");
+    list.append(message);
+    const wait = panel.querySelector(".chat-wait");
+    if (wait) wait.before(list);
+    else panel.append(list);
+    list.scrollIntoView({ block: "center" }); // clear of the question box over a phone's page
   }
 
   document.addEventListener("htmx:beforeRequest", (event) => {
@@ -146,6 +162,7 @@
     if (!log) {
       log = document.createElement("ol");
       log.className = "chat-log";
+      log.dataset.sending = ""; // goes again with the question when the request fails
       const examples = panel.querySelector(".chat-examples");
       if (examples) {
         examples.hidden = true;
@@ -162,8 +179,9 @@
     thinking.body.append(...[1, 2, 3].map(() => document.createElement("span")));
     log.append(asked.item, thinking.item);
     thinking.item.scrollIntoView({ block: "nearest" });
-    if (box.id === "chat-message") {
-      box.dataset.asked = box.value;
+    const main = panel.querySelector("#chat-message");
+    if (main) main.dataset.asked = box.value;
+    if (box === main) {
       box.value = "";
       grow();
     }
@@ -177,9 +195,13 @@
     const examples = panel.querySelector(".chat-examples");
     if (examples) examples.hidden = false;
     panel.querySelectorAll(NEXT).forEach((each) => (each.hidden = false));
+    const why = event.detail.xhr?.status ? "Something went wrong." : "No connection.";
     const box = panel.querySelector("#chat-message");
-    if (box && box.dataset.asked) box.value = box.dataset.asked;
+    if (!box?.dataset.asked) return problem(panel, `${why} Try again in a moment.`);
+    if (!box.value) box.value = box.dataset.asked;
+    delete box.dataset.asked;
     grow();
+    problem(panel, `${why} Your question is still here: try again in a moment.`);
   });
 })();
 
