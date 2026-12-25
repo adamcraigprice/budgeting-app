@@ -389,6 +389,33 @@ def test_a_change_replaced_by_mistake_comes_back(client, alice, bob):
     assert [p.pk for p in proposals.waiting(alice)] == [old.pk]
 
 
+def test_an_old_change_kept_waits_its_seven_days_again(client, alice):
+    """It said both were waiting, and the old one expired on the next page (ISSUE-906)."""
+    old, new = corrected(
+        alice, ("set_category_budget", BUDGET), ("set_category_budget", {**BUDGET, "amount": "60"})
+    )
+    now, days = timezone.now(), proposals.EXPIRY_DAYS
+    AIProposal.objects.filter(pk=old.pk).update(created_at=now - timedelta(days=days + 1))
+    client.force_login(alice)
+    client.post(reverse("ai_proposal", args=[old.pk]), {"decision": "restore"})
+    assert ">Confirm</button>" in text(client.get(old.get_absolute_url()))
+    assert {p.pk for p in proposals.waiting(alice)} == {old.pk, new.pk}
+    later = now + timedelta(days=days, minutes=5)
+    assert not proposals.waiting(alice, later).exists()
+    assert proposals.expire_stale(alice, later) == 2
+
+
+def test_keeping_one_whose_correction_is_decided_doesnt_say_both_wait(client, alice):
+    old, new = corrected(
+        alice, ("set_category_budget", BUDGET), ("set_category_budget", {**BUDGET, "amount": "60"})
+    )
+    proposals.reject(alice, new)
+    client.force_login(alice)
+    url = reverse("ai_proposal", args=[old.pk])
+    page = text(client.post(url, {"decision": "restore"}, follow=True))
+    assert "This change is waiting for you again." in page and "Both changes" not in page
+
+
 def test_another_change_replaces_nothing(alice):
     groceries = {**BUDGET, "category": "Groceries"}
     saved = corrected(alice, ("set_category_budget", BUDGET), ("set_category_budget", groceries))
