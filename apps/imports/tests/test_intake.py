@@ -657,6 +657,87 @@ def test_check_shows_how_an_unknown_file_reads(client_alice):
     assert not ColumnMapping.objects.exists()
 
 
+CARD_PAGE = (
+    "Dec 3, 2026\tTIM HORTONS\t$5.00\nDec 2, 2026\tLCBO\t$22.40\nDec 1, 2026\tMETRO\t$6.10\n"
+)
+BANK_PAGE = "Dec 3, 2026\tRENT\t-$780.00\nDec 2, 2026\tPAYROLL\t$1500.00\n"
+
+
+def paste(client, url, text, answers=None, **fields):
+    """What the page's box sends, with the mapping form's `answers` once it has shown them."""
+    if answers is not None:
+        names = answers.pop("names", [f"Column {i + 1}" for i in range(3)])
+        fields |= {f"map-name_{i}": name for i, name in enumerate(names)}
+        fields |= {f"map-{key}": value for key, value in answers.items() if value is not None}
+        fields["mapping"] = "1"
+    return post(client, url, text.encode(), name="Pasted rows.txt", pasted="1", **fields)
+
+
+@pytest.mark.parametrize("separator", ["\t", "  "])
+def test_pasted_rows_are_shown_even_when_a_saved_mapping_fits(client_alice, alice, separator):
+    card_page, bank_page = CARD_PAGE.replace("\t", separator), BANK_PAGE.replace("\t", separator)
+    visa = make_account(alice, "Visa", "credit_card")
+    guess = parsers.preview_of(card_page.encode(), copied=True).guess()
+    assert guess["amount_style"] == "positive_out"
+    names = ["Date", "What", "Amount"]
+    paste(client_alice, "import_upload_file", card_page, {**guess, "names": names}, account=visa.pk)
+    card = ColumnMapping.objects.get()
+    # A page that counts the other way starts from the saved answers, and says how it reads.
+    answer = paste(client_alice, "import_check", bank_page).json()
+    assert answer["needs_mapping"] and 'value="What"' in answer["mapping_html"]
+    assert [row["amount"] for row in answer["examples"]] == ["$780.00", "−$1,500.00"]
+    assert answer["reason"] == "Your last file like this went here"
+    again = {**guess, "amount_style": "negative_out", "names": names}
+    again = paste(client_alice, "import_check", bank_page, again).json()
+    assert [row["amount"] for row in again["examples"]] == ["−$780.00", "$1,500.00"]
+    assert again["reason"] == answer["reason"]
+    # In and out are swapped: the card's answers stay as they were, next to these.
+    chequing = make_account(alice, "Chequing")
+    swapped = {**guess, "amount_style": "negative_out", "names": names}
+    paste(client_alice, "import_upload_file", bank_page, swapped, account=chequing.pk)
+    batch = ImportBatch.objects.get(account=chequing)
+    assert [row.amount for row in batch.rows.all()] == [Decimal("-780.00"), Decimal("1500.00")]
+    assert ColumnMapping.objects.count() == 2 and batch.mapping != card
+    # Next time each page starts from the answers that count its way, and none is saved twice.
+    for text, style in ((card_page, "positive_out"), (bank_page, "negative_out")):
+        found = intake.inspect(alice, text.encode(), copied=True)
+        assert found.guess["amount_style"] == style and found.needs_mapping
+    paste(client_alice, "import_upload_file", card_page, {**guess, "names": names}, account=visa.pk)
+    assert ColumnMapping.objects.count() == 2
+
+
+def test_pasted_rows_never_go_in_unseen(client_alice, alice):
+    chequing = make_account(alice, "Chequing")
+    guess = parsers.preview_of(CARD_PAGE.encode(), copied=True).guess()
+    paste(client_alice, "import_upload_file", CARD_PAGE, guess, account=chequing.pk)
+    refused = paste(client_alice, "import_upload_file", BANK_PAGE, account=chequing.pk)
+    assert refused.status_code == 400 and "mapping_html" in refused.json()
+    # A file with the same columns is still read the way the mapping says (2026-10-23).
+    assert not post(client_alice, "import_check", CARD_PAGE.encode()).json()["needs_mapping"]
+
+
+def test_swapping_pasted_rows_leaves_the_files_mapping_alone(client_alice, alice):
+    file = "Date,What,Amount\n2026-12-03,TIM,5.00\n2026-12-02,LCBO,22.40\n2026-12-01,METRO,6.10\n"
+    chequing = make_account(alice, "Chequing")
+    guess = parsers.preview_of(file.encode()).guess()
+    services.create_batch(Actor.for_user(alice), chequing, file.encode(), mapping=guess)
+    page = "Date\tWhat\tAmount\n2026-12-03\tRENT\t-780.00\n2026-12-02\tPAYROLL\t1500.00\n"
+    swapped = {**guess, "amount_style": "negative_out"}
+    paste(client_alice, "import_upload_file", page, swapped, account=chequing.pk)
+    batch = ImportBatch.objects.first()
+    assert (batch.rows.first().amount, batch.mapping) == (Decimal("-780.00"), None)
+    assert ColumnMapping.objects.get().amount_style == "positive_out"
+
+
+@pytest.mark.django_db
+def test_a_copied_table_is_read_with_its_marks_and_nothing_missing(alice):
+    marked = CARD_PAGE + "Dec 1, 2026\tPAYMENT\t$ 500.00 CR\n\t\tTotal\t$33.50\n"
+    found = intake.inspect(alice, marked.encode(), copied=True)
+    assert [row.amount for row in found.rows][-2:] == [Decimal("-6.10"), Decimal("500.00")]
+    with pytest.raises(ValidationError, match='this line: "Nov 30, 2026 HYDRO pending"'):
+        intake.inspect(alice, f"{CARD_PAGE}Nov 30, 2026\tHYDRO\tpending\n".encode(), copied=True)
+
+
 def test_check_reads_a_file_again_with_changed_columns(client_alice):
     guess = parsers.preview_of(FIVE_COLUMNS).guess()
     fields = {f"map-{name}": value for name, value in guess.items()}

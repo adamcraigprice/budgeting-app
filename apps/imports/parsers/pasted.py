@@ -1,6 +1,7 @@
-"""Transactions copied from a bank's web page as plain text, with no tabs or commas between their
-cells: each cell on a line of its own, or a line per transaction with only spaces in it. They're
-put back into columns here, then read like any file with no header row (parsers.mapped).
+"""Transactions copied from a bank's web page. As plain text they have no tabs or commas between
+their cells: each cell is on a line of its own, or there's a line per transaction with only
+spaces in it. They're put back into columns here, then read like any file with no header row
+(parsers.mapped). A copied table with tabs has its columns already (`table`).
 
 A page has more on it than its table. Titles, a total or a page number go by quietly, but a line
 that starts with a date is a transaction until the user says otherwise: when it can't be read,
@@ -59,8 +60,7 @@ def rows(text):
         return None
     lines = []
     for line in text.splitlines():
-        line = SPACED_AMOUNT.sub(r"\1$", " ".join(line.split()))
-        line = SPACED_MARK.sub(r"\1\2\3", line)
+        line = _tidy(line)
         if MARK.match(line) and lines and _is_money(lines[-1]):
             lines[-1] += line.strip("()")
         elif line:
@@ -76,6 +76,40 @@ def rows(text):
         found = [(dates, [" ".join(words)], money) for dates, words, money in found]
     dates, words, _ = found[0]
     return _credits([[*dates, *words, *money] for dates, words, money in found], len(dates + words))
+
+
+def table(lines):
+    """Rows of pasted text that has its cells already, copied with its tabs. The page's own
+    header, titles and totals stay in it."""
+    read = Rows(
+        [_tidy(cell) if _is_money(_tidy(cell)) else cell for cell in line] for line in lines
+    )
+    dated = {number: _money_columns(cells) for number, cells in enumerate(read) if _is_dated(cells)}
+    first = {columns[0] for columns in dated.values() if columns}
+    if not first:
+        return read
+    column = min(first)
+    beside = {each for columns in dated.values() if columns[:1] == [column] for each in columns}
+    if not first <= beside:
+        return read  # money out and in have a column each
+    # A row with only its balance (an opening balance) isn't a transaction.
+    dated = [number for number, columns in dated.items() if columns[:1] in ([], [column])]
+    for number in dated:
+        if column >= len(read[number]) or _amount(read[number][column]) is None:
+            raise UnreadLine(" ".join(cell.strip() for cell in read[number] if cell.strip()))
+    signed = _credits([read[number] for number in dated], column)
+    for number, cells in zip(dated, signed, strict=True):
+        read[number] = cells
+    read.style = signed.style
+    return read
+
+
+def _is_dated(cells):
+    return any(is_date(cell) for cell in cells)
+
+
+def _money_columns(cells):
+    return [i for i, cell in enumerate(cells) if not is_date(cell) and _is_money(cell)]
 
 
 def _credits(found, column):
@@ -101,6 +135,17 @@ def _credits(found, column):
         read.append([*row[:column], f"{-amount if credit else amount}", *row[column + 1 :]])
     read.style = "positive_out"
     return read
+
+
+def _tidy(text):
+    """The text with each amount's own spaces closed up."""
+    return SPACED_MARK.sub(r"\1\2\3", SPACED_AMOUNT.sub(r"\1$", " ".join(text.split())))
+
+
+def _amount(text):
+    """The amount without its CR or DR mark, or None."""
+    marked = MARKED.match(text)
+    return parse_amount(marked["amount"] if marked else text)
 
 
 def _is_money(text):

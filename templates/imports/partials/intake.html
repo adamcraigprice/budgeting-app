@@ -57,7 +57,7 @@
 
         <template x-if="item.state !== 'reading' && item.found.needs_mapping">
           <div class="intake-mapping" x-show="item.state === 'ready'">
-            <p x-show="item.found.examples.length > 0"><strong>New layout. Does this read right?</strong> <span class="badge success" x-show="item.found.proven">The running balance adds up on every row</span></p>
+            <p x-show="item.found.examples.length > 0"><strong><span x-show="!item.pasted">New layout. </span>Does this read right?</strong> <span class="badge success" x-show="item.found.proven">The running balance adds up on every row</span></p>
             <p x-show="item.found.examples.length === 0"><strong>New layout.</strong> Say which column is which below.</p>
             <table class="intake-examples" x-show="item.found.examples.length > 0">
               <tbody>
@@ -71,7 +71,8 @@
               <button type="button" class="small" x-on:click="toggleColumns(item)" x-text="item.editing ? 'Hide the columns' : 'Change the columns'"></button>
             </p>
             <div x-show="item.editing" x-bind:data-panel="item.panel" x-on:change="reread(item)"></div>
-            <p class="note">Files in this layout are read the same way from now on.</p>
+            <p class="note" x-show="!item.pasted">Files in this layout are read the same way from now on.</p>
+            <p class="note" x-show="item.pasted">Next time you paste rows like these, your answers are filled in and you check them again.</p>
           </div>
         </template>
 

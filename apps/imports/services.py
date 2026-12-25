@@ -42,7 +42,9 @@ MAX_FILE_BYTES = 4 * 1024 * 1024
 
 
 @db_transaction.atomic
-def create_batch(actor, account, data, group=None, mapping=None, opened_account=False):
+def create_batch(
+    actor, account, data, group=None, mapping=None, opened_account=False, copied=False
+):
     """Parses the file's bytes (never written anywhere) and saves its rows for review, with
     identifiers stripped, categories suggested by the user's merchant rules or the built-in
     ones, and duplicates and likely transfers flagged (see `intelligence`). The batch joins
@@ -52,6 +54,8 @@ def create_batch(actor, account, data, group=None, mapping=None, opened_account=
     The file is read by a built-in layout or one of the user's column mappings; an unknown one
     raises parsers.UnknownLayout. `mapping` (ColumnMapping field values, plus `names` for a file
     with no header row) reads it with a new mapping instead, saved for the next file like it.
+    `copied` says the text was pasted: a saved mapping never reads it by itself, since the same
+    columns come from pages that count money out either way (intake.inspect shows how it reads).
 
     A brokerage activity export (recognised by its header) is staged for the investment ledger
     instead (activity.stage): its rows keep their own currencies."""
@@ -78,14 +82,13 @@ def create_batch(actor, account, data, group=None, mapping=None, opened_account=
             )
     column_mapping = None
     if mapping is None:
-        result = parsers.parse(
-            data, mappings=ColumnMapping.objects.for_user(account.user), debt=account.is_debt
-        )
+        saved = () if copied else ColumnMapping.objects.for_user(account.user)
+        result = parsers.parse(data, mappings=saved, debt=account.is_debt, copied=copied)
         if result.layout.name == parsers.mapped.NAME:
             column_mapping = ColumnMapping.objects.get(pk=result.layout.mapping_id)
     else:
         result, column_mapping = parse_with_new_mapping(
-            actor, account.user, data, mapping, debt=account.is_debt
+            actor, account.user, data, mapping, debt=account.is_debt, copied=copied
         )
     check_currency(result.rows, account)
     if group is None:
@@ -188,10 +191,12 @@ def _with_room(group, count):
     return group
 
 
-def parse_with_new_mapping(actor, user, data, values, debt=False):
+def parse_with_new_mapping(actor, user, data, values, debt=False, copied=False):
     """Reads the file with the mapping in `values`, then saves it: over the user's mapping for
-    the same header if there is one, else as a new one. Returns (ParseResult, ColumnMapping)."""
-    preview = parsers.preview_of(data)
+    the same header if there is one, else as a new one, unless one with no header row has these
+    very answers already. Answers given to pasted text never change the ones files with that
+    header are read with: they're used this once. Returns (ParseResult, ColumnMapping or None)."""
+    preview = parsers.preview_of(data, copied)
     values = dict(values)
     names = values.pop("names", None)
     fields = {
@@ -205,12 +210,16 @@ def parse_with_new_mapping(actor, user, data, values, debt=False):
         existing = ColumnMapping.objects.filter(
             user=user, has_header=True, header_hash=preview.header_hash
         ).first()
+    else:
+        existing = ColumnMapping.objects.filter(user=user, **fields).first()
     unsaved = ColumnMapping(user=user, **fields)
     unsaved.names = preview.names if preview.has_header else names
     # The same header's saved mapping is updated below, so the unique constraint waits for that.
     unsaved.full_clean(validate_constraints=False)
     try:
-        result = parsers.parse(data, layouts=[MappedLayout.from_mapping(unsaved)], debt=debt)
+        result = parsers.parse(
+            data, layouts=[MappedLayout.from_mapping(unsaved)], debt=debt, copied=copied
+        )
     except (parsers.UnknownLayout, parsers.NoRows):
         raise ValidationError(
             "No transactions could be read with these columns. Check the date column and its "
@@ -219,6 +228,8 @@ def parse_with_new_mapping(actor, user, data, values, debt=False):
     fields["column_names"] = unsaved.column_names
     if existing is None:
         return result, services.create(actor, ColumnMapping, user=user, **fields)
+    if copied and any(getattr(existing, name) != value for name, value in values.items()):
+        return result, None
     return result, services.update(actor, existing, **fields)
 
 

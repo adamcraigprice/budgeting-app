@@ -131,6 +131,12 @@ class MappedLayout:
             self.parse_row(cells) is not None
         )
 
+    def fits(self, preview):
+        """True when the mapping could read a Preview's rows."""
+        if self.has_header:
+            return self.header_hash == preview.header_hash
+        return bool(preview.rows) and self.matches(preview.rows[0])
+
     def step(self, cells):
         """The line's RunningBalance, or None (see CSVLayout.step)."""
         row = self.parse_row(cells)

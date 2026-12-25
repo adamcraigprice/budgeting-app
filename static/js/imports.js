@@ -354,6 +354,9 @@ function register() {
       const body = new FormData();
       body.append("file", item.file);
       body.append("panel", String(item.panel));
+      if (item.pasted) {
+        body.append("pasted", "1");
+      }
       if (saving) {
         body.append("group", this.field("group").value);
         if (item.account === NEW) {

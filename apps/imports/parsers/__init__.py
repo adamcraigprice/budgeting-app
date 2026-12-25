@@ -77,9 +77,18 @@ class ParseResult:
     details: Details = field(default_factory=Details)
 
 
-def lines(data):
+def lines(data, copied=False):
+    """The text's lines as lists of cells. `copied` says it was pasted, not dropped as a file."""
     text = activity.decode(data)
-    return pasted.rows(text) or csv.reader(io.StringIO(text), delimiter=delimiter(text))
+    if found := pasted.rows(text):
+        return found
+    cells = csv.reader(io.StringIO(text), delimiter=delimiter(text))
+    if not copied:
+        return cells
+    try:
+        return pasted.table(cells)
+    except csv.Error:
+        raise ValidationError(UNRECOGNISED) from None
 
 
 def delimiter(text):
@@ -103,12 +112,12 @@ def bank_for(parser):
     return layout.bank if layout else ""
 
 
-def parse(data, mappings=(), layouts=None, debt=False):
+def parse(data, mappings=(), layouts=None, debt=False, copied=False):
     """Detects the layout and returns its rows; raises ValidationError when it can't (an
     UnknownLayout when the file could be mapped). `mappings` are the user's ColumnMappings, tried
     after the built-in layouts; `layouts` replaces both (reading a file with a new mapping).
     `debt` says the file is for a debt account, which decides a PDF's single amount column's
-    sign and how the closing balance reads (owed, not held)."""
+    sign and how the closing balance reads (owed, not held). `copied` says it's pasted text."""
     if ofx.is_ofx(data):
         layout, rows, skipped, details = ofx.parse(activity.decode(data), MAX_ROWS)
         if not rows:
@@ -119,7 +128,7 @@ def parse(data, mappings=(), layouts=None, debt=False):
         source = table.all_lines()
         builtin = [layout] if (layout := pdf.layout_for(table, debt)) else []
     else:
-        table, source, builtin = None, lines(data), LAYOUTS
+        table, source, builtin = None, lines(data, copied), LAYOUTS
     if layouts is None:
         layouts = builtin + [MappedLayout.from_mapping(mapping) for mapping in mappings]
     layout, rows, skipped, first_line = None, [], 0, True
@@ -154,7 +163,7 @@ def parse(data, mappings=(), layouts=None, debt=False):
     except csv.Error:
         raise ValidationError(UNRECOGNISED) from None
     if layout is None:
-        raise UnknownLayout(preview(table.all_lines()) if table else preview_of(data))
+        raise UnknownLayout(preview(table.all_lines()) if table else preview_of(data, copied))
     if not rows:
         raise NoRows()
     details = file_details(layout, rows, last4, closing(steps, debt), table)
@@ -178,12 +187,12 @@ def file_details(layout, rows, last4, closed, table):
     )
 
 
-def preview_of(data):
+def preview_of(data, copied=False):
     """The Preview a mapping is made from; a ValidationError when the file can't be mapped."""
     if pdf.is_pdf(data):
         return preview(pdf.read(data).all_lines())
     try:
-        return preview(lines(data))
+        return preview(lines(data, copied))
     except csv.Error:
         raise ValidationError(UNRECOGNISED) from None
 
