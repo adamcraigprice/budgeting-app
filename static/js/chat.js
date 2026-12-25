@@ -76,7 +76,7 @@
     const box = form && form.querySelector("#chat-message");
     if (!box || box.disabled) return false;
     box.value = question;
-    form.requestSubmit();
+    window.copiaSubmit(form);
     return true;
   };
 
@@ -113,7 +113,7 @@
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     if (event.target.id !== "chat-message" || !window.matchMedia("(pointer: fine)").matches) return;
     event.preventDefault();
-    if (event.target.value.trim()) event.target.form.requestSubmit();
+    if (event.target.value.trim()) window.copiaSubmit(event.target.form);
   });
 
   const NEXT = ".follow-ups, .ask-ai"; // what to do after the last answer

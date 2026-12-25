@@ -5,6 +5,10 @@
   const dialog = document.getElementById("drop-dialog");
   const veil = document.getElementById("drop-veil");
   if (!dialog || !veil) return;
+  if (!dialog.showModal) {
+    dialog.remove(); // before iOS 15.4: see palette.js
+    return;
+  }
   const body = dialog.querySelector("[data-drop-body]");
 
   const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes("Files");
