@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import pytest
 from django.db import connection
 
+from apps.ai import prompt_data
 from apps.ai.models import LLMCallLog
 from apps.ai.providers import RateLimited
 from apps.ai.tests.conftest import reply
@@ -211,6 +212,23 @@ class TestNumbers:
             )
         budgets = self.data(spending)["budgets"]
         assert (budgets["over"], budgets["under"]) == (1, 1)
+
+    def test_every_budget_is_said_to_cover_the_month(self, spending, category):
+        """A weekly budget's month was sent to the AI as "This week" (ISSUE-808)."""
+        for name, period in (("Dining", "monthly"), ("Groceries", "weekly"), ("Transit", "daily")):
+            Budget.objects.create(
+                user=spending,
+                category=category(name),
+                period=period,
+                amount="40.00",
+                start_date=date(2026, 1, 1),
+            )
+        sent = prompt_data.monthly_summary(self.data(spending))["budgets"]["rows"]
+        assert {row["category"]: (row["period"], row["spent"]) for row in sent} == {
+            "Dining": ("October", "180.00"),
+            "Groceries": ("October", "150.00"),
+            "Transit": ("October", "12.00"),
+        }
 
     def test_goals_behind_keep_their_names_for_the_user(self, spending):
         SinkingFund.objects.create(

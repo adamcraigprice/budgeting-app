@@ -157,14 +157,15 @@ def _top_categories(this_week, before, weeks):
     return rows
 
 
-def _budgets(user, week):
-    """Each budget over its own period: a daily or weekly one for the week, a monthly one for
-    the month so far. A month's budget isn't "over" in a week that spent more than a quarter
-    of it."""
-    month = Span.containing(Period.MONTHLY, week.end)
-    so_far = f"{month.start:%B}" if week.end == month.end else f"{month.start:%B} so far"
+def _budgets(user, span):
+    """Each budget, with the period its figures cover. For a check-in's week: a daily or weekly
+    one over the week, a monthly one over the month so far, as a month's budget isn't "over" in
+    a week that spent more than a quarter of it. For a summary's month: all of them over it."""
+    month = Span.containing(Period.MONTHLY, span.end)
+    so_far = f"{month.start:%B}" if span.end == month.end else f"{month.start:%B} so far"
+    covered = "This week" if span.period == Period.WEEKLY else so_far
     found = [
-        *((r, "This week") for r in budget_summary.overview(user, week).rows if not _by_month(r)),
+        *((r, covered) for r in budget_summary.overview(user, span).rows if not _by_month(r)),
         *((r, so_far) for r in budget_summary.overview(user, month).rows if _by_month(r)),
     ]
     rows = []
