@@ -466,13 +466,21 @@ def tidy_name(name, current):
     return name
 
 
+def _imported_as(user, row):
+    """The transaction an import row became while the AI was answering about it, if it could
+    still use the answer; None when the import was discarded."""
+    same = {name: getattr(row, name) for name in ("date", "amount", "merchant_name")}
+    return queued_transactions(user).filter(import_batch=row.batch_id, **same).first()
+
+
 def _save(context, row, category, name):
     if isinstance(row, ImportRow):
-        row.ai_checked = True
-        row.ai_category = category
-        row.ai_merchant_name = name or ""
-        row.save(update_fields=["ai_checked", "ai_category", "ai_merchant_name"])
-        return
+        waiting = ImportRow.objects.filter(pk=row.pk, user=context.user).update(
+            ai_checked=True, ai_category=category, ai_merchant_name=name or ""
+        )
+        row = None if waiting else _imported_as(context.user, row)
+        if row is None:
+            return
     status = SuggestionStatus.PENDING if category or name else SuggestionStatus.EMPTY
     # Written by the system on the user's behalf; a suggestion changes no data, so it isn't
     # audited (accepting one is).

@@ -93,6 +93,41 @@ def test_the_review_rows_hold_the_suggestion_beside_the_rule(review):
     assert all(row.ai_checked for row in found.values())
 
 
+@pytest.mark.parametrize("pressed", ["import", "discard"])
+def test_an_answer_that_arrives_after_the_import_isnt_lost(
+    ai_user,
+    account,
+    llm,  # noqa: F811
+    monkeypatch,
+    pressed,
+):
+    """It was an error in the log, and the same rows were asked (and paid for) again."""
+    actor = Actor.for_user(ai_user)
+    batch = imports.create_batch(actor, account, STATEMENT)
+    llm.categories.update({"Wdgt Wrld Mkt": "Shopping"})
+    llm.names.update({"Wdgt Wrld Mkt": "Widget World"})
+    answer = suggestions._suggest
+
+    def meanwhile(*args):
+        found = answer(*args)
+        if pressed == "import":
+            imports.confirm_batch(actor, batch)
+        else:
+            imports.discard_batch(actor, batch)
+        return found
+
+    monkeypatch.setattr(suggestions, "_suggest", meanwhile)
+    result = suggestions.run(ai_user, TimeBudget(60), group=batch.group, saved=False)
+    assert not result.error
+    if pressed == "discard":
+        assert not Transaction.objects.for_user(ai_user).exists()
+        return
+    widget = Transaction.objects.get(user=ai_user, merchant_name="Wdgt Wrld Mkt")
+    assert widget.ai_suggestion.category.name == "Shopping"
+    assert widget.ai_suggestion.merchant_name == "Widget World"
+    assert not suggestions.queued_transactions(ai_user).exists()
+
+
 def test_the_review_page_starts_on_the_ai_pick_and_offers_the_name(client, review):
     client.force_login(review.user)
     page = client.get(review.get_absolute_url()).content.decode()
