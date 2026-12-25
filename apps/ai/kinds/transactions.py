@@ -257,7 +257,8 @@ class AddTransaction(Kind):
     def check_draft(self, obj, earlier, today):
         def same(row):
             account = None if row.account._state.adding else row.account_id
-            return account, row.date, row.amount, row.merchant_key
+            # The row's own merchant_key is only filled in when it's saved.
+            return account, row.date, row.amount, merchant_key(row.merchant_name)
 
         if any(isinstance(d.obj, Transaction) and same(d.obj) == same(obj) for d in earlier):
             raise ProposalError(

@@ -935,6 +935,19 @@ def test_a_transaction_is_proposed_once_an_answer(alice):
     proposals.draft(alice, "add_transaction", other, earlier=[first], today=TODAY)
 
 
+def test_two_things_at_the_same_price_are_two_purchases(alice):
+    """ "Tea 3 and bus 3" proposed only the tea: an unsaved row has no merchant_key yet
+    (ISSUE-807)."""
+    wallet(alice)
+    tea, bus = ({**LUNCH, "amount": "3.00", "merchant": name} for name in ("Tea", "Bus"))
+    first = proposals.draft(alice, "add_transaction", tea, today=TODAY)
+    second = proposals.draft(alice, "add_transaction", bus, earlier=[first], today=TODAY)
+    assert "“Bus”" in second.summary
+    again = {**tea, "merchant": " tea "}  # case and spacing don't make it another place
+    with pytest.raises(proposals.ProposalError, match="already proposed"):
+        proposals.draft(alice, "add_transaction", again, earlier=[first, second], today=TODAY)
+
+
 def test_a_transaction_you_already_have_is_pointed_out(alice):
     account = wallet(alice)
     add_row(alice, account, "Pho Dau Bo", "-14.50", date(2026, 10, 23))
