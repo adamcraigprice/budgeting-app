@@ -1393,8 +1393,8 @@ th {
   white-space: nowrap;
 }
 
-tbody tr:last-child > td,
-tbody tr:last-child > th {
+:where(table:not(.heatmap)) > tbody > tr:last-child > td,
+:where(table:not(.heatmap)) > tbody > tr:last-child > th {
   border-bottom: 0;
 }
 

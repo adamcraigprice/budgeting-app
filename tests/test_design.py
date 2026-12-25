@@ -201,6 +201,13 @@ def test_a_finger_gets_bigger_press_areas_and_a_mouse_sees_no_change():
     assert re.search(r"\n  summary::before \{\s+inset-inline: 0;", fingers)
 
 
+def test_the_spending_calendar_keeps_its_last_row_whole():
+    """A table's last row has no line under it; the calendar's days are squares with edges."""
+    css = (ROOT / "static/css/app.css").read_text()
+    assert ":where(table:not(.heatmap)) > tbody > tr:last-child > td" in css
+    assert not re.search(r"^tbody tr:last-child > td", css, flags=re.M)
+
+
 def test_icon_sprite_holds_the_icons_in_use():
     """The navigation's, the palette's, and every {% icon "name" %} in the templates: nothing
     missing (it would draw as a blank) and nothing extra."""
