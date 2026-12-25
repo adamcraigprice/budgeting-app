@@ -144,7 +144,7 @@
           <li>
             <a href="{{ batch.get_absolute_url }}">{{ batch.get_parser_display }} into {{ batch.account }}</a>
             <span class="muted">{{ batch.period }} · {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }}){% endif %}</span>
-            {% if batch.status == "committed" %}<a href="{% url 'import_undo' batch.pk %}">Undo</a>{% endif %}
+            {% if batch.status == "committed" %}{% if not batch.committed_count and batch.kept_balance %}<a href="{% url 'balance_create' batch.account_id %}?date={{ batch.closing_date|date:'Y-m-d' }}">Change the balance</a>{% else %}<a href="{% url 'import_undo' batch.pk %}">Undo</a>{% endif %}{% endif %}
           </li>
         {% endfor %}
       </ul>

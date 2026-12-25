@@ -449,6 +449,9 @@ class BatchActionView(OwnedObjectMixin, DetailView):
     def done_url(self, batch):
         return batch
 
+    def done_text(self, batch):
+        return self.done_message
+
     def get_context_data(self, **kwargs):
         closes = services.account_to_close(self.object)
         return super().get_context_data(**kwargs, closes=closes)
@@ -461,10 +464,10 @@ class BatchActionView(OwnedObjectMixin, DetailView):
             messages.error(request, " ".join(error.messages))
             return redirect(batch)
         if ImportBatch.objects.filter(pk=batch.pk).exists():
-            messages.success(request, self.done_message)
+            messages.success(request, self.done_text(batch))
             return redirect(self.done_url(batch))
         # It went with the account opened for it.
-        messages.success(request, f"{self.done_message} {batch.account} went too.")
+        messages.success(request, f"{self.done_text(batch)} {batch.account} went too.")
         left = batch.group.batches.exists()
         return redirect(batch.group if left else "import_list")
 
@@ -487,6 +490,18 @@ class ImportUndo(BatchActionView):
 
     def action(self, actor, batch):
         return services.undo_batch(actor, batch)
+
+    def done_text(self, batch):
+        text = self.done_message if batch.committed_count else "Undid the import."
+        if batch.kept_balance:
+            text += f" Your balance for {dates.month_day(batch.closing_date)} stays."
+        return text
+
+    def get_context_data(self, **kwargs):
+        batch = self.object
+        return super().get_context_data(
+            **kwargs, added_balance=balances.added(batch), kept_balance=batch.kept_balance
+        )
 
 
 class ColumnMappingList(ListView):

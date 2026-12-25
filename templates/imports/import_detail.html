@@ -13,7 +13,7 @@
         · {% include "imports/partials/status_badge.html" %}
       </p>
     </div>
-    {% if batch.status == "committed" %}<div class="actions"><a class="button" href="{% url 'import_undo' batch.pk %}">Undo this import</a></div>{% endif %}
+    {% if batch.status == "committed" %}<div class="actions">{% if not batch.committed_count and batch.kept_balance %}<a class="button" href="{% url 'balance_create' batch.account_id %}?date={{ batch.closing_date|date:'Y-m-d' }}">Change the balance</a>{% else %}<a class="button" href="{% url 'import_undo' batch.pk %}">Undo this import</a>{% endif %}</div>{% endif %}
   </header>
 
   {% if batch.mapping %}

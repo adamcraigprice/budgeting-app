@@ -216,6 +216,45 @@ def test_a_replaced_balance_is_said_with_nothing_else_new(client_alice, actor, c
     assert "after refunds, in CAD" not in content and "Changed your mind?" not in content
 
 
+def test_an_import_that_only_replaced_a_balance_offers_to_change_it(
+    client_alice, actor, card, stated
+):
+    """ISSUE-510: undoing it "deleted 0 transactions" and left the balance."""
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    data = review(stated, **{f"save_balance_{stated.pk}": "on"})
+    data = {name: value for name, value in data.items() if not name.startswith("include_")}
+    undo = reverse("import_undo", args=[stated.pk])
+    change = f"{reverse('balance_create', args=[card.pk])}?date=2026-10-15"
+    group = client_alice.post(stated.group.get_absolute_url(), data, follow=True)
+    for page in (group, client_alice.get(stated.get_absolute_url())):
+        assert undo not in page.content.decode()
+        assert f'href="{change}">Change the balance</a>' in page.content.decode()
+    page = client_alice.get(undo).content.decode()
+    assert "This import can't be undone" in page and f'href="{change}"' in page
+    assert "$844.67" in page and "0 transactions" not in page and "Undo import</button>" not in page
+    assert 'value="2026-10-15"' in client_alice.get(change).content.decode()
+
+
+def test_undo_says_a_replaced_balance_stays(client_alice, actor, card, stated):
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    data = review(stated, **{f"save_balance_{stated.pk}": "on"})
+    client_alice.post(stated.group.get_absolute_url(), data)
+    undo = reverse("import_undo", args=[stated.pk])
+    page = client_alice.get(undo).content.decode()
+    assert "This deletes the" in page and "$844.67, stays" in page
+    done = client_alice.post(undo, follow=True).content.decode()
+    assert "removed its transactions. Your balance for Oct 15 stays." in done
+    assert not Transaction.objects.exists()
+    assert BalanceSnapshot.objects.get(account=card).balance == Decimal("844.67")
+
+
+def test_undo_says_an_added_balance_goes(client_alice, stated):
+    client_alice.post(stated.group.get_absolute_url(), review(stated))
+    page = client_alice.get(reverse("import_undo", args=[stated.pk])).content.decode()
+    assert "The balance it added for" in page and "$844.67, goes too" in page
+    assert "stays:" not in page
+
+
 def test_a_replaced_balance_is_said_next_to_the_transactions(client_alice, actor, card, stated):
     banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
     data = review(stated, **{f"save_balance_{stated.pk}": "on"})

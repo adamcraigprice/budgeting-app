@@ -1,17 +1,25 @@
 {% extends "base.html" %}
+{% load money %}
 
 {% block title %}Undo import · Copia{% endblock %}
 
 {% block content %}
   <section class="card confirm">
-    <h1>Undo this import?</h1>
+    <h1>{% if kept_balance and not batch.committed_count %}This import can't be undone{% else %}Undo this import?{% endif %}</h1>
     <p>{{ batch.get_parser_display }} into {{ batch.account }}, {{ batch.period }}.</p>
-    {% if batch.status == "committed" %}
-      <p>
+    {% if batch.status == "committed" and kept_balance and not batch.committed_count %}
+      <p>It added no transactions. Your balance for {{ batch.closing_date }} is {{ kept_balance.balance|in_currency:kept_balance.currency }}, and an earlier one isn't kept, so if that's wrong, put in the right one.</p>
+      <p class="form-actions">
+        <a class="button primary" href="{% url 'balance_create' batch.account_id %}?date={{ batch.closing_date|date:'Y-m-d' }}">Change the balance</a>
+        <a href="{{ batch.get_absolute_url }}">Cancel</a>
+      </p>
+    {% elif batch.status == "committed" %}
+      {% if batch.committed_count %}<p>
         This deletes the {{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }} it added, including any changes you've made to them since.
         Transfers linked to them stay but are unlinked. Merchant rules you taught stay.
-        {% if batch.closing_date and not batch.balance_snapshot_id %}If you let it replace a balance you already had for {{ batch.closing_date }}, that one doesn't come back.{% endif %}
-      </p>
+      </p>{% elif not added_balance %}<p>It added no transactions, so nothing else changes.</p>{% endif %}
+      {% if added_balance %}<p>The balance it added for {{ batch.closing_date }}, {{ added_balance.balance|in_currency:added_balance.currency }}, goes too.</p>{% endif %}
+      {% if kept_balance %}<p>Your balance for {{ batch.closing_date }}, {{ kept_balance.balance|in_currency:kept_balance.currency }}, stays: undoing doesn't change it. <a href="{% url 'balance_create' batch.account_id %}?date={{ batch.closing_date|date:'Y-m-d' }}">Change the balance</a></p>{% endif %}
       {% if closes %}<p>{{ closes }} was opened for this import and has nothing else in it, so it goes too.</p>{% endif %}
       <form method="post" class="form-actions">
         {% csrf_token %}

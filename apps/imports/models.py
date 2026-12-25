@@ -250,6 +250,16 @@ class ImportBatch(OwnedModel):
         return dates.span(self.first_date, self.last_date) if self.last_date else "no dates"
 
     @property
+    def kept_balance(self):
+        """The balance this import left on its closing day that undoing it doesn't take away: the
+        day already had one, which isn't kept anywhere (balances.save). None for any other."""
+        if self.closing_date is None or self.balance_snapshot_id:
+            return None
+        return BalanceSnapshot.objects.filter(
+            account=self.account_id, date=self.closing_date, balance=self.closing_balance
+        ).first()
+
+    @property
     def crosses_years(self):
         """Its rows need their year to be told apart."""
         return bool(self.last_date) and self.first_date.year != self.last_date.year
