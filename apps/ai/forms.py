@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.utils import timezone
 
+from apps.banking.cash import NEW_CASH
 from apps.banking.forms import AccountForm, BalanceForm, NewAccountForm
 from apps.banking.models import INVESTMENT_GROUPS, TYPE_GROUPS, Account
 from apps.banking.models import Source as AccountSource
@@ -410,7 +411,7 @@ class TransactionProposalForm(ProposalForm):
         self.fields["account"].queryset = _manual_accounts(self.user).exclude(type__in=investments)
         if self.initial["account"] is None or self.initial["cash"]:  # a Cash account can come too
             self.fields["account"].required = False
-            self.fields["account"].empty_label = "Cash (a new account)"
+            self.fields["account"].empty_label = NEW_CASH
 
     def clean_date(self):
         day = self.cleaned_data["date"]

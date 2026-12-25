@@ -15,11 +15,10 @@ from dataclasses import dataclass, field
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
-from apps.banking import services as banking_services
+from apps.banking.cash import called_cash, cash_account, new_cash_account
 from apps.banking.lookup import accounts_called, says
 from apps.banking.models import INVESTMENT_GROUPS, Account, AccountType
 from apps.banking.models import Source as AccountSource
-from apps.core.money import Currency
 from apps.imports.cleaning import p2p_processor
 from apps.transactions import labels, transfers
 from apps.transactions import services as transaction_services
@@ -117,8 +116,7 @@ def account_paid_from(user, said):
     which cash never comes out of."""
     said = (said or "").strip()
     if said and says(said, "cash"):
-        accounts = Account.objects.for_user(user).filter(archived=False)
-        if not any(says(said, account.name) for account in accounts):
+        if not called_cash(user):
             try:
                 usual = usual_account(user)
             except ProposalError:
@@ -127,23 +125,6 @@ def account_paid_from(user, said):
     if not said:
         return usual_account(user)
     return find_account(user, said, among=lambda a: a.group not in INVESTMENT_GROUPS)
-
-
-def cash_account(user):
-    """The user's account called just "Cash", if they have one they can add to."""
-    accounts = Account.objects.for_user(user).filter(source=AccountSource.MANUAL, archived=False)
-    open_ones = (a for a in accounts if a.group not in INVESTMENT_GROUPS)
-    return next((a for a in open_ones if says(a.name, "cash")), None)
-
-
-def new_cash_account(user):
-    return Account(
-        user=user,
-        source=AccountSource.MANUAL,
-        name="Cash",
-        type=AccountType.OTHER,
-        currency=Currency.CAD,
-    )
 
 
 class AddTransaction(Kind):
@@ -316,17 +297,7 @@ class AddTransaction(Kind):
 
     def apply(self, actor, user, values):
         row = self.check(user, values)
-        written = []
-        if row.account._state.adding:
-            row.account = banking_services.create_account(
-                actor,
-                user=user,
-                source=row.account.source,
-                name=row.account.name,
-                type=row.account.type,
-                currency=row.account.currency,
-            )
-            written = [("create", row.account)]
+        new_account = row.account._state.adding
         saved = transaction_services.create_transaction(
             actor,
             account=row.account,
@@ -335,7 +306,7 @@ class AddTransaction(Kind):
             category=row.chosen_category,
             date=row.date,
         )
-        return [*written, ("create", saved)]
+        return [*([("create", saved.account)] if new_account else []), ("create", saved)]
 
     def form(self, user, obj, data=None):
         from ..forms import TransactionProposalForm

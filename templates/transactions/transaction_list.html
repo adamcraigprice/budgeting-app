@@ -77,8 +77,11 @@
     {% endif %}
   {% elif not has_accounts %}
     <div class="empty">
-      <p>Add an account first, then add its transactions.</p>
-      <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+      <p>Add an account first, or start with something you paid in cash.</p>
+      <p class="actions">
+        <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+        <a class="button" href="{% url 'transaction_create' %}">Add a cash purchase</a>
+      </p>
     </div>
   {% else %}
     <div class="empty">
