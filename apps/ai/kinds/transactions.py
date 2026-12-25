@@ -113,15 +113,17 @@ def usual_account(user):
 def account_paid_from(user, said):
     """The account the user named, or the usual one when they named none. "Cash" alone is how
     they paid, unless an account is called just that: it goes in the usual account, and None (a
-    new Cash account, made with the transaction) when there isn't one."""
+    new Cash account, made with the transaction) when there isn't one or it's a card or a loan,
+    which cash never comes out of."""
     said = (said or "").strip()
     if said and says(said, "cash"):
         accounts = Account.objects.for_user(user).filter(archived=False)
         if not any(says(said, account.name) for account in accounts):
             try:
-                return usual_account(user)
+                usual = usual_account(user)
             except ProposalError:
                 return None
+            return None if usual.is_debt else usual
     if not said:
         return usual_account(user)
     return find_account(user, said, among=lambda a: a.group not in INVESTMENT_GROUPS)
@@ -177,9 +179,10 @@ class AddTransaction(Kind):
         "category": "category",
         "date": "date",
         "account": "manual_account",
+        "cash": "bool",  # "cash" was all they said of the account
     }
     writes = (Transaction, MerchantRule, Account)
-    key_rows = ("Category", "New account")
+    key_rows = ("Category", "New account", "Paid in cash")
 
     def likeness(self, args, earlier):
         """The same amount or the same place is the same purchase, corrected; the day doesn't
@@ -202,6 +205,7 @@ class AddTransaction(Kind):
             "category": any_category(user, category) if category else None,
             "date": optional(arguments, "date", parse_date, "date") or draft_day(),
             "account": account,
+            "cash": says(arguments.get("account") or "", "cash"),
         }
 
     def check_values(self, values, today):
@@ -236,6 +240,7 @@ class AddTransaction(Kind):
             source=TransactionSource.MANUAL,
         )
         row.chosen_category = values.get("category")
+        row.paid_cash = values.get("cash", False)
         return row
 
     def check(self, user, values):
@@ -280,6 +285,9 @@ class AddTransaction(Kind):
             ["Account type", obj.account.get_type_display()],  # the summary names it
         ]
         notes = ["The account's balance stays as it is: record a new one if it changed."]
+        if obj.paid_cash and obj.account.type in (AccountType.CHEQUING, AccountType.SAVINGS):
+            if cash_account(obj.user) is None:
+                rows.append(["Paid in cash", "You have no Cash account; Tweak can add one"])
         if obj.account._state.adding:
             rows[-1] = ["New account", "Cash, kept by hand"]
             notes = [
@@ -336,6 +344,7 @@ class AddTransaction(Kind):
             "direction": "spent" if obj.amount < 0 else "received",
             "amount": abs(obj.amount),
             "category": obj.chosen_category,
+            "cash": obj.paid_cash and cash_account(user) is None,
         }
         return TransactionProposalForm(data, user=user, initial=initial)
 

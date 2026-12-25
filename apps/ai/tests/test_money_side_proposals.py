@@ -786,6 +786,44 @@ def test_cash_with_nowhere_to_go_brings_its_own_account(alice):
     assert Account.objects.count() == 3
 
 
+@pytest.mark.parametrize("debt", ["credit_card", "line_of_credit", "loan"])
+def test_cash_never_comes_out_of_a_card_or_a_loan(alice, debt):
+    """The last purchase added by hand was on the card, so a cash lunch went there too."""
+    make_account(alice, name="Chequing")
+    card = make_account(alice, name="Visa", type=debt)
+    transaction_services.create_transaction(
+        Actor.for_user(alice), account=card, merchant_name="Tip", amount=Decimal(-2), date=TODAY
+    )
+    saved = propose(alice, "add_transaction", {**LUNCH, "account": "cash"})
+    assert "to a new Cash account" in saved.summary
+    assert "to Visa" in propose(alice, "add_transaction", LUNCH).summary  # it doesn't say cash
+    cash = wallet(alice, name="Cash")
+    again = propose(alice, "add_transaction", {**LUNCH, "account": "cash"})
+    assert again.args_data["account"] == str(cash.pk)
+
+
+def test_cash_in_a_chequing_account_says_why_and_tweak_adds_a_cash_account(alice):
+    chequing = make_account(alice, name="Everyday")
+    why = ["Paid in cash", "You have no Cash account; Tweak can add one"]
+    assert why not in propose(alice, "add_transaction", LUNCH).preview_data["rows"]
+    saved = propose(alice, "add_transaction", {**LUNCH, "account": "cash"})
+    assert saved.args_data["account"] == str(chequing.pk)
+    assert why in saved.preview_data["rows"]
+    data = {
+        "merchant": "Pho Dau Bo",
+        "direction": "spent",
+        "amount": "14.50",
+        "date": "2026-10-23",
+        "category": "",
+        "account": "",
+    }
+    form = proposals.tweak_form(saved, data)
+    assert ("", "Cash (a new account)") in list(form.fields["account"].choices)
+    assert form.is_valid(), form.errors
+    saved = proposals.tweak(alice, saved, form)
+    assert "to a new Cash account" in saved.summary and why not in saved.preview_data["rows"]
+
+
 def test_a_new_cash_account_can_be_changed_for_another_before_confirming(alice):
     savings = make_account(alice, name="Savings", type="savings")
     make_account(alice, name="Chequing")
