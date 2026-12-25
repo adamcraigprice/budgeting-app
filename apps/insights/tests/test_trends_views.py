@@ -42,6 +42,8 @@ class TestTrendsPage:
         assert "98.5%" in html  # savings rate
         assert '<a href="/transactions/?q=%22Shop%22' in html
         assert 'class="heatmap"' in html and "heat-4" in html
+        # The biggest day is the darkest square in light and the lightest in dark.
+        assert "The stronger the colour, the more you spent" in html
         assert f'data-url="{reverse("chart_projection")}?month=2026-10"' in html
         for name in API:
             assert reverse(name) in html

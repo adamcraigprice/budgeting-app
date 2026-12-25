@@ -233,7 +233,7 @@
     {% endif %}
     <div class="table-scroll">
       <table class="heatmap">
-        <caption class="note">The darker a day, the more you spent compared with the month's other days{% if heatmap.has_data %} (the most was ${{ heatmap.highest|money }}){% endif %}. A dot marks eating out; an outlined day had no spending.</caption>
+        <caption class="note">The stronger the colour, the more you spent compared with the month's other days{% if heatmap.has_data %} (the most was ${{ heatmap.highest|money }}){% endif %}. A dot marks eating out; a dashed outline means no spending.</caption>
         <thead><tr><th scope="col" abbr="Monday">Mon</th><th scope="col" abbr="Tuesday">Tue</th><th scope="col" abbr="Wednesday">Wed</th><th scope="col" abbr="Thursday">Thu</th><th scope="col" abbr="Friday">Fri</th><th scope="col" abbr="Saturday">Sat</th><th scope="col" abbr="Sunday">Sun</th></tr></thead>
         <tbody>
           {% for week in heatmap.weeks %}

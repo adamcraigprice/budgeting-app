@@ -1730,7 +1730,8 @@ form.card {
 }
 
 /* The Trends page's spending calendar: a day's shade (heat-0 to heat-4) is its share of the
-   month's biggest day; text on the two darkest shades flips to accent-contrast. */
+   month's biggest day (heat-4 is the darkest in light, the lightest in dark); text on the two strongest
+   shades flips to accent-contrast. */
 .heatmap {
   table-layout: fixed;
   min-width: 18rem;
