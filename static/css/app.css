@@ -2419,7 +2419,7 @@ form > .chat-box {
 }
 
 .need p {
-  flex: 1 1 8rem;
+  flex: 1 1 10rem;
   min-width: 0;
   margin: 0;
 }
@@ -4039,6 +4039,143 @@ td select.quiet.is-empty {
   .page-header .actions .button:not(.primary) {
     padding: 0.35rem 0.7rem;
     font-size: var(--text-sm);
+  }
+}
+
+/* ---------- Fingers ---------- */
+
+/* What's pressed often is 44px. Buttons and fields are drawn that tall; anything smaller keeps its
+   look, and the area that can be pressed reaches past it. */
+@media (max-width: 699px), (pointer: coarse) {
+  button:not(.link, .small, .icon-button),
+  .button:not(.small),
+  input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"]),
+  select,
+  .chat-box textarea {
+    min-height: 2.75rem;
+  }
+
+  .icon-only,
+  .palette-open {
+    min-width: 2.75rem;
+  }
+
+  :is(
+      button.small,
+      .button.small,
+      button.link,
+      .icon-button,
+      .segmented > a,
+      .segmented > button,
+      .chip,
+      .brand,
+      summary,
+      .crumb a,
+      .settings-trail a,
+      .card-header a,
+      .page-header .actions a:not(.button),
+      .form-actions a:not(.button),
+      .insight-actions a,
+      .import-list a,
+      .catch-up a,
+      .chat-meta a,
+      .dock-links a,
+      .settings-links .item-title,
+      td > a
+    ) {
+    position: relative;
+  }
+
+  :is(button.small, .button.small, .segmented > a, .segmented > button, .chip)::before {
+    content: "";
+    position: absolute;
+    inset: -0.4rem 0;
+  }
+
+  :where(
+      button.link,
+      .icon-button,
+      .brand,
+      summary,
+      .crumb a,
+      .settings-trail a,
+      .card-header a,
+      .page-header .actions a:not(.button),
+      .form-actions a:not(.button),
+      .insight-actions a,
+      .import-list a,
+      .catch-up a,
+      .chat-meta a,
+      .dock-links a,
+      .settings-links .item-title,
+      td > a
+    )::before {
+    content: "";
+    position: absolute;
+    inset: -0.7rem -0.5rem;
+  }
+
+  /* Where a neighbour is close, the area stops short of it. */
+  summary::before {
+    inset-inline: 0;
+  }
+
+  .insight-actions :is(a, button.link)::before {
+    inset-block: -0.4rem;
+  }
+
+  .chat-meta a::before {
+    inset-block: 0 -0.7rem;
+  }
+
+  label:has(> input):not(.tick) {
+    min-height: 2.75rem;
+  }
+
+  label:has(+ input[type="checkbox"]) {
+    margin-block: -0.6rem;
+    padding-block: 0.6rem;
+  }
+
+  /* These boxes scroll, or cut a long title, so the room is inside them. */
+  .chips,
+  .chat-title {
+    margin-block: -0.5rem;
+    padding-block: 0.5rem;
+  }
+
+  .chips {
+    margin-bottom: calc(var(--space-5) - 0.5rem);
+  }
+
+  .account-menu > ul :is(a, button) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 2.75rem;
+  }
+
+  /* A row's picker: see-through edges make up the height, and the row makes room for them. */
+  td select.quiet,
+  td select.quiet:hover {
+    min-height: 2.75rem;
+    margin-block: -0.45rem;
+    border-block: 0.45rem solid transparent;
+    background-clip: padding-box;
+  }
+}
+
+/* A row or a tile that leads somewhere is pressed anywhere in it (layout.js). */
+@media (max-width: 699px), (pointer: coarse) {
+  .days tbody tr:not(.day),
+  .events li,
+  .key-numbers .stat {
+    cursor: pointer;
+  }
+
+  :is(.days tbody tr:not(.day), .events li):active:not(:has(select:active, button:active)) {
+    background: var(--surface-2);
   }
 }
 

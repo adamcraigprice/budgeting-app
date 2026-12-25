@@ -189,6 +189,18 @@ def test_a_key_number_fits_its_tile():
     assert "cqi" in rule(".stat dd") and "overflow-wrap" not in rule(".stat dd")
 
 
+def test_a_finger_gets_bigger_press_areas_and_a_mouse_sees_no_change():
+    """Everything in the Fingers section is for a phone or a touch screen: 44px buttons and
+    fields, and areas that reach past what's drawn, without covering the button beside them."""
+    css = (ROOT / "static/css/app.css").read_text()
+    fingers = css.split("/* ---------- Fingers ---------- */")[1].split("/* ----------")[0]
+    outside = re.sub(r"/\*.*?\*/", "", fingers, flags=re.S)
+    media = "@media (max-width: 699px), (pointer: coarse) {"
+    assert [line for line in outside.splitlines() if line and line[0] not in " }"] == [media] * 2
+    assert "min-height: 2.75rem" in fingers
+    assert re.search(r"\n  summary::before \{\s+inset-inline: 0;", fingers)
+
+
 def test_icon_sprite_holds_the_icons_in_use():
     """The navigation's, the palette's, and every {% icon "name" %} in the templates: nothing
     missing (it would draw as a blank) and nothing extra."""

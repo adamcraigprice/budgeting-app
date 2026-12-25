@@ -55,3 +55,19 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("DOMContentLoaded", all);
   document.addEventListener("htmx:afterSettle", all);
 })();
+
+// With a finger, a row that leads somewhere (a transaction, a coming bill, a number on Home) is
+// pressed anywhere, not only on its name. What else is in it works by itself, and its text can
+// still be selected. The name is the link: keyboards and screen readers use that.
+(() => {
+  const FINGER = window.matchMedia("(max-width: 699px), (pointer: coarse)");
+  const ROWS = ".days tbody tr:not(.day), .events li, .key-numbers .stat";
+
+  document.addEventListener("click", (event) => {
+    if (!FINGER.matches || event.defaultPrevented) return;
+    const row = event.target.closest(ROWS);
+    if (!row || event.target.closest("a, button, select, input, label, form")) return;
+    if (!window.getSelection().isCollapsed) return;
+    row.querySelector("a")?.click();
+  });
+})();
