@@ -129,6 +129,9 @@ class AddGoal(GoalKind):
     def summary(self, obj):
         return f"Add the goal “{obj.name}”: {cad(obj.target_amount)} by {day_text(obj.target_date)}"
 
+    def model_summary(self, obj):
+        return f"Add a goal: {cad(obj.target_amount)} by {day_text(obj.target_date)}"
+
     def preview(self, obj):
         status = _goal_status(obj.user, obj)
         rows = [

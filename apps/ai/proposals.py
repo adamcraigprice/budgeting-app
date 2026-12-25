@@ -37,6 +37,7 @@ from apps.core.audit import Actor
 from apps.planning.models import IncomePeriod, RecurringExpense
 from apps.planning.plan import compare
 
+from . import scanner
 from .kinds import KINDS, NEVER_AVAILABLE, TOOLS, Kind, ProposalError
 from .kinds.base import cad, drafting_on, errors_text, signed
 from .models import AIProposal, ProposalBundle, ProposalStatus
@@ -329,14 +330,17 @@ BECAME = {
 def what_became(user, conversation):
     """What became of the changes proposed in a chat, for the model: earlier answers in the
     history still call them waiting. Says each as the model was told it, never a name on the
-    card. "" when the chat has none."""
+    card, and only what kind it was when that would be blocked (an email address typed in a
+    label while adjusting it). "" when the chat has none."""
     if conversation is None or conversation.pk is None:
         return ""
     recent = AIProposal.objects.for_user(user).filter(conversation=conversation)
     lines = []
     for proposal in reversed(recent.order_by("-created_at")[:MAX_PER_TURN]):
         kind, preview = KINDS.get(proposal.tool), proposal.preview_data
-        told = preview.get("told") or (kind.label if kind else "A change")
+        told, label = preview.get("told"), kind.label if kind else "A change"
+        if not told or scanner.scan_text(told):
+            told = label
         state = "replaced by a later one" if preview.get("replaced_by") else BECAME[proposal.status]
         lines.append(f"- {told}: {state}.")
     if not lines:
