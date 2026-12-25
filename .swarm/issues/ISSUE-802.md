@@ -1,5 +1,5 @@
 # ISSUE-802: I pressed "Keep both" for two coffees; correcting the second one took the first away too
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, proposals
@@ -23,4 +23,5 @@ Happened: both the $4.00 and the $6.00 are marked Replaced, and only $7.00 waits
 `proposals.replace_earlier()` closes every waiting proposal about the same thing. Replace only the latest one, or leave alone those the person chose to keep.
 
 ## History
+- fixer-cards: retest of cycle 1: only the likeliest waiting card is replaced, never one brought back with Keep both; the new card names those too (7eab565). Correcting the kept one leaves it waiting beside the new card, which says 'You also kept'
 - retest of cycle 1: logged at a273b3f, found with fake model answers

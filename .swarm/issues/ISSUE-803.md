@@ -1,5 +1,5 @@
 # ISSUE-803: "I spent 14.50 on lunch" doesn't get the tool that adds a purchase, so it takes an extra round
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, speed
@@ -21,4 +21,5 @@ The same for "cancel netflix" and "i cancelled spotify" (no end_plan_item), and 
 `apps/ai/toolsets.py`, group "entries": the words need a "$" after I paid, spent or bought, and don't match without "I". Accept a bare number, add "cancel" to the plan_items words, and "what did I buy" to the transactions ones.
 
 ## History
+- fixer-cards: retest of cycle 1: all the ticket's sentences pick their tool at the first step; questions and plans with a number don't bring add_transaction (ce237e3)
 - retest of cycle 1: logged at a273b3f, found with fake model answers

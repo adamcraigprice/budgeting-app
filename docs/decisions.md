@@ -3101,7 +3101,9 @@ Alternatives: showing the carry as a separate line everywhere (still two numbers
 
 ## 2026-12-25: A form is sent once, and what you typed survives (Milestone 19; refines "Auth details")
 Decision: `static/js/forms.js` sends a form once per press and keeps it on the page when there's no
-connection. `SentTwiceMiddleware` answers an identical form from the same page by going where the first
+connection. On a touch screen, a form with typed text first waits for one tiny request to be answered (4
+seconds, 15 after a miss), since a phone often shows a signal that lets nothing through.
+`SentTwiceMiddleware` answers an identical form from the same page by going where the first
 one went; the session keeps hashes of the last 20, never the content. An edit saved over someone's
 newer one (another tab) merges by field, and asks when both changed the same field.
 `SignInRequiredMiddleware`, a subclass of Django's, brings you back to the page your form was on after
@@ -3122,15 +3124,18 @@ models still slipped).
 
 ## 2026-12-25: Proposal cards: short, corrected in place, and remembered (Milestone 19; refines "AI proposals" and "Transfers between your own accounts are found and asked about")
 Decision: A card shows what changes, one number and Confirm, with the rest folded. A later proposal about
-the same thing closes the earlier one ("no, 16"), and Keep both opens it again. The prompt says what
-became of each proposal in the chat, never with a name. A cash purchase with no Cash account is one card
-that adds both. Transfers you ask for by account are offered even when you had categorized a row
+the same thing closes the earlier one ("no, 16"), and Keep both opens it again. For a purchase, the same
+thing is the same amount or the same place, proposed the same day; only the likeliest card closes, never
+one you chose to keep, and the new card says which. The prompt says what became of each proposal in the
+chat, never with a name. Cash never comes out of a card, a line of credit or a loan: a cash purchase with
+nowhere to go is one card that adds a Cash account too, and one that lands in chequing says why. Transfers you ask for by account are offered even when you had categorized a row
 yourself; the ones Copia finds by itself still leave those alone.
 Why: A correction left two cards, and confirming both recorded lunch twice. After Confirm, the assistant
 kept asking you to confirm.
 Alternatives: a time limit instead of matching the thing (would close a real second purchase as well);
 letting the model edit an earlier card (it can't see which one you mean).
-Catch: two real purchases at one shop on one day need Keep both.
+Catch: two real purchases at one shop on one day need Keep both, and correcting the amount and the place
+at once leaves two cards.
 
 ## 2026-12-25: 6,000 output tokens for models that think, and a cut-off answer says so (Milestone 19; refines "LLM gateway")
 Decision: The chat and the check-ins may use 6,000 output tokens (4,000 on Cloudflare, 1,200 on Groq);
@@ -3152,7 +3157,8 @@ row and write one audit event each, but send no `post_save` (`transactions_added
 An account that an upload opened goes when its file is discarded or undone and nothing else is in it
 (`ImportBatch.opened_account`). A file already imported into another account starts unticked. A category
 you pick in the review spreads to that merchant's untouched rows, except e-transfers and matched
-transfers. A pasted statement can have no header row (`parsers/pasted.py`).
+transfers. An import that only replaced a balance offers "Change the balance" instead of Undo, since the
+old amount isn't kept. A pasted statement can have no header row (`parsers/pasted.py`).
 Why: 2,000 rows took 30,685 queries and could run past Vercel's limit; now 526, and 58 to undo.
 Alternatives: importing in several requests (half an import if one fails).
 

@@ -1,5 +1,5 @@
 # ISSUE-701: Pressing the lower right of a transaction does nothing
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-small
 Area: Transactions list on a phone
@@ -23,3 +23,4 @@ Happened: step 1 does nothing, on every row I tried (4 spots, 2 rows). Step 2 op
 
 ## History
 - retest: logged
+- fixer 7: fixed in 1458c77. The picker itself still only opens the picker.

@@ -1,5 +1,5 @@
 # ISSUE-804: The assistant is told my Groceries budget is $0.00. It is $55.00 a week
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, budgets
@@ -20,4 +20,5 @@ Happened: `"budgets": [{"category": "Groceries", "period": "weekly", "amount_cad
 `prompt_data._budget_line()` sends `row.available`, the budget after the overspend carried in, as `amount_cad`. Use the line get_budgets already writes.
 
 ## History
+- fixer-cards: retest of cycle 1: get_spending uses get_budgets' line and amounts; the check-in and the monthly summary send the amount set, with the carry in words (c718612)
 - retest of cycle 1: logged at a273b3f, found with fake model answers

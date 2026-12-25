@@ -1,5 +1,5 @@
 # ISSUE-801: I corrected the day, or the shop, and both cards are still waiting
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, proposals
@@ -23,4 +23,5 @@ Happened: three cards, all "Waiting for you" with a working Confirm: Lunch today
 `AddTransaction.about = ("merchant", "date")` in `apps/ai/kinds/transactions.py`: changing either makes it a different thing. Let the model say what it corrects (an optional argument naming the earlier card), or treat a new purchase that differs from the chat's last waiting one in a single field as a correction, with Keep both as now.
 
 ## History
+- fixer-cards: retest of cycle 1: a purchase with the same amount or the same place as a waiting one replaces it, whatever the day (7eab565). 'Exactly one field differs' missed this ticket's third step (shop and day both changed) and a day the model drops while the amount is corrected. A correction of both amount and place in one message still leaves two cards
 - retest of cycle 1: logged at a273b3f, found with fake model answers

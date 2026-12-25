@@ -1,5 +1,5 @@
 # ISSUE-601: Monthly summaries call a coffee shop, a grocery store and a shawarma place a "New recurring charge"
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Area: Monthly summary, Insights
 Tester: 2, cycle 3 (1705d6a)
@@ -30,3 +30,4 @@ The detection rule itself is logged (decisions, 2026-10-26, "Recurring expense d
 
 ## History
 - tester 2, cycle 3: logged
+- fixer 7: fixed in 8f3471e. A guess says "Looks like a regular charge: Starbucks, about $5.62 a week", in the summary and the insight cards; the AI's data marks it `confirmed: false`. Summaries already written keep their old text.
