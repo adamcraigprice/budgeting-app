@@ -60,7 +60,7 @@
         <dt><a href="{% url 'net_worth' %}">Net worth</a></dt>
         {% if net_worth.has_data %}
           <dd{% if net_worth.total < 0 %} class="over nowrap"{% endif %}>{{ net_worth.total|signed_money }}</dd>
-          <dd class="stat-note">{{ net_worth.assets|signed_money }} in assets{% if net_worth.debt %}, {{ net_worth.debt|signed_money }} owed{% endif %}</dd>
+          <dd class="stat-note"><span class="nowrap">{{ net_worth.assets|signed_money }}</span> in assets{% if net_worth.debt %}, <span class="nowrap">{{ net_worth.debt|signed_money }}</span> owed{% endif %}</dd>
           {% with missing=net_worth.missing %}{% if missing|length == 1 %}<dd class="stat-note">without {{ missing.0 }}, which has no balance yet. <a href="{% url 'balance_create' missing.0.pk %}">Add it</a></dd>
           {% elif missing %}<dd class="stat-note">without {{ missing|length }} accounts that have no balance yet. <a href="{% url 'net_worth' %}">Add them</a></dd>{% endif %}{% endwith %}
         {% else %}

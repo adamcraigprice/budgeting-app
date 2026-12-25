@@ -56,7 +56,9 @@ def test_an_overdrawn_account_and_an_overpaid_card(pages):
     assert '<dt>Debt</dt><dd class="nowrap">−$20.00</dd>' in html
     # By type: what each adds to net worth, so an overpaid card adds.
     assert '<td>Debt</td><td class="num">$20.00</td>' in html
-    assert "−$50.00 in assets, −$20.00 owed" in pages("home")
+    # Each amount in one piece: the minus was left at the end of a line.
+    note = '<span class="nowrap">−$50.00</span> in assets, <span class="nowrap">−$20.00</span> owed'
+    assert note in pages("home")
     runway = pages("runway")
     assert '<td class="num">−$50.00</td>' in runway and '<td class="num">$20.00</td>' in runway
     assert "−$101.37 a month on average" in runway  # July had nothing
@@ -71,7 +73,7 @@ def test_more_refunds_than_spending(pages):
     assert "−$132.06 of $100.00 budgeted" in home
     assert '<dd class="nowrap">−$122.06</dd>' in home  # the month's spending, groceries counted
     trends = pages("trends")
-    assert "you'll spend <strong>−$122.06</strong>" in trends
+    assert 'spend <strong class="nowrap">−$122.06</strong>' in trends
     assert '<td class="num">−$152.06</td>' in trends  # September
 
 
@@ -82,7 +84,7 @@ def test_a_refund_for_last_months_purchase(pages, category, txn):
     html = pages("trends")
     assert '<td>Transit</td><td class="num">$25.00</td><td class="num">−$40.00</td>' in html
     # The dining refunds count too, as in the projection above it (ISSUE-706).
-    assert "you'll spend <strong>−$162.06</strong>" in html
+    assert 'spend <strong class="nowrap">−$162.06</strong>' in html
     assert "Spent −$162.06 in October 2026, down $35.00" in html
 
 
