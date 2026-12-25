@@ -311,6 +311,19 @@ def test_the_row_keeps_its_ids_so_the_focus_comes_back(signed_in, alice, chequin
     assert "js/forms.js" in page
 
 
+def test_also_move_keeps_the_focus_when_its_row_is_saved_again(signed_in, alice, chequing):
+    """Tab out of a picker changed a second time lands on the button, and then the row is
+    swapped: the same id lets htmx put the focus back on it."""
+    row, _ = add(alice, chequing, "Costco"), add(alice, chequing, "Costco", day=2)
+    for name in ("Dining", "Groceries"):
+        swapped = signed_in.post(
+            reverse("transaction_recategorize", kwargs={"pk": row.pk}),
+            {"category": category(alice, name).pk},
+            headers={"HX-Request": "true"},
+        ).content.decode()
+        assert f'id="also-{row.pk}" class="small">Also move 1 other' in swapped
+
+
 def test_a_transaction_goes_back_to_the_list_it_was_opened_from(signed_in, alice, chequing):
     row = add(alice, chequing, "Costco")
     listed = signed_in.get(reverse("transaction_list") + "?q=costco&start=2026-01-01")
