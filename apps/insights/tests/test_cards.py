@@ -214,6 +214,22 @@ class TestFunds:
         assert card.title == "Car is behind"
         assert card.url == goal.get_absolute_url()
         assert "name" not in card.figures and card.figures["type"] == "goal"
+        assert "Put by $133.34 a month to reach" in card.text and "this_month" not in card.figures
+
+    def test_a_goal_behind_in_the_month_it_starts(self, alice):
+        """It asks this month for the days it had left only, as the goal's page does."""
+        SinkingFund.objects.create(
+            user=alice,
+            kind=FundKind.GOAL,
+            name="Oven",
+            target_amount="2400.00",
+            start_date=TODAY - timedelta(days=5),
+            target_date=date(2027, 4, 30),
+        )
+        (card,) = cards.fund_cards(alice, TODAY)
+        first, later = card.figures["this_month"], card.figures["per_month"]
+        assert f"Put by ${first} this month, then ${later} a month to reach" in card.text
+        assert Decimal(first) < Decimal(later)
 
     def test_on_track_is_fine(self, alice):
         fund = SinkingFund.objects.create(

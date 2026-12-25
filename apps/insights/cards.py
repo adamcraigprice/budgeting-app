@@ -353,6 +353,10 @@ def fund_cards(user, today, book=None):
         if not status.counts or status.state != budget_funds.State.BEHIND:
             continue
         fund = status.fund
+        put_by, first = f"{_dollars(status.per_month)} a month", {}
+        if status.first_month:  # it started part-way through this month
+            put_by = f"{_dollars(status.first_month)} this month, then {put_by}"
+            first = {"this_month": str(status.first_month)}
         cards.append(
             Card(
                 CardKind.GOAL_BEHIND,
@@ -360,14 +364,14 @@ def fund_cards(user, today, book=None):
                 WARNING,
                 f"{fund.name} is behind",
                 f"{fund.name} is {_dollars(status.behind_by)} behind. Put by "
-                f"{_dollars(status.per_month)} a month to reach {_dollars(status.target)} by "
-                f"{dates.full(status.due)}.",
+                f"{put_by} to reach {_dollars(status.target)} by {dates.full(status.due)}.",
                 fund.get_absolute_url(),
                 "See the goal" if fund.kind == FundKind.GOAL else "See the fund",
                 {
                     "type": fund.kind,
                     "behind_by": str(status.behind_by),
                     "per_month": str(status.per_month),
+                    **first,
                     "target": str(status.target),
                     "saved": str(status.saved),
                 },

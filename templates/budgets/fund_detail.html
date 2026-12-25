@@ -23,7 +23,7 @@
     <dl class="stats">
       <div class="stat"><dt>Left to save</dt><dd>${{ status.remaining|money }}</dd></div>
       {% if not status.overdue %}
-        <div class="stat"><dt>Per month</dt><dd>${{ status.per_month|money }}</dd><dd class="stat-note">{{ status.months_left }} month{{ status.months_left|pluralize }} left, this one included</dd></div>
+        <div class="stat"><dt>Per month</dt><dd>${{ status.per_month|money }}</dd><dd class="stat-note">{% if status.first_month %}${{ status.first_month|money }} for {{ fund.start_date|date:"F" }}, since it starts on {{ fund.start_date|date:"M j" }}, then this for {{ status.later_months }} month{{ status.later_months|pluralize }}{% else %}{{ status.months_left }} month{{ status.months_left|pluralize }} left, this one included{% endif %}</dd></div>
         <div class="stat"><dt>Per week</dt><dd>${{ status.per_week|money }}</dd><dd class="stat-note">{{ status.weeks_left }} week{{ status.weeks_left|pluralize }} left, this one included</dd></div>
         {% if status.started %}<div class="stat"><dt>Still needed this month</dt><dd>${{ status.this_month|money }}</dd></div>{% endif %}
       {% endif %}

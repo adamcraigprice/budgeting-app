@@ -93,6 +93,14 @@ def test_a_goal_without_a_start_or_savings_starts_today_from_zero(alice):
     assert dict(found.preview["rows"])["Already saved"] == "$0.00"
 
 
+def test_a_goal_that_starts_part_way_through_the_month_says_what_that_month_asks(alice):
+    found = proposals.draft(
+        alice, "add_goal", {"name": "Car", "target_amount": "1720", "target_date": "2027-03-31"}
+    )
+    # From Oct 24: 8 of October's 31 days, then five whole months.
+    assert dict(found.preview["rows"])["Per month"] == "$327.12 (6 months left, $84.42 for October)"
+
+
 def test_the_goal_counts_in_the_savings_effect(alice):
     found = proposals.draft(alice, "add_goal", CAR)
     effect = proposals.effect(alice, [found.obj], TODAY)
