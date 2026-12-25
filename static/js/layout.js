@@ -66,7 +66,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("click", (event) => {
     if (!FINGER.matches || event.defaultPrevented) return;
     const row = event.target.closest(ROWS);
-    if (!row || event.target.closest("a, button, select, input, label, form")) return;
+    if (!row || event.target.closest("a, button, select, input, label")) return;
     if (!window.getSelection().isCollapsed) return;
     row.querySelector("a")?.click();
   });
