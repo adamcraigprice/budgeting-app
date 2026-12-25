@@ -314,6 +314,13 @@ OBJECT_LISTS = {
 }
 
 
+def _compared(value):
+    """A stored argument, however it's written or ordered."""
+    if isinstance(value, list):
+        return frozenset(value)
+    return value.casefold() if isinstance(value, str) else value
+
+
 class Kind:
     """One propose tool. `parse` turns the model's arguments into model field values, `build`
     makes the (unsaved, or edited and unsaved) object they describe and `check` validates it,
@@ -343,6 +350,14 @@ class Kind:
     # The fields that say what a proposal is about (a budget's category): one the chat proposes
     # later about the same thing takes its place (`proposals.replace_earlier`). Empty: never.
     about = ()
+
+    def likeness(self, args, earlier):
+        """How surely a proposal with these stored `args` corrects one with the `earlier` ones:
+        0 when it's another change. Of several alike, the likeliest is the one it replaces."""
+        return int(
+            bool(self.about)
+            and all(_compared(args.get(n)) == _compared(earlier.get(n)) for n in self.about)
+        )
 
     @property
     def verb(self):

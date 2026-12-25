@@ -237,50 +237,55 @@ def save(user, conversation, message, drafts, today=None):
     return saved
 
 
-def _stored(preview, told, replaces=None):
+# What a waiting proposal's preview keeps about the others in its chat (`replace_earlier`):
+# whose place it took, the ones like it the user kept, and that the user kept this one.
+MARKS = ("replaces", "also_kept", "kept")
+
+
+def _stored(preview, told, earlier=None):
     """A preview as saved, with what the model was `told` the proposal is, without the names it
-    mustn't see: it hears later what became of it (`what_became`). `replaces`: the earlier one
-    whose place it took."""
-    return json.dumps({**preview, "told": told, **({"replaces": replaces} if replaces else {})})
+    mustn't see: it hears later what became of it (`what_became`). `earlier`: the preview it's
+    written over, whose `MARKS` stay."""
+    marks = {key: earlier[key] for key in MARKS if key in earlier} if earlier else {}
+    return json.dumps({**preview, "told": told, **marks})
 
 
 # --- Correcting one: a later proposal about the same thing takes its place ---
 
 
-def _about(proposal):
-    """What a saved proposal is about (`Kind.about`), to tell a correction ("no, 16") from
-    another change; None when its kind never says."""
-    kind = KINDS.get(proposal.tool)
-    if kind is None or not kind.about:
-        return None
-    args = proposal.args_data
-    values = [args.get(name) for name in kind.about]
-    return proposal.tool, *(
-        frozenset(v) if isinstance(v, list) else v.casefold() if isinstance(v, str) else v
-        for v in values
-    )
-
-
 def replace_earlier(conversation, bundle, saved):
-    """Closes the chat's earlier proposals still waiting that these new ones correct, so there's
-    one card to confirm, not two. Both cards say so and offer to keep both (`restore`): two
-    purchases at one shop on one day look the same as a correction."""
-    new = {about: p for p in saved if (about := _about(p)) is not None}
-    if conversation is None or not new:
+    """Each of these new proposals takes the place of the one it corrects (`Kind.likeness`), of
+    the chat's earlier ones still waiting, so there's one card to confirm, not two. Both cards
+    say so and offer to keep both (`restore`): two purchases at one shop on one day look the same
+    as a correction. One the user chose to keep is never replaced; the new card names it."""
+    if conversation is None:
         return
     # Locked: one the user confirms at this very moment stays confirmed.
     earlier = AIProposal.objects.select_for_update().filter(
         conversation=conversation, status=ProposalStatus.PENDING
     )
-    for old in earlier.exclude(bundle=bundle):
-        by = new.get(_about(old))
-        if by is not None:
+    waiting = list(earlier.exclude(bundle=bundle).order_by("created_at"))
+    for new in saved:
+        kind, args = KINDS[new.tool], new.args_data
+        alike = [
+            (kind.likeness(args, old.args_data), order, old)
+            for order, old in enumerate(waiting)
+            if old.tool == new.tool
+        ]
+        alike = sorted(found for found in alike if found[0])  # the likeliest, then latest, last
+        kept = [old for *_, old in alike if old.preview_data.get("kept")]
+        others = [old for *_, old in alike if old not in kept]
+        marks = {"also_kept": [old.summary for old in kept]} if kept else {}
+        if others:
+            old = others[-1]
+            waiting.remove(old)
             old.status, old.decided_at = ProposalStatus.REJECTED, timezone.now()
-            old.preview = json.dumps({**old.preview_data, "replaced_by": str(by.pk)})
+            old.preview = json.dumps({**old.preview_data, "replaced_by": str(new.pk)})
             old.save(update_fields=["status", "decided_at", "preview", "updated_at"])
-            replaces = {"id": str(old.pk), "summary": old.summary}
-            by.preview = json.dumps({**by.preview_data, "replaces": replaces})
-            by.save(update_fields=["preview", "updated_at"])
+            marks["replaces"] = {"id": str(old.pk), "summary": old.summary}
+        if marks:
+            new.preview = json.dumps({**new.preview_data, **marks})
+            new.save(update_fields=["preview", "updated_at"])
 
 
 def restore(user, proposal):
@@ -303,7 +308,7 @@ def restore(user, proposal):
             locked,
             status=ProposalStatus.PENDING,
             decided_at=None,
-            preview=json.dumps(preview),
+            preview=json.dumps({**preview, "kept": True}),
         )
 
 
@@ -494,9 +499,7 @@ def tweak(user, proposal, form):
             locked,
             args=json.dumps(kind.dump(values)),
             summary=kind.summary(obj),
-            preview=_stored(
-                kind.preview(obj), kind.model_summary(obj), locked.preview_data.get("replaces")
-            ),
+            preview=_stored(kind.preview(obj), kind.model_summary(obj), locked.preview_data),
             tweaked=True,
         )
 
@@ -549,6 +552,7 @@ def _lay_out(proposal):
     stored = proposal.preview_data
     proposal.replaced_by = stored.get("replaced_by", "")
     proposal.replaces = stored.get("replaces") if waits else None
+    proposal.also_kept = stored.get("also_kept", []) if waits else []
     proposal.has_more = bool(proposal.more_rows or proposal.more_notes or proposal.months)
 
 

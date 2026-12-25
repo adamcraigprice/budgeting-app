@@ -21,6 +21,7 @@
       {% include "ai/partials/decide.html" with to=to_old panel_to=panel_to_old decision="restore" text="Keep both" %}
     </div>
   {% endif %}
+  {% for summary in proposal.also_kept %}<p class="note">You also kept: {{ summary }}</p>{% endfor %}
   {% for warning in proposal.warnings %}<p class="message warning">{{ warning }}</p>{% endfor %}
   {% if proposal.problem %}<p class="message error" role="alert">This can't be applied as it is: {{ proposal.problem }}</p>{% endif %}
   {% if proposal.status == "pending" %}

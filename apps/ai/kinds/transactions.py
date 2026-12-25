@@ -180,7 +180,17 @@ class AddTransaction(Kind):
     }
     writes = (Transaction, MerchantRule, Account)
     key_rows = ("Category", "New account")
-    about = ("merchant", "date")
+
+    def likeness(self, args, earlier):
+        """The same amount or the same place is the same purchase, corrected; the day doesn't
+        count, as one left out becomes today. A correction usually changes one of the two, and
+        two purchases in a row usually differ in both."""
+        place = merchant_key(args["merchant"]) == merchant_key(earlier["merchant"])
+        amount = parse_money(args["amount"]) == parse_money(earlier["amount"])
+        day = args["date"] == earlier["date"]
+        if args["direction"] != earlier["direction"]:  # a refund, unless that's all that changed
+            return int(place and amount and day)
+        return 4 * place + 2 * amount + day if place or amount else 0
 
     def parse(self, user, arguments):
         account = account_paid_from(user, arguments.get("account"))

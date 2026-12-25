@@ -18,6 +18,7 @@ from apps.core.models import AuditEvent
 from apps.planning.models import RecurringExpense
 
 from .conftest import reply
+from .test_money_side_proposals import make_account
 from .test_proposals import RENT, propose
 
 pytestmark = pytest.mark.django_db
@@ -387,6 +388,77 @@ def test_another_change_replaces_nothing(alice):
     saved = corrected(alice, ("set_category_budget", BUDGET), ("set_category_budget", groceries))
     corrected(alice, ("set_category_budget", BUDGET))  # nor does one from another chat
     assert proposals.waiting(alice).count() == len(saved) + 1
+
+
+LUNCH = {"direction": "spent", "amount": "17", "merchant": "Lunch", "date": "2026-10-24"}
+
+
+def purchases(user, *changes):
+    """The chat's purchases, each `LUNCH` with one of `changes`, and what still waits."""
+    make_account(user, name="Wallet", type="other")
+    calls = [("add_transaction", {**LUNCH, **change}) for change in changes]
+    return corrected(user, *calls)
+
+
+def waiting_like(user, *saved):
+    return {p.pk for p in proposals.waiting(user)} == {p.pk for p in saved}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"amount": "16"},
+        {"date": "2026-10-23"},
+        {"merchant": "Subway"},
+        {"merchant": "Subway", "date": "2026-10-23"},  # the model lost the corrected day
+        {"amount": "16", "date": "2026-10-23"},
+        {"direction": "received"},
+    ],
+)
+def test_a_corrected_purchase_leaves_one_card(alice, change):
+    old, new = purchases(alice, {}, change)
+    assert waiting_like(alice, new)
+    assert new.preview_data["replaces"]["id"] == str(old.pk)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"amount": "20", "merchant": "Walmart"},
+        {"direction": "received", "merchant": "Sam's share"},
+    ],
+)
+def test_another_purchase_replaces_nothing(alice, change):
+    assert waiting_like(alice, *purchases(alice, {}, change))
+
+
+def test_a_correction_goes_to_the_same_place_before_the_same_amount(alice):
+    lunch, parking, corrected_lunch = purchases(
+        alice, {}, {"amount": "16", "merchant": "Parking"}, {"amount": "16"}
+    )
+    assert waiting_like(alice, parking, corrected_lunch)
+
+
+def test_what_the_user_kept_is_never_replaced(client, alice):
+    """Correcting the second coffee took the first one away too (ISSUE-802)."""
+    first, second = purchases(alice, {"amount": "4"}, {"amount": "6"})
+    proposals.restore(alice, first)
+    draft = proposals.draft(alice, "add_transaction", {**LUNCH, "amount": "7"})
+    [third] = proposals.save(alice, first.conversation, None, [draft])
+    assert waiting_like(alice, first, third)
+    client.force_login(alice)
+    page = text(client.get(third.get_absolute_url()))
+    assert "In place of: Add “Lunch” to Wallet: $6.00" in page
+    assert "You also kept: Add “Lunch” to Wallet: $4.00" in page
+    # Tweaking one the user kept keeps it kept, and Keep both brings back the second.
+    form = proposals.tweak_form(
+        first, {**LUNCH, "amount": "5", "account": first.args_data["account"]}
+    )
+    assert form.is_valid(), form.errors
+    proposals.tweak(alice, first, form)
+    proposals.restore(alice, second)
+    [fourth] = proposals.save(alice, first.conversation, None, [draft])
+    assert waiting_like(alice, first, second, fourth)
 
 
 def test_every_kind_says_what_it_is_about_with_its_own_fields():
