@@ -1,11 +1,11 @@
 """Monthly summaries, written by the daily cron (decisions.md, "Monthly summaries").
 
 The first run on or after the 1st (America/Toronto) summarizes the calendar month just ended.
-A user's first run backfills: every month from the one holding their first transaction, at most
-BACKFILL_MONTHS before this one, oldest first. `UserSettings.last_summary_date` moves on after
-each month (written, or skipped for having no transactions), so a run cut short by its time
-budget carries on from there the next day and missed runs are caught up the same way; a deleted
-summary isn't written again.
+A user's first run backfills: every month their transactions cover (`transactions.coverage`: a
+first month that starts after the 7th gets none), at most BACKFILL_MONTHS before this one, oldest
+first. `UserSettings.last_summary_date` moves on after each month (written, or skipped for having
+no transactions), so a run cut short by its time budget carries on from there the next day and
+missed runs are caught up the same way; a deleted summary isn't written again.
 
 A summary says what changed (spending against last month and the 3-month average, income and the
 savings rate, net worth, the categories that rose and fell most), what went well (budgets kept,
@@ -30,7 +30,6 @@ from apps.ai.words import per
 from apps.banking import networth
 from apps.budgets import funds as budget_funds
 from apps.budgets.periods import Period, Span
-from apps.core import dates
 from apps.core import services as core_services
 from apps.core.audit import Actor
 from apps.planning import contributions, recurring
@@ -98,16 +97,16 @@ def month_ended(today):
 
 def due_months(user, today):
     """The months a summary is due for, oldest first: from the month after the last one handled
-    (or the first transaction's month), never more than BACKFILL_MONTHS back, to last month."""
+    (or the first month the transactions cover), never more than BACKFILL_MONTHS back, to last
+    month."""
     first = trends.first_transaction_date(user)
     if first is None:
         return []
     handled = settings_for(user).last_summary_date
-    first_month = Span.containing(Period.MONTHLY, first).start
     return [
         span
         for span in charts.months_ending(month_ended(today), BACKFILL_MONTHS)
-        if span.start >= first_month and (handled is None or span.start > handled)
+        if covers(first, span) and (handled is None or span.start > handled)
     ]
 
 
@@ -331,9 +330,6 @@ def numbers(user, month, today):
         )
         if one_offs:
             result["average_leaves_out_one_offs"] = one_offs_note(one_offs)
-    if not covers(first, month):
-        # Only its last days are in the app: they're counted, and nothing is concluded from them.
-        result["transactions_start_on"] = first.isoformat() if first else None
     result["income"] = _income(user, month, comparable)
     result["net_worth"] = _net_worth(user, month, today)
     result["categories_up"], result["categories_down"] = (
@@ -471,26 +467,9 @@ def _to_watch(data):
     return lines
 
 
-def _only_the_end(data, name):
-    """For a month the transactions only cover the end of: which days, and what was spent."""
-    days = data["days_counted"]
-    if not days:
-        return f"**There are no transactions for {name}**, so there's nothing to compare."
-    start = dates.month_day(date.fromisoformat(data["transactions_start_on"]))
-    end = dates.month_day(date.fromisoformat(data["month"]["end"]))
-    which = end if days == 1 else f"{start} to {end}, the last {days} days of {name}"
-    return (
-        f"**It's your first month in the app.** Your transactions start on {start}, so this only "
-        f"covers {which}. You spent {_d(data['spent'])} then, too short a time to say how a "
-        "month goes. Your first full summary comes after a whole month of transactions."
-    )
-
-
 def template_text(data):
     """The summary written from the numbers alone, in the chat's plain-text format."""
     name = data["month"]["name"].split()[0]
-    if "transactions_start_on" in data:
-        return _only_the_end(data, name)
     last = data["last_month"]
     if "direction" in last:
         first = (
@@ -547,7 +526,6 @@ def _write(user, month, today, budget, use_ai):
         return None, False
     data = numbers(user, month, today)
     text, written_by = template_text(data), WrittenBy.TEMPLATE
-    use_ai = use_ai and "transactions_start_on" not in data  # a few days aren't worth an answer
     if use_ai and budget.remaining() > AI_MIN_SECONDS:
         written = ai_text(user, data, budget)
         if written:
