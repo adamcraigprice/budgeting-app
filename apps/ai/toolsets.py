@@ -48,6 +48,38 @@ PLAN_WORDS = (
     r"\bplan\b|phone|tuition|insurance|mortgage|loan"
 )
 
+# A purchase the user tells about, typed fast and without a "$": "spent 20 at walmart", "coffee 4
+# on my card", "add lunch 14.50". A bare number counts only where an amount would end ("14.50 on
+# lunch"), so "3 trips" doesn't, and not in a question ("how much did I spend ...").
+AMOUNT = (
+    r"(?<![\d.])\$?\d{1,3}(?:,?\d{3})*(?:\.\d{1,2})?(?![\d%])"
+    r"(?=\s*(?:\Z|[$,.;!)]|(?:bucks|dollars?|cad|usd|cash|for|on|at|in|from|to|with|and|today|"
+    r"yesterday|this|last)\b))"
+)
+TELLING = (
+    r"\A(?!\W*(?:(?:ok|okay|so|and|but|hey|hi|well|please)\W+)*(?:how|what|when|where|which|who|why|"
+    r"did|do|does|have|has|had|can|could|should|would|will|is|are|am|was|were|if|show|list|find|"
+    r"compare|tell)\b)(?!.*\bif\b)"
+)
+MONTHS = r"jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec"
+TOLD = (
+    TELLING + r"[^?\n]{0,80}?\b(?:(?:paid|spent|bought|tipped)\b[^.?!]{0,30}?|"
+    r"(?:received|got)\b[^.?!]{0,12}?)"
+    + AMOUNT
+    + "|"
+    # What it was and the amount, and nothing before them that says to set or change something.
+    + TELLING
+    + r"\W*(?!(?:set|make|change|raise|lower|increase|decrease|cut|cap|limit|budget|save|"
+    r"saving|put|move|transfer|delete|remove|rename|goal|tighten|add|spend|only|plan|rent|tfsa|rrsp|"
+    rf"fhsa|room|target|tuition|income|salary|pay|update|push|start|turn|trip|term|(?:{MONTHS})\w*)\b)"
+    r"(?!(?:\w+ ){0,2}(?:is|are|have|owe|earn|budget|goal|fund|limit|balance|room)\b)(?:[a-z][a-z'&-]* ){1,3}"
+    + AMOUNT
+    + "|"
+    r"(?<!if i )\b(?:add|record|enter)\b(?![^?!]*\b(?:goals?|funds?|budgets?|income|categor\w*|"
+    r"accounts?|bills?|expenses?|terms?|trips?|sav\w+|subscri\w*|every|monthly|weekly|month|year|room|"
+    r"contribut\w*|to my)\b)[^.?!]{0,30}?" + AMOUNT
+)
+
 TOOLSETS = {
     toolset.key: toolset
     for toolset in (
@@ -72,7 +104,7 @@ TOOLSETS = {
             "the plan's income and recurring expenses, changing or ending one",
             ("get_plan_items", "update_plan_item", "end_plan_item"),
             PLAN_WORDS + r"|\bquit|goes up|went up|going up|\bends?\b|ending|\bstop|no longer|"
-            r"anymore|\bchange|\bgym|membership",
+            r"anymore|\bchange|\bgym|membership|(?<!\bif i )\bcancel|unsubscri",
         ),
         Toolset(
             "subscriptions",
@@ -105,7 +137,8 @@ TOOLSETS = {
                 "set_merchant_label",
                 "delete_merchant_label",
             ),
-            r"transaction|merchant|purchase|bought|\bcharge|spent at|\buber|amazon|"
+            r"transaction|merchant|purchase|bought|\bcharge|\bspen[dt] (?:at|on (?:my|the|an?))\b|"
+            r"\b(?:did|have) i (?:buy|order|get)\b|\buber|amazon|"
             r"\bwhen did|\bhow many times|one-?off|recategori|e-?transfer|interac|\btransfer|"
             r"\b(?:between|from) my\b[^.?!]{0,40}\baccounts?\b|"
             r"\b(?:put|move) (?:all|every|my|the|those|these|that)\b|\blabel",
@@ -116,7 +149,7 @@ TOOLSETS = {
             ("add_transaction",),
             r"\bcash\b|\blog\b|"
             r"\bi (?:just |also )?(?:paid|spent|bought|tipped|received|got)\b[^.?!]{0,30}\$|"
-            r"\b(?:add|record|enter)\b[^.?!]{0,30}\b(?:transaction|purchase|payment)",
+            r"\b(?:add|record|enter)\b[^.?!]{0,30}\b(?:transaction|purchase|payment)|" + TOLD,
         ),
         Toolset(
             "trips",
@@ -360,15 +393,16 @@ def tool_names(keys):
 
 
 def from_words(text):
-    """Toolsets the text's words pick, the earliest mention first. A delete ("delete the rent
-    expense") needs the plan's items, not its adds: the words leave `plan` out then, so the
-    room goes to the read tools that hand out refs."""
+    """Toolsets the text's words pick, the earliest mention first, and of those as early the one
+    that adds a purchase ("bought groceries for 45" also finds transactions). A delete ("delete
+    the rent expense") needs the plan's items, not its adds: the words leave `plan` out then, so
+    the room goes to the read tools that hand out refs."""
     found = []
     for key, pattern in WORDS.items():
         match = pattern.search(text or "")
         if match:
-            found.append((match.start(), list(TOOLSETS).index(key), key))
-    keys = [key for _, _, key in sorted(found)]
+            found.append((match.start(), key != "entries", list(TOOLSETS).index(key), key))
+    keys = [key for *_, key in sorted(found)]
     if "deletes" in keys:
         keys = [key for key in keys if key != "plan"]
     return keys
