@@ -1,5 +1,5 @@
 # ISSUE-902: Chats in my data download say "{goal-kqmzrtwp}" where the app shows the goal's name
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-ai
 Area: Your data, chats
@@ -21,3 +21,4 @@ Happened (read in the code, not tried): `apps/users/export.py` writes `ChatMessa
 
 ## History
 - cycle 1: logged
+- fixer-ai, 0d12f5b: the chat file uses the same text as the page, names in; another user's stand-in never resolves. Check-ins and summaries can't hold a stand-in.

@@ -1,9 +1,9 @@
 # ISSUE-502: I pressed "Save 1 balance" and the page said "Nothing new to import", though it changed my balance
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Area: Import review, balances
 Tester: 1, cycle 1
-Owner: fixer-imports
+Owner: fixer-small
 Rubric: 4, 7
 
 ## Persona and goal
@@ -23,3 +23,4 @@ Happened: the balance and net worth do change ($1,204.55 to $1,111.00, then $1,1
 
 ## History
 - cycle 1 retest: logged
+- fixed in 09f0f74: a replaced balance is counted in the message and listed in What changed; a balance-only import gets the Import done page

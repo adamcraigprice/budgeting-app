@@ -1,5 +1,5 @@
 # ISSUE-506: The assistant compared my food spending with "November's $333.41 for the same stretch", but that's all of November
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S3
 Area: Assistant
 Tester: 1, cycle 1
@@ -21,3 +21,4 @@ The tool's data is right: `apps/ai/prompt_data.py` `_against_other_months()` sen
 
 ## History
 - cycle 1 retest: logged
+- fixer-ai, 32ff66a: while a month is going, the comparison is one finished sentence ("By this day in November: $308.37. A whole month is usually $448.19 …"); November's whole total is no longer sent beside it. Tested with fakes, not live.

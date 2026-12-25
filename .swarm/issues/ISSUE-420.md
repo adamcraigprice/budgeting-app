@@ -1,5 +1,5 @@
 # ISSUE-420: After my first question the page still says "Chat", with no New chat button and my chat missing from the list
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-cards
 Area: Chat page
@@ -20,4 +20,5 @@ Happened: the address changes to the new chat, but the heading stays "Chat" with
 `_chat_response()` in `apps/ai/views.py` returns only `chat_panel.html` and pushes the URL. Send the header and the list along as out-of-band swaps when the request started the chat.
 
 ## History
+- fixer-cards: cycle 1: the title, New chat, Your chats, the note and the count of proposals waiting come with each answer (a273b3f)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)

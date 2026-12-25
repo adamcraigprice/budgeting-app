@@ -1,5 +1,5 @@
 # ISSUE-329: The last row of the spending calendar has its bottom cut off
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-phone
 Area: Trends, spending calendar
@@ -21,3 +21,4 @@ Probably the scroll box around `.heatmap` in `static/css/app.css` (line 1658) cl
 
 ## History
 - cycle 1: logged
+- 2026-12-25 fixer-phone: the cause was the rule that takes the line off a table's last row, not the scroll box; the calendar is left out of it now (58bef7c). Viewed at 360 light, 390 dark, 1280.

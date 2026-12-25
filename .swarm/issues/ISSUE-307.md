@@ -1,5 +1,5 @@
 # ISSUE-307: The assistant sheet on a phone leaves a third of the screen for the answer
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-phone
 Area: Assistant sheet, Chat page
@@ -25,3 +25,6 @@ Happened: about 250 of 844 px show the answer, and its start is scrolled out of 
 ## History
 - cycle 1: logged
 - cycle 1: fixed in f796469. One-line question box that grows, Ask beside it, notes folded once there's a chat, a new answer opens at its start, the sheet follows visualViewport so it stays above the keyboard (checked with a simulated 300 px keyboard; needs a real phone). Chat page: the box stays in view at the bottom. At 390 x 844 the answer has 620 px (was 297).
+
+## Retest notes
+- tester 3, retest on 09f0f74: 390x844 and 360x740 with 300 px taken away for a keyboard (visual viewport and a really shorter window): box and Ask stay right above it, also with a 5-line question; without it the answer has 620 px and opens at its start. A real phone's keyboard wasn't available. t3/shots/r7m.png.

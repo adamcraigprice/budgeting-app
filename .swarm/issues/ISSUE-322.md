@@ -1,5 +1,5 @@
 # ISSUE-322: Many things to tap are smaller than a fingertip
-Status: IN_PROGRESS
+Status: VERIFIED
 Severity: S2
 Owner: fixer-phone
 Area: Whole app on a phone
@@ -27,3 +27,7 @@ Screenshots: t3/shots/m25.png, m27.png.
 
 ## History
 - cycle 1: logged
+- 2026-12-25 fixer-phone: buttons and fields are 44px on a phone or touch screen; small buttons, links and chips keep their look and are pressed past their edges; a transaction, coming bill or Home number opens from anywhere in the row (layout.js). Checked at 390 with touch on 24 pages: no drawn control is covered by a neighbour's area; text in a row can be selected; 1280 with a mouse is pixel-identical on 8 pages. 'Dismiss' on an insight is 34px tall, because 'Ask about this' is right beside it.
+
+## Retest notes
+- tester 3, retest on 09f0f74: 390 px, 13 pages, every control's box sampled: none is covered by a neighbour, pickers and side-by-side buttons keep their own press, buttons and fields are 44 px, small ones 40 or more (Dismiss 34, See budgets 38, links inside sentences 18 to 26). Presses 5 px above or below a picker open the row, on it the picker. Small leftover, not reopened: in Transactions the strip right of the picker, about 145 x 44 px under the amount, does nothing, because the picker's form fills the row's width and static/js/layout.js skips presses on 'form' (taking 'form' out of that list would do).

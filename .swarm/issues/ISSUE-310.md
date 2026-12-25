@@ -1,5 +1,5 @@
 # ISSUE-310: When my AI key is refused, the assistant tells me to go to AI settings but gives no way there
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-cards
 Area: Assistant sheet, Home's ask box
@@ -22,6 +22,7 @@ Happened: "OpenCode Go refused your key. Replace it in AI settings." and then "A
 The messages come from `apps/ai/gateway.py` as text. The chat's error partial could add the link when the error is about the key, and the ask boxes could check that the active key's status is `connected`.
 
 ## History
+- fixer-cards: cycle 1: a refused key is said with Replace the key on the chat error, the empty chat, the panel and Home's ask box, whose examples are hidden until then (39d0e68)
 - cycle 1: logged
 
 ## Also seen

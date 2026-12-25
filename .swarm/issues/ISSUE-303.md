@@ -1,5 +1,5 @@
 # ISSUE-303: With a keyboard, one press of the down arrow saves a wrong category
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-shell
 Area: Transactions list, category picker on a row
@@ -28,3 +28,6 @@ Happened, twice: the first press already saved the next category in the list (Sh
 ## Also seen
 - tester 2, cycle 1 (1280, light, twice): typing to jump does it too. On Spotify, "Gr" (for Groceries) saved "Gifts & donations" at the G. The down arrow on Netflix (Subscriptions) saved Transfer.
 - fixer 7: arrows and letters only move through the choices; Enter or leaving the picker saves, Esc puts it back, a line under it says so. A choice from the open list or by touch still saves at once. Focus stays on the picker after the row is swapped. Commit e7f98d5.
+
+## Retest notes
+- tester 3, retest on 09f0f74: arrows and typed letters only move the choice; Enter or Tab saves once, Esc puts it back, focus stays on the picker or moves to the next row. One small leftover, not reopened: changing the same row a second time and leaving with Tab lands on 'Also move N others', which is replaced, so focus falls to the page.

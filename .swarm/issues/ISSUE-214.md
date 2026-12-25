@@ -1,7 +1,7 @@
 # ISSUE-214: Very large amounts break in the middle, and one long name pushes Home wider than the screen
-Status: READY_FOR_RETEST
+Status: OPEN
 Severity: S3
-Owner: fixer-phone
+Owner: fixer-small
 Area: Home, Budgets, Monthly plan, Goals
 Tester: 2, cycle 1
 Rubric: 11, 4
@@ -28,3 +28,7 @@ Amounts above $1,000,000 on the tiles are the likelier half of this. Screenshots
 ## History
 - cycle 1: logged
 - cycle 1: fixed in 9b6557e. Amounts never break, a name with no spaces wraps (Home, Insights, Budgets, Goals, Trips), Goals shows all its columns at 1280, and Edit no longer lies over a long name on a phone.
+- tester 2, cycle 3: reopened at 1705d6a. See Retest notes.
+
+## Retest notes
+- tester 2, cycle 3 (1705d6a): The steps in this ticket pass: at 390 and 1280 nothing is wider than the screen on 13 pages, long names wrap, Goals has all its columns, and amounts up to $9,907,396.53 stay on one line everywhere. One case is left: from ten million up, the big tiles still break before the last digit. With a savings account of 12345678.90, "$12,353,075.4" and "3" on Home's Net worth (390 and 1280) and on Net worth today and Assets (390). A smaller font for longer amounts, or no break at all, would do it. Screenshots: t2/shots/x1280_.png, x390_net-worth_.png.

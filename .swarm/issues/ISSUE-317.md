@@ -1,5 +1,5 @@
 # ISSUE-317: The review's tick boxes and category pickers have no name for a screen reader
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-imports
 Area: Import review
@@ -23,3 +23,6 @@ The review's row template in `templates/imports/`: no `aria-label` on the two in
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: 096c119. Tick boxes read 'Import North Bakery, -$11.07, Dec 2' and lists 'Category for North Bakery'; the tick box sits in a 44 px label, on activity rows too.
+
+## Retest notes
+- tester 3, retest on 09f0f74: 36 controls in view, none unnamed; a press 12 px beside the tick box still unticks it. t3/shots/r34c.png.

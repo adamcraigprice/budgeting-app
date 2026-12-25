@@ -1,5 +1,5 @@
 # ISSUE-320: After I choose a file on a phone, what happened to it is off the screen
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-imports
 Area: Import, choosing a file
@@ -25,3 +25,6 @@ Nothing scrolls to the result after the upload. `scrollIntoView({ block: "neares
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: 00bbe0b. Once a file is read (or refused) its card and the Review button scroll into view, above the tab bar; nothing moves when they already are.
+
+## Retest notes
+- tester 3, retest on 09f0f74: 390 px: after choosing, the card is at 395 to 624 px and Review at 648 px, above the bottom bar (787). The empty file and the photo are seen with 326.

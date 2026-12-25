@@ -1,5 +1,5 @@
 # ISSUE-504: I set one budget for dining and was told I'm "$1,219.10 over your plan"
-Status: OPEN
+Status: NEEDS_DECISION
 Severity: S2
 Area: Insights, Home, weekly check-in
 Tester: 1, cycle 1
@@ -23,3 +23,4 @@ Happened: the headline says "You can spend about $7.64 today", and the first ins
 
 ## History
 - cycle 1 retest: logged
+- fixer 6: landed in c8be9ba, ready to retest: the card shows when it did, but when most of the spending has no budget or planned bill it says "Your plan covers $265.71 of this month's $1,484.81: only Dining has a budget", with Add budgets, not as a warning; Home's number, Trends and the check-in agree. QUESTION for the owner: stay quiet about "over plan" until the plan covers at least half of the spending? yes/no. Proposal: yes. It would change the logged decisions "Proactive insights" (c) and "Remaining graphs on a Trends page" (2026-10-28).

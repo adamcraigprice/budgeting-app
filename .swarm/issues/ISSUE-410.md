@@ -1,5 +1,5 @@
 # ISSUE-410: After I confirm, the assistant tells me to confirm it
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, proposals
@@ -22,4 +22,5 @@ Happened: "confirming the pending transfer proposal in the app would reclassify 
 `chat._history()` sends only each message's text ("... is waiting in the app for you to confirm"), never what became of its proposals. Add one line per decided proposal to the history sent ("The user confirmed: Mark 2 transfers between your own accounts"), from the model's own summary so no account name leaks. The same line would stop it proposing again what was rejected.
 
 ## History
+- fixer-cards: cycle 1: each question goes with where the chat's changes are now: confirmed, rejected, replaced or still waiting (8a12f1d). Not tried live
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)

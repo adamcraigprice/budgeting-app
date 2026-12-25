@@ -1,5 +1,5 @@
 # ISSUE-901: The browser keeps a copy of a chat, and Back from it shows the question still being sent
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-phone
 Area: Chat page
@@ -21,3 +21,6 @@ Happened: htmx keeps the page's HTML (28 KB) in `htmx-history-cache`, and Back p
 
 ## History
 - cycle 1: fixed in 547c9e5: htmx keeps no copies, and Back asks the server.
+
+## Retest notes
+- tester 3, retest on 09f0f74: after a chat, sessionStorage holds only htmx's current path (46 characters), localStorage nothing. Back shows a fresh chat page with no dots, Forward the answer. t3/shots/r901m.png.

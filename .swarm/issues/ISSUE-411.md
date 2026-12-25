@@ -1,5 +1,5 @@
 # ISSUE-411: The monthly AI limit runs out after about 80 questions, and the message has no way forward
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, AI activity
@@ -26,5 +26,6 @@ Good: the question stays in the box, and questions about the app still get answe
 `routing.DEFAULT_MONTHLY_TOKEN_CAP`, set when small free models did the work. Raising it changes how much a person's paid key may be used by default, so the new number is for the owner. Not for the owner: a "Raise the limit" button on the error (`gateway.py` line 76), the date it resets, a note at 80%, and "about 80 questions" beside the tokens.
 
 ## History
+- fixer-cards: cycle 1: Raise the limit button, the reset date, a line from 80%, and the limit in questions on Activity; also on Home and AI settings (39d0e68). The default limit is unchanged, for the owner
 - triage: fix the message, the button, the reset date, a note at 80% and "about N questions"; the default limit itself is for the owner (on the decision list), leave it
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)

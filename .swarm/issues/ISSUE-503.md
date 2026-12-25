@@ -1,5 +1,5 @@
 # ISSUE-503: A new person's savings rate is "-837.8%", worked out from three days of November
-Status: OPEN
+Status: NEEDS_DECISION
 Severity: S2
 Area: Trends, monthly summary
 Tester: 1, cycle 1
@@ -25,3 +25,4 @@ Screenshots: t1/shots/a8-trends.png, t1/shots/a11-read0.png.
 
 ## History
 - cycle 1 retest: logged
+- fixer 6: landed in 1cb12df, ready to retest: no savings rate for a month the transactions only cover the end of (Trends and the summary), and that month's summary says which days it covers and concludes nothing. QUESTION for the owner: skip the first month's summary when the transactions start after the 7th? yes/no. Proposal: yes. It would change the logged decision "Monthly summaries" (2026-10-28), "every month from the first transaction's month".

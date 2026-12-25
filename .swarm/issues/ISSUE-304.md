@@ -1,5 +1,5 @@
 # ISSUE-304: Reviewing an import on a phone: one word per line, and very long
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-imports
 Area: Import review
@@ -25,3 +25,6 @@ Happened: the merchant and its notes get a column 99 px wide, so "(a built-in ru
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: 42511b0 and 096c119. The merchant and category columns get the phone's width: 40 rows are 111 to 134 px each, and nothing runs one word per line.
+
+## Retest notes
+- tester 3, retest on 09f0f74: 34 rows at 390 light and 360 dark: 116 to 160 px a row, nothing one word per line, the bar has its own background. Picked (also went on the merchant's 3 other rows), unticked, imported 33. The page is 3,567 px (about 6,000 for 16 rows before). t3/shots/r34a.png, r34c.png.

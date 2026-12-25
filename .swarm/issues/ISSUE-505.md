@@ -1,9 +1,9 @@
 # ISSUE-505: After a partial statement, Home says the bank stopped on Dec 3 and every other page says Nov 30
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S3
 Area: Bank connections banner
 Tester: 1, cycle 1
-Owner: fixer-imports
+Owner: fixer-small
 Rubric: 4
 
 ## Persona and goal
@@ -22,3 +22,4 @@ The banner in `templates/base.html` prints the Plaid item's own last update; Hom
 
 ## History
 - cycle 1 retest: logged
+- fixed in 1705d6a: the banner takes its day from imports/coverage.py, as Home and Import do

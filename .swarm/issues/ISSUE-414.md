@@ -1,5 +1,5 @@
 # ISSUE-414: "Everything sent is listed on the Activity page" isn't true: it lists times and token counts
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-cards
 Area: AI activity, privacy
@@ -21,4 +21,5 @@ The same answer covers only the AI. It leaves out what the AI settings page does
 `apps/ai/apphelp.py` topic `ai_privacy` (text and link label) and `templates/ai/activity.html`. The log keeps no text on purpose, so the simplest true fix is the wording ("Every request is listed on the Activity page"). Better: show one row per question, with the "Looked at" labels already saved on the answer.
 
 ## History
+- fixer-cards: cycle 1: Activity lists the last ten questions with what each answer looked at; the privacy answer's words and button match it, and it names the person who runs the app (ce9d8be)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)

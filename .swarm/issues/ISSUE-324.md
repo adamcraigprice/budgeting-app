@@ -1,5 +1,5 @@
 # ISSUE-324: The Plaid guide slides sideways on a small phone
-Status: OPEN
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-phone
 Area: /plaid/guide/
@@ -21,3 +21,4 @@ Happened: the page is 366 px wide, because `https://copiamoney.vercel.app` in co
 
 ## History
 - cycle 1: logged
+- 2026-12-25 fixer-phone: already fixed by 9b6557e (long text wraps on every page); /plaid/guide/ has no sideways scroll at 360.

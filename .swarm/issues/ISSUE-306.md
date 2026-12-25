@@ -23,4 +23,4 @@ The three-column rows on Home keep date and amount at full width and leave the n
 
 ## History
 - cycle 1: logged
-- cycle 1: fixed in 9b6557e. At 150, 175 and 200% Home is 390 px wide, tiles go one by one, rows stack (date over, amount under when it has no room), words stay whole, the bottom bar's five names are whole at 13 px. Transactions rows stack too at 200%. All 38 pages checked at 200% on 390 px: none slides sideways except the Plaid guide (324).
+- cycle 1: fixed in 9b6557e. At 150, 175 and 200% Home is 390 px wide, tiles go one by one, rows stack (date over, amount under when it has no room), words stay whole, the bottom bar's five names are whole at 13 px. Transactions rows stack too at 200%. All 38 pages checked at 200% on 390 px: none slides sideways.

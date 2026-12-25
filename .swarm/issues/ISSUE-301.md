@@ -1,5 +1,5 @@
 # ISSUE-301: On a bad connection, a category change looks saved when it wasn't
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Owner: fixer-shell
 Area: Transactions list, category picker on a row
@@ -29,3 +29,6 @@ Happened: all three times the picker kept showing the new category and nothing w
 ## Also seen
 - tester 2, cycle 1 (1280, light, twice): the same on a desktop with the request aborted, and with a 500. Steam Purchase showed Travel, nothing was said, and after a reload it was Entertainment. Screenshot: t2/shots/re_fail.png.
 - fixer 7: a failed change (offline, no answer in 20 s, 4xx, 5xx) puts the picker back to what's saved, says so on the row and offers Try again (Reload it after a 403 or 404). Shared by every htmx form outside the chat (static/js/forms.js). Commit e7f98d5.
+
+## Retest notes
+- tester 3, retest on 09f0f74: offline, 500, 403 and a request that never arrives: the picker goes back to the saved category, the row says why, Try again saves it (checked after a reload each time). t3/shots/r2m.png.

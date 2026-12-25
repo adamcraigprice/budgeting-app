@@ -1,5 +1,5 @@
 # ISSUE-314: If the connection drops on Save, going back loses everything I typed
-Status: READY_FOR_RETEST
+Status: OPEN
 Severity: S2
 Owner: fixer-shell
 Area: Any form
@@ -24,3 +24,6 @@ Plain form posts. A small submit check in `static/js/layout.js` (`navigator.onLi
 ## History
 - cycle 1: logged
 - fixer 7: Save with no connection stays on the page with what was typed and says nothing was saved (forms.js). A connection that drops after sending still shows the browser's own page, but its reload can't save twice any more (302). Commit 48f508d.
+
+## Retest notes
+- tester 3, retest on 09f0f74: the ticket's steps pass (offline: transaction, goal, trip, account, fund and budget stay filled in and say so). Still fails when the phone shows a signal but the request never arrives (navigator.onLine is true, POST times out), which is the usual bus case: transaction, goal, trip and account all end on the browser's error page, and Back then lands before the form with everything typed gone (t3/r1.js never, r1d.js). The browser's reload is still the only way out. forms.js already has the right words (NO_ANSWER); a short check before sending, as checkFirst does for an old page, would keep the form. Suggest S3 for what's left.

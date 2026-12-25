@@ -1,5 +1,5 @@
 # ISSUE-319: "Import a statement" on Home lands below the button that does it
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-imports
 Area: Home to Import
@@ -24,3 +24,6 @@ The `#catch-up` anchor in Home's link and `templates/imports/`. Leave the anchor
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: 29074d0. The link has no anchor, so the page opens with Choose files in view, the catch-up list below it. On a touch screen it says 'Add your statements', not 'Drop'.
+
+## Retest notes
+- tester 3, retest on 09f0f74: 390 px: Home's link opens at the top, Choose files at 496 px, 'Add your statements' instead of 'drop'. t3/shots/r34a.png.

@@ -1,5 +1,5 @@
 # ISSUE-421: I corrected the amount, and now there are two cards: confirm both and lunch is recorded twice
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, proposals
@@ -24,4 +24,5 @@ Screenshots: t4/shots/corr-both.png, corr-double.png, corr-double-list.png.
 Nothing in `apps/ai/proposals.py` withdraws an earlier proposal: `waiting()` returns every pending one until it's confirmed, rejected or 7 days old, and docs/decisions.md 2026-10-25 "AI proposals" doesn't cover a correction. Smallest fix in Python: when a chat already has a pending proposal of the same kind for the same thing (same merchant and date, same category's budget, same label) and a new one arrives, close the older one with a link to the new. At the least, warn on Confirm when an equal one was just confirmed. The statuses are pending, confirmed, rejected and expired: closing it as rejected, with a note, needs no migration.
 
 ## History
+- fixer-cards: cycle 1: a later proposal about the same thing (same place and day, same category's budget, same bill...) in the chat replaces the waiting one; 'Keep both' / 'Keep this one too' bring it back; confirming the old one from an old tab is refused (c289331)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
