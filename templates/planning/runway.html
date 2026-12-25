@@ -55,7 +55,7 @@
         {% endif %}
       </dl>
       {% if out.start <= 0 %}
-        <p class="note">Your credit card balances are more than your cash, so there's nothing to run down.</p>
+        <p class="note">{% if runway.funds.cards_outweigh_cash %}Your credit card balances are more than your cash{% elif out.start < 0 %}Your cash accounts add up to less than nothing{% else %}You have no cash left over{% endif %}, so there's nothing to run down.</p>
       {% elif runway.income_covers_spending %}
         <p class="note">Your planned income covers your average spending every month, so your savings don't run down.</p>
       {% endif %}

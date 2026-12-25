@@ -224,6 +224,30 @@ def test_page_takes_other_averages_and_ignores_bad_ones(client, saver, monkeypat
         assert 'aria-current="page">3 months' in page
 
 
+@pytest.mark.parametrize(
+    ("cash", "owed", "reason"),
+    [
+        ("100.00", "250.00", "Your credit card balances are more than your cash"),
+        ("-50.00", None, "Your cash accounts add up to less than nothing"),
+        ("-50.00", "-20.00", "Your cash accounts add up to less than nothing"),  # overpaid
+        ("-50.00", "30.00", "Your cash accounts add up to less than nothing"),
+        ("100.00", "100.00", "You have no cash left over"),
+    ],
+)
+def test_page_gives_the_reason_nothing_is_left(client, alice, monkeypatch, cash, owed, reason):
+    """It blamed credit cards whatever the reason, even with no card (ISSUE-707)."""
+    monkeypatch.setattr("apps.planning.views.timezone.localdate", lambda: TODAY)
+    everyday = account(alice, "Everyday", "chequing", cash)
+    if owed is not None:
+        account(alice, "Visa", "credit_card", owed)
+    for month in (7, 8, 9):
+        spend(alice, everyday, "-900.00", date(2026, month, 5))
+    client.force_login(alice)
+    page = client.get(reverse("runway")).content.decode()
+    assert f"{reason}, so there's nothing to run down." in page
+    assert page.count("nothing to run down") == 1
+
+
 def test_page_empty_states(client, alice):
     client.force_login(alice)
     assert (

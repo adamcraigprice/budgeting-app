@@ -75,6 +75,11 @@ class Funds:
         return self.cash_total - self.cards_owed
 
     @property
+    def cards_outweigh_cash(self):
+        """Whether cards are why nothing is left; not when the cash is overdrawn itself."""
+        return self.cash_total >= ZERO and self.cards_owed > self.cash_total
+
+    @property
     def investments_total(self):
         return sum((line.cad for line in self.investments), ZERO)
 
