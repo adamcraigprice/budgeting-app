@@ -451,7 +451,7 @@ def test_transactions_already_there_say_which_account(alice, actor, bmo_bank_csv
         )
     found = intake.inspect(alice, bmo_bank_csv)
     assert found.match.account == bills and found.already == 3
-    assert found.match.reason == "3 of these transactions are already there"
+    assert found.match.reason == "It matches transactions in this account"
 
 
 @pytest.mark.django_db

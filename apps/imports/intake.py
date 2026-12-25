@@ -198,7 +198,8 @@ def match_account(user, rows, details, parser="", mapping_id=None):
     if best >= OVERLAP_ROWS:
         found = [account for account, count in overlaps.items() if count == best]
         if len(found) == 1:
-            return Match(found[0], f"{best} of these transactions are already there", sure=True)
+            # The card's own note says how many (partials/intake.html).
+            return Match(found[0], "It matches transactions in this account", sure=True)
     if earlier := _used_before(user, accounts, parser, mapping_id, details.bank):
         # One bank's files look alike whichever of its accounts they're from.
         if len(accounts) > 1:
