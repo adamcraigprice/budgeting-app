@@ -248,3 +248,11 @@ def test_a_phone_asks_before_a_typed_form_goes_and_a_computer_does_not():
     assert 'window.matchMedia("(pointer: coarse)")' in script
     assert "if (TOUCH.matches && " in script and "hasTypedText(form)) {" in script
     assert 'method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(patience)' in script
+
+
+def test_a_phone_asks_before_the_import_review_goes_too():
+    """It has picks and ticks and no typed text, so a dead signal lost them all (ISSUE-705)."""
+    script = (ROOT / "static/js/forms.js").read_text()
+    assert 'if ("keepPicks" in form.dataset) return true;' in script
+    review = (ROOT / "templates/imports/import_group.html").read_text()
+    assert '<form method="post" class="review" data-keep-picks ' in review

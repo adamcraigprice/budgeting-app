@@ -73,7 +73,9 @@
     form.requestSubmit(button);
   }
 
+  // `data-keep-picks`: a form whose picks and ticks took as long as typing would.
   function hasTypedText(form) {
+    if ("keepPicks" in form.dataset) return true;
     return [...form.elements].some(
       (field) =>
         field.matches("textarea, input:not([type=hidden], [type=checkbox], [type=radio], [type=file])") &&
