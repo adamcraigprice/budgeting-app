@@ -256,7 +256,7 @@ class TestKeyNumbers:
     def test_net_worth_below_zero_shows_a_minus(self, signed_in, alice):
         balance(alice, "400.00", kind="credit_card", name="Visa")
         html = page(signed_in)
-        assert '<dd class="over">−$400.00</dd>' in html
+        assert '<dd class="over nowrap">−$400.00</dd>' in html
 
     def test_they_stay_todays_when_the_chart_shows_another_month(
         self, signed_in, alice, category, txn

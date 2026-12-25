@@ -183,10 +183,15 @@ def rule(selector):
 
 
 def test_a_key_number_fits_its_tile():
-    """$7,396.53 or $1,000,623.57, on a tablet, beside the assistant or with the text set large:
-    the figure takes its size from the tile's width, so it never runs out of it or breaks."""
+    """$7,396.53 or $12,353,075.43, on a tablet, beside the assistant or with the text set large:
+    the figure takes its size from the tile's width, and never breaks before its last digits (the
+    page's own rule breaks a long word anywhere)."""
     assert "container-type: inline-size" in rule(".stat")
-    assert "cqi" in rule(".stat dd") and "overflow-wrap" not in rule(".stat dd")
+    size = re.search(r"font-size: clamp\(1rem, ([\d.]+)cqi, ", rule(".stat dd"))
+    # Measured: "$12,353,075.43" is 7.62 times its font size wide.
+    assert float(size[1]) * 7.62 < 100
+    assert "overflow-wrap: normal" in rule(".stat dd")
+    assert "overflow-wrap: break-word" in rule(".stat dd.stat-note")
 
 
 def test_a_finger_gets_bigger_press_areas_and_a_mouse_sees_no_change():

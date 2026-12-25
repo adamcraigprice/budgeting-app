@@ -212,7 +212,7 @@ class TestPage:
     def test_negative_total(self, signed_in, account, today):
         balance(account("loan"), TODAY, "100.00")
         html = signed_in.get(reverse("net_worth")).content.decode()
-        assert '<dd class="over">−$100.00</dd>' in html
+        assert '<dd class="over nowrap">−$100.00</dd>' in html
 
     def test_empty(self, signed_in):
         html = signed_in.get(reverse("net_worth")).content.decode()

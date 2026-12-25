@@ -824,19 +824,21 @@ main.entrance input:not([type="checkbox"], [type="radio"]) {
   font-size: var(--text-sm);
 }
 
-/* As large as its tile allows, and an amount never breaks: at 14% of the tile's width, one in the
-   millions fits. */
+/* As large as its tile allows: at 13% of the tile's width, an amount in the tens of millions
+   fits. A longer one takes some of the tile's padding: it never breaks inside its digits. */
 .stat dd {
   margin: 0.2rem 0 0;
-  font-size: clamp(1rem, 14cqi, var(--text-2xl));
+  font-size: clamp(1rem, 13cqi, var(--text-2xl));
   font-variant-numeric: tabular-nums;
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 1.2;
+  overflow-wrap: normal;
 }
 
 .stat dd.stat-note {
   margin-top: 0.35rem;
+  overflow-wrap: break-word; /* a long name can be in it */
   color: var(--text-muted);
   font-size: var(--text-sm);
   font-weight: 400;
