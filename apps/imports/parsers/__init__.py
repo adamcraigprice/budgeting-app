@@ -129,6 +129,9 @@ def parse(data, mappings=(), layouts=None, debt=False, copied=False):
         builtin = [layout] if (layout := pdf.layout_for(table, debt)) else []
     else:
         table, source, builtin = None, lines(data, copied), LAYOUTS
+        if isinstance(source, pasted.Rows):
+            # A copied row whose balance is blank has the shape of a bank's file with no header.
+            builtin = [layout for layout in LAYOUTS if layout.has_header]
     if layouts is None:
         layouts = builtin + [MappedLayout.from_mapping(mapping) for mapping in mappings]
     layout, rows, skipped, first_line = None, [], 0, True

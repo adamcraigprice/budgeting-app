@@ -12,8 +12,8 @@ from collections import Counter
 
 from django.core.exceptions import ValidationError
 
-from .base import parse_amount
-from .mapped import CENTS, HEADER_SEARCH_LINES, is_date
+from .base import parse_amount, parse_date
+from .mapped import CENTS, HEADER_SEARCH_LINES, MOSTLY_FROM, date_format_for, is_date
 
 # "- $ 22.40" is one amount.
 SPACED_AMOUNT = re.compile(r"(?:(?<= )|^)([-−]?) ?\$ ?(?=\d)")
@@ -69,13 +69,10 @@ def rows(text):
     # Every row needs the same columns, or a balance could be read as an amount.
     if not found or len({(len(dates), len(money)) for dates, _, money in found}) > 1:
         return None
-    if any(MARKED.match(cell) for _, _, money in found for cell in money[1:]):
-        # A balance's mark means something else for an account than for a card, so it's left out.
-        found = [(dates, words, money[:1]) for dates, words, money in found]
     if len({len(words) for _, words, _ in found}) > 1:
         found = [(dates, [" ".join(words)], money) for dates, words, money in found]
     dates, words, _ = found[0]
-    return _credits([[*dates, *words, *money] for dates, words, money in found], len(dates + words))
+    return _signed([[*dates, *words, *money] for dates, words, money in found], len(dates + words))
 
 
 def table(lines):
@@ -92,12 +89,12 @@ def table(lines):
     beside = {each for columns in dated.values() if columns[:1] == [column] for each in columns}
     if not first <= beside:
         return read  # money out and in have a column each
-    # A row with only its balance (an opening balance) isn't a transaction.
-    dated = [number for number, columns in dated.items() if columns[:1] in ([], [column])]
-    for number in dated:
-        if column >= len(read[number]) or _amount(read[number][column]) is None:
+    for number, columns in dated.items():
+        # A row with only its balance (an opening balance) isn't a transaction.
+        opening = columns and columns[0] != column
+        if not opening and _amount("".join(read[number][column : column + 1])) is None:
             raise UnreadLine(" ".join(cell.strip() for cell in read[number] if cell.strip()))
-    signed = _credits([read[number] for number in dated], column)
+    signed = _signed([read[number] for number in dated], column)
     for number, cells in zip(dated, signed, strict=True):
         read[number] = cells
     read.style = signed.style
@@ -112,27 +109,92 @@ def _money_columns(cells):
     return [i for i, cell in enumerate(cells) if not is_date(cell) and _is_money(cell)]
 
 
-def _credits(found, column):
+def _signed(found, column):
+    """Rows with the amounts in `column` signed the way the page itself says: by its CR and DR
+    marks, else by its running balance. With neither they stay as they are."""
+    # A balance's mark means something else for an account than for a card, so it's left out.
+    found = [
+        ["" if i != column and MARKED.match(cell) else cell for i, cell in enumerate(row)]
+        for row in found
+    ]
+    cells = [MARKED.match(row[column]) if column < len(row) else None for row in found]
+    return _by_marks(found, column, cells) if any(cells) else _by_balance(found, column)
+
+
+def _by_balance(found, column):
+    """Rows whose running balance says which amounts came in: each amount is what the balance
+    changed by from the row before it, up or down, so an amount with no sign of its own gets a
+    minus when the balance fell. The oldest row has nothing before it: its amount is taken as
+    money out, like most lines are, unless nearly everything here came in."""
+    amounts = [parse_amount("".join(row[column : column + 1])) for row in found]
+    for index in range(min(len(row) for row in found)):
+        if index == column or not all(_is_money(row[index]) for row in found):
+            continue
+        changes = _changes(found, amounts, [parse_amount(row[index]) for row in found])
+        if changes is None:
+            continue
+        known = [(a, c) for a, c in zip(amounts, changes, strict=True) if None not in (a, c)]
+        read = Rows(found)
+        if any(amount < 0 for amount in amounts if amount):
+            # The page has signs of its own, and the balance says which one is money in.
+            if all(amount == change for amount, change in known):
+                read.style = "negative_out"
+            elif all(amount == -change for amount, change in known):
+                read.style = "positive_out"
+            return read
+        rises = sum(change > 0 for _, change in known)
+        rest = 1 if rises >= MOSTLY_FROM and rises > len(known) / 2 else -1
+        for row, (cells, amount, change) in enumerate(zip(found, amounts, changes, strict=True)):
+            if amount and (rest if change is None else change) < 0:
+                minus = "-" + "".join(cells[column].split())
+                read[row] = [*cells[:column], minus, *cells[column + 1 :]]
+        read.style = "negative_out"
+        return read
+    return Rows(found)
+
+
+def _changes(found, amounts, balances):
+    """What each row's balance changed by (None for the oldest one), or None when they aren't the
+    amounts. The dates say whether the oldest row is first or last, else the arithmetic does."""
+    dates = [next(cell.strip() for cell in row if is_date(cell)) for row in found]
+    fmt = date_format_for(dates)
+    first, last = (parse_date(dates[0], fmt), parse_date(dates[-1], fmt)) if fmt else (None, None)
+    ways = []
+    if first is None or first <= last:
+        ways.append([None, *balances[:-1]])
+    if first is None or first >= last:
+        ways.append([*balances[1:], None])
+    fits = []
+    for before in ways:
+        changes = [
+            None if was is None else now - was for now, was in zip(balances, before, strict=True)
+        ]
+        known = [(a, c) for a, c in zip(amounts, changes, strict=True) if None not in (a, c)]
+        if known and all(abs(amount) == abs(change) for amount, change in known):
+            fits.append(changes)
+    return fits[0] if len(fits) == 1 else None
+
+
+def _by_marks(found, column, cells):
     """Rows with the page's own CR and DR marks in `column` read: a credit is written as a minus
     there and a debit as a plain amount, the way a card's page counts purchases as positive. An
     amount with no mark is the other one of the two."""
-    cells = [MARKED.match(row[column]) for row in found]
     marks = {"in" if cell["mark"].upper() == "CR" else "out" for cell in cells if cell}
-    if not marks:
-        return Rows(found)
-    plain = [parse_amount(row[column]) for row, cell in zip(found, cells, strict=True) if not cell]
+    amounts = [parse_amount("".join(row[column : column + 1])) for row in found]
+    plain = [amount for amount in amounts if amount is not None]
     # With both signs among them already, the minus is the page's own way of saying money in.
     unmarked = "" if len(marks) > 1 or len({amount < 0 for amount in plain}) > 1 else marks.pop()
     read = Rows()
-    for row, cell in zip(found, cells, strict=True):
+    for row, cell, amount in zip(found, cells, amounts, strict=True):
         if cell:
-            credit = cell["mark"].upper() == "CR"
-        elif unmarked:
-            credit = unmarked == "out"
+            credit, amount = cell["mark"].upper() == "CR", parse_amount(cell["amount"])
+        elif amount is None:
+            read.append(row)
+            continue
         else:
-            credit = parse_amount(row[column]) < 0
-        amount = abs(parse_amount(cell["amount"] if cell else row[column]))
-        read.append([*row[:column], f"{-amount if credit else amount}", *row[column + 1 :]])
+            credit = unmarked == "out" if unmarked else amount < 0
+        amount = -abs(amount) if credit else abs(amount)
+        read.append([*row[:column], str(amount), *row[column + 1 :]])
     read.style = "positive_out"
     return read
 

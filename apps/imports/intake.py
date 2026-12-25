@@ -88,10 +88,15 @@ class Inspection:
         return -sum((row.amount for row in self.rows if row.amount < 0), Decimal(0))
 
     def examples(self):
-        """(date, merchant, amount) for the first rows, cleaned the way an import cleans them."""
+        """(date, merchant, amount) for the first rows, cleaned the way an import cleans them.
+        Pasted rows show their last one too: no balance comes before the oldest one, so its sign
+        is the one that's only a guess (parsers.pasted)."""
+        rows = self.rows[:PREVIEW_ROWS]
+        if self.copied and len(self.rows) > PREVIEW_ROWS:
+            rows[-1] = self.rows[-1]
         return [
             (row.date, cleaning.clean_merchant(row.description, row.amount), row.amount)
-            for row in self.rows[:PREVIEW_ROWS]
+            for row in rows
         ]
 
 

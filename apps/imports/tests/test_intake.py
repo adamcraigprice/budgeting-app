@@ -738,6 +738,80 @@ def test_a_copied_table_is_read_with_its_marks_and_nothing_missing(alice):
         intake.inspect(alice, f"{CARD_PAGE}Nov 30, 2026\tHYDRO\tpending\n".encode(), copied=True)
 
 
+NEWEST_FIRST = ["2026-12-03 TIM $5.00 $95.00", "2026-12-02 PAYROLL $60.00 $100.00"]
+NEWEST_FIRST += ["2026-12-01 METRO $6.00 $40.00"]
+BALANCES = {
+    "newest first": "\n".join(NEWEST_FIRST),
+    "oldest first": "\n".join(reversed(NEWEST_FIRST)),
+    "one day": "\n".join(line.replace("-03", "-02").replace("-01", "-02") for line in NEWEST_FIRST),
+    "a cell a line": "\n".join(NEWEST_FIRST).replace(" ", "\n"),
+    "tabs": "Date\tDetails\tAmount\tBalance\n" + "\n".join(NEWEST_FIRST).replace(" ", "\t"),
+    "tabs and an opening balance": "\n".join(NEWEST_FIRST).replace(" ", "\t")
+    + "\n2026-11-30\tOPENING BALANCE\t\t$46.00",
+}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("text", BALANCES.values(), ids=BALANCES)
+def test_a_pasted_running_balance_says_what_came_in(alice, text):
+    found = intake.inspect(alice, text.encode(), copied=True)
+    assert {row.description: row.amount for row in found.rows} == {
+        "TIM": Decimal("-5.00"),
+        "PAYROLL": Decimal("60.00"),
+        "METRO": Decimal("-6.00"),
+    }
+
+
+@pytest.mark.django_db
+def test_a_pasted_balance_gives_the_closing_balance_too(alice):
+    found = intake.inspect(alice, BALANCES["newest first"].encode(), copied=True)
+    assert found.proven
+    assert (found.details.balance, found.details.balance_date.day) == (Decimal("95.00"), 3)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "text, amounts",
+    [
+        # The page's own signs, on an account that mostly takes money in.
+        ("2026-12-04 PAY 10.00 65.00\n2026-12-03 PAY 20.00 55.00\n2026-12-02 PAY 30.00 35.00\n"
+         "2026-12-01 ATM -5.00 5.00", ["10", "20", "30", "-5"]),
+        # An opening balance settles the oldest row.
+        ("2026-12-02\tPAY\t$10.00\t$60.00\n2026-12-01\tPAY\t$20.00\t$50.00\n"
+         "2026-11-30\tOPENING BALANCE\t\t$30.00", ["10", "20"]),
+        # Either order adds up on one day, or neither: nothing to go by.
+        ("2026-12-02 A $5.00 $95.00\n2026-12-02 B $5.00 $90.00", ["5", "5"]),
+        ("2026-12-02 A $5.00 $95.00\n2026-12-01 B $6.00 $70.00", ["5", "6"]),
+    ],
+)  # fmt: skip
+def test_signs_come_from_a_balance_only_when_it_adds_up(alice, text, amounts):
+    found = intake.inspect(alice, text.encode(), copied=True)
+    assert [row.amount for row in found.rows] == [Decimal(amount) for amount in amounts]
+
+
+@pytest.mark.django_db
+def test_a_blank_balance_on_a_copied_row_isnt_another_banks_layout(alice):
+    text = "2026-12-02\tREFUND\t$5.00\t\n2026-12-01\tTIM\t-$5.00\t$95.00\n"
+    found = intake.inspect(alice, text.encode(), copied=True)
+    assert found.needs_mapping
+    assert [row.amount for row in found.rows] == [Decimal("5.00"), Decimal("-5.00")]
+
+
+@pytest.mark.django_db
+def test_a_files_signs_are_still_read_the_same_way(alice):
+    file = "\n".join(NEWEST_FIRST).replace(" ", ",").encode()
+    found = intake.inspect(alice, file)
+    assert [row.amount for row in found.rows] == [Decimal("-5"), Decimal("-60"), Decimal("-6")]
+
+
+@pytest.mark.django_db
+def test_the_last_pasted_row_is_shown_with_the_first_ones(alice):
+    # Its sign is the one no balance settles.
+    lines = [f"2026-12-{day:02} SHOP{day} $1.00 ${100 + day}.00" for day in range(9, 0, -1)]
+    found = intake.inspect(alice, "\n".join(lines).encode(), copied=True)
+    assert [day.day for day, _, _ in found.examples()] == [9, 8, 7, 6, 1]
+
+
 def test_check_reads_a_file_again_with_changed_columns(client_alice):
     guess = parsers.preview_of(FIVE_COLUMNS).guess()
     fields = {f"map-{name}": value for name, value in guess.items()}
