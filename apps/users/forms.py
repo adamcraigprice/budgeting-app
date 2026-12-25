@@ -6,6 +6,7 @@ from allauth.core import ratelimit
 from allauth.mfa.adapter import get_adapter as get_mfa_adapter
 from allauth.mfa.base.forms import ReauthenticateForm as MFACodeForm
 from django import forms
+from django.contrib.auth import get_user_model
 
 from . import deletion
 
@@ -40,7 +41,13 @@ class PasswordWords:
 
 
 class SignupForm(PasswordWords, account_forms.SignupForm):
-    pass
+    def try_save(self, request):
+        # An address that already has an account gets the same page and only an email. Hash the
+        # password anyway, as Django does for an unknown user at sign-in: skipping that work
+        # answers so much sooner that the wait alone would say the account exists.
+        if self.account_already_exists:
+            get_user_model()().set_password(self.cleaned_data["password1"])
+        return super().try_save(request)
 
 
 class ChangePasswordForm(PasswordWords, account_forms.ChangePasswordForm):

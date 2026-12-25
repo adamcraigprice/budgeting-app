@@ -65,13 +65,16 @@ DEFAULT_CATEGORIES = [
 
 @db_transaction.atomic
 def create_default_categories(actor, user):
-    """Adds the default categories the user doesn't already have a category named like."""
+    """Adds the default categories the user doesn't already have a category named like. Saved
+    together: one at a time made a sign-up slower for a new address than for a taken one, which
+    told a stranger who has an account."""
     taken = _taken_names(user)
-    return [
-        services.create(actor, Category, user=user, name=name, kind=kind, color=color)
+    new = [
+        Category(name=name, kind=kind, color=color)
         for name, kind, color in DEFAULT_CATEGORIES
         if name.casefold() not in taken
     ]
+    return services.create_many(actor, user, new)
 
 
 def create_category(actor, **fields):

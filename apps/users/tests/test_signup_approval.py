@@ -6,8 +6,10 @@ import re
 import pytest
 from allauth.account.models import EmailAddress
 from django.contrib import admin
+from django.contrib.auth.hashers import make_password
 from django.core import mail
 from django.core.cache import cache
+from django.test import Client
 
 from apps.users.models import User
 
@@ -39,6 +41,28 @@ def test_signup_sends_a_confirmation_and_signs_nobody_in(client):
     assert len(mail.outbox) == 1
     assert "_auth_user_id" not in client.session
     assert client.get("/").status_code == 302
+
+
+def test_a_taken_address_gets_the_same_answer_and_the_same_hashing(client, monkeypatch):
+    """The hashing is most of what a sign-up costs: skipped for a taken address, how soon the
+    page answers would tell a stranger who has an account."""
+    hashed = []
+
+    def counting(password, *args, **kwargs):
+        hashed.append(password)
+        return make_password(password, *args, **kwargs)
+
+    monkeypatch.setattr("django.contrib.auth.base_user.make_password", counting)
+    new = signup(client)
+    assert hashed == [PASSWORD]
+    before = User.objects.values().get()
+    hashed.clear()
+    cache.clear()  # allauth's cooldown between emails to one address
+    taken = signup(Client(), email=EMAIL.upper())
+    assert hashed == [PASSWORD]
+    assert (taken.status_code, taken.url) == (new.status_code, new.url)
+    assert User.objects.values().get() == before
+    assert len(mail.outbox) == 2 and "already" in mail.outbox[1].body
 
 
 def test_confirming_the_email_lands_on_the_waiting_page(client):
