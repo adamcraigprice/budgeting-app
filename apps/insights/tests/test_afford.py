@@ -129,6 +129,15 @@ def test_a_purchase_there_is_no_cash_for(alice):
     )
 
 
+def test_owing_more_than_the_cash_there_is(alice):
+    bank(alice, "300.00")
+    bank(alice, "1500.00", kind="credit_card")
+    assert verdict(alice, "80") == (
+        "No, not right now. You have −$1,200.00 in cash after what you owe on credit cards: "
+        "you'd be $1,280.00 short."
+    )
+
+
 def test_with_no_budgets_or_nothing_at_all(alice):
     assert verdict(alice, "80") == "There are no budgets or bank balances to check against."
     assert afford.now(alice, TODAY).summary().startswith("No budgets yet, so there's no")
