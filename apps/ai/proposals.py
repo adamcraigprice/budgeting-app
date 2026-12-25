@@ -253,6 +253,10 @@ def _stored(preview, told, earlier=None):
 # --- Correcting one: a later proposal about the same thing takes its place ---
 
 
+def _day_proposed(proposal):
+    return timezone.localdate(proposal.created_at)
+
+
 def replace_earlier(conversation, bundle, saved):
     """Each of these new proposals takes the place of the one it corrects (`Kind.likeness`), of
     the chat's earlier ones still waiting, so there's one card to confirm, not two. Both cards
@@ -271,6 +275,7 @@ def replace_earlier(conversation, bundle, saved):
             (kind.likeness(args, old.args_data), order, old)
             for order, old in enumerate(waiting)
             if old.tool == new.tool
+            and (not kind.corrected_same_day or _day_proposed(old) == _day_proposed(new))
         ]
         alike = sorted(found for found in alike if found[0])  # the likeliest, then latest, last
         kept = [old for *_, old in alike if old.preview_data.get("kept")]

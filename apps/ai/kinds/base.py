@@ -350,6 +350,8 @@ class Kind:
     # The fields that say what a proposal is about (a budget's category): one the chat proposes
     # later about the same thing takes its place (`proposals.replace_earlier`). Empty: never.
     about = ()
+    # Only one proposed the same day is corrected: another day's coffee is another purchase.
+    corrected_same_day = False
 
     def likeness(self, args, earlier):
         """How surely a proposal with these stored `args` corrects one with the `earlier` ones:

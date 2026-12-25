@@ -432,6 +432,19 @@ def test_another_purchase_replaces_nothing(alice, change):
     assert waiting_like(alice, *purchases(alice, {}, change))
 
 
+@pytest.mark.parametrize(("minutes", "waiting"), [(-1, 2), (0, 1)])
+def test_only_a_purchase_asked_for_the_same_day_is_corrected(alice, minutes, waiting):
+    """Wednesday's coffee closed the card for Monday's (ISSUE-806). A day starts at midnight in
+    Toronto, not in UTC."""
+    [first] = purchases(alice, {})
+    midnight = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    AIProposal.objects.filter(pk=first.pk).update(created_at=midnight + timedelta(minutes=minutes))
+    draft = proposals.draft(alice, "add_transaction", {**LUNCH, "amount": "16"})
+    [later] = proposals.save(alice, first.conversation, None, [draft])
+    assert proposals.waiting(alice).count() == waiting
+    assert ("replaces" in later.preview_data) == (waiting == 1)
+
+
 def test_a_correction_goes_to_the_same_place_before_the_same_amount(alice):
     lunch, parking, corrected_lunch = purchases(
         alice, {}, {"amount": "16", "merchant": "Parking"}, {"amount": "16"}

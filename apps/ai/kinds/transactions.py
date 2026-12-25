@@ -184,8 +184,10 @@ class AddTransaction(Kind):
     writes = (Transaction, MerchantRule, Account)
     key_rows = ("Category", "New account", "Paid in cash")
 
+    corrected_same_day = True
+
     def likeness(self, args, earlier):
-        """The same amount or the same place is the same purchase, corrected; the day doesn't
+        """The same amount or the same place is the same purchase, corrected; its own date doesn't
         count, as one left out becomes today. A correction usually changes one of the two, and
         two purchases in a row usually differ in both."""
         place = merchant_key(args["merchant"]) == merchant_key(earlier["merchant"])
