@@ -234,27 +234,20 @@ def _pace_leaves_out(projection):
 
 def _mostly_unplanned_card(month, projection):
     """In place of "over plan" when the plan leaves out most of what's spent."""
-    total = _dollars(projection.total)
-    note, left_out = _pace_leaves_out(projection)
-    if projection.ready and projection.days_left:
-        whole = f"the {total} this month is heading for"
-    elif projection.bills:
-        whole = f"this month's {total}, with the bills still due"
-    else:
-        whole = f"this month's {total}"
+    _, left_out = _pace_leaves_out(projection)  # the words give no pace
     return Card(
         CardKind.PROJECTION,
         f"{month.start:%Y-%m}",
         NOTE,
         "Most of this month isn't in your plan",
-        f"Your plan covers {_dollars(projection.planned)} of {whole}: "
-        f"{projection.budgeted_words}.{note}",
+        f"Your plan covers {projection.covered_words} this month: {projection.budgeted_words}.",
         reverse("budget_create"),
         "Add budgets",
         {
             "projected": str(projection.total),
-            "planned": str(projection.planned),
             "mostly_outside_plan": True,
+            "plan_covers": str(projection.covered),
+            "spent_or_due_so_far": str(projection.known),
             "spent_with_no_budget_or_planned_bill": str(projection.unplanned),
             **left_out,
         },

@@ -95,7 +95,7 @@ class TestProjection:
             amount="100.00",
             start_date=date(2026, 1, 1),
         )
-        txn("-150.00", category("Groceries"), date(2026, 10, 5))
+        txn("-150.00", category("Dining"), date(2026, 10, 5))
         (card,) = cards.projection_cards(alice, TODAY)
         assert card.kind == CardKind.PROJECTION
         assert card.figures["planned"] == "100.00"
@@ -126,8 +126,11 @@ class TestProjection:
         assert card.severity == cards.NOTE and card.url == reverse("budget_create")
         assert card.title == "Most of this month isn't in your plan"
         assert card.text == (
-            "Your plan covers $100.00 of this month's $210.00: only Dining has a budget."
+            "Your plan covers $60.00 of the $210.00 spent so far this month: "
+            "only Dining has a budget."
         )
+        assert card.figures["plan_covers"] == "60.00" and "planned" not in card.figures
+        assert card.figures["spent_or_due_so_far"] == "210.00"
         assert card.figures["spent_with_no_budget_or_planned_bill"] == "150.00"
         assert "over_by" not in card.figures and "no budget" in card.question
         # A planned bill counts as planned, by its merchant.

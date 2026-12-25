@@ -49,7 +49,7 @@
           <dd class="stat-note">Needs a month of transactions. <a href="{% url 'import_upload' %}">Import older statements</a> to see it sooner</dd>
         {% elif projection.has_data %}
           <dd{% if projection.over_plan and not projection.mostly_unplanned %} class="over"{% endif %}>${{ projection.total|money }}</dd>
-          <dd class="stat-note">{% if projection.mostly_unplanned %}your plan covers ${{ projection.planned|money }} of it{% elif projection.planned is not None %}${{ projection.plan_difference|money }} {% if projection.over_plan %}over{% else %}under{% endif %} your plan{% else %}at your usual pace{% endif %}</dd>
+          <dd class="stat-note">{% if projection.mostly_unplanned %}your plan covers {{ projection.covered_words }}{% elif projection.planned is not None %}${{ projection.plan_difference|money }} {% if projection.over_plan %}over{% else %}under{% endif %} your plan{% else %}at your usual pace{% endif %}</dd>
           {% if projection.one_offs %}<dd class="stat-note">leaving out ${{ projection.one_offs.amount|money }} of one-off spending</dd>{% endif %}
         {% else %}
           <dd>–</dd>

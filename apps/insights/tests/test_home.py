@@ -232,11 +232,13 @@ class TestKeyNumbers:
         txn("-60.00", category("Dining"), date(2026, 10, 2))
         txn("-150.00", category("Groceries"), date(2026, 10, 3))
         html = page(signed_in)
-        assert stat(html, "Month-end projection")[1] == "$210.00 your plan covers $100.00 of it"
+        assert stat(html, "Month-end projection")[1] == (
+            "$210.00 your plan covers $60.00 of the $210.00 spent so far"
+        )
         assert "Most of this month isn't in your plan" in unescape(html)
         assert "over your plan" not in html
         trends = signed_in.get(reverse("trends")).content.decode()
-        assert "covers $100.00 of it: only Dining has a budget." in trends
+        assert "covers $60.00 of the $210.00 spent so far: only Dining has a budget." in trends
         assert reverse("budget_create") in trends and "the $100.00 your" not in trends
 
     def test_no_projection_before_a_month_of_transactions(self, signed_in, category, txn):

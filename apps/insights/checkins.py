@@ -66,7 +66,7 @@ Rules:
 - Then a short list (lines starting with "- ") of what stood out: top categories, budgets over,
   goals, and anything from the insight cards.
 - `mostly_outside_plan` means the plan leaves out most of the month's spending: say that, never
-  that the user is over their plan.
+  that the user is over their plan. It covers `plan_covers` of `spent_or_due_so_far`.
 - End with one practical suggestion for the coming week that adds no new numbers.
 - Plain text only: short paragraphs, "- " lists and **bold**. No headings, links or tables.
 - A recurring charge with `confirmed` false is the app's guess: say it looks like a regular
@@ -224,8 +224,9 @@ def _projection(user, today):
     if projection.mostly_unplanned:
         # Not "over the plan": the plan leaves most of the month out.
         result.update(
-            planned=str(projection.planned),
             mostly_outside_plan=True,
+            plan_covers=str(projection.covered),
+            spent_or_due_so_far=str(projection.known),
             spent_with_no_budget_or_planned_bill=str(_cents(projection.unplanned)),
         )
     elif projection.planned is not None:

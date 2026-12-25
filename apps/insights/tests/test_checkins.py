@@ -176,11 +176,16 @@ class TestNumbers:
             user=alice, category=category("Dining"), amount="50.00", start_date=date(2026, 1, 1)
         )
         txn("-150.00", category("Groceries"), WEEK.start)
+        txn("-20.00", category("Dining"), WEEK.start)
         data = checkins.numbers(alice, WEEK, MONDAY)
         assert data["projection"]["mostly_outside_plan"] is True
+        # What's spent inside the plan, not the budget's $50: the page and the AI get the same.
+        assert data["projection"]["plan_covers"] == "20.00"
+        assert "planned" not in data["projection"]
         assert "direction" not in data["projection"] and "difference" not in data["projection"]
         text = checkins.template_text(data)
         assert "only Dining has a budget" in text and "over your plan" not in text
+        assert "Your plan covers $20.00 of the " in text and "$50.00" not in text
 
     def test_a_week_begun_near_its_end_isnt_averaged(self, alice, category, txn):
         txn("-5.00", category("Dining"), date(2026, 10, 17))  # the Saturday before

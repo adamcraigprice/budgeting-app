@@ -30,6 +30,7 @@ from urllib.parse import urlencode
 
 from django.urls import reverse
 
+from apps.ai.words import money
 from apps.budgets.periods import CENT, Period, Span
 from apps.core import dates, fx
 from apps.core.money import Currency
@@ -562,7 +563,24 @@ class Projection:
     def mostly_unplanned(self):
         """Over the plan because the plan leaves most of the spending out, not because of what's
         in it: one small budget against a whole month. Said in other words, never as a warning."""
-        return self.over_plan and self.unplanned * 2 > self.spent + self.bills_total
+        return self.over_plan and self.unplanned * 2 > self.known
+
+    @property
+    def known(self):
+        """Spent so far plus the bills still due: the month without a guess at the rest."""
+        return _cents(self.spent + self.bills_total)
+
+    @property
+    def covered(self):
+        """The part of `known` the plan covers, once over the plan. Not the plan's size: a big
+        budget with little spent in it covers little."""
+        return _cents(self.known - self.unplanned)
+
+    @property
+    def covered_words(self):
+        """ "$126.73 of the $1,484.81 spent so far"."""
+        what = "spent or still due" if self.bills else "spent so far"
+        return f"{money(self.covered)} of the {money(self.known)} {what}"
 
     @property
     def budgeted_words(self):
