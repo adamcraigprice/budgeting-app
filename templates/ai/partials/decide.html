@@ -1,0 +1,8 @@
+{# One decision on a proposal or a bundle: a button in its own form. In the assistant panel it posts by htmx to `panel_to` and the panel comes back. #}
+<form method="post" action="{{ to }}"{% if in_panel %} hx-post="{{ panel_to }}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="decision" value="{{ decision }}">
+  {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+  {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
+  <button type="submit" class="{% if look %}{{ look }} {% endif %}small">{{ text }}</button>
+</form>

@@ -89,6 +89,7 @@ class AddTrip(Kind):
     required = ("name", "start_date", "end_date")
     fields = {"name": "text", "start_date": "date", "end_date": "date"}
     writes = (Trip,)
+    about = ("name",)
 
     def parse(self, user, arguments):
         return {
@@ -142,6 +143,7 @@ class UpdateTrip(Kind):
     required = ("ref",)
     fields = {"trip": "trip", "name": "text", "start_date": "date", "end_date": "date"}
     writes = (Trip,)
+    about = ("trip",)
     CHANGES = ("name", "start_date", "end_date")
 
     def parse(self, user, arguments):
@@ -265,6 +267,8 @@ class SetTransactionOneOff(Kind):
     required = ("refs", "one_off")
     fields = {"transactions": "transactions", "one_off": "text"}
     writes = (Transaction,)
+    said_rows = ("One-off", "Transactions")
+    about = ("transactions",)
 
     def parse(self, user, arguments):
         wanted = list(dict.fromkeys(arguments["refs"]))

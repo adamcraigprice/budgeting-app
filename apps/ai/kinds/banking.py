@@ -21,8 +21,8 @@ from .base import (
     MONEY,
     Kind,
     ProposalError,
-    cad,
     day_text,
+    money_in,
     optional,
     parse_date,
     parse_signed_money,
@@ -41,10 +41,6 @@ SIGNED_MONEY = {
     "description": 'In its currency: "2500.00"; for a card or loan the amount owed.',
 }
 DEBT_NOTE = "For a credit card, line of credit or loan the balance is the amount owed."
-
-
-def _money(amount, currency):
-    return f"{cad(amount)} {currency}"
 
 
 def _type_label(value):
@@ -125,6 +121,7 @@ class AddAccount(Kind):
         "balance_date": "date",
     }
     writes = (Account, BalanceSnapshot)
+    about = ("name",)
 
     def parse(self, user, arguments):
         return {
@@ -167,12 +164,8 @@ class AddAccount(Kind):
         if obj.opening_balance is None:
             rows.append(["Balance", "None yet (add one on the account's page)"])
         else:
-            rows.append(
-                [
-                    "Balance",
-                    f"{_money(obj.opening_balance, obj.currency)} on {day_text(obj.balance_date)}",
-                ]
-            )
+            balance = money_in(obj.opening_balance, obj.currency)
+            rows.append(["Balance", f"{balance} on {day_text(obj.balance_date)}"])
         notes = ["It counts in net worth. Add its transactions by hand or import a statement."]
         if obj.is_debt:
             notes.append(DEBT_NOTE)
@@ -221,6 +214,7 @@ class UpdateAccount(Kind):
         "include_in_net_worth": "bool",
     }
     writes = (Account,)
+    about = ("account",)
     CHANGES = ("name", "type", "include_in_net_worth")
 
     def parse(self, user, arguments):
@@ -309,6 +303,7 @@ class EndAccount(Kind):
     required = ("account",)
     fields = {"account": "manual_account"}
     writes = (Account,)
+    about = ("account",)
 
     def parse(self, user, arguments):
         return {"account": find_account(user, arguments["account"])}
@@ -363,6 +358,7 @@ class SetAccountBalance(Kind):
     required = ("account", "balance")
     fields = {"account": "manual_account", "balance": "money", "date": "date"}
     writes = (BalanceSnapshot,)
+    about = ("account",)
 
     def parse(self, user, arguments):
         return {
@@ -404,7 +400,7 @@ class SetAccountBalance(Kind):
             raise ProposalError("You already proposed this account's balance for that day.")
 
     def _text(self, obj):
-        return f"{_money(obj.balance, obj.currency)} on {day_text(obj.date)}"
+        return f"{money_in(obj.balance, obj.currency)} on {day_text(obj.date)}"
 
     def summary(self, obj):
         return f"Record {self._text(obj)} as the balance of “{obj.account.name}”"
@@ -414,16 +410,16 @@ class SetAccountBalance(Kind):
 
     def preview(self, obj):
         rows = [
-            ["Balance", _money(obj.balance, obj.currency)],
+            ["Balance", money_in(obj.balance, obj.currency)],
             ["Date", day_text(obj.date)],
         ]
         if obj.current is not None:
-            rows.append(["Replaces", _money(obj.current, obj.currency)])
+            rows.append(["Replaces", money_in(obj.current, obj.currency)])
         if obj.latest is not None:
             rows.append(
                 [
                     "Before that",
-                    f"{_money(obj.latest.balance, obj.currency)} on {day_text(obj.latest.date)}",
+                    f"{money_in(obj.latest.balance, obj.currency)} on {day_text(obj.latest.date)}",
                 ]
             )
         notes = [DEBT_NOTE] if obj.account.is_debt else []

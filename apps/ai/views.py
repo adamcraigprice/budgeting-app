@@ -1010,6 +1010,8 @@ class ChatDelete(OwnedObjectMixin, DetailView):
 
 # Decided proposals listed under the pending ones.
 DECIDED_LIST = 50
+# Said when a change a later one replaced is put back (`proposals.restore`).
+KEPT = "Both changes are waiting for you."
 
 
 def _after_decision(request, proposal):
@@ -1109,6 +1111,9 @@ class ProposalDetail(OwnedObjectMixin, DetailView):
             elif decision == "reject":
                 proposals.reject(request.user, proposal)
                 messages.success(request, "Rejected the proposal. Nothing changed.")
+            elif decision == "restore":
+                proposals.restore(request.user, proposal)
+                messages.success(request, KEPT)
             else:
                 messages.error(request, "Choose Confirm or Reject.")
         except proposals.AlreadyDone as done:
@@ -1162,6 +1167,9 @@ class ChatDockProposal(ProposalDetail):
             if decision == "reject":
                 proposals.reject(request.user, proposal)
                 return _panel_decided(request, notice="Left out. Nothing changed.")
+            if decision == "restore":
+                proposals.restore(request.user, proposal)
+                return _panel_decided(request, notice=KEPT)
             return _panel_decided(request, error="Choose Confirm or Reject.")
         except proposals.AlreadyDone as done:
             return _panel_decided(request, notice=done.message)

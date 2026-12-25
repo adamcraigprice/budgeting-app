@@ -66,7 +66,8 @@ class Draft:
         """What the model is told: the proposal waits for the user, with its preview."""
         return {
             "status": "Proposed. Nothing has changed yet: the user confirms, tweaks or "
-            "rejects it in the app.",
+            "rejects it on the card under your answer. The card has these figures, so answer in "
+            "a sentence or two.",
             "summary": self.model_summary or self.summary,
             "preview": {
                 "rows": self.preview["rows"],
@@ -166,11 +167,18 @@ def effect(user, objects, today=None):
     ]
     notes = [EFFECT_NOTE]
     changed = result.changed
+    average = result.average_change
+    line = f"{cad(abs(average))} {'less' if average < 0 else 'more'} a month"
+    if not average:
+        line = "No change"
+    elif {cad(m.change) for m in months} != {cad(average)}:
+        line += " on average"
     if not changed:
         notes.insert(0, "This doesn't change projected savings in these months.")
     elif len(changed) < len(months):
         notes.append("Other months don't change.")
     return {
+        "line": line,
         "rows": rows,
         "months": [
             [f"{m.span.start:%b %Y}", cad(m.before), cad(m.after), signed(m.change)]
@@ -211,7 +219,7 @@ def save(user, conversation, message, drafts, today=None):
         message=message,
         effect=json.dumps(found) if found else "",
     )
-    return [
+    saved = [
         AIProposal.objects.create(
             user=user,
             bundle=bundle,
@@ -221,10 +229,79 @@ def save(user, conversation, message, drafts, today=None):
             verb=d.kind.verb,
             summary=d.summary,
             args=json.dumps(d.kind.dump(d.values)),
-            preview=json.dumps(d.preview),
+            preview=_stored(d.preview, d.model_summary or d.summary),
         )
         for d in drafts
     ]
+    replace_earlier(conversation, bundle, saved)
+    return saved
+
+
+def _stored(preview, told, replaces=None):
+    """A preview as saved, with what the model was `told` the proposal is, without the names it
+    mustn't see: it hears later what became of it (`what_became`). `replaces`: the earlier one
+    whose place it took."""
+    return json.dumps({**preview, "told": told, **({"replaces": replaces} if replaces else {})})
+
+
+# --- Correcting one: a later proposal about the same thing takes its place ---
+
+
+def _about(proposal):
+    """What a saved proposal is about (`Kind.about`), to tell a correction ("no, 16") from
+    another change; None when its kind never says."""
+    kind = KINDS.get(proposal.tool)
+    if kind is None or not kind.about:
+        return None
+    args = proposal.args_data
+    values = [args.get(name) for name in kind.about]
+    return proposal.tool, *(
+        frozenset(v) if isinstance(v, list) else v.casefold() if isinstance(v, str) else v
+        for v in values
+    )
+
+
+def replace_earlier(conversation, bundle, saved):
+    """Closes the chat's earlier proposals still waiting that these new ones correct, so there's
+    one card to confirm, not two. Both cards say so and offer to keep both (`restore`): two
+    purchases at one shop on one day look the same as a correction."""
+    new = {about: p for p in saved if (about := _about(p)) is not None}
+    if conversation is None or not new:
+        return
+    earlier = AIProposal.objects.filter(conversation=conversation, status=ProposalStatus.PENDING)
+    for old in earlier.exclude(bundle=bundle):
+        by = new.get(_about(old))
+        if by is not None:
+            old.status, old.decided_at = ProposalStatus.REJECTED, timezone.now()
+            old.preview = json.dumps({**old.preview_data, "replaced_by": str(by.pk)})
+            old.save(update_fields=["status", "decided_at", "preview", "updated_at"])
+            replaces = {"id": str(old.pk), "summary": old.summary}
+            by.preview = json.dumps({**by.preview_data, "replaces": replaces})
+            by.save(update_fields=["preview", "updated_at"])
+
+
+def restore(user, proposal):
+    """Puts back a proposal a later one replaced, waiting for the user again: they meant both."""
+    with transaction.atomic():
+        locked = AIProposal.objects.select_for_update().get(pk=proposal.pk)
+        if locked.user_id != user.pk:
+            raise ValidationError("This proposal isn't yours.")
+        preview = locked.preview_data
+        by = preview.pop("replaced_by", None)
+        if locked.status != ProposalStatus.REJECTED or not by:
+            raise ValidationError("Both changes are there already.")
+        for later in AIProposal.objects.for_user(user).filter(pk=by):
+            later.preview = json.dumps(
+                {k: v for k, v in later.preview_data.items() if k != "replaces"}
+            )
+            later.save(update_fields=["preview", "updated_at"])
+        return core_services.update(
+            Actor.for_user(user),
+            locked,
+            status=ProposalStatus.PENDING,
+            decided_at=None,
+            preview=json.dumps(preview),
+        )
 
 
 def expire_stale(user, now=None):
@@ -267,9 +344,15 @@ class AlreadyDone(ValidationError):
     """The user already decided it just this way (a second press): nothing went wrong."""
 
 
-def _closed(statuses, wanted):
-    """The error when none of these proposals waits any more: `statuses` are theirs, `wanted`
-    what this press was for."""
+def _closed(closed, wanted):
+    """The error when none of the `closed` proposals waits any more; `wanted` is what this press
+    was for."""
+    statuses = [proposal.status for proposal in closed]
+    if any("replaced_by" in proposal.preview_data for proposal in closed):
+        return ValidationError(
+            "A later change in the chat took this one's place, so nothing changed. To have both, "
+            "press Keep this one too."
+        )
     if wanted in statuses:
         return AlreadyDone(f"You've already {wanted} this.")
     if ProposalStatus.EXPIRED in statuses:
@@ -287,7 +370,7 @@ def _decide(proposal, user, wanted=ProposalStatus.PENDING):
     if locked.user_id != user.pk:
         raise ValidationError("This proposal isn't yours.")
     if locked.status != ProposalStatus.PENDING:
-        raise _closed([locked.status], wanted)
+        raise _closed([locked], wanted)
     return locked
 
 
@@ -312,13 +395,14 @@ def _apply(user, locked):
     _check_written(kind, written)
     summary, preview = shown or (kind.summary(obj), kind.preview(obj))
     preview.pop("warnings", None)  # they're about deciding; the row they'd find now is this one
+    told = locked.preview_data.get("told") or kind.label
     core_services.update(
         Actor.for_user(user),
         locked,
         status=ProposalStatus.CONFIRMED,
         decided_at=timezone.now(),
         summary=summary,
-        preview=json.dumps(preview),
+        preview=_stored(preview, told),
         applied=[
             {"type": o._meta.label_lower, "id": str(o.pk), "action": action}
             for action, o in written
@@ -377,7 +461,9 @@ def tweak(user, proposal, form):
             locked,
             args=json.dumps(kind.dump(values)),
             summary=kind.summary(obj),
-            preview=json.dumps(kind.preview(obj)),
+            preview=_stored(
+                kind.preview(obj), kind.model_summary(obj), locked.preview_data.get("replaces")
+            ),
             tweaked=True,
         )
 
@@ -395,7 +481,42 @@ def present(proposal):
             proposal.reviewed, proposal.shown_summary, proposal.shown_preview = review(proposal)
         except ProposalError as error:
             proposal.problem = error.message
+    _lay_out(proposal)
     return proposal
+
+
+def _minus(text):
+    """Amounts below zero as the pages write them: −$1,234.50."""
+    return text.replace("-$", "−$")
+
+
+def _rows(rows):
+    return [[_minus(text) for text in row] for row in rows]
+
+
+def _lay_out(proposal):
+    """The card's parts: `key_rows`, `warnings` and `notes` show, `more_rows`, `more_notes` and
+    `months` fold. Once it's decided, all of it folds under what was decided."""
+    preview, kind = proposal.shown_preview, KINDS.get(proposal.tool)
+    waits = proposal.status == ProposalStatus.PENDING
+    shows, said = (kind.key_rows, kind.said_rows) if kind else (None, ())
+    whole = waits and shows is None
+    rows = _rows(preview["rows"] + preview.get("private_rows", []))
+    if whole:
+        shown, folded = [row for row in rows if row[0] not in said], []
+    else:
+        shown = [row for row in rows if waits and row[0] in shows]
+        folded = [row for row in rows if row not in shown]
+    proposal.key_rows, proposal.more_rows = shown, folded
+    proposal.shown_summary = _minus(proposal.shown_summary)
+    proposal.notes = preview["notes"] if whole else []
+    proposal.more_notes = [] if whole else preview["notes"]
+    proposal.warnings = preview.get("warnings", []) if waits else []
+    proposal.months = preview["months"]
+    stored = proposal.preview_data
+    proposal.replaced_by = stored.get("replaced_by", "")
+    proposal.replaces = stored.get("replaces") if waits else None
+    proposal.has_more = bool(proposal.more_rows or proposal.more_notes or proposal.months)
 
 
 # --- Bundles ---
@@ -416,7 +537,7 @@ def _pending_in(bundle, user, wanted, deletes=True):
             raise ValidationError("Confirm each delete on its own.")
         pending = [p for p in pending if not is_delete(p)]
     if not pending:
-        raise _closed(list(bundle.proposals.values_list("status", flat=True)), wanted)
+        raise _closed(list(bundle.proposals.all()), wanted)
     return pending
 
 
@@ -478,7 +599,18 @@ def present_bundle(bundle, today=None):
     bundle.effect_is_live = bool(waiting)
     if waiting:
         objects = [p.reviewed for p in waiting if not p.problem]
-        bundle.shown_effect = effect(bundle.user, objects, today)
+        found = effect(bundle.user, objects, today)
     else:
-        bundle.shown_effect = bundle.effect_data
+        found = bundle.effect_data
+    bundle.shown_effect = found and {
+        **found,
+        "rows": _rows(found["rows"]),
+        "months": [[_minus(text) for text in month] for month in found["months"]],
+    }
+    # The one change of a bundle is its card. What it does to the plan leads when that's the
+    # number that matters, or when there are several.
+    bundle.only = bundle.shown[0] if len(bundle.shown) == 1 else None
+    kind = KINDS.get(bundle.only.tool) if bundle.only else None
+    leads = kind is None or kind.leads_with_plan
+    bundle.effect_line = found.get("line", "") if found and waiting and leads else ""
     return bundle

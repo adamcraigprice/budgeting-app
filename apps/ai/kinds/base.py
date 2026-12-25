@@ -15,6 +15,7 @@ from apps.banking.models import Source as AccountSource
 from apps.budgets.models import SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core import dates
+from apps.core.money import Currency
 from apps.planning.models import (
     ContributionRoom,
     IncomePeriod,
@@ -191,6 +192,11 @@ def cad(amount):
     return f"-${-amount:,}" if amount < 0 else f"${amount:,}"
 
 
+def money_in(amount, currency):
+    """`cad`, with the currency after it when it isn't Canadian dollars, as the pages write it."""
+    return cad(amount) if currency == Currency.CAD else f"{cad(amount)} {currency}"
+
+
 def signed(amount):
     """+$1,234.50 or -$1,234.50; $0.00 for no change."""
     return f"+{cad(amount)}" if amount > 0 else cad(amount)
@@ -327,6 +333,16 @@ class Kind:
     # (stored by its id) or of OBJECT_LISTS (stored by their ids).
     fields = {}
     writes = ()
+    # How its card is laid out (`proposals.present`). `key_rows`: labels of the preview rows it
+    # shows; the rest, with the months and notes, fold under "Details". None: the whole preview is
+    # what's being confirmed (the rows a delete takes), so only `said_rows`, which repeat the
+    # summary, are left out. `leads_with_plan`: the number that matters is what it does to the plan.
+    key_rows = None
+    said_rows = ()
+    leads_with_plan = False
+    # The fields that say what a proposal is about (a budget's category): one the chat proposes
+    # later about the same thing takes its place (`proposals.replace_earlier`). Empty: never.
+    about = ()
 
     @property
     def verb(self):

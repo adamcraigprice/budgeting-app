@@ -38,7 +38,7 @@ from apps.transactions.models import (
 )
 
 from .. import refs
-from .base import Kind, ProposalError, cad, day_text, signed
+from .base import Kind, ProposalError, cad, day_text, money_in, signed
 from .registered import _year
 from .transactions import TRANSACTION_REF, _merchant, _missing_rows
 from .trips import _left_out, _others
@@ -250,7 +250,7 @@ class TransactionTarget(Target):
         rows = [
             ["Date", day_text(obj.date)],
             ["Merchant", _merchant(obj)],
-            ["Amount", f"{cad(obj.amount)} {obj.currency}"],
+            ["Amount", money_in(obj.amount, obj.currency)],
             ["Category", obj.category.name if obj.category_id else "Uncategorized"],
         ]
         notes = ["Spending totals and the account's transactions no longer count it."]

@@ -2025,6 +2025,16 @@ form > .chat-box {
   border: 0;
 }
 
+/* In the chat a change is a card of its own on the answer; several are each a card. */
+.chat-message > .proposal {
+  background: var(--surface);
+}
+
+.chat-message > .proposal:has(> .bundle-items) {
+  padding: 0;
+  background: none;
+}
+
 .proposal-head {
   display: flex;
   flex-wrap: wrap;
@@ -2035,15 +2045,43 @@ form > .chat-box {
 
 .proposal dl.details {
   margin: 0 0 0.6rem;
-  padding: 0.6rem 0.9rem;
+  padding: 0;
+  background: none;
 }
 
 .proposal-months {
   margin: 0 0 0.6rem;
 }
 
+.proposal-more {
+  margin: 0.6rem 0 0;
+}
+
+.proposal .proposal-more > summary {
+  margin: 0;
+  padding: 0.35rem 0;
+}
+
+.proposal .proposal-more[open] > summary {
+  margin-bottom: 0.6rem;
+}
+
 .proposal .message {
   margin: 0 0 0.6rem;
+}
+
+.proposal-replaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 0.6rem;
+  color: var(--text-muted);
+}
+
+.proposal-replaces :is(p, form) {
+  margin: 0;
 }
 
 .proposal-actions {
@@ -2056,6 +2094,30 @@ form > .chat-box {
 .proposal-actions form,
 .proposal-actions .button {
   margin: 0;
+}
+
+.proposal-actions + .note,
+.proposal .note + .proposal-actions {
+  margin-top: 0.6rem;
+}
+
+@media (max-width: 599px) {
+  /* The whole width, and buttons a thumb can hit. */
+  .chat-message.assistant:has(> .proposal) {
+    max-width: 100%;
+  }
+
+  .proposal dl.details dd {
+    margin-bottom: 0.4rem;
+  }
+
+  :is(.proposal-actions, .proposal-replaces) :is(button, .button) {
+    min-height: 2.75rem;
+  }
+
+  .proposal .proposal-more > summary {
+    padding: 0.6rem 0;
+  }
 }
 
 /* One chat answer's proposals, decided together, under their effect on projected savings. */
@@ -2575,7 +2637,6 @@ form > .chat-box {
 .dock dl.details {
   grid-template-columns: 1fr;
   gap: 0.1rem;
-  padding: 0.6rem 0.75rem;
 }
 
 .dock dl.details dd {

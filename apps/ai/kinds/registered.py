@@ -60,6 +60,7 @@ class SetTuitionYear(Kind):
     required = ("year", "tuition")
     fields = {"year": "int", "tuition": "money", "carried_forward": "money"}
     writes = (TuitionYear,)
+    about = ("year",)
 
     def parse(self, user, arguments):
         return {
@@ -133,6 +134,7 @@ class SetContributionRoom(Kind):
     required = ("kind", "year", "room")
     fields = {"kind": "text", "year": "int", "room": "money"}
     writes = (ContributionRoom,)
+    about = ("kind", "year")
 
     def parse(self, user, arguments):
         return {

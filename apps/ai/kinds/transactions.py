@@ -46,6 +46,7 @@ from .base import (
     day_text,
     draft_day,
     errors_text,
+    money_in,
     optional,
     parse_date,
     parse_money,
@@ -78,7 +79,7 @@ def _merchant(row):
 
 
 def _row_text(row):
-    return f"{day_text(row.date)} · {_merchant(row)} · {cad(row.amount)} {row.currency}"
+    return f"{day_text(row.date)} · {_merchant(row)} · {money_in(row.amount, row.currency)}"
 
 
 def usual_account(user):
@@ -148,6 +149,8 @@ class AddTransaction(Kind):
         "account": "manual_account",
     }
     writes = (Transaction, MerchantRule)
+    key_rows = ("Category",)
+    about = ("merchant", "date")
 
     def parse(self, user, arguments):
         account = account_paid_from(user, arguments.get("account"))
@@ -219,19 +222,25 @@ class AddTransaction(Kind):
     def preview(self, obj):
         rows = [
             ["Merchant", obj.merchant_name],
-            ["Spent" if obj.amount < 0 else "Received", f"{cad(abs(obj.amount))} {obj.currency}"],
+            ["Spent" if obj.amount < 0 else "Received", money_in(abs(obj.amount), obj.currency)],
             ["Date", day_text(obj.date)],
             ["Category", obj.category.name if obj.category else "Uncategorized"],
             ["Account type", obj.account.get_type_display()],  # the summary names it
         ]
         warnings = []
-        same = Transaction.objects.for_user(obj.user).filter(
-            account=obj.account, date=obj.date, amount=obj.amount
-        )
-        if same.exists():
+        that_day = Transaction.objects.for_user(obj.user).filter(account=obj.account, date=obj.date)
+        key = merchant_key(obj.merchant_name)
+        there = that_day.filter(merchant_key=key).first() if key else None
+        if that_day.filter(amount=obj.amount).exists():
             warnings.append(
                 "That account already has a transaction for this amount on this day. Reject "
                 "this if it's the same one."
+            )
+        elif there:
+            warnings.append(
+                f"That account already has {there.merchant_name} for "
+                f"{money_in(abs(there.amount), there.currency)} on this day. Confirming adds a "
+                "second one."
             )
         notes = ["The account's balance stays as it is: record a new one if it changed."]
         return {"rows": rows, "months": [], "notes": notes, "warnings": warnings}
@@ -312,6 +321,8 @@ class SetTransactionCategory(Kind):
     required = ("refs", "category")
     fields = {"transactions": "transactions", "category": "category", "include_similar": "bool"}
     writes = (Transaction, MerchantRule)
+    said_rows = ("Category", "Transactions")
+    about = ("transactions",)
 
     def parse(self, user, arguments):
         wanted = list(dict.fromkeys(arguments["refs"]))
@@ -517,6 +528,7 @@ class SetOwnAccountMatches(Kind):
         "transactions": "transactions",
     }
     writes = (Transaction, TransferDismissal, Category)
+    about = ("transactions",)
 
     def parse(self, user, arguments):
         left = _account_said(user, arguments, "from_account")
@@ -583,9 +595,10 @@ class SetOwnAccountMatches(Kind):
         more = len(obj.pairs) - len(shown)
         count = str(len(obj.pairs))
         if len({pair.into.currency for pair in obj.pairs}) == 1:
-            count += f", {cad(sum(pair.amount for pair in obj.pairs))} in all"
+            total = sum(pair.amount for pair in obj.pairs)
+            count += f", {money_in(total, obj.pairs[0].into.currency)} in all"
         said = [
-            f"{cad(pair.amount)} {pair.into.currency} on {day_text(pair.out.date)}"
+            f"{money_in(pair.amount, pair.into.currency)} on {day_text(pair.out.date)}"
             for pair in shown
         ]
         filed = sorted({name for pair in obj.pairs for name in _filed_as(pair)})
@@ -641,6 +654,7 @@ class SetMerchantLabel(Kind):
     required = ("ref", "label")
     fields = {"transaction": "transaction", "label": "text"}
     writes = (MerchantLabel, Transaction, MerchantRule)
+    about = ("transaction",)
 
     def parse(self, user, arguments):
         row = refs.find(user, "transaction", arguments["ref"])

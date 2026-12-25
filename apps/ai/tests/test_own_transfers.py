@@ -104,7 +104,7 @@ def test_the_preview_shows_the_user_the_accounts_and_the_model_a_count(ai_user, 
     found = proposals.draft(ai_user, TOOL, {})
     assert found.preview["rows"] == [["Transfers", "3, $605.00 in all"]]
     text, ends = found.preview["private_rows"][0]
-    assert text.startswith("$80.00 CAD on ") and ends == "BMO Zebra → CIBC Zebra"
+    assert text.startswith("$80.00 on ") and ends == "BMO Zebra → CIBC Zebra"
     assert found.summary == found.model_summary == "Mark 3 transfers between your own accounts"
     assert "Zebra" not in json.dumps(found.tool_result())
 

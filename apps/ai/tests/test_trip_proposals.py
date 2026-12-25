@@ -283,7 +283,7 @@ def test_mark_a_purchase_one_off_and_back(alice):
     found = proposals.draft(alice, "set_transaction_one_off", arguments)
     assert found.summary == "Mark 1 transaction always one-off"
     preview = dict(found.preview["rows"])
-    assert preview["Oct 12, 2026 · Best Buy · -$1,200.00 CAD"] == "now not one-off"
+    assert preview["Oct 12, 2026 · Best Buy · -$1,200.00"] == "now not one-off"
     proposal = propose(alice, "set_transaction_one_off", arguments)
     proposals.confirm(alice, proposal)
     row.refresh_from_db()
@@ -291,7 +291,7 @@ def test_mark_a_purchase_one_off_and_back(alice):
     audited("transactions.transaction", proposal, "update")
     back = proposals.draft(alice, "set_transaction_one_off", {**arguments, "one_off": "auto"})
     assert back.summary == "Put 1 transaction back on the automatic one-off rule"
-    assert dict(back.preview["rows"])["Oct 12, 2026 · Best Buy · -$1,200.00 CAD"] == (
+    assert dict(back.preview["rows"])["Oct 12, 2026 · Best Buy · -$1,200.00"] == (
         "now one-off (marked by you)"
     )
 
@@ -303,7 +303,7 @@ def test_a_trips_row_says_trip_never_the_trips_name(alice):
         alice, "set_transaction_one_off", {"refs": [refs.ref(row)], "one_off": "no"}
     )
     assert found.summary == "Mark 1 transaction never one-off"
-    assert dict(found.preview["rows"])["Oct 5, 2026 · Hotel · -$300.00 CAD"] == "now one-off (trip)"
+    assert dict(found.preview["rows"])["Oct 5, 2026 · Hotel · -$300.00"] == "now one-off (trip)"
     assert "Montreal" not in told(found) and "Priya" not in told(found)
 
 

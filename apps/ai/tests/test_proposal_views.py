@@ -13,6 +13,7 @@ from django.utils import timezone
 from apps.ai import proposals
 from apps.ai.models import AIProposal, ProposalBundle, ProposalStatus
 from apps.ai.providers import RawToolCall
+from apps.budgets.models import Budget
 from apps.core.models import AuditEvent
 from apps.planning.models import RecurringExpense
 
@@ -288,3 +289,106 @@ def test_bob_cannot_reach_alices_bundle(client, alice, bob):
     assert client.get(bundle.get_absolute_url()).status_code == 404
     assert client.post(bundle.get_absolute_url(), {"decision": "confirm"}).status_code == 404
     assert not RecurringExpense.objects.exists()
+
+
+# --- What a card shows, and what it folds ---
+
+
+def visible(page):
+    """The page without what's folded away in it."""
+    while (start := page.rfind("<details")) >= 0:
+        page = page[:start] + page[page.index("</details>", start) + len("</details>") :]
+    return page
+
+
+def test_a_card_shows_the_change_and_one_number_and_folds_the_rest(client, alice):
+    client.force_login(alice)
+    bundle = bundle_of(alice, ("add_recurring_expense", RENT))
+    whole = text(client.get(bundle.get_absolute_url()))
+    page = visible(whole)
+    assert "1 proposed change" not in whole  # its card says which
+    change, number, confirm = (
+        page.index(words)
+        for words in (
+            "Add the expense “Rent”: $795.00 monthly",
+            "less a month",
+            ">Confirm</button>",
+        )
+    )
+    assert change < number < confirm < page.index(">Tweak</a>") < page.index(">Reject</button>")
+    for folded in ("Projected savings by month", "Payments by month", "Projected savings is what"):
+        assert folded in whole and folded not in page
+
+
+def test_amounts_on_a_card_are_written_as_on_the_pages(client, alice):
+    client.force_login(alice)
+    bundle = bundle_of(alice, ("add_recurring_expense", RENT))
+    page = text(client.get(bundle.get_absolute_url()))
+    assert "−$" in page and "-$" not in page and " CAD<" not in page
+
+
+# --- Correcting a change ---
+
+
+BUDGET = {"category": "Dining", "amount": "250", "period": "monthly"}
+
+
+def corrected(user, *calls):
+    """A chat whose answers each proposed one of `calls`."""
+    from apps.ai.models import Conversation
+
+    chat = Conversation.objects.create(user=user, title="Budgets")
+    return [
+        proposals.save(user, chat, None, [proposals.draft(user, name, arguments)])[0]
+        for name, arguments in calls
+    ]
+
+
+def test_a_corrected_change_takes_the_place_of_the_first(client, alice):
+    client.force_login(alice)
+    old, new = corrected(
+        alice, ("set_category_budget", BUDGET), ("set_category_budget", {**BUDGET, "amount": "60"})
+    )
+    assert [p.pk for p in proposals.waiting(alice)] == [new.pk]
+    # From a tab opened before the correction, either way of confirming it changes nothing.
+    for url in (old.get_absolute_url(), old.bundle.get_absolute_url()):
+        page = text(client.post(url, {"decision": "confirm"}, follow=True))
+        assert "A later change in the chat took this one's place" in page
+    assert not Budget.objects.exists()
+    page = text(client.get(old.get_absolute_url()))
+    assert "Replaced by" in page and reverse("ai_proposal", args=[new.pk]) in page
+    assert ">Confirm</button>" not in page and ">Keep this one too</button>" in page
+
+
+def test_a_change_replaced_by_mistake_comes_back(client, alice, bob):
+    old, new = corrected(
+        alice, ("set_category_budget", BUDGET), ("set_category_budget", {**BUDGET, "amount": "60"})
+    )
+    client.force_login(alice)
+    said = "In place of: Set the Dining budget to $250.00 monthly"
+    page = text(client.get(new.get_absolute_url()))
+    assert said in page and ">Keep both</button>" in page
+    url = reverse("ai_proposal", args=[old.pk])
+    client.force_login(bob)
+    assert client.post(url, {"decision": "restore"}).status_code == 404
+    client.force_login(alice)
+    assert "Both changes are waiting for you." in text(
+        client.post(url, {"decision": "restore"}, follow=True)
+    )
+    assert {p.pk for p in proposals.waiting(alice)} == {old.pk, new.pk}
+    assert said not in text(client.get(new.get_absolute_url()))
+    proposals.reject(alice, new)  # one the user turned down themselves doesn't come back
+    client.post(reverse("ai_proposal", args=[new.pk]), {"decision": "restore"})
+    assert [p.pk for p in proposals.waiting(alice)] == [old.pk]
+
+
+def test_another_change_replaces_nothing(alice):
+    groceries = {**BUDGET, "category": "Groceries"}
+    saved = corrected(alice, ("set_category_budget", BUDGET), ("set_category_budget", groceries))
+    corrected(alice, ("set_category_budget", BUDGET))  # nor does one from another chat
+    assert proposals.waiting(alice).count() == len(saved) + 1
+
+
+def test_every_kind_says_what_it_is_about_with_its_own_fields():
+    for kind in proposals.KINDS.values():
+        assert set(kind.about) <= set(kind.fields), kind.name

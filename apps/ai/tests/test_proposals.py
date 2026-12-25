@@ -794,7 +794,7 @@ def test_a_weekly_budget_above_recent_spending_saves_nothing(alice):
         today=TODAY,
     )
     rows = dict(found.preview["rows"])
-    assert rows["Saves"] == "Nothing: the budget is $131.79 a month above recent spending"
+    assert rows["Saves"] == "Nothing: it's $131.79 a month more than you've been spending"
     assert "$150.00 weekly is $651.79 in an average month." in found.preview["notes"]
 
 

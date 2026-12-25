@@ -205,7 +205,7 @@ def test_add_account_proposes_a_manual_account_with_a_balance(alice):
     found = proposals.draft(alice, "add_account", arguments)
     assert found.summary == "Add the savings account “Tangerine savings” (CAD)"
     assert found.model_summary == "Add a savings account (CAD)"
-    assert dict(found.preview["rows"])["Balance"] == "$2,000.00 CAD on Oct 20, 2026"
+    assert dict(found.preview["rows"])["Balance"] == "$2,000.00 on Oct 20, 2026"
     assert found.tool_result()["summary"] == "Add a savings account (CAD)"
     proposal = propose(alice, "add_account", arguments)
     proposals.confirm(alice, proposal)
@@ -341,9 +341,9 @@ def test_set_account_balance_records_or_replaces_the_days_balance(alice):
     ref = refs.ref(account)
     found = proposals.draft(alice, "set_account_balance", {"account": ref, "balance": "640"})
     rows = dict(found.preview["rows"])
-    assert rows["Balance"] == "$640.00 CAD" and rows["Replaces"] == "$500.00 CAD"
-    assert rows["Before that"] == "$300.00 CAD on Oct 1, 2026"
-    assert found.model_summary == f"Record $640.00 CAD on Oct 24, 2026 as account {ref}'s balance"
+    assert rows["Balance"] == "$640.00" and rows["Replaces"] == "$500.00"
+    assert rows["Before that"] == "$300.00 on Oct 1, 2026"
+    assert found.model_summary == f"Record $640.00 on Oct 24, 2026 as account {ref}'s balance"
     assert "amount owed" in found.preview["notes"][0]
     proposal = propose(alice, "set_account_balance", {"account": ref, "balance": "640"})
     proposals.confirm(alice, proposal)
@@ -441,7 +441,7 @@ def test_recategorize_found_rows_and_learn_the_merchant(alice):
     found = proposals.draft(alice, "set_transaction_category", arguments)
     assert found.summary == "Put 2 transactions in Dining"
     preview = dict(found.preview["rows"])
-    assert preview["Oct 10, 2026 · Uber Eats · -$23.40 CAD"] == "now Groceries"
+    assert preview["Oct 10, 2026 · Uber Eats · -$23.40"] == "now Groceries"
     proposal = propose(alice, "set_transaction_category", arguments)
     proposals.confirm(alice, proposal)
     for row in rows:
@@ -710,7 +710,7 @@ def test_adds_a_cash_purchase_to_the_only_account_kept_by_hand(alice):
     assert saved.summary == "Add “Pho Dau Bo” to Wallet: $14.50 spent on Oct 23, 2026"
     assert saved.preview_data["rows"] == [
         ["Merchant", "Pho Dau Bo"],
-        ["Spent", "$14.50 CAD"],
+        ["Spent", "$14.50"],
         ["Date", "Oct 23, 2026"],
         ["Category", "Dining"],
         ["Account type", "Other"],
@@ -744,7 +744,7 @@ def test_money_received_is_saved_as_income(alice):
     saved = propose(
         alice, "add_transaction", {"direction": "received", "amount": "$40", "merchant": "Tutoring"}
     )
-    assert dict(saved.preview_data["rows"])["Received"] == "$40.00 CAD"
+    assert dict(saved.preview_data["rows"])["Received"] == "$40.00"
     proposals.confirm(alice, saved)
     row = Transaction.objects.get()
     assert (row.amount, row.kind) == (Decimal("40.00"), "income")
@@ -860,6 +860,16 @@ def test_a_transaction_you_already_have_is_pointed_out(alice):
     found = proposals.draft(alice, "add_transaction", LUNCH, today=TODAY)
     said = found.tool_result()["preview"]["notes"]
     assert "already has a transaction for this amount" in said[0]
+
+
+def test_a_second_one_from_the_same_place_that_day_says_so(alice):
+    account = wallet(alice)
+    add_row(alice, account, LUNCH["merchant"], "-9.00", date(2026, 10, 23))
+    found = proposals.draft(alice, "add_transaction", LUNCH, today=TODAY)
+    assert found.preview["warnings"] == [
+        f"That account already has {LUNCH['merchant']} for $9.00 on this day. Confirming adds a "
+        "second one."
+    ]
 
 
 def test_a_confirmed_transaction_isnt_a_duplicate_of_itself(client, alice):

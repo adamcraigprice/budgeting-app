@@ -6,6 +6,8 @@
       {% for row in effect.rows %}<dt>{{ row.0 }}</dt><dd>{{ row.1 }}</dd>{% endfor %}
     </dl>
     {% if effect.months %}
+      <details class="proposal-months">
+      <summary>Month by month</summary>
       <div class="table-scroll">
         <table class="breakdown effect-months">
           <caption class="visually-hidden">Projected savings by month</caption>
@@ -15,6 +17,7 @@
           </tbody>
         </table>
       </div>
+      </details>
     {% endif %}
     {% for note in effect.notes %}<p class="note">{{ note }}</p>{% endfor %}
   </section>
