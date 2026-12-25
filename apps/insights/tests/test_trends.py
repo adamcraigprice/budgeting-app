@@ -57,6 +57,22 @@ class TestMonthOverMonth:
         (row,) = trends.month_over_month(alice, OCT).rows
         assert (row.name, row.this_month, row.change_share) == ("Dining", Decimal("35.00"), None)
 
+    def test_a_refund_with_nothing_spent_counts_in_the_total(self, alice, category, buy):
+        """The page said "$228.97 so far" and "Spent $300.00" for one month (ISSUE-706)."""
+        for month in (9, 10):
+            buy("-300.00", category("Groceries"), date(2026, month, 3))
+        buy("71.03", category("Shopping"), date(2026, 10, 4))
+        result = trends.month_over_month(alice, OCT)
+        assert [r.name for r in result.rows] == ["Groceries"]  # nothing to draw for Shopping
+        assert (result.total.this_month, result.total.last_month) == (
+            Decimal("228.97"),
+            Decimal("300.00"),
+        )
+        assert [(r.name, r.this_month) for r in result.table] == [
+            ("Groceries", Decimal("300.00")),
+            ("Shopping", Decimal("-71.03")),
+        ]
+
     def test_the_rest_are_grouped(self, alice, buy):
         for i in range(10):
             category = Category.objects.create(user=alice, name=f"Cat {i}", kind="expense")

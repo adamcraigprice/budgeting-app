@@ -243,12 +243,13 @@ def _accounts_named(user, result, called):
 
 def spending(user, span, names=(), day=None):
     """Net spending in CAD over `span`, by top-level category (largest first, with its share of
-    the total), the merchants it went to and the biggest single purchases. `names`: categories
-    or subcategories the question is about; only they are given then: their total together,
-    what a month usually comes to (as of `day`), their budgets and where it went. All worked
-    out here, because the model never adds up, ranks or compares."""
+    them all; those with more refunds than spending apart), the merchants it went to and the
+    biggest single purchases. `names`: categories or subcategories the question is about; only
+    they are given then: their total together, what a month usually comes to (as of `day`),
+    their budgets and where it went. All worked out here, because the model never adds up,
+    ranks or compares."""
     result = charts.category_breakdown(user, span)
-    asked = _spent_together(user, span, names, result.total, day) if names else None
+    asked = _spent_together(user, span, names, result.drawn, day) if names else None
     everything = {
         "categories": [
             {
@@ -258,6 +259,16 @@ def spending(user, span, names=(), day=None):
             }
             for part in result.slices
         ],
+        **(
+            {
+                "refunded_more_than_spent": [
+                    {"category": part.name, "came_back_cad": _money(-part.amount)}
+                    for part in result.refunded
+                ]
+            }
+            if result.refunded
+            else {}
+        ),
         **_where_it_went(user, span),
     }
     return {

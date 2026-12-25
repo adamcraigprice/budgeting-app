@@ -225,6 +225,23 @@ def test_spending_adds_up_the_categories_asked_for(money):
     assert "asked_for" not in prompt_data.spending(money, month())
 
 
+def test_spending_counts_a_refunded_category_in_the_total(money):
+    """The month's total is the one every page has, and says what isn't in the categories
+    (ISSUE-706)."""
+    before = prompt_data.spending(money, month())
+    assert "refunded_more_than_spent" not in before
+    chequing = money.account_set.get(type="chequing")
+    spend(money, chequing, "71.03", "Shopping", date(2026, 10, 20), merchant="Indigo")
+    after = prompt_data.spending(money, month())
+    assert Decimal(after["total_cad"]) == Decimal(before["total_cad"]) - Decimal("71.03")
+    assert (
+        after["total_cad"]
+        == prompt_data.income_expenses(money, month(), 1)["months"][0]["expenses_cad"]
+    )
+    assert after["categories"] == before["categories"]  # shares still add up to 100%
+    assert after["refunded_more_than_spent"] == [{"category": "Shopping", "came_back_cad": "71.03"}]
+
+
 def test_spending_ranks_the_merchants_and_the_biggest_purchases(money):
     """ "Which store do I spend the most at" was guessed from the newest 50 rows."""
     chequing = money.account_set.get(type="chequing")

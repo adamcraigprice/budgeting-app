@@ -135,6 +135,11 @@ class MonthOverMonth:
     span: Span
     previous: Span
     rows: list = field(default_factory=list)  # Change, most this month first
+    # The categories with nothing to draw: more refunds than spending in one month, and no
+    # spending in the other. The totals count them.
+    refunded: list = field(default_factory=list)
+    this_total: Decimal = ZERO
+    last_total: Decimal = ZERO
     unconverted: int = 0
     first: object = None  # the user's first transaction's date
 
@@ -144,12 +149,9 @@ class MonthOverMonth:
         return covers(self.first, self.previous)
 
     @property
-    def this_total(self):
-        return sum((row.this_month for row in self.rows), ZERO)
-
-    @property
-    def last_total(self):
-        return sum((row.last_month for row in self.rows), ZERO)
+    def table(self):
+        """Every category, so the rows add up to the totals."""
+        return self.rows + self.refunded
 
     @property
     def total(self):
@@ -169,7 +171,17 @@ def month_over_month(user, span):
         key=lambda item: (-item[1], -item[2], item[0].name),
     )
     result = MonthOverMonth(
-        span, previous, unconverted=found.unconverted, first=first_transaction_date(user)
+        span,
+        previous,
+        refunded=[
+            Change(g.name, g.color, this, last)
+            for g, (this, last) in sorted(by_group.items(), key=lambda item: item[0].name)
+            if max(this, last) <= 0 and (this or last)
+        ],
+        this_total=sum((this for this, _last in by_group.values()), ZERO),
+        last_total=sum((last for _this, last in by_group.values()), ZERO),
+        unconverted=found.unconverted,
+        first=first_transaction_date(user),
     )
     for group, this, last in ranked[:TOP_CATEGORIES]:
         result.rows.append(Change(group.name, group.color, this, last))

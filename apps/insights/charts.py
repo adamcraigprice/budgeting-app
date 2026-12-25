@@ -46,7 +46,7 @@ class Slice:
     name: str
     color: str
     amount: Decimal
-    share: Decimal  # percent of the month's total, one decimal place
+    share: Decimal | None  # percent of the slices together, one decimal place
     url: str  # the transactions behind it
 
 
@@ -56,8 +56,15 @@ class CategoryBreakdown:
 
     span: Span
     slices: list = field(default_factory=list)
-    total: Decimal = ZERO
+    # The categories with more refunds than spending: not drawn, amounts below zero.
+    refunded: list = field(default_factory=list)
+    total: Decimal = ZERO  # net of those refunds, the month's spending on every other page
     unconverted: int = 0
+
+    @property
+    def drawn(self):
+        """What the slices add up to."""
+        return sum((part.amount for part in self.slices), ZERO)
 
 
 @dataclass
@@ -104,19 +111,22 @@ def months_ending(span, count=MONTHS):
 
 def category_breakdown(user, span):
     """Each top-level category's net spending in the month, largest first. A category whose
-    refunds outweigh its spending this month has nothing to draw, so it's left out."""
+    refunds outweigh its spending this month has nothing to draw, so it's kept apart; the total
+    counts it all the same."""
     groups = _groups(user)
     result = CategoryBreakdown(span)
     by_group = defaultdict(lambda: ZERO)
     for _day, amount, group in _rows(user, TransactionKind.EXPENSE, span, span, groups, result):
         by_group[group] -= amount
-    spent = {group: amount for group, amount in by_group.items() if amount > 0}
-    result.total = sum(spent.values(), ZERO)
-    for group, amount in sorted(spent.items(), key=lambda item: (-item[1], item[0].name)):
-        share = (amount * 100 / result.total).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-        result.slices.append(
-            Slice(group.name, group.color, amount, share, _transactions_url(group, span))
-        )
+    result.total = sum(by_group.values(), ZERO)
+    drawn = sum((amount for amount in by_group.values() if amount > 0), ZERO)
+    for group, amount in sorted(by_group.items(), key=lambda item: (-item[1], item[0].name)):
+        part = Slice(group.name, group.color, amount, None, _transactions_url(group, span))
+        if amount > 0:
+            part.share = (amount * 100 / drawn).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+            result.slices.append(part)
+        elif amount < 0:
+            result.refunded.append(part)
     return result
 
 

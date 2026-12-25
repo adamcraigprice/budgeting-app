@@ -54,6 +54,19 @@ class TestDashboard:
         assert f'data-url="{reverse("chart_category_breakdown")}?month=2026-10"' in html
         assert "?month=2026-09" in html and "?month=2026-11" in html
 
+    def test_a_refund_gives_one_total_that_the_table_adds_up_to(self, signed_in, category, txn):
+        txn("-300.00", category("Groceries"))
+        txn("71.03", category("Shopping"))
+        html = signed_in.get(reverse("home"), {"month": "2026-10"}).content.decode()
+        assert "Spent $228.97 in October 2026." in html  # not $300.00 (ISSUE-706)
+        assert 'Shopping</a> <small>refunded</small></td><td class="num">−$71.03</td>' in html
+        assert html.count(" data-swatch ") == 1  # the chart colours its own slices only
+
+    def test_only_refunds_in_the_month(self, signed_in, category, txn):
+        txn("71.03", category("Shopping"))
+        html = signed_in.get(reverse("home"), {"month": "2026-10"}).content.decode()
+        assert "You had $71.03 more back than you spent in October 2026." in html
+
     def test_another_month_links_back_to_this_month(self, signed_in):
         response = signed_in.get(reverse("home"), {"month": "2025-03"})
         assert not response.context["is_this_month"]

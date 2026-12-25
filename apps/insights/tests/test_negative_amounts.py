@@ -81,7 +81,9 @@ def test_a_refund_for_last_months_purchase(pages, category, txn):
     txn("40.00", transit, date(2026, 10, 2))
     html = pages("trends")
     assert '<td>Transit</td><td class="num">$25.00</td><td class="num">−$40.00</td>' in html
-    assert "Spent −$30.00 in October 2026, down $65.00" in html  # with the groceries' $10.00
+    # The dining refunds count too, as in the projection above it (ISSUE-706).
+    assert "you'll spend <strong>−$162.06</strong>" in html
+    assert "Spent −$162.06 in October 2026, down $35.00" in html
 
 
 @pytest.mark.parametrize("kind", CheckInKind.values)

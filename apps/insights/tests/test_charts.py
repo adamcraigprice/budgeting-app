@@ -74,8 +74,11 @@ class TestCategoryBreakdown:
         txn("-10.00", category("Dining"))
         txn("15.00", category("Shopping"))
         result = charts.category_breakdown(alice, OCTOBER)
-        assert [s.name for s in result.slices] == ["Dining"]
-        assert result.total == Decimal("10.00")
+        assert [(s.name, s.share) for s in result.slices] == [("Dining", Decimal("100.0"))]
+        # Out of the donut, not out of the month: the budgets tile counts it too (ISSUE-706).
+        assert [(s.name, s.amount) for s in result.refunded] == [("Shopping", Decimal("-15.00"))]
+        assert result.total == Decimal("-5.00")
+        assert result.total == sum(s.amount for s in result.slices + result.refunded)
 
     def test_slices_link_to_their_transactions(self, alice, category, txn):
         dining = category("Dining")

@@ -154,7 +154,7 @@
   <section class="card" x-data="categoryDonut" data-url="{% url 'chart_category_breakdown' %}{{ api_query }}">
     <h2>Spending by category</h2>
     {% if breakdown.slices %}
-      <p>Spent ${{ breakdown.total|money }} in {{ span.label }}.</p>
+      <p>Spent {{ breakdown.total|signed_money }} in {{ span.label }}.</p>
       <div class="donut-split">
         <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Donut chart of spending by category in {{ span.label }}"></canvas></div>
         <table class="legend-table">
@@ -163,11 +163,14 @@
             {% for slice in breakdown.slices %}
               <tr><td><span class="swatch {{ slice.color }}" data-swatch aria-hidden="true"></span> <a href="{{ slice.url }}">{{ slice.name }}</a></td><td class="num">${{ slice.amount|money }}</td><td class="num muted">{{ slice.share }}%</td></tr>
             {% endfor %}
+            {% for back in breakdown.refunded %}
+              <tr><td><span class="swatch" aria-hidden="true"></span> <a href="{{ back.url }}">{{ back.name }}</a> <small>refunded</small></td><td class="num">{{ back.amount|signed_money }}</td><td class="num muted">–</td></tr>
+            {% endfor %}
           </tbody>
         </table>
       </div>
     {% else %}
-      <div class="empty"><p>No spending in {{ span.label }}.</p></div>
+      <div class="empty"><p>{% if breakdown.refunded %}You had ${{ breakdown.total|money|cut:"-" }} more back than you spent in {{ span.label }}.{% else %}No spending in {{ span.label }}.{% endif %}</p></div>
     {% endif %}
     <p class="note">Amounts are in CAD; USD transactions count at the Bank of Canada rate on their date.{% if breakdown.unconverted %} {{ breakdown.unconverted }} USD transaction{{ breakdown.unconverted|pluralize }} in {{ span.label }} {{ breakdown.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ breakdown.unconverted|pluralize:"is,are" }} left out.{% endif %}</p>
   </section>
