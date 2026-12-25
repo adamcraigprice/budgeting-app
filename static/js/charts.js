@@ -44,6 +44,7 @@ document.addEventListener("alpine:init", () => {
     if (window.Chart) {
       window.Chart.defaults.color = text;
       window.Chart.defaults.borderColor = grid;
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) window.Chart.defaults.animation = false;
     }
     return {
       dark,

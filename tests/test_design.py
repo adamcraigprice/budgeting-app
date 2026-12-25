@@ -208,6 +208,12 @@ def test_the_spending_calendar_keeps_its_last_row_whole():
     assert not re.search(r"^tbody tr:last-child > td", css, flags=re.M)
 
 
+def test_charts_appear_at_once_with_reduced_motion():
+    script = (ROOT / "static/js/charts.js").read_text()
+    reduced = 'if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)'
+    assert f"{reduced} window.Chart.defaults.animation = false" in script
+
+
 def test_icon_sprite_holds_the_icons_in_use():
     """The navigation's, the palette's, and every {% icon "name" %} in the templates: nothing
     missing (it would draw as a blank) and nothing extra."""
