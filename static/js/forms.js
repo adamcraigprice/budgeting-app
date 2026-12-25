@@ -15,6 +15,15 @@
   const SIGN_IN = "/accounts/login/";
   let checked = Date.now(); // when this page last knew it was signed in
 
+  // On a phone, a signal that lets nothing through: a tiny request goes before a form with typed
+  // text. Only the first is this impatient, so a connection that's slow still saves.
+  const TOUCH = window.matchMedia("(pointer: coarse)");
+  const SMALLEST = document.currentScript.src;
+  const REACHED_MS = 5000; // an answer this recent is enough
+  let patience = 4000;
+  let reached = 0; // when something last answered
+  const timers = new WeakMap(); // each form's own GIVE_UP_MS
+
   // Says something next to the form's buttons, where the press was.
   function say(form, text) {
     quiet(form);
@@ -32,9 +41,10 @@
   // goes with the token of a fresh page; signed out, it waits here. Nothing is stored.
   async function checkFirst(form, button) {
     busy(form, button);
-    let page;
+    let page, html;
     try {
-      page = await fetch(location.href);
+      page = await fetch(location.href, { signal: AbortSignal.timeout(GIVE_UP_MS) });
+      html = await page.text();
     } catch {
       idle(form);
       say(form, NO_ANSWER);
@@ -53,12 +63,36 @@
       note.scrollIntoView({ block: "nearest" });
       return;
     }
-    const now = new DOMParser().parseFromString(await page.text(), "text/html");
+    const now = new DOMParser().parseFromString(html, "text/html");
     const token = now.querySelector('[name="csrfmiddlewaretoken"]')?.value;
     if (token) {
       document.querySelectorAll('[name="csrfmiddlewaretoken"]').forEach((input) => (input.value = token));
     }
-    checked = Date.now();
+    checked = reached = Date.now();
+    idle(form);
+    form.requestSubmit(button);
+  }
+
+  function hasTypedText(form) {
+    return [...form.elements].some(
+      (field) =>
+        field.matches("textarea, input:not([type=hidden], [type=checkbox], [type=radio], [type=file])") &&
+        field.value.trim(),
+    );
+  }
+
+  // Any answer will do. With none, the form was never sent: it stays, with everything in it.
+  async function reachFirst(form, button) {
+    busy(form, button);
+    try {
+      await fetch(SMALLEST, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(patience) });
+    } catch {
+      patience = 15000;
+      idle(form);
+      say(form, NO_ANSWER);
+      return;
+    }
+    reached = Date.now();
     idle(form);
     form.requestSubmit(button);
   }
@@ -71,7 +105,8 @@
     form.dataset.sending = "";
     // Not `disabled`: the button would lose focus, and its own name and value.
     if (button) button.setAttribute("aria-busy", "true");
-    setTimeout(() => idle(form), "download" in form.dataset ? DOWNLOAD_MS : GIVE_UP_MS);
+    const wait = "download" in form.dataset ? DOWNLOAD_MS : GIVE_UP_MS;
+    timers.set(form, setTimeout(() => idle(form), wait));
   }
 
   // A note with a button after it.
@@ -90,6 +125,7 @@
   }
 
   function idle(form) {
+    clearTimeout(timers.get(form)); // or the check's timer would end the sending that follows it
     delete form.dataset.sending;
     form.querySelectorAll("[aria-busy]").forEach((button) => button.removeAttribute("aria-busy"));
   }
@@ -112,6 +148,11 @@
     if (Date.now() - checked > OLD_MS && !document.querySelector(".app.signed-out")) {
       event.preventDefault();
       checkFirst(form, event.submitter);
+      return;
+    }
+    if (TOUCH.matches && Date.now() - reached > REACHED_MS && hasTypedText(form)) {
+      event.preventDefault();
+      reachFirst(form, event.submitter);
       return;
     }
     busy(form, event.submitter);

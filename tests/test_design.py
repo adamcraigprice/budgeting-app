@@ -239,3 +239,12 @@ def test_icon_sprite_holds_the_icons_in_use():
 def test_contrast_maths():
     assert contrast("#000000", "#ffffff") == pytest.approx(21)
     assert contrast("#777777", "#ffffff") == pytest.approx(4.48, abs=0.01)
+
+
+def test_a_phone_asks_before_a_typed_form_goes_and_a_computer_does_not():
+    """A signal that lets nothing through would end on the browser's error page, with what was
+    typed gone (tried in a browser: no answer, 3 and 7 seconds, offline and normal)."""
+    script = (ROOT / "static/js/forms.js").read_text()
+    assert 'window.matchMedia("(pointer: coarse)")' in script
+    assert "if (TOUCH.matches && " in script and "hasTypedText(form)) {" in script
+    assert 'method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(patience)' in script
