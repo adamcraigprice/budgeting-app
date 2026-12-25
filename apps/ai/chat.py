@@ -1125,12 +1125,14 @@ def _first_messages(user, conversation, question, today, profile, page=None, scr
     else:
         system = SETUP_PROMPT.format(today=f"{today.isoformat()} ({today:%A})", profile=profile)
         system += setup.prompt_addition(topic)
+    became = proposals.what_became(user, conversation)
+    system += became
     messages = [
         {"role": "system", "content": system},
         *(script.history if script else _history(conversation)),
         {"role": "user", "content": question},
     ]
-    context.texts += [m["content"] for m in messages[1:]]
+    context.texts += [became, *(m["content"] for m in messages[1:])]
     earlier = list(script.earlier) if script else earlier_toolsets(conversation)
     context.pick = {
         "prompt_tokens": gateway.estimate_tokens({"messages": messages}),

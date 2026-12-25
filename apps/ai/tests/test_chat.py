@@ -651,6 +651,30 @@ def test_earlier_turns_go_with_a_new_question(ready, fake_llm):
     assert turn.conversation.messages.count() == 4
 
 
+def test_the_model_hears_what_became_of_its_proposals(ready, fake_llm):
+    """It called a transfer confirmed a minute before "the pending proposal" (ISSUE-410)."""
+
+    fake_llm.replies = []
+    for category, amount in (("Dining", "200"), ("Groceries", "300"), ("Groceries", "310")):
+        budget = json.dumps({"category": category, "amount": amount, "period": "monthly"})
+        fake_llm.replies += [
+            reply(tool_calls=[RawToolCall("c1", "set_category_budget", budget)]),
+            reply("Drafted. Confirm it."),
+        ]
+    turn = ask(ready, "Set my dining budget to 200")
+    ask(ready, "And groceries to 300", conversation=turn.conversation)
+    proposals.confirm(ready, turn.conversation.proposals.first())
+    ask(ready, "No, 310", conversation=turn.conversation)
+    ask(ready, "Did that work?", conversation=turn.conversation)
+    system = fake_llm.calls[-1][3].messages[0]["content"]
+    listed = system.split("whatever earlier answers say:\n")[1].splitlines()
+    assert ["Dining" in listed[0], "Groceries" in listed[1], "$310.00" in listed[2]] == [True] * 3
+    assert listed[0].endswith(": confirmed: it's done, and the tools' figures include it.")
+    assert listed[1].endswith(": replaced by a later one.")
+    assert listed[2].endswith(": still waiting for the user to confirm.")
+    assert "whatever earlier answers say" not in fake_llm.calls[0][3].messages[0]["content"]
+
+
 def test_history_is_capped(ready, fake_llm, monkeypatch):
     monkeypatch.setattr(chat, "HISTORY_MESSAGES", 2)
     turn = ask(ready, "One")

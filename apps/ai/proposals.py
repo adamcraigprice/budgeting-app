@@ -268,7 +268,10 @@ def replace_earlier(conversation, bundle, saved):
     new = {about: p for p in saved if (about := _about(p)) is not None}
     if conversation is None or not new:
         return
-    earlier = AIProposal.objects.filter(conversation=conversation, status=ProposalStatus.PENDING)
+    # Locked: one the user confirms at this very moment stays confirmed.
+    earlier = AIProposal.objects.select_for_update().filter(
+        conversation=conversation, status=ProposalStatus.PENDING
+    )
     for old in earlier.exclude(bundle=bundle):
         by = new.get(_about(old))
         if by is not None:
@@ -302,6 +305,36 @@ def restore(user, proposal):
             decided_at=None,
             preview=json.dumps(preview),
         )
+
+
+# What the model hears a proposal's state is.
+BECAME = {
+    ProposalStatus.PENDING: "still waiting for the user to confirm",
+    ProposalStatus.CONFIRMED: "confirmed: it's done, and the tools' figures include it",
+    ProposalStatus.REJECTED: "rejected: nothing changed",
+    ProposalStatus.EXPIRED: "expired: nothing changed",
+}
+
+
+def what_became(user, conversation):
+    """What became of the changes proposed in a chat, for the model: earlier answers in the
+    history still call them waiting. Says each as the model was told it, never a name on the
+    card. "" when the chat has none."""
+    if conversation is None or conversation.pk is None:
+        return ""
+    recent = AIProposal.objects.for_user(user).filter(conversation=conversation)
+    lines = []
+    for proposal in reversed(recent.order_by("-created_at")[:MAX_PER_TURN]):
+        kind, preview = KINDS.get(proposal.tool), proposal.preview_data
+        told = preview.get("told") or (kind.label if kind else "A change")
+        state = "replaced by a later one" if preview.get("replaced_by") else BECAME[proposal.status]
+        lines.append(f"- {told}: {state}.")
+    if not lines:
+        return ""
+    return (
+        "\n\nWhere the changes proposed in this chat are now, whatever earlier answers say:\n"
+        + "\n".join(lines)
+    )
 
 
 def expire_stale(user, now=None):

@@ -969,7 +969,7 @@ def chat_with_every_tool(user, wire):
     wire.script = [load_all, every_tool_call(user), "You spent $80.00 on dining."]
     # Every good propose call becomes a draft (not "at most 10"), so its preview is checked.
     with mock.patch.object(proposals, "MAX_PER_TURN", 1000):
-        chat.ask(
+        first = chat.ask(
             user,
             None,
             "How am I doing this month?",
@@ -979,7 +979,7 @@ def chat_with_every_tool(user, wire):
         wire.script = [load_all, every_delete_call(user), "Confirm each delete on its card."]
         chat.ask(
             user,
-            None,
+            first.conversation,
             "Delete what I no longer need.",
             TimeBudget(200),
             today=transaction_days(user)[-1],
@@ -1274,6 +1274,8 @@ def test_a_chat_turn_with_every_tool_is_prompt_safe_on_each_provider(planted, wi
     assert "get_spending" in last and "net_worth_cad" in last
     deletes = json.dumps(wire.bodies[5], ensure_ascii=False)
     assert "Delete the goal goal-" in deletes and "Projected savings a month" in deletes
+    # What became of the first turn's changes goes with the second question.
+    assert "still waiting for the user to confirm" in deletes
     assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()
 
 
