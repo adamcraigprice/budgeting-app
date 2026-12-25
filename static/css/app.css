@@ -2626,8 +2626,8 @@ form > .chat-box {
 
 .nav-count {
   display: inline-block;
-  min-width: 1.25rem;
-  padding: 0.2rem 0.35rem;
+  min-width: 1.67em;
+  padding: 0.27em 0.47em;
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-contrast);
@@ -2645,6 +2645,7 @@ form > .chat-box {
     top: 0.25rem;
     left: calc(50% + 0.35rem);
     margin-left: 0;
+    font-size: min(var(--text-xs), 3.6vw); /* with very large text, still on its own icon */
   }
 }
 
