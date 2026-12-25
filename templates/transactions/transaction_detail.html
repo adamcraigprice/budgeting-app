@@ -10,14 +10,14 @@
       <h1>{{ transaction.merchant_name }}</h1>
     </div>
     <div class="actions">
-      <a class="button primary" href="{% url 'transaction_update' transaction.pk %}">Edit</a>
+      <a class="button primary" href="{% url 'transaction_update' transaction.pk %}{{ then }}">Edit</a>
       {% if transaction.kind == "transfer" %}
-        <a class="button" href="{% url 'transaction_transfer' transaction.pk %}">{% if transaction.transfer_pair_id %}Change linked half{% else %}Link its other half{% endif %}</a>
-        <a class="button" href="{% url 'transaction_unmark_transfer' transaction.pk %}">Not a transfer</a>
+        <a class="button" href="{% url 'transaction_transfer' transaction.pk %}{{ then }}">{% if transaction.transfer_pair_id %}Change linked half{% else %}Link its other half{% endif %}</a>
+        <a class="button" href="{% url 'transaction_unmark_transfer' transaction.pk %}{{ then }}">Not a transfer</a>
       {% else %}
-        <a class="button" href="{% url 'transaction_transfer' transaction.pk %}">Mark as a transfer</a>
+        <a class="button" href="{% url 'transaction_transfer' transaction.pk %}{{ then }}">Mark as a transfer</a>
       {% endif %}
-      {% if transaction.is_editable_in_full %}<a class="button" href="{% url 'transaction_delete' transaction.pk %}">Delete</a>{% endif %}
+      {% if transaction.is_editable_in_full %}<a class="button" href="{% url 'transaction_delete' transaction.pk %}{{ then_list }}">Delete</a>{% endif %}
     </div>
   </header>
 
@@ -25,7 +25,7 @@
     {% with pair=possible_transfer %}
       <form method="post" action="{% url 'transfer_list' %}" class="card">
         {% csrf_token %}
-        <input type="hidden" name="next" value="{{ transaction.get_absolute_url }}">
+        <input type="hidden" name="next" value="{{ here }}">
         <p>Did you move this between your own accounts? {{ pair.amount|in_currency:pair.into.currency }} left {{ pair.out.account }} on {{ pair.out.date|date:"M j" }} and reached {{ pair.into.account }} {% if pair.same_day %}the same day{% else %}on {{ pair.into.date|date:"M j" }}{% endif %}.</p>
         <div class="form-actions">
           <button type="submit" class="primary" name="mark" value="{{ pair.key }}">Yes, it's a transfer</button>
@@ -46,7 +46,7 @@
       {% elif transaction.category_source == "learned" %}<small>(from your earlier choice for this merchant)</small>
       {% elif transaction.category_source == "plaid" %}<small>(from Plaid's category)</small>
       {% elif transaction.category_source %}<small>({{ transaction.get_category_source_display }})</small>{% endif %}
-      · <a href="{% url 'transaction_recategorize' transaction.pk %}">Change</a>
+      · <a href="{% url 'transaction_recategorize' transaction.pk %}{{ then }}">Change</a>
     </dd>
     <dt>Counts as</dt><dd>{{ transaction.get_kind_display }}</dd>
     <dt>One-off</dt>
@@ -54,11 +54,11 @@
       {% if transaction.one_off_reason %}Yes, left out of forecasts <small>({{ transaction.one_off_reason }})</small>
       {% elif transaction.one_off == "no" %}No <small>(set by you: always counted in forecasts)</small>
       {% else %}No <small>(worked out automatically)</small>{% endif %}
-      · <a href="{% url 'transaction_one_off' transaction.pk %}">Change</a>
+      · <a href="{% url 'transaction_one_off' transaction.pk %}{{ then }}">Change</a>
     </dd>
     {% if transaction.is_registered %}
       <dt>Contribution room</dt>
-      <dd>{{ transaction.get_registered_flow_display }} <small>({% if transaction.registered_flow_set_by_user %}set by you{% else %}worked out automatically{% endif %})</small> · <a href="{% url 'transaction_registered_flow' transaction.pk %}">Change</a></dd>
+      <dd>{{ transaction.get_registered_flow_display }} <small>({% if transaction.registered_flow_set_by_user %}set by you{% else %}worked out automatically{% endif %})</small> · <a href="{% url 'transaction_registered_flow' transaction.pk %}{{ then }}">Change</a></dd>
     {% endif %}
     {% if transaction.transfer_pair %}
       <dt>Other half</dt>
@@ -77,7 +77,7 @@
       {% else %}
         <p>Give this person a label, such as Rent. It replaces "{{ transaction.merchant_name }}" on every transfer to or from them, past and future. Pick a category once and it's remembered.</p>
       {% endif %}
-      <form method="post" action="{% url 'transaction_label' transaction.pk %}">
+      <form method="post" action="{% url 'transaction_label' transaction.pk %}{{ then }}">
         {% csrf_token %}
         {{ label_form.as_div }}
         <div class="form-actions"><button type="submit">{% if person_label %}Rename label{% else %}Save label{% endif %}</button></div>
@@ -86,6 +86,6 @@
   {% endif %}
 
   {% if similar_count %}
-    <p><a class="button" href="{% url 'transaction_apply_category' transaction.pk %}">Move {{ similar_count }} other transaction{{ similar_count|pluralize }} from {{ transaction.merchant_name }} to {{ transaction.category }}</a></p>
+    <p><a class="button" href="{% url 'transaction_apply_category' transaction.pk %}{{ then }}">Move {{ similar_count }} other transaction{{ similar_count|pluralize }} from {{ transaction.merchant_name }} to {{ transaction.category }}</a></p>
   {% endif %}
 {% endblock %}

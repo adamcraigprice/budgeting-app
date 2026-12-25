@@ -1,6 +1,7 @@
 import re
 from datetime import date
 from decimal import Decimal
+from urllib.parse import quote
 
 import pytest
 from django.urls import reverse
@@ -550,3 +551,49 @@ def test_a_date_decades_away_is_refused(signed_in, chequing):
     page = signed_in.post(reverse("transaction_create"), data).content.decode()
     assert "years from now. Check the year." in page
     assert not Transaction.objects.exists()
+
+
+def test_a_transactions_pages_keep_the_list_it_was_opened_from(signed_in, alice, chequing):
+    """Edit, then Save or Cancel: its page still leads back to the search."""
+    row, other = add(alice, chequing, "Costco"), add(alice, chequing, "Costco", day=2)
+    Transaction.objects.filter(pk=other.pk).update(category=None, category_source="")
+    url = row.get_absolute_url()
+    page = f"{url}?next=%2Ftransactions%2F%3Fq%3Dcostco"
+    crumb = f'<a href="/transactions/?q=costco#transaction-{row.pk}">← Back to your list</a>'
+    html = signed_in.get(page).content.decode()
+    assert crumb in html
+    dining = category(alice, "Dining").pk
+    edited = {"account": chequing.pk, "date": "2026-10-01", "merchant_name": "Costco"}
+    edited |= {"direction": "out", "amount": "9.00"}
+    for name, data in (
+        ("update", edited),
+        ("one_off", {"one_off": "yes"}),
+        ("recategorize", {"category": dining}),
+        ("transfer", {}),
+        ("unmark_transfer", {}),
+    ):
+        path = reverse(f"transaction_{name}", args=[row.pk])
+        opened = f"{path}?next={quote(page, safe='')}"
+        if name != "unmark_transfer":  # not offered until it's a transfer
+            assert f'href="{opened}"' in html
+        assert f'href="{page}"' in signed_in.get(opened).content.decode()  # Cancel
+        response = signed_in.post(opened, data)
+        if name == "recategorize":  # asks about Costco's other row first
+            path = reverse("transaction_apply_category", args=[row.pk])
+            assert response.url == f"{path}?next={quote(page, safe='')}"
+            assert f'href="{page}"' in signed_in.get(response.url).content.decode()
+            response = signed_in.post(response.url)
+        assert response.url == page, name
+    # A deleted one has no page to come back to: straight to the list.
+    delete = f"{reverse('transaction_delete', args=[row.pk])}?next=%2Ftransactions%2F%3Fq%3Dcostco"
+    assert f'href="{delete}"' in html
+    assert f'href="{page}"' in signed_in.get(delete).content.decode()
+    assert signed_in.post(delete).url == "/transactions/?q=costco"
+
+
+def test_a_transactions_pages_ignore_a_next_on_another_site(signed_in, alice, chequing):
+    row = add(alice, chequing, "Costco")
+    for name in ("update", "one_off", "transfer", "recategorize"):
+        url = reverse(f"transaction_{name}", args=[row.pk]) + "?next=https://evil.example/"
+        page = signed_in.get(url).content.decode()
+        assert f'href="{row.get_absolute_url()}"' in page and "evil.example" not in page

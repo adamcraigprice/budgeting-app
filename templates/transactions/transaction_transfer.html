@@ -6,7 +6,7 @@
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{{ transaction.get_absolute_url }}">← {{ transaction.merchant_name }}</a></p>
+      <p class="crumb"><a href="{{ transaction_url }}">← {{ transaction.merchant_name }}</a></p>
       <h1>Mark {{ transaction.merchant_name }} as a transfer</h1>
       <p class="muted">{{ transaction.date }} · {{ transaction.account }} · {{ transaction.amount|in_currency:transaction.currency }}</p>
     </div>
@@ -22,7 +22,7 @@
     {{ form.as_div }}
     <div class="form-actions">
       <button type="submit" class="primary">Mark as a transfer</button>
-      <a href="{{ transaction.get_absolute_url }}">Cancel</a>
+      <a href="{{ transaction_url }}">Cancel</a>
     </div>
   </form>
 {% endblock %}

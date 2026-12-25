@@ -11,12 +11,12 @@
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}">
         <button type="submit" class="primary">Move them</button>
-        <a href="{{ transaction.get_absolute_url }}">Back to the transaction</a>
+        <a href="{{ transaction_url }}">Back to the transaction</a>
       </form>
     {% else %}
       <h1>Nothing else to move</h1>
       <p>Your other transactions from {{ transaction.merchant_name }} are already in {{ transaction.category|default:"a category you chose" }}, or you set their category yourself.</p>
-      <p><a href="{{ transaction.get_absolute_url }}">Back to the transaction</a></p>
+      <p><a href="{{ transaction_url }}">Back to the transaction</a></p>
     {% endif %}
   </section>
 {% endblock %}

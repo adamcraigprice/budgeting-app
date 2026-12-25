@@ -1,4 +1,5 @@
 import uuid
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -60,8 +61,30 @@ def safe_next(request, default):
 
 
 def at_row(url, transaction):
-    """`url` of a list, opened where the transaction's row is."""
+    """`url` of a list, opened where the transaction's row is. Its own page stays as it is."""
+    if url.startswith(transaction.get_absolute_url()):
+        return url
     return f"{url.partition('#')[0]}#transaction-{transaction.pk}"
+
+
+def with_next(url, target):
+    return f"{url}?{urlencode({'next': target})}" if target else url
+
+
+def transaction_page(request, transaction):
+    """The transaction's own page, which goes on knowing the list it was opened from (`next`)."""
+    url, target = transaction.get_absolute_url(), safe_next(request, "")
+    return target if target.startswith(url) else with_next(url, target)
+
+
+class TransactionPageMixin(OwnedObjectMixin):
+    """A page opened from a transaction's own page: `transaction_url` leads back to it."""
+
+    model = Transaction
+
+    def get_context_data(self, **kwargs):
+        page = transaction_page(self.request, self.object)
+        return {**super().get_context_data(**kwargs), "transaction_url": page}
 
 
 # --- Categories ---
@@ -302,6 +325,10 @@ class TransactionDetail(OwnedObjectMixin, DetailView):
         mark_one_offs(self.request.user, [self.object])
         back = safe_next(self.request, "")
         context["back_url"] = at_row(back, self.object) if back else reverse("transaction_list")
+        # What each page opened from here does next: come back, with the list still known.
+        context["here"] = here = transaction_page(self.request, self.object)
+        context["then"] = with_next("", here if back else "")
+        context["then_list"] = with_next("", back)
         context["possible_transfer"] = next(
             (pair for pair in transfers.possible(self.request.user) if self.object.pk in pair.ids),
             None,
@@ -325,8 +352,7 @@ def label_context(transaction):
     }
 
 
-class TransactionUpdate(OwnedObjectMixin, UpdateView):
-    model = Transaction
+class TransactionUpdate(TransactionPageMixin, UpdateView):
     template_name = "transactions/transaction_form.html"
 
     def get_form_class(self):
@@ -343,11 +369,10 @@ class TransactionUpdate(OwnedObjectMixin, UpdateView):
             form.add_error(None, error)
             return self.form_invalid(form)
         messages.success(self.request, "Transaction saved.")
-        return redirect(self.object)
+        return redirect(transaction_page(self.request, self.object))
 
 
-class TransactionDelete(OwnedObjectMixin, DeleteView):
-    model = Transaction
+class TransactionDelete(TransactionPageMixin, DeleteView):
     template_name = "transactions/transaction_confirm_delete.html"
 
     def form_valid(self, form):
@@ -355,16 +380,15 @@ class TransactionDelete(OwnedObjectMixin, DeleteView):
             services.delete_transaction(Actor.for_user(self.request.user), self.object)
         except ValidationError as error:
             messages.error(self.request, error.messages[0])
-            return redirect(self.object)
+            return redirect(transaction_page(self.request, self.object))
         messages.success(self.request, "Transaction deleted.")
-        return redirect("transaction_list")
+        return redirect(safe_next(self.request, reverse("transaction_list")))
 
 
-class TransactionRecategorize(OwnedObjectMixin, SingleObjectMixin, FormView):
+class TransactionRecategorize(TransactionPageMixin, SingleObjectMixin, FormView):
     """The category picker on each list row posts here with htmx and gets the row back;
     without JavaScript, GET shows a small form and POST redirects."""
 
-    model = Transaction
     form_class = RecategorizeForm
     template_name = "transactions/transaction_recategorize.html"
 
@@ -394,15 +418,15 @@ class TransactionRecategorize(OwnedObjectMixin, SingleObjectMixin, FormView):
             )
         messages.success(self.request, "Category saved.")
         if others:
-            return redirect("transaction_apply_category", pk=transaction.pk)
+            url = reverse("transaction_apply_category", args=[transaction.pk])
+            return redirect(with_next(url, safe_next(self.request, "")))
         return redirect(safe_next(self.request, transaction.get_absolute_url()))
 
 
-class TransactionApplyCategory(OwnedObjectMixin, DetailView):
+class TransactionApplyCategory(TransactionPageMixin, DetailView):
     """GET confirms, POST gives this transaction's category to the other transactions from the
     same merchant that the user hasn't categorized themselves."""
 
-    model = Transaction
     template_name = "transactions/transaction_apply_category.html"
 
     def get_context_data(self, **kwargs):
@@ -422,11 +446,10 @@ class TransactionApplyCategory(OwnedObjectMixin, DetailView):
         return redirect(at_row(back, transaction) if back else transaction.get_absolute_url())
 
 
-class TransactionRegisteredFlow(OwnedObjectMixin, SingleObjectMixin, FormView):
+class TransactionRegisteredFlow(TransactionPageMixin, SingleObjectMixin, FormView):
     """GET shows how a TFSA, FHSA or RRSP row counts toward contribution room, POST changes
     it (or hands it back to the automatic rule). Other accounts' rows are a 404."""
 
-    model = Transaction
     form_class = RegisteredFlowForm
     template_name = "transactions/transaction_registered_flow.html"
 
@@ -447,14 +470,13 @@ class TransactionRegisteredFlow(OwnedObjectMixin, SingleObjectMixin, FormView):
             Actor.for_user(self.request.user), self.object, form.cleaned_data["flow"]
         )
         messages.success(self.request, "Saved how it counts toward contribution room.")
-        return redirect(self.object)
+        return redirect(transaction_page(self.request, self.object))
 
 
-class TransactionOneOff(OwnedObjectMixin, SingleObjectMixin, FormView):
+class TransactionOneOff(TransactionPageMixin, SingleObjectMixin, FormView):
     """GET shows whether a row is one-off spending, POST sets it (the Mark / Unmark buttons
     post here too, with `next`)."""
 
-    model = Transaction
     form_class = OneOffForm
     template_name = "transactions/transaction_one_off.html"
 
@@ -483,10 +505,9 @@ class TransactionOneOff(OwnedObjectMixin, SingleObjectMixin, FormView):
         return redirect(safe_next(self.request, self.object.get_absolute_url()))
 
 
-class TransactionTransfer(OwnedObjectMixin, SingleObjectMixin, FormView):
+class TransactionTransfer(TransactionPageMixin, SingleObjectMixin, FormView):
     """Marks a transfer between the user's own accounts, optionally linking its other half."""
 
-    model = Transaction
     form_class = TransferForm
     template_name = "transactions/transaction_transfer.html"
 
@@ -525,7 +546,7 @@ class TransactionTransfer(OwnedObjectMixin, SingleObjectMixin, FormView):
         elif left:
             text += " Nothing was linked to it, so its other half still counts."
         messages.success(self.request, text)
-        return redirect(self.object)
+        return redirect(transaction_page(self.request, self.object))
 
 
 class TransferList(TemplateView):
@@ -564,25 +585,23 @@ class TransferList(TemplateView):
         return redirect(safe_next(request, reverse("transfer_list")))
 
 
-class TransactionUnmarkTransfer(OwnedObjectMixin, DetailView):
-    model = Transaction
+class TransactionUnmarkTransfer(TransactionPageMixin, DetailView):
     template_name = "transactions/transaction_confirm_unmark_transfer.html"
 
     def post(self, request, *args, **kwargs):
         transaction = self.get_object()
         services.unmark_transfer(Actor.for_user(request.user), transaction)
         messages.success(request, "No longer a transfer. Pick a category for it.")
-        return redirect(transaction)
+        return redirect(transaction_page(request, transaction))
 
 
 # --- E-transfer labels ---
 
 
-class TransactionLabel(OwnedObjectMixin, SingleObjectMixin, FormView):
+class TransactionLabel(TransactionPageMixin, SingleObjectMixin, FormView):
     """ "Label this person" on an e-transfer: the label replaces the merchant of every transfer
     to or from them. GET shows the form on its own page (the detail page embeds it too)."""
 
-    model = Transaction
     form_class = LabelForm
     template_name = "transactions/transaction_label.html"
 
@@ -612,7 +631,7 @@ class TransactionLabel(OwnedObjectMixin, SingleObjectMixin, FormView):
             f"Labelled {count} transaction{'s' if count != 1 else ''} as {label.label}. "
             "Pick a category once and it's remembered for this label.",
         )
-        return redirect(self.object)
+        return redirect(transaction_page(self.request, self.object))
 
 
 class LabelList(ListView):

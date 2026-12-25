@@ -10,11 +10,11 @@
       <form method="post" class="form-actions">
         {% csrf_token %}
         <button type="submit" class="primary">Not a transfer</button>
-        <a href="{{ transaction.get_absolute_url }}">Cancel</a>
+        <a href="{{ transaction_url }}">Cancel</a>
       </form>
     {% else %}
       <h1>{{ transaction.merchant_name }} isn't marked as a transfer</h1>
-      <p><a href="{{ transaction.get_absolute_url }}">Cancel</a></p>
+      <p><a href="{{ transaction_url }}">Cancel</a></p>
     {% endif %}
   </section>
 {% endblock %}

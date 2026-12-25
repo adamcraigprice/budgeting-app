@@ -6,7 +6,7 @@
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{{ transaction.get_absolute_url }}">← {{ transaction.merchant_name }}</a></p>
+      <p class="crumb"><a href="{{ transaction_url }}">← {{ transaction.merchant_name }}</a></p>
       <h1>How {{ transaction.merchant_name }} counts toward room</h1>
       <p class="muted">{{ transaction.date }} · {{ transaction.amount|in_currency:transaction.currency }} in your {{ transaction.account.get_type_display }}. A contribution uses {{ transaction.account.get_type_display }} room; interest, dividends and moves between your own {{ transaction.account.get_type_display }}s don't.</p>
     </div>
@@ -16,7 +16,7 @@
     {{ form.as_div }}
     <div class="form-actions">
       <button type="submit" class="primary">Save</button>
-      <a href="{{ transaction.get_absolute_url }}">Cancel</a>
+      <a href="{{ transaction_url }}">Cancel</a>
     </div>
   </form>
   <p><a href="{% url 'contribution_room' %}">Contribution room</a></p>

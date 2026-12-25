@@ -6,7 +6,7 @@
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'transaction_list' %}{% endif %}">← {% if object %}{{ object.merchant_name }}{% else %}All transactions{% endif %}</a></p>
+      <p class="crumb"><a href="{% if object %}{{ transaction_url }}{% else %}{% url 'transaction_list' %}{% endif %}">← {% if object %}{{ object.merchant_name }}{% else %}All transactions{% endif %}</a></p>
       <h1>{% if object %}Edit {{ object.merchant_name }}{% else %}Add a transaction{% endif %}</h1>
     </div>
   </header>
@@ -18,7 +18,7 @@
     {{ form.as_div }}
     <div class="form-actions">
       <button type="submit" class="primary">Save</button>
-      <a href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'transaction_list' %}{% endif %}">Cancel</a>
+      <a href="{% if object %}{{ transaction_url }}{% else %}{% url 'transaction_list' %}{% endif %}">Cancel</a>
     </div>
   </form>
 {% endblock %}

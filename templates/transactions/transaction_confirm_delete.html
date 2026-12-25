@@ -12,11 +12,11 @@
       <form method="post" class="form-actions">
         {% csrf_token %}
         <button type="submit" class="danger">Delete</button>
-        <a href="{{ transaction.get_absolute_url }}">Cancel</a>
+        <a href="{{ transaction_url }}">Cancel</a>
       </form>
     {% else %}
       <p>Imported and synced transactions are removed by undoing their import.</p>
-      <p><a href="{{ transaction.get_absolute_url }}">Cancel</a></p>
+      <p><a href="{{ transaction_url }}">Cancel</a></p>
     {% endif %}
   </section>
 {% endblock %}
