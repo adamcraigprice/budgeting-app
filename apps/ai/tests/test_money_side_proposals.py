@@ -411,7 +411,12 @@ def test_update_category_renames_it(alice):
         proposals.draft(alice, "update_category", {"ref": ref, "name": "Dining"})
     with pytest.raises(proposals.ProposalError, match="already have a category"):
         proposals.draft(alice, "update_category", {"ref": ref, "name": "groceries"})
-    proposal = propose(alice, "update_category", {"ref": ref, "name": "Eating out"})
+    proposal = propose(alice, "update_category", {"ref": ref, "name": "Eating"})
+    form = proposals.tweak_form(proposal)  # Adjust was a server error
+    assert list(form.fields) == ["name"]
+    form = proposals.tweak_form(proposal, {"name": "Eating out"})
+    assert form.is_valid(), form.errors
+    proposal = proposals.tweak(alice, proposal, form)
     proposals.confirm(alice, proposal)
     dining.refresh_from_db()
     assert dining.name == "Eating out"

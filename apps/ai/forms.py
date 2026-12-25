@@ -372,7 +372,7 @@ class CategoryProposalForm(CategoryForm):
         fields = ["name", "kind", "parent"]
 
 
-class CategoryRenameForm(CategoryForm):
+class CategoryRenameForm(OwnedModelForm):
     class Meta(CategoryForm.Meta):
         fields = ["name"]
 
