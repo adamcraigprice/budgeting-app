@@ -1,5 +1,5 @@
 # ISSUE-118: The same amounts and dates are written four different ways
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-money
 Area: Accounts, Imports, Transfers, Budgets, Net worth
@@ -27,6 +27,7 @@ Older templates that print `amount|currency` and `date|date:"j M Y"` or `"Y-m-d 
 ## History
 - cycle 1: logged
 - fixer 6: taking the budgets, transfers and plan pages; checking what's left of accounts and imports
+- cycle 1 retest: 20 pages read for ISO dates, 'CAD' after amounts, '24 Dec 2026' and hyphen minuses: none left (demo). One percentage on Trends still has a hyphen: ISSUE-503 (tester 1, 689c8fc)
 
 ## Also seen
 - tester 3, cycle 1 (390 x 844): a transaction's own page and its Change category page write "-5.39 CAD (money out)" with a hyphen; One-off spending writes "7,341.93 CAD", "-14.08 USD" and the date "2026-10-19"; AI suggestions write "-12.00 CAD". The transaction page is one tap from a list that says "−$5.39".

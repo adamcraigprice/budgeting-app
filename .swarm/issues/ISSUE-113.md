@@ -1,5 +1,5 @@
 # ISSUE-113: "Needs you" hands me nine old monthly summaries one at a time, and hides this week's check-in behind them
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Home, Needs you (check-ins)
 Tester: 1, cycle 1
@@ -22,3 +22,4 @@ Happened: each read brings up the next older one: October, September, August... 
 ## History
 - cycle 1: logged
 - fixer 6: fixed in 78c8d6e. Only the newest summary and the newest weekly check-in are news; older ones wait on the Insights page.
+- cycle 1 retest: after ten were written, only November's summary and then last week's check-in came up; two reads and Needs you is done with them (tester 1, 689c8fc)

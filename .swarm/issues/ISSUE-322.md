@@ -1,5 +1,5 @@
 # ISSUE-322: Many things to tap are smaller than a fingertip
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-phone
 Area: Whole app on a phone

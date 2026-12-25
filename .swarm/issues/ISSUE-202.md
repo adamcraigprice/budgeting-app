@@ -1,5 +1,5 @@
 # ISSUE-202: Saving in a second tab quietly undoes what I just changed in the first
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Owner: fixer-shell
 Area: Every edit form (seen on transactions and budgets)
@@ -25,3 +25,4 @@ The edit views save every field of the form as posted. Django's `form.changed_da
 ## History
 - cycle 1: logged
 - fixer 7: an edit page opened before the last change keeps today's value for every field the person left alone, and saves what they changed. A field changed in both places is an error on that field ("This was changed to 99.99 while this page was open. Save again to use yours."), and the next Save goes through. On OwnedModelForm, so transactions, budgets, goals, funds, accounts, categories, income, bills, terms, trips, tuition and room all have it. Not covered: the holdings and column-mapping editors, which are plain forms. Commit 7e77e8b.
+- tester 2, cycle 2: VERIFIED at f796469. Tried two tabs on every edit form: transaction (typed in and imported), budget, goal, fund, account, category, income, bill, tuition, room, term, trip. Different fields: both changes are kept. Same field: an error on that field with the other value, my value stays in the box, and saving again uses it. A category picked in the list while the edit page is open survives too.

@@ -1,5 +1,5 @@
 # ISSUE-121: "Came in $600.00, income, not transfers" for a row called "Wealthsimple Cash Transfer"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-imports
 Area: Statement import, categories
@@ -23,3 +23,4 @@ The built-in rules file card-payment wording under Transfer (docs/issues.md ISSU
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: fc3bd7c. 'Wealthsimple Cash Transfer' and other transfers in a bank's own words now suggest Transfer (your own rules still win; fees, e-transfers with a person and bare bank names don't). The summary says 'not sorted yet' for money in with no category, instead of 'income, not transfers'.
+- cycle 1 retest: WEALTHSIMPLE CASH TRANSFER starts as Transfer; the summary says Came in $0.00, and 'not sorted yet' for money in with no category (tester 1, 689c8fc)

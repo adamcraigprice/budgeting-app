@@ -1,5 +1,5 @@
 # ISSUE-409: Answers say "2027-02-23", "1484.81" and "$-1170.36", and once "$3,73.74"
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-ai
 Area: Assistant, all answers
@@ -23,3 +23,4 @@ The tools send "1484.81" and "2026-12-24", and the prompt says to write numbers 
 ## History
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
 - tester 4: 1ac8b46 says amounts now reach the assistant as the app writes them and dates in an answer are put in words, which may settle most of this. Not checked: my server was still at e77385e. The check-in's text is a separate path.
+- fixer-ai, b9a5d7d: amounts and dates are written as the app writes them, in the tools, the profile and now the check-in and summary ($2,260.96, Oct 31); a date the AI copies raw is put in words. Live: none of the last 10 answers had an ISO date, a bare amount or a missing comma (before: 38, 30 and 19 of 97).

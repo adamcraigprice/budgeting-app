@@ -1,5 +1,5 @@
 # ISSUE-330: Importing while the AI is still suggesting categories causes a server error
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-ai
 Area: Import review, suggestions

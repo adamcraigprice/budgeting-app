@@ -1,5 +1,5 @@
 # ISSUE-309: A question asked with no connection just comes back, with no reason
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-ai
 Area: Chat, assistant sheet

@@ -1,0 +1,25 @@
+# ISSUE-504: I set one budget for dining and was told I'm "$1,219.10 over your plan"
+Status: OPEN
+Severity: S2
+Area: Insights, Home, weekly check-in
+Tester: 1, cycle 1
+Owner: fixer-money
+Rubric: 4, 1, 3
+
+## Persona and goal
+Someone new sets their first budget: Dining, $60 a week.
+
+## Steps to reproduce
+1. New user with December's three statements imported, income added, rent and phone starting in January. 1280 wide, light.
+2. Add a budget: Dining, $60.00, weekly. Open Home.
+3. Let the weekly job run and read the check-in.
+
+## Expected, and what happened
+Expected: Home judges the budget they made ($175.95 of $265.71, on track), and nothing calls the rest "over plan" when it was never planned.
+Happened: the headline says "You can spend about $7.64 today", and the first insight below is a warning: "This month is heading over plan. You've spent $1,484.81 this month, $1,219.10 over your plan's $265.71." The "plan" is the dining budget alone; the $1,484.81 is everything, rent included. The first weekly check-in repeats it as its only "Worth a look". The key number just above says it properly: "$175.95 of $265.71 budgeted, $1,308.86 outside your budgets". Anyone who starts with one budget sees this. Screenshots: t1/shots/a10-home.png, t1/shots/a11-read1.png.
+
+## Suspected files and cause
+`apps/insights/cards.py` `projection_cards()` compares all spending with the plan (`projection.over_plan`), however little of it the plan covers. It could stay quiet until the plan covers most of the usual spending, or compare only the planned categories.
+
+## History
+- cycle 1 retest: logged

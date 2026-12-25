@@ -1,5 +1,5 @@
 # ISSUE-206: "Refresh to see them" on the import review throws away what I just picked and ticks rows I unticked
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-imports
 Area: Import review, AI suggestions
@@ -25,3 +25,4 @@ Happened every time, with two different files: the row I set to Gifts & donation
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: facc29c. No refresh: when the AI answers, its categories (marked AI) and tidier names appear in the rows, except where you picked a category; ticks are left alone. Checked with a made-up AI answer, not a paid one. A browser refresh still starts the review over.
+- tester 2, cycle 2: VERIFIED at f796469. With a made-up AI answer (no live call): I picked Gifts & donations on one row and unticked another while it was thinking. Both stayed, the other rows got the suggestion marked AI, and Import took exactly my two ticked rows with those categories.

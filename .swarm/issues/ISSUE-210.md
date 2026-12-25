@@ -1,5 +1,5 @@
 # ISSUE-210: Rows copied from my bank's web page aren't understood, and what I pasted is gone when I try again
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-imports
 Area: Import, Paste rows
@@ -28,3 +28,4 @@ The pasted text goes through the CSV reader as "Pasted rows.txt" (`static/js/imp
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: 00bbe0b. One cell per line and space-separated rows are read (also under the page's headings, one date over several rows, a balance after the amount). Text with no date with a year gets a plain message, not the column form. The box stays open with your text until it has been read; a new try replaces the failed card. With only two rows, all positive, they start as money in, as in a file: press 'In and out are swapped' (from three rows on it guesses spending).
+- tester 2, cycle 2: VERIFIED at f796469. One cell per line, columns by spaces, and four cells per line with headings and a balance all read as transactions with the right dates and amounts. Text without a dated row gets a plain message and stays in the box. Two rows with no sign start as money in, but the card shows it and one press swaps it.

@@ -1,5 +1,5 @@
 # ISSUE-216: Trends is a wall of zeros for someone with no transactions
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-money
 Area: Trends, empty state
@@ -22,3 +22,4 @@ Happened, twice: "At this pace you'll spend $0.00 by 31 December" over a flat re
 ## History
 - cycle 1: logged
 - fixer 6: fixed in a845f84. One line on what Trends shows and Import a statement; the last week is named again.
+- tester 2, cycle 2: VERIFIED at f796469. One line on what Trends shows and an Import a statement button; nothing else on the page.

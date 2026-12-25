@@ -1,5 +1,5 @@
 # ISSUE-114: I imported the statement it asked for, and every page still says "Import a statement to catch up"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: The "bank hasn't updated" banner (Plaid stopped)
 Tester: 1, cycle 1
@@ -24,3 +24,4 @@ Happened: Home's line is gone and Import says "updated through Dec 22", but the 
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: f77adda. The banner uses the same rule as Home and Import (imports/coverage.py): hidden once every bank account at that bank is caught up by an import, back when one is more than 3 days behind. It stays when the bank's investments are stuck too, since a bank statement can't settle those. Dates now read 'Nov 30'.
+- cycle 1 retest: after a statement through Dec 22 the banner is gone from all eight pages that had it; Import still says Plaid isn't getting new data. With a statement only through Dec 3 the banner rightly stays, but with another date than Home: ISSUE-505 (tester 1, 689c8fc)

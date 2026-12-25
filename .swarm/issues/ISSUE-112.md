@@ -1,5 +1,5 @@
 # ISSUE-112: The monthly summary says "you kept $-735.18, -111.3% of it" and "Goals: $-607.61 put by"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Insights, monthly summary (AI off)
 Tester: 1, cycle 1
@@ -22,3 +22,4 @@ Happened: "Income $660.74: you kept $-735.18, -111.3% of it (-188.1% in October)
 ## History
 - cycle 1: logged
 - fixer 6: fixed in dc67c92. "You spent $735.18 more than came in" under What to watch, "Took $607.61 out of goals", minus signs before the dollar sign. Summaries already written keep their old text (the tiles change): delete one and let the job write it again to see the new words.
+- cycle 1 retest: 'You spent $735.18 more than came in', 'Took $607.61 out of goals'; no negative 'kept' (tester 1, 689c8fc)

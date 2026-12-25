@@ -1,5 +1,5 @@
 # ISSUE-106: I added my rent and phone bill, and the Bills page says I have none
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Plan, Bills
 Tester: 1, cycle 1
@@ -23,3 +23,4 @@ Happened (rent, then again with the phone plan): saving lands on another page ("
 ## History
 - cycle 1: logged
 - fixer 6: fixed in d994f7d. Bills lists every regular bill with its next date and the monthly total, the ones that start later too, and adding, editing or deleting one from there comes back to it.
+- cycle 1 retest: rent from Jan 1 and phone from Jan 3 are on Bills right away (next payment, 2 totaling $825.00/mo, 'Starts then'), and saving comes back to Bills (tester 1, 689c8fc)

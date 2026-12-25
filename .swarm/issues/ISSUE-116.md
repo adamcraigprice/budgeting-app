@@ -1,5 +1,5 @@
 # ISSUE-116: Home never says that half of my spending has no category
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Home, Needs you
 Tester: 1, cycle 1
@@ -22,3 +22,4 @@ Happened: nothing. Sam's Home has no Needs you section at all, and "Uncategorize
 ## History
 - cycle 1: logged
 - fixer 6: fixed in 8eb47c3. "12 transactions need a category", with "Sort them" to that list, AI on or off.
+- cycle 1 retest: Home: '12 transactions need a category', Sort them, with AI off; '2' for a new person (tester 1, 689c8fc)

@@ -1,5 +1,5 @@
 # ISSUE-120: I searched "opencode" and got a form set to Groq, with Cloudflare instructions under the key
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-ai
 Area: Connect your AI
@@ -28,3 +28,4 @@ The palette's "Add an AI key" link has no provider; /ai/keys/new/ could take `?p
 ## History
 - cycle 1: logged
 - fixer-ai, 76ce6e2: the palette has a line for each provider, so "opencode" opens the form with OpenCode Go picked (the Replace page when there's a key); the Cloudflare hint shows only for Cloudflare; a short key is said to be too short.
+- cycle 1 retest: 'opencode' in the palette opens the form with OpenCode Go picked and its own guide; a short key gets 'That looks too short' and the choice stays; the Cloudflare hint shows only for Cloudflare (tester 1, 689c8fc)

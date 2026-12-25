@@ -1,5 +1,5 @@
 # ISSUE-207: Importing or undoing two years of transactions takes about 20 seconds, and the buttons don't react
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-imports
 Area: Import (Import, Undo)
@@ -28,3 +28,4 @@ The result is right: undo brings back all 427 rows' totals exactly.
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: 97d8f84. big.csv (2,000 rows): import 30,685 queries -> 526 (12.0 s -> 1.2 s in the service, about 4 s in the browser), undo 27,456 -> 58 (10.5 s -> 0.5 s). Compared before and after on the demo user with 40 rows unticked and categories picked: the same 1,960 transactions, 50 rules, and 2,012 and 1,961 audit events with the same contents; undo exact. The queries no longer grow with the rows, only with the merchants re-taught and transfers linked. Both buttons show the busy state from ISSUE-302. Brokerage activity undo is bulk too. Not tried on Postgres. Not changed: the review page of 2,000 rows is still about 5 MB.
+- tester 2, cycle 2: VERIFIED at f796469. In the browser: review 5.5 s, import of 2,000 rows 2.8 s, undo 1.3 s, and both buttons show a spinner as soon as they're pressed. The database is back to the same totals after the undo.

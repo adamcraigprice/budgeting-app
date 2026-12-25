@@ -1,5 +1,5 @@
 # ISSUE-211: I lose my place in the transactions list each time I sort a merchant or open a purchase
-Status: READY_FOR_RETEST
+Status: OPEN
 Severity: S2
 Owner: fixer-money
 Area: Transactions list
@@ -24,3 +24,7 @@ Happened, twice: step 2 reloads the page at the top (scrolled from 1480 to 0), s
 ## History
 - cycle 1: logged
 - fixer 6: fixed in c798291. "Also move" comes back to the same row, highlighted; a transaction's top link says "Back to your list" and goes to the search it was opened from, at its row.
+- tester 2, cycle 2: reopened at f796469. See Retest notes.
+
+## Retest notes
+- tester 2, cycle 2 (f796469): "Also move" now stays on the row (works well), and opening then going back works. Still fails: the search is forgotten as soon as anything is done on the purchase. From /transactions/?q=december open Canadian Tire ("Back to your list"), then Edit and Save, or Edit and Cancel, or Change category and "Back to the transaction": the link is "All transactions" again and opens the full list at the top. The `?next=` on the detail page isn't passed on to the edit, category, one-off and transfer pages and back. (t2/bk.js)

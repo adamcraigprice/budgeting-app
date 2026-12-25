@@ -1,5 +1,5 @@
 # ISSUE-125: The floating Import button covers the headings of the review
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-imports
 Area: Import review
@@ -24,6 +24,7 @@ The sticky submit box of `templates/imports/` review page in `static/css/app.css
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: 42511b0. The button sits in a full-width bar at the bottom (on the tab bar on a phone). Also: phone rows no longer squeeze names and 'Built-in match' into a thin column, on the review and on Transactions.
+- cycle 1 retest: a full-width bar with its own background; headings and rows readable above it at 1280 x 900 and 390 x 844, before and after scrolling (tester 1, 689c8fc)
 
 ## Also seen
 - tester 3, cycle 1 (390 x 844): while scrolling the review, the button also covers merchant names and notes on the rows, not only the headings. Screenshots: t3/shots/j3c-1f.png, j3e-1f.png.

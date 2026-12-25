@@ -1,5 +1,5 @@
 # ISSUE-111: Entertainment is "over by $12.33" in red, but the same page says $71.15 is available and $3.60 a day is safe to spend
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Area: Budgets, Home, Insights (rollover)
 Tester: 1, cycle 1
@@ -24,3 +24,4 @@ Happened: the headline, the red bar, the alert on Insights, "Left" and the "Why?
 ## History
 - cycle 1: logged
 - fixer 6: fixed in 8c7f04d (check-in and summary wording in 8757993). A budget that carries forward counts its leftover ("$42.33 of $71.15 incl. $41.15 carried in, $28.82 left") and an overspend carried in, on Budgets, Home, cards, check-ins, the import recap and to the AI.
+- cycle 1 retest: Entertainment $42.33 of $71.15 incl. $41.15 carried in, $28.82 left on Budgets, Home, the check-in and the summary; no red, no 'over'; the totals add up by hand (tester 1, 689c8fc)

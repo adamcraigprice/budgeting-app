@@ -1,5 +1,5 @@
 # ISSUE-316: My net worth is cut off on a tablet and beside the assistant
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S2
 Owner: fixer-phone
 Area: Home, number tiles
@@ -23,3 +23,4 @@ Happened: "$22,019.16" runs 10 px past the tile at 768 and 7 px at 1024, and the
 
 ## History
 - cycle 1: logged
+- cycle 1: fixed in 9b6557e. A tile's figure is sized from its tile (container query): $1,000,623.57 fits at 360, 390, 768, 1024 and 1280. Home's four tiles stand two by two where four don't fit (768, 1024, beside the assistant).

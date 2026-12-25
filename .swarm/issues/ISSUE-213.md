@@ -1,5 +1,5 @@
 # ISSUE-213: A file dropped into the wrong account says its rows start unticked, but all 30 are ticked
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-imports
 Area: Import review
@@ -25,3 +25,4 @@ Happened, twice: the review warns well ("This looks like a CIBC file, but BMO St
 - fixer 5: taken
 - fixer 5: d67c5a6. A file already imported into another account starts unticked, and the review says why and links to undo that import (after which the rows start ticked). If the other upload is only waiting, it says the rows start ticked and to import into one account only.
 - fixer 5: 3ea8676. A file already imported into another account starts unticked, and the review says why and links to undo that import (after which the rows start ticked). If the other upload is only waiting, it says the rows start ticked and to import into one account only.
+- tester 2, cycle 2: VERIFIED at f796469. The Visa file into chequing: all 30 rows start unticked, the review says it's already in CIBC Student Visa and why, links to undo that import, and the button reads Finish without importing.

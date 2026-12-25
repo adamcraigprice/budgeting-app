@@ -1,5 +1,5 @@
 # ISSUE-124: The weekly check-in says everything two or three times
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-money
 Area: Insights, weekly check-in (AI off)
@@ -24,3 +24,4 @@ It also calls four budgets "over" by turning monthly ones into weekly ones: "Ent
 - cycle 1: logged
 - fixer 6: taken
 - fixer 6: fixed in 11b2a76. The text is how the week compares, the budgets over and the two things most worth a look; tables and one short list hold the rest. Monthly budgets count the month so far. An old check-in keeps its long text: delete it and run the job again.
+- cycle 1 retest: the text is five lines, each figure once in the tables, 1,792 px tall instead of 2,800, and Entertainment isn't called over. Checked on demo and on a new person (tester 1, 689c8fc)

@@ -1,5 +1,5 @@
 # ISSUE-115: "Put by $174.78 a month to reach $3,000.00 by 21 Aug 2027" isn't enough to get there
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Area: Goals, Insights, Monthly plan
 Tester: 1, cycle 1
@@ -23,3 +23,4 @@ The per-month amount is fixed from what the goal held when the month began (docs
 ## History
 - cycle 1: logged
 - fixer 6: fixed in 160727b. The monthly amount is worked out from what the fund holds now when that's less than at the month's start; the insight and the goal page say the same figure.
+- cycle 1 retest: $245.19 on the goal, the Goals list, the insight and January's plan; $2,206.70 over 9 months by hand is the same (tester 1, 689c8fc)

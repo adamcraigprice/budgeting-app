@@ -1,5 +1,5 @@
 # ISSUE-214: Very large amounts break in the middle, and one long name pushes Home wider than the screen
-Status: IN_PROGRESS
+Status: READY_FOR_RETEST
 Severity: S3
 Owner: fixer-phone
 Area: Home, Budgets, Monthly plan, Goals
@@ -27,3 +27,4 @@ Amounts above $1,000,000 on the tiles are the likelier half of this. Screenshots
 
 ## History
 - cycle 1: logged
+- cycle 1: fixed in 9b6557e. Amounts never break, a name with no spaces wraps (Home, Insights, Budgets, Goals, Trips), Goals shows all its columns at 1280, and Edit no longer lies over a long name on a phone.
