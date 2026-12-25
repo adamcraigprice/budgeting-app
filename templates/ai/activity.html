@@ -17,7 +17,8 @@
 
   <section class="card" aria-labelledby="ai-usage">
     <h2 id="ai-usage">This month</h2>
-    <p>{% localize off %}<meter min="0" max="{{ cap }}" high="{{ cap }}" value="{{ used }}">{% endlocalize %}{{ used_display }} of {{ cap_display }} tokens</meter> {{ used_display }} of {{ cap_display }} tokens used.</p>
+    <p>{% localize off %}<meter min="0" max="{{ usage.cap }}" high="{{ usage.warn_at }}" value="{{ usage.used }}">{{ usage.percent }}%</meter>{% endlocalize %} {{ usage.said }}</p>
+    <p class="note">{{ usage.in_questions }}</p>
     <form method="post" action="{% url 'ai_token_cap' %}">
       {% csrf_token %}
       {{ cap_form.as_div }}

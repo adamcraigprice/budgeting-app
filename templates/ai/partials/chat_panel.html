@@ -68,6 +68,8 @@
       </form>
     {% endif %}
     {% if follow_ups %}{% include "ai/partials/follow_ups.html" with questions=follow_ups %}{% endif %}
+  {% elif trouble.stops %}
+    <p class="muted">Questions about how the app works still get an answer.</p>
   {% elif dock %}
     {# A starter fills the question box (static/js/dock.js); it is sent only by pressing Ask. #}
     <div class="chat-examples">
@@ -99,7 +101,8 @@
   </div>
   {% endif %}
 
-  {% if error %}<ul class="messages" role="alert"><li class="message error">{{ error }}{% if key_pasted %} <a href="{% url 'ai_settings' %}">Open AI settings</a>{% endif %}</li></ul>{% endif %}
+  {% if error %}<ul class="messages" role="alert"><li class="message error{% if fix %} ai-trouble{% endif %}"><span>{{ error }}</span>{% if fix %} <a class="button small" href="{{ fix.url }}">{{ fix.label }}</a>{% endif %}</li></ul>
+  {% else %}{% include "ai/partials/trouble.html" %}{% endif %}
   {% if notice %}<ul class="messages" role="status"><li class="message success">{{ notice }}</li></ul>{% endif %}
 
   {# Why the AI is waiting and for about how long: a turn kept between requests (pending), or, #}

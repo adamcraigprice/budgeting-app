@@ -28,6 +28,7 @@ from . import (
     connections,
     data_rules,
     gateway,
+    health,
     proposals,
     routing,
     scanner,
@@ -79,6 +80,7 @@ class AISettingsPage(TemplateView):
             never=data_rules.NEVER,
             no_training=data_rules.NO_TRAINING,
             fallback=_fallback_context(user, found.settings, found.connected),
+            trouble=health.trouble(user, found.settings),
         )
         return context
 
@@ -386,7 +388,6 @@ class AIActivity(TemplateView):
             task = ""
         logs = logs[:ACTIVITY_ROWS]
         asked = _asked(user) if task in ("", "chat") else []
-        used = gateway.tokens_this_month(user)
         base = reverse("ai_activity")
         context.update(
             task=task,
@@ -396,10 +397,7 @@ class AIActivity(TemplateView):
             ],
             settings=current,
             asked=asked,
-            used=used,
-            used_display=f"{used:,}",
-            cap=current.monthly_token_cap,
-            cap_display=f"{current.monthly_token_cap:,}",
+            usage=health.usage(user, current),
             cap_form=kwargs.get("cap_form")
             or TokenCapForm(initial={"monthly_token_cap": current.monthly_token_cap}),
             calls=[
@@ -659,7 +657,9 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
             else:
                 _present_sources(message, question)
     pending = chat.pending_for(user, conversation) if current.enabled else None
-    can_ask = current.enabled and not pending
+    trouble = health.trouble(user, current)
+    stopped = trouble is not None and trouble.stops
+    can_ask = current.enabled and not pending and not stopped
     return {
         "conversation": conversation,
         "chat_messages": chat_messages,
@@ -674,6 +674,7 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
         "action": action,
         "text": text,
         "error": error,
+        "trouble": trouble,
         "ai_enabled": current.enabled,
         "answering": connections.answering(user, current),
         "max_question": chat.MAX_QUESTION,
@@ -689,6 +690,13 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
         else "",
         "investment_note": chat.INVESTMENT_NOTE,
     }
+
+
+def _explained(user, error):
+    """What to say about a turn with no answer (a `ChatError`) and the button that puts it
+    right, if the user can."""
+    trouble = health.trouble(user) if error.fixable else None
+    return (trouble.text if trouble and trouble.stops else error.message), trouble
 
 
 def _present_sources(answer, question):
@@ -794,7 +802,7 @@ class _ChatView(View):
         conversation = self.get_conversation()
         text = request.POST.get("message", "")
         user = request.user
-        pasted = False
+        fix = None
         on_wait = chat.wait_notifier(user, _wait_key(request))
         try:
             found = chat.ask(
@@ -808,16 +816,17 @@ class _ChatView(View):
                 instant=request.POST.get("ai") != "1",
             )
         except chat.KeyPasted as error:
-            message, text, pasted = " ".join(error.messages), "", True  # never shown again
+            message, text = " ".join(error.messages), ""  # never shown again
+            fix = {"label": "Open AI settings", "url": reverse("ai_settings")}
         except ValidationError as error:
             message = " ".join(error.messages)
         except chat.ChatError as error:
-            message = error.message
+            message, fix = _explained(user, error)
         else:
             self.keep(found.conversation)
             return _after_turn(request, conversation, found, self.dock)
         context = _chat_context(request, conversation, text, message, dock=self.dock)
-        context["key_pasted"] = pasted
+        context["fix"] = fix
         return _chat_response(request, conversation, context)
 
 
@@ -915,7 +924,9 @@ class ChatTurn(OwnedObjectMixin, SingleObjectMixin, View):
         try:
             found = chat.resume(request.user, pending, TimeBudget(chat.TURN_SECONDS), on_wait)
         except chat.ChatError as error:
-            context = _chat_context(request, before, error.question, error.message, dock=self.dock)
+            message, fix = _explained(request.user, error)
+            context = _chat_context(request, before, error.question, message, dock=self.dock)
+            context["fix"] = fix
             return _chat_response(request, before, context)
         self.keep(found.conversation)
         return _after_turn(request, before, found, self.dock)

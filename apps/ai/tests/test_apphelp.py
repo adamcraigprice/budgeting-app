@@ -204,7 +204,7 @@ def test_a_key_typed_into_the_chat_is_never_kept_sent_or_shown(client, ai_user, 
         )
         html = response.content.decode()
         assert "That looks like an API key, so nothing was sent or saved." in html
-        assert '<a href="/ai/">Open AI settings</a></li>' in html
+        assert 'href="/ai/">Open AI settings</a></li>' in html
         assert FAKE_KEY not in html
     assert not ChatMessage.objects.exists() and not fake_llm.calls
 

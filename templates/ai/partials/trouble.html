@@ -1,0 +1,2 @@
+{# What stops the AI answering, or soon will, with the button that fixes it (ai.health.Trouble). #}
+{% if trouble %}<p class="{% if trouble.stops %}callout {% endif %}ai-trouble" role="note"><span>{{ trouble.text }}</span> <a {% if trouble.stops %}class="button small" {% endif %}href="{{ trouble.url }}">{{ trouble.label }}</a></p>{% endif %}

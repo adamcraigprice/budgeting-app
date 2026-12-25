@@ -529,11 +529,13 @@ NUMBER = re.compile(r"(?<![\w.])-?\$?-?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?%?")
 
 
 class ChatError(Exception):
-    """A turn that produced no answer. `message` is fit to show; nothing was saved."""
+    """A turn that produced no answer. `message` is fit to show; nothing was saved. `fixable`:
+    the user can put it right (`health.trouble` has the button)."""
 
-    def __init__(self, message):
+    def __init__(self, message, fixable=False):
         super().__init__(message)
         self.message = message
+        self.fixable = fixable
 
 
 # Never repeated back, saved or sent (decisions.md, "The assistant helps with the app itself").
@@ -1354,10 +1356,10 @@ def _state(messages, context, today):
     )
 
 
-def _failed(pending, question, message):
+def _failed(pending, question, message, fixable=False):
     if pending is not None:
         pending.delete()
-    error = ChatError(message)
+    error = ChatError(message, fixable)
     error.question = question
     return error
 
@@ -1405,7 +1407,7 @@ def _run(user, conversation, question, messages, context, budget, today, pending
         pending.save()
         return Waiting(pending)
     except gateway.GatewayError as error:
-        raise _failed(pending, question, error.message) from None
+        raise _failed(pending, question, error.message, error.fixable) from None
     except ChatError as error:
         raise _failed(pending, question, error.message) from None
 

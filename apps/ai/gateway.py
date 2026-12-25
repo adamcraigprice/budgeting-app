@@ -31,6 +31,8 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import formats, timezone
 
+from apps.core import dates
+
 from . import providers, ratelimits, routing, scanner, services
 from .models import AIUsage, CallStatus, CredentialStatus, LLMCallLog, LLMCredential, Provider
 from .schema import SchemaError, validate
@@ -57,6 +59,8 @@ class GatewayError(Exception):
     """A call that didn't produce an answer. `message` is safe to show the user."""
 
     message = "The AI couldn't answer just now."
+    # The user can fix it themselves: `health.trouble` has the button.
+    fixable = False
 
     def __init__(self, message=None):
         super().__init__(message or self.message)
@@ -70,10 +74,12 @@ class AIOff(GatewayError):
 
 class NoKey(GatewayError):
     message = "Add a working key in AI settings to use AI."
+    fixable = True
 
 
 class OverCap(GatewayError):
-    message = "You've reached your monthly AI limit. Raise it on the AI activity page or wait."
+    message = "You've reached your monthly AI limit. Raise it on the Activity page or wait."
+    fixable = True
 
 
 class Blocked(GatewayError):
@@ -168,6 +174,7 @@ def limit_message(label, resets_at):
 
 class KeyRejected(GatewayError):
     message = "Your provider refused your key. Replace it in AI settings."
+    fixable = True
 
 
 class InvalidOutput(GatewayError):
@@ -314,6 +321,11 @@ def _route(user, current, task):
 
 def _month_start(now=None):
     return timezone.localdate(now).replace(day=1)
+
+
+def next_month():
+    """The day the monthly limit starts over."""
+    return (_month_start() + timedelta(days=32)).replace(day=1)
 
 
 def tokens_this_month(user):
@@ -577,7 +589,10 @@ def _check_cap(user, current, provider, model, task, estimate, max_tokens):
     limit = routing.max_tokens(task, max_tokens, provider)
     if tokens_this_month(user) + estimate + limit > current.monthly_token_cap:
         _log(user, provider, model, task, CallStatus.OVER_CAP)
-        raise OverCap
+        raise OverCap(
+            "You've reached your monthly AI limit. Raise it on the Activity page, or wait: it "
+            f"starts over on {dates.full(next_month())}."
+        )
 
 
 @dataclass

@@ -17,6 +17,7 @@
       <p class="message error" role="alert">Your {{ settings.get_provider_display }} key stopped working, so AI features can't answer. Replace it{% if overview.connected %}, or switch to another key{% endif %}.</p>
     {% elif settings.enabled %}
       <p>Answers come from <strong>{{ overview.model }}</strong> with your {{ overview.answers }} key.</p>
+      {% include "ai/partials/trouble.html" %}
     {% elif overview.rows %}
       <p>AI is off and nothing is sent to an AI provider. The app works fully without it.</p>
     {% else %}
