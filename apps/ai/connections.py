@@ -92,7 +92,11 @@ def _runs(provider, chosen):
 def does(provider, current, connected, chosen):
     """What the AI does with this saved key, in one sentence."""
     if provider not in connected:
-        return f"{label(provider)} no longer accepts this key. Replace it."
+        refused = f"{label(provider)} no longer accepts this key"
+        jobs = [_lower(task.label) for task, (other, _) in chosen.items() if other == provider]
+        if current.enabled and jobs:
+            return f"{refused}, so {listed(jobs)} wait. Replace it."
+        return f"{refused}. Replace it."
     if not current.enabled:
         return "Saved. Nothing is sent to it while AI is off."
     runs = _runs(provider, chosen)
@@ -111,7 +115,7 @@ def overview(user):
     mine = picked(current, chosen)
     # The key in use first, then the others in the providers' own order.
     order = sorted((p for p in Provider.values if p in saved), key=lambda p: p != current.provider)
-    working = current.provider in connected
+    # The chat may answer with another key than the default provider's (`routing.pick`).
     chat_provider, chat_model = chosen[routing.TASKS_BY_KEY["chat"]]
     return Overview(
         settings=current,
@@ -146,7 +150,7 @@ def overview(user):
             for task in routing.PICKABLE
             if current.task_models.get(task.key) and task not in mine
         ],
-        broken=current.enabled and not working,
+        broken=current.enabled and chat_provider not in connected,
         model=routing.model_label(chat_provider, chat_model) if current.enabled else "",
         answers=label(chat_provider) if current.enabled else "",
         connected=connected,

@@ -14,7 +14,7 @@
   <section class="card" aria-labelledby="ai-keys">
     <h2 id="ai-keys">Your AI <span class="badge{% if overview.broken %} danger{% elif settings.enabled %} success{% endif %}">{% if settings.enabled %}On{% else %}Off{% endif %}</span></h2>
     {% if overview.broken %}
-      <p class="message error" role="alert">Your {{ settings.get_provider_display }} key stopped working, so AI features can't answer. Replace it{% if overview.connected %}, or switch to another key{% endif %}.</p>
+      <p class="message error" role="alert">Your {{ overview.answers }} key stopped working, so AI features can't answer. Replace it{% if overview.connected %}, or switch to another key{% endif %}.</p>
     {% elif settings.enabled %}
       <p>Answers come from <strong>{{ overview.model }}</strong> with your {{ overview.answers }} key.</p>
       {% include "ai/partials/trouble.html" %}
