@@ -1,5 +1,5 @@
 # ISSUE-416: "I paid $14.50 cash for lunch" isn't recorded: it asks which account, then has me start over
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, adding a purchase
@@ -22,6 +22,7 @@ Happened, 2 of 2: 16 and 22 s to be asked which of "Chequing (CAD) with balance 
 `apps/ai/kinds/transactions.py` `AddTransaction.parse`: `usual_account()` is None with several accounts, and the error text tells the model to list the accounts and offer one for cash. When the person says "cash" and there's no cash account, let one proposal create both. Whether the app should have a Cash account by default is on the owner's list (ISSUE-323).
 
 ## History
+- tester 4, second retest at 0ea0023 with fake answers, no live AI: after card purchases, "Bagel 3 cash" proposes a new Cash account; once confirmed, the next cash purchase goes to that same account. With one chequing account only, the card says "Paid in cash: You have no Cash account; Tweak can add one", and Tweak offers and saves it.
 - fixer-cards: retest of cycle 1: cash goes to the Cash account or a new one when the usual account is a card, a line of credit or a loan; in a chequing or savings account the card says 'Paid in cash: You have no Cash account; Tweak can add one', and Tweak offers it (a0011e0)
 - fixer-cards: cycle 1: with nowhere for cash, one card adds a Cash account and the purchase; Tweak can pick another account (64b3c84). Not tried live: whether the model says "cash" at once
 - triage: when the person says cash and there is no cash account, one card that creates both is fine: they confirm it

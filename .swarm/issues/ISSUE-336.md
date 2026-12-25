@@ -1,5 +1,5 @@
 # ISSUE-336: Small slips in the text: a space before a full stop, "1 balance... They're left out"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-small
 Area: Terms, Runway, Import
@@ -31,3 +31,4 @@ Whitespace in the Terms template, a missing plural form on Runway, and the impor
 ## Retest notes
 - tester 3, retest on 09f0f74: still fails: the import card for a file already imported says it twice, one line under the other: '33 of these transactions are already there' (apps/imports/intake.py line 201) and '33 of these look like they're already there, so they'll start unticked.' (templates/imports/partials/intake.html line 107). Keep the second. t3/shots/rjm.png, right. The rest is fixed: no space before the full stop on the term pages, 'They're left out' now follows more than one thing, the one-off message, the card number message, and 'Edit the Groceries budget instead'.
 - fixer 7: fixed in f3a5239. The first line now says why the account was picked ("It matches transactions in this account"); the count is only in the second.
+- tester 3, retest on 7e5c422: cibc-visa-2026-12.csv again at 390: 'It matches transactions in this account', and the count (30) only in the second line.

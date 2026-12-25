@@ -1,5 +1,5 @@
 # ISSUE-511: "Most of this month isn't in your plan. Your plan covers $1,328.57 of this month's $1,484.81"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Area: Insights, Home, weekly check-in
 Tester: 1, cycle 1
@@ -24,3 +24,4 @@ From the ISSUE-504 fix (c8be9ba): `apps/insights/cards.py` `_mostly_unplanned_ca
 ## History
 - cycle 1 retest 2: logged
 - fixer 7: fixed in 040662f. "Your plan covers $126.73 of the $1,484.81 spent so far this month" on the card, Home, Trends, the check-in and in the AI's data.
+- cycle 1 retest 3: New person, the three December files, Lazeez Shawarma left uncategorized. With Dining at $60 and at $300 weekly, Home, Insights and the weekly check-in all say "Your plan covers $126.73 of the $1,484.81 spent so far this month: only Dining has a budget.", under "Most of this month isn't in your plan" on Home and Insights. At 390 and 1280. The check-in is the app's own text (AI off); I didn't read the AI's version. The $300 check-in was written after I cleared the week's done mark in my test database. (tester 1, 7e5c422)

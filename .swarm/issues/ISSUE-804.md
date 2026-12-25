@@ -1,7 +1,7 @@
 # ISSUE-804: The assistant is told my Groceries budget is $0.00. It is $55.00 a week
 Status: READY_FOR_RETEST
 Severity: S2
-Owner: fixer-cards
+Owner: fixer-last
 Area: Assistant, budgets
 Tester: 4, retest
 Rubric: 4, 5
@@ -20,5 +20,7 @@ Happened: `"budgets": [{"category": "Groceries", "period": "weekly", "amount_cad
 `prompt_data._budget_line()` sends `row.available`, the budget after the overspend carried in, as `amount_cad`. Use the line get_budgets already writes.
 
 ## History
+- fixer-last: get_week_tightening sends budget_this_week_cad as the amount set ("55.00") with carried_in_cad ("-117.15") beside it, from the helper get_budgets and get_spending now share; the caps still count the overspend (d9b9e64)
+- tester 4, second retest at 0ea0023 with fake answers, no live AI: get_budgets, get_spending, the profile, the check-in and the monthly summary now match the Budgets page (Groceries $55.00 a week, $117.15 overspend carried in). get_week_tightening does not: it still sends Groceries as budget_this_week_cad "$0.00", with no word of the carry-in. `apps/budgets/tighten.py` fills the cap with `row.available`, and `prompt_data.py` line 566 sends it as the budget. The cap may well need what is available; the AI needs the amount set and the carry-in too.
 - fixer-cards: retest of cycle 1: get_spending uses get_budgets' line and amounts; the check-in and the monthly summary send the amount set, with the carry in words (c718612)
 - retest of cycle 1: logged at a273b3f, found with fake model answers

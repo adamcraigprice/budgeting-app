@@ -1,5 +1,5 @@
 # ISSUE-510: Undoing a balance-only import "deletes the 0 transactions it added", says it's undone, and leaves the balance
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Area: Import, undo
 Tester: 1, cycle 1
@@ -23,3 +23,4 @@ The undo page's text in `templates/imports/` is the same for every import; the r
 ## History
 - cycle 1 retest 2: logged
 - fixer 7: fixed in 7137586. No rows and a replaced balance: "Change the balance" (opens at that day) in place of Undo. With rows: undo says the balance stays. Bringing the old balance back would need to store it: the owner's decision.
+- cycle 1 retest 3: At 1280 and 390, from Import done and from the Imports list. Balance only: "Change the balance" in place of Undo, opening at Dec 22; typing the /undo/ address says "This import can't be undone" with the same link. Rows and a replaced balance: undo says "Your balance for Dec 22, 2026, $1,111.00, stays", removes the row and leaves the balance. Rows only: as before, the balance it added goes too, and so does the account opened for it. A balance I changed by hand after the import ($1,300.00) was kept, though the undo page doesn't mention it. (tester 1, 7e5c422)

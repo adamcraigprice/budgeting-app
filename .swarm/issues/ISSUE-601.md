@@ -1,5 +1,5 @@
 # ISSUE-601: Monthly summaries call a coffee shop, a grocery store and a shawarma place a "New recurring charge"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Monthly summary, Insights
 Tester: 2, cycle 3 (1705d6a)
@@ -31,3 +31,4 @@ The detection rule itself is logged (decisions, 2026-10-26, "Recurring expense d
 ## History
 - tester 2, cycle 3: logged
 - fixer 7: fixed in 8f3471e. A guess says "Looks like a regular charge: Starbucks, about $5.62 a week", in the summary and the insight cards; the AI's data marks it `confirmed: false`. Summaries already written keep their old text.
+- tester 2, cycle 3 retest: VERIFIED at 7e5c422. Newly written April, May, June and October summaries say "Looks like a regular charge: Starbucks, about $5.62 every 2 weeks"; a made-up bakery visited three Thursdays gives the same wording on the insight card ("If it's a bill, confirm it... If not, dismiss it") and waits under Detected on Bills. Once confirmed it's listed as a bill and the card goes. A price rise on Netflix, a confirmed bill, stays firm: "Netflix went up from $18.99 to $20.99" (t2/r3b.js, r3c.js).
