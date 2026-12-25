@@ -25,7 +25,6 @@ from apps.core.money import Currency
 from apps.plaid_sync.models import PlaidItem, needs_reconnect
 from apps.planning import contributions, recurring
 from apps.planning.schedule import Frequency
-from apps.transactions.coverage import covers
 
 from . import trends
 from .charts import OTHER_NAME, ZERO
@@ -425,13 +424,7 @@ def good_news_cards(user, today):
     before, last = rates.rates[-2], rates.rates[-1]
     # Only a month that saved something: "up from -212%" to -111% is still spending more
     # than came in.
-    if (
-        before is not None
-        and last is not None
-        and last > 0
-        and last - before >= SAVINGS_UP_POINTS
-        and covers(trends.first_transaction_date(user), last_month.previous())
-    ):
+    if before is not None and last is not None and last > 0 and last - before >= SAVINGS_UP_POINTS:
         cards.append(
             Card(
                 CardKind.GOOD_NEWS,

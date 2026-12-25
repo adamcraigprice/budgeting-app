@@ -118,7 +118,7 @@
     <section class="card" x-data="savingsRate" data-url="{% url 'chart_savings_rate' %}{{ api_query }}" aria-labelledby="savings-heading">
       <h2 id="savings-heading">Savings rate</h2>
       {% if savings.has_data %}
-        <p>Income left after spending.{% if savings.overall is not None %} Over these 12 months: {{ savings.overall }}%.{% endif %} Months with no income have no rate.</p>
+        <p>Income left after spending.{% if savings.overall is not None %} Over these 12 months: {{ savings.overall|percent }}.{% endif %} Months with no income have no rate{% with month=savings.not_covered %}{% if month %}, and neither has {{ month.label }}: your transactions start on {{ savings.first|date }}{% endif %}{% endwith %}.</p>
         <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Savings rate each month, {{ savings.spans.0.label }} to {{ span.label }}"></canvas></div>
         <details>
           <summary>Show as table</summary>
@@ -127,14 +127,14 @@
               <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Spent</th><th class="num">Saved</th><th class="num">Rate</th></tr></thead>
               <tbody>
                 {% for month, earned, spent, saved, rate in savings.rows %}
-                  <tr><td>{{ month.label }}</td><td class="num">${{ earned|money }}</td><td class="num">${{ spent|money }}</td><td class="num">{% if saved < 0 %}−${{ saved|money|slice:"1:" }}{% else %}${{ saved|money }}{% endif %}</td><td class="num">{% if rate is None %}–{% else %}{{ rate }}%{% endif %}</td></tr>
+                  <tr><td>{{ month.label }}</td><td class="num">${{ earned|money }}</td><td class="num">${{ spent|money }}</td><td class="num">{% if saved < 0 %}−${{ saved|money|slice:"1:" }}{% else %}${{ saved|money }}{% endif %}</td><td class="num">{{ rate|percent|default:"–" }}</td></tr>
                 {% endfor %}
               </tbody>
             </table>
           </div>
         </details>
       {% else %}
-        <div class="empty"><p>No income in the 12 months to {{ span.label }}, so there's no savings rate.</p></div>
+        <div class="empty"><p>{% if savings.not_covered %}Your transactions start on {{ savings.first|date }}, partway through {{ savings.not_covered.label }}. A savings rate needs a month with income from its start.{% else %}No income in the 12 months to {{ span.label }}, so there's no savings rate.{% endif %}</p></div>
       {% endif %}
     </section>
 

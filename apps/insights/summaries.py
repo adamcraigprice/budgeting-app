@@ -29,6 +29,7 @@ from apps.ai.chat import for_model
 from apps.banking import networth
 from apps.budgets import funds as budget_funds
 from apps.budgets.periods import Period, Span
+from apps.core import dates
 from apps.core import services as core_services
 from apps.core.audit import Actor
 from apps.planning import contributions, recurring
@@ -319,6 +320,9 @@ def numbers(user, month, today):
         )
         if one_offs:
             result["average_leaves_out_one_offs"] = one_offs_note(one_offs)
+    if not covers(first, month):
+        # Only its last days are in the app: they're counted, and nothing is concluded from them.
+        result["transactions_start_on"] = first.isoformat() if first else None
     result["income"] = _income(user, month, comparable)
     result["net_worth"] = _net_worth(user, month, today)
     result["categories_up"], result["categories_down"] = (
@@ -454,9 +458,26 @@ def _to_watch(data):
     return lines
 
 
+def _only_the_end(data, name):
+    """For a month the transactions only cover the end of: which days, and what was spent."""
+    days = data["days_counted"]
+    if not days:
+        return f"**There are no transactions for {name}**, so there's nothing to compare."
+    start = dates.month_day(date.fromisoformat(data["transactions_start_on"]))
+    end = dates.month_day(date.fromisoformat(data["month"]["end"]))
+    which = end if days == 1 else f"{start} to {end}, the last {days} days of {name}"
+    return (
+        f"**It's your first month in the app.** Your transactions start on {start}, so this only "
+        f"covers {which}. You spent {_d(data['spent'])} then, too short a time to say how a "
+        "month goes. Your first full summary comes after a whole month of transactions."
+    )
+
+
 def template_text(data):
     """The summary written from the numbers alone, in the chat's plain-text format."""
     name = data["month"]["name"].split()[0]
+    if "transactions_start_on" in data:
+        return _only_the_end(data, name)
     last = data["last_month"]
     if "direction" in last:
         first = (
@@ -496,7 +517,8 @@ def ai_text(user, data, budget):
 
 
 def _write(user, month, today, budget, use_ai):
-    """(summary or None, whether the AI wrote it) for one month, recording it as handled."""
+    """(summary or None, whether the AI was to write it and didn't) for one month, recording it
+    as handled."""
     actor = Actor.system()
     had_transactions = (
         Transaction.objects.for_user(user)
@@ -512,6 +534,7 @@ def _write(user, month, today, budget, use_ai):
         return None, False
     data = numbers(user, month, today)
     text, written_by = template_text(data), WrittenBy.TEMPLATE
+    use_ai = use_ai and "transactions_start_on" not in data  # a few days aren't worth an answer
     if use_ai and budget.remaining() > AI_MIN_SECONDS:
         written = ai_text(user, data, budget)
         if written:
@@ -529,7 +552,7 @@ def _write(user, month, today, budget, use_ai):
             written_by=written_by,
         )
         set_last_summary_date(actor, month.end, user=user)
-    return summary, written_by == WrittenBy.AI
+    return summary, use_ai and written_by != WrittenBy.AI
 
 
 def generate(user, today, budget):
@@ -540,9 +563,9 @@ def generate(user, today, budget):
     for month in due_months(user, today):
         if budget.remaining() < MONTH_MIN_SECONDS:
             break
-        summary, by_ai = _write(user, month, today, budget, use_ai)
+        summary, fell_back = _write(user, month, today, budget, use_ai)
         if summary is not None:
             written.append(summary)
             # One fallback (a rate limit, an error, an unverified number) ends the AI's turn.
-            use_ai = use_ai and by_ai
+            use_ai = use_ai and not fell_back
     return written

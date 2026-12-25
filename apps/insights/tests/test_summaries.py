@@ -319,13 +319,34 @@ class TestTemplate:
         assert "- No-spend days: 29 of 31." in text
         assert "**What to watch**\n- Dining rose 80.0% on last month." in text
 
-    def test_empty_sections_say_so(self, alice, category, txn):
+    def test_empty_sections_say_so(self, alice, category, txn, older):
         txn("-20.00", category("Dining"), date(2026, 10, 21))
         text = summaries.template_text(summaries.numbers(alice, OCTOBER, FIRST))
         assert "**What to watch**\n- Nothing to watch right now." in text
 
+    def test_a_month_covered_only_at_its_end_concludes_nothing(self, alice, category, txn):
+        txn("2.67", category("Pay"), date(2026, 10, 29))
+        txn("-25.04", category("Groceries"), date(2026, 10, 30))
+        data = summaries.numbers(alice, OCTOBER, FIRST)
+        assert data["income"]["income"] == "2.67" and data["income"]["rate_percent"] is None
+        assert summaries.template_text(data) == (
+            "**It's your first month in the app.** Your transactions start on Oct 29, so this "
+            "only covers Oct 29 to Oct 31, the last 3 days of October. You spent $25.04 then, too "
+            "short a time to say how a month goes. Your first full summary comes after a whole "
+            "month of transactions."
+        )
+
 
 class TestAI:
+    def test_a_month_covered_only_at_its_end_leaves_the_ais_turn(
+        self, ai_user, category, txn, fake_llm
+    ):
+        txn("-25.04", category("Groceries"), date(2026, 9, 29))
+        txn("-30.00", category("Groceries"), date(2026, 10, 5))
+        fake_llm.replies = [reply("You spent $30.00.")]
+        written = summaries.generate(ai_user, FIRST, budget())
+        assert [s.written_by for s in written] == [WrittenBy.TEMPLATE, WrittenBy.AI]
+
     def test_ai_off_uses_the_template_without_a_call(self, spending, fake_llm):
         written = summaries.generate(spending, FIRST, budget())
         assert {s.written_by for s in written} == {WrittenBy.TEMPLATE}

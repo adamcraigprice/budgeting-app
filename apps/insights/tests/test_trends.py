@@ -139,6 +139,16 @@ class TestSavingsRate:
         result = trends.savings_rate(alice, OCT)
         assert not result.has_data and result.overall is None
 
+    def test_a_month_covered_only_at_its_end_has_none(self, alice, category, buy):
+        buy("2.67", category("Pay"), date(2026, 9, 28))
+        buy("-25.04", category("Groceries"), date(2026, 9, 29))
+        result = trends.savings_rate(alice, OCT)
+        assert not result.has_data and result.overall is None
+        assert result.not_covered.start == date(2026, 9, 1)
+        assert result.income[-2] == Decimal("2.67")
+        buy("100.00", category("Pay"), date(2026, 10, 1))
+        assert trends.savings_rate(alice, OCT).overall == Decimal("100.0")
+
 
 class TestTopMerchants:
     def test_most_spending_first_with_purchases(self, alice, category, buy):

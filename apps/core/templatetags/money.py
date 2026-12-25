@@ -34,6 +34,12 @@ def in_currency(value, currency):
 
 
 @register.filter
+def percent(value):
+    """A percentage with a real minus sign: 33.3%, −50.0%. None stays empty."""
+    return "" if value is None or value == "" else f"{value}%".replace("-", "−")
+
+
+@register.filter
 def quantity(value):
     """A share count or price without trailing zeros or an exponent: 10, 0.5, 30.125. None
     stays empty."""

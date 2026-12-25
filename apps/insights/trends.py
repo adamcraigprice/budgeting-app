@@ -244,12 +244,23 @@ class SavingsRate:
     income: list
     expenses: list
     saved: list
-    rates: list  # percent to one decimal place, None with no income
+    # Percent to one decimal place, None with no income or in a month the transactions only cover
+    # the end of (`transactions.coverage`).
+    rates: list
     unconverted: int = 0
+    first: object = None  # the user's first transaction's date
 
     @property
     def has_data(self):
         return any(rate is not None for rate in self.rates)
+
+    @property
+    def not_covered(self):
+        """The month left without a rate because the transactions start partway through it."""
+        for span, income in zip(self.spans, self.income, strict=True):
+            if income > 0 and not covers(self.first, span):
+                return span
+        return None
 
     @property
     def rows(self):
@@ -258,7 +269,7 @@ class SavingsRate:
 
     @property
     def overall(self):
-        """Over every month with income."""
+        """Over every month that has a rate."""
         counted = [r is not None for r in self.rates]
         income = sum((i for i, c in zip(self.income, counted, strict=True) if c), ZERO)
         saved = sum((s for s, c in zip(self.saved, counted, strict=True) if c), ZERO)
@@ -267,12 +278,19 @@ class SavingsRate:
 
 def savings_rate(user, span):
     history = charts.income_vs_expenses(user, span)
+    first = first_transaction_date(user)
     rates = [
-        _percent(net, income) if income > 0 else None
-        for income, net in zip(history.income, history.net, strict=True)
+        _percent(net, income) if income > 0 and covers(first, month) else None
+        for month, income, net in zip(history.spans, history.income, history.net, strict=True)
     ]
     return SavingsRate(
-        history.spans, history.income, history.expenses, history.net, rates, history.unconverted
+        history.spans,
+        history.income,
+        history.expenses,
+        history.net,
+        rates,
+        history.unconverted,
+        first,
     )
 
 

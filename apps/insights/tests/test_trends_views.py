@@ -70,6 +70,16 @@ class TestTrendsPage:
         assert "so there's no savings rate" in html
         assert "No spending in the 12 weeks to Nov 1, 2026." in html
 
+    def test_no_savings_rate_from_the_end_of_a_month(self, signed_in, category, txn):
+        txn("2.67", category("Pay"), day=date(2026, 9, 28))
+        txn("-25.04", category("Dining"), day=date(2026, 9, 29))
+        html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
+        assert "837" not in html
+        assert (
+            "Your transactions start on Sep 28, 2026, partway through September 2026. A savings "
+            "rate needs a month with income from its start." in html
+        )
+
     def test_a_bad_month_falls_back_to_this_month(self, signed_in, category, txn):
         txn("-30.00", category("Dining"), day=date(2025, 3, 2))
         response = signed_in.get(reverse("trends"), {"month": "nope"})
@@ -120,7 +130,7 @@ class TestApi:
         assert data["amounts"][-1] == "30.00" and len(data["amounts"]) == 12
         assert data["average"] == "30.00" and data["partial"] is False
 
-    def test_savings_rate(self, signed_in, category, txn):
+    def test_savings_rate(self, signed_in, category, txn, older):
         txn("-500.00", category("Rent"))
         txn("2000.00", category("Pay"))
         data = signed_in.get(reverse("chart_savings_rate"), {"month": "2026-10"}).json()

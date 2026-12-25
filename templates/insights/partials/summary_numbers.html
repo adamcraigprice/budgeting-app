@@ -2,7 +2,7 @@
 <section class="card" aria-labelledby="numbers-heading">
   <h2 id="numbers-heading">The numbers</h2>
   <dl class="stats">
-    <div class="stat"><dt>Spent in {{ data.month.name }}</dt><dd>{{ data.spent|signed_money }}</dd>{% if data.last_month.direction %}<dd class="stat-note">${{ data.last_month.spent|money }} in {{ data.last_month.name }}</dd>{% endif %}</div>
+    <div class="stat"><dt>Spent in {{ data.month.name }}</dt><dd>{{ data.spent|signed_money }}</dd>{% if data.transactions_start_on %}<dd class="stat-note">the last {{ data.days_counted }} day{{ data.days_counted|pluralize }} only</dd>{% endif %}{% if data.last_month.direction %}<dd class="stat-note">${{ data.last_month.spent|money }} in {{ data.last_month.name }}</dd>{% endif %}</div>
     {% if data.months_averaged %}<div class="stat"><dt>Average month</dt><dd>${{ data.average_month|money }}</dd><dd class="stat-note">over {{ data.months_averaged }} month{{ data.months_averaged|pluralize }}</dd></div>{% endif %}
     <div class="stat"><dt>Income</dt><dd>${{ data.income.income|money }}</dd>{% if data.income.rate_percent %}<dd class="stat-note">{% if data.income.rate_percent|first == "-" %}${{ data.income.saved|money|cut:"-" }} less than you spent{% else %}{{ data.income.rate_percent }}% kept{% if data.income.last_month_rate_percent and data.income.last_month_rate_percent|first != "-" %} ({{ data.income.last_month_rate_percent }}% in {{ data.last_month.name }}){% endif %}{% endif %}</dd>{% endif %}</div>
     {% if data.net_worth %}<div class="stat"><dt>Net worth at the month's end</dt><dd>{{ data.net_worth.end|signed_money }}</dd>{% if data.net_worth.change %}<dd class="stat-note">{% if data.net_worth.direction == "same" %}no change{% else %}{{ data.net_worth.direction }} ${{ data.net_worth.change|money }}{% endif %}</dd>{% endif %}</div>{% endif %}
@@ -27,7 +27,7 @@
     </div>
   {% endif %}
 
-  {% if data.budgets.rows %}
+  {% if data.budgets.rows and not data.transactions_start_on %}
     <h3>Budgets in {{ data.month.name }}</h3>
     <div class="table-scroll">
       <table>
