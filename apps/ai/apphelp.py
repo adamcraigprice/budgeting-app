@@ -177,8 +177,10 @@ TOPICS = {
             + "\n".join(f"- {line}" for line in data_rules.ALLOWED)
             + "\nIt never sees:\n"
             + "\n".join(f"- {line}" for line in data_rules.NEVER)
-            + "\nEverything sent is listed on the Activity page.",
-            (("See what was sent", "ai_activity"), ("Read the privacy note", "privacy")),
+            + "\nEvery request is listed on the Activity page, with what each answer looked at.\n"
+            "The person who runs this app could technically read what you keep here. The privacy "
+            "note says what's encrypted.",
+            (("See every request", "ai_activity"), ("Read the privacy note", "privacy")),
             asks=r"\bwhat\b.{0,12}\bai\b.{0,8}\bsees?\b"
             r"|\b(is|are) my (data|info|information|details)\b.{0,12}\b(safe|private|secure)\b"
             r"|\btrain(ed|ing|s)? on my\b"

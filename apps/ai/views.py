@@ -40,6 +40,7 @@ from .forms import ConnectForm, KeyForm, TaskModelsForm, TokenCapForm
 from .models import (
     AIProposal,
     CallStatus,
+    ChatMessage,
     ChatRole,
     Conversation,
     ConversationKind,
@@ -342,11 +343,28 @@ class KeyDelete(OwnedObjectMixin, DeleteView):
 
 ACTIVITY_ROWS = 50
 # The activity page's filters: key -> (label, tasks).
+ASKED_ROWS = 10  # questions listed there with what their answers looked at
 ACTIVITY_FILTERS = {
     "": ("All", ()),
     "chat": ("Chat", ("chat",)),
     "suggestions": ("Suggestions", ("categorize", "merchant_names")),
 }
+
+
+def _asked(user):
+    """The user's last questions the AI answered, each with what its answer looked at, so the
+    page says what kinds of things were sent (the call log keeps no text on purpose)."""
+    latest = ChatMessage.objects.for_user(user).select_related("conversation")
+    found, answers = [], {}  # answers: per chat, the one whose question comes next
+    for message in latest.order_by("-created_at")[: ASKED_ROWS * 4]:
+        if message.role == ChatRole.ASSISTANT:
+            answers[message.conversation_id] = message
+            continue
+        answer = answers.pop(message.conversation_id, None)
+        if answer is not None and not answer.by_app:
+            _present_sources(answer, message.content)
+            found.append({"question": message.content, "answer": answer})
+    return found[:ASKED_ROWS]
 
 
 class AIActivity(TemplateView):
@@ -367,6 +385,7 @@ class AIActivity(TemplateView):
         else:
             task = ""
         logs = logs[:ACTIVITY_ROWS]
+        asked = _asked(user) if task in ("", "chat") else []
         used = gateway.tokens_this_month(user)
         base = reverse("ai_activity")
         context.update(
@@ -376,6 +395,7 @@ class AIActivity(TemplateView):
                 for key, (label, _tasks) in ACTIVITY_FILTERS.items()
             ],
             settings=current,
+            asked=asked,
             used=used,
             used_display=f"{used:,}",
             cap=current.monthly_token_cap,
