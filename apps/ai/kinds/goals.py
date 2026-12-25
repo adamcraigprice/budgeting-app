@@ -36,16 +36,18 @@ def _goal_rows(status, saved=True):
     if status.overdue:
         return rows
     months, weeks = status.months_left, status.weeks_left
-    rows.append(
-        ["Per month", f"{cad(status.per_month)} ({months} month{'s' * (months != 1)} left)"]
-    )
+    left = f"{months} month{'s' * (months != 1)} left"
+    if status.first_month:
+        left += f", {cad(status.first_month)} for {status.fund.start_date:%B}"
+    rows.append(["Per month", f"{cad(status.per_month)} ({left})"])
     rows.append(["Per week", f"{cad(status.per_week)} ({weeks} week{'s' * (weeks != 1)} left)"])
     return rows
 
 
 GOAL_NOTE = (
     "Per month and per week are worked out by the app: what's left to save over the months "
-    "(weeks) to the target date, this one included. Goals are a line of their own in the "
+    "(weeks) to the target date, this one included; a goal that starts part-way through a month "
+    "asks that month for its days left only. Goals are a line of their own in the "
     "monthly plan, and what's still needed this month comes off safe to spend today."
 )
 
@@ -127,6 +129,9 @@ class AddGoal(GoalKind):
     def summary(self, obj):
         return f"Add the goal “{obj.name}”: {cad(obj.target_amount)} by {day_text(obj.target_date)}"
 
+    def model_summary(self, obj):
+        return f"Add a goal: {cad(obj.target_amount)} by {day_text(obj.target_date)}"
+
     def preview(self, obj):
         status = _goal_status(obj.user, obj)
         rows = [
@@ -183,6 +188,7 @@ class UpdateGoal(GoalKind):
     writes = (SinkingFund,)
     key_rows = ("Per month", "Now")
     about = ("goal",)
+    changes = ("target_amount", "target_date")
 
     def parse(self, user, arguments):
         goal = refs.find(user, "goal", arguments["ref"]) or refs.find(

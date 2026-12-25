@@ -136,6 +136,7 @@ apps/banking/      built: Account, BalanceSnapshot, Security, HoldingSnapshot,
                    /banking/ (holdings and investment activity on investment accounts; holdings
                    entered by hand at `/banking/accounts/<pk>/holdings/`), merge
                    (a manual account into a Plaid account, `/banking/accounts/<pk>/merge/`),
+                   the Cash account made with its first purchase (`banking/cash.py`),
                    networth (summary, over_time, allocation in CAD); a registered account's
                    page notes its type's pooled room (planning.contributions)
 apps/transactions/ built: Category (+ defaults copied to every new user by a post_save signal,
@@ -618,7 +619,7 @@ out. Every amount carries a currency code (CAD or USD).
   own model list had when it was checked, null when not known; migration 0014)). `AISettings` (built: one per user, created on
   the first save; enabled (default false), provider (the default provider, groq), task_models
   JSON `{task: "provider:model id"}`, only the user's own picks from the Advanced page;
-  monthly_token_cap (default 1,000,000); `model_for(task)`). `Conversation` (built: title (enc,
+  monthly_token_cap (default 3,000,000); `model_for(task)`). `Conversation` (built: title (enc,
   the first question's first 60 characters), ordered by updated_at; kept until the user deletes
   it; kind chat|setup (default chat) and setup_state (enc JSON `ai.setup.State`: topic, since,
   done, skipped; empty for a chat), migration 0011) and `ChatMessage` (built: conversation, role user|assistant, content (enc), tokens in/out,
@@ -816,7 +817,9 @@ Planned patterns get an example file path once they're built.
   taking a repeating fund's target as each new cycle begins (surplus carries, shortfall
   doesn't). `cycle_on(fund, day)` gives the cycle's start and target date. Per month = (target
   − saved when the month began, or at the fund's or cycle's start if later) ÷ months left
-  including this one, rounded up to the cent; per week the same with Monday weeks;
+  including this one, rounded up to the cent; per week the same with Monday weeks. The month a fund starts
+  in, when that's after the 1st and it isn't the only one, asks for its days left ÷ its days
+  (`FundStatus.first_month`), and `per_month` is what each later month asks for;
   `this_month` = per month − what was added since, between 0 and what's left. Status: reached,
   due (from the target date), not_started, on_track (saved ≥ the even path from the cycle start)
   or behind. A one-off fund past its date (`overdue`) stops counting. `month_amount(span)` feeds
@@ -999,7 +1002,9 @@ Planned patterns get an example file path once they're built.
   after today; the pace is the 3 full months before this month, from the first transaction on,
   with charges matching any recurring expense and one-offs left out (`include_one_offs`, from
   `?one_offs=include` on Trends, the dashboard and `ProjectionView`), per day; `Projection.one_offs`; set against
-  `Planner.month().total_spending`. A past month is its actual spending, a future one nothing).
+  `Planner.month().total_spending`, except that nothing says "over plan" while budgets and planned bills
+  cover less than half of the spending (`Projection.mostly_unplanned`). A past month is its actual
+  spending, a future one nothing).
   The Trends page (`insights.views.Trends`, URL name `trends`, a tab under Spending,
   `?month=`) renders a table per chart and the calendar as an HTML table (no Chart.js plugin);
   `MonthOverMonthView`, `WeekOverWeekView`, `SavingsRateView`, `TopMerchantsView` and
@@ -1047,11 +1052,10 @@ Planned patterns get an example file path once they're built.
 - **Monthly summaries:** `apps/insights/summaries.py`, stored as `CheckIn` kind monthly and
   read through the same pages (the templates branch on `checkin.is_monthly`; the numbers are
   `insights/partials/summary_numbers.html`, the weekly ones `checkin_numbers.html`).
-  `due_months(user, today)`: the 12 months ending last month, from the first transaction's
-  month, after `last_summary_date` (none without transactions, so a new user's first import
+  `due_months(user, today)`: the 12 months ending last month, from the first month the
+  transactions cover, after `last_summary_date` (none without transactions, so a new user's first import
   is backfilled). `numbers(user, month, today)`: spent against last month and the average of
-  up to 3 covered months before (see Covered periods), income, saved and savings rate, except in a
-  month that isn't covered,
+  up to 3 covered months before (see Covered periods), income, saved and savings rate,
   against last month (`trends.savings_rate`), net worth at both month ends
   (`networth.over_time`), the 3 categories that rose and fell most (a rise is `notable` past the
   insight card's 25%/$50 rule), `budgets.summary.overview` for the month, no-spend days from the
@@ -1269,7 +1273,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   keeps it on the page when there's no connection, checks first when the page is over 10 minutes old,
   and puts an htmx picker back to what's saved when a change didn't get through.
   `SentTwiceMiddleware` sends an identical form from the same page (same CSRF token, so the same body)
-  to where the first one went; the session keeps hashes of the last 20. Dates that people type go
+  to where the first one went; the session keeps hashes of the last 20, and `cache.add` claims a form while
+  it runs, so two copies at once save one. `tests/test_browser.py` runs these scripts in Chromium. Dates that people type go
   through `core.validators.plausible_date` or `not_in_the_future`. `core/form_errors.py` gives every form
   field plain error words; `ACCOUNT_FORMS` and `users/confirm.py` do it for allauth's pages
   (`confirm.py` imports `allauth.account.internal`, so check it when allauth is upgraded).

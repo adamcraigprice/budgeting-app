@@ -6,6 +6,10 @@
 document.addEventListener("DOMContentLoaded", () => {
   const dialog = document.getElementById("palette");
   if (!dialog) return;
+  if (!dialog.showModal) {
+    dialog.remove(); // before iOS 15.4 a dialog is only text at the end of the page
+    return;
+  }
   const input = dialog.querySelector("#palette-input");
   const list = dialog.querySelector(".palette-list");
   const rows = [...list.children];
@@ -78,6 +82,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const question = input.value.trim();
     dialog.close();
     if (window.copiaAskFrom && window.copiaAskFrom(question, null)) return;
+    // No chat here. Keep the box's step in the history (back.js), as something else covering the
+    // page would: taking it away would stop this page change.
+    window.copiaCover(() => {});
     const url = ask.querySelector("[data-palette-ask]").dataset.url;
     window.location.assign(`${url}?ask=${encodeURIComponent(question)}`);
   }
@@ -126,7 +133,7 @@ document.addEventListener("DOMContentLoaded", () => {
     else if (event.target.closest("[data-palette-sign-out]")) {
       // One press, as in the account menu; the link's own page asks first.
       event.preventDefault();
-      document.querySelector(".account-menu form").requestSubmit();
+      window.copiaSubmit(document.querySelector(".account-menu form"));
     }
   });
 });

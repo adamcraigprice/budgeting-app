@@ -1,5 +1,5 @@
 # ISSUE-503: A new person's savings rate is "-837.8%", worked out from three days of November
-Status: NEEDS_DECISION
+Status: VERIFIED
 Severity: S2
 Area: Trends, monthly summary
 Tester: 1, cycle 1
@@ -27,3 +27,6 @@ Screenshots: t1/shots/a8-trends.png, t1/shots/a11-read0.png.
 - cycle 1 retest: logged
 - fixer 6: landed in 1cb12df, ready to retest: no savings rate for a month the transactions only cover the end of (Trends and the summary), and that month's summary says which days it covers and concludes nothing. QUESTION for the owner: skip the first month's summary when the transactions start after the 7th? yes/no. Proposal: yes. It would change the logged decision "Monthly summaries" (2026-10-28), "every month from the first transaction's month".
 - cycle 1 retest 2: the landed parts work, as a new person at 390 with transactions from Nov 28: Trends shows no rate and says why; November's summary says it only covers Nov 28 to Nov 30, 'too short a time to say how a month goes', and draws no conclusion. It's still the first 'summary is ready' a new person gets, which is the owner's question (tester 1, 9528242)
+- owner's answer, Dec 25: yes. No monthly summary for a first month whose transactions start after the 7th
+- fixer 6: 188653a: a first month whose transactions start after the 7th gets no monthly summary (the cron writes none, Home and Insights show none; importing older statements brings it). Summaries already written stay.
+- retest at 1f9f8ca (orchestrator), transactions from Nov 28: no summary is due, and Insights says the first one arrives after a full month. VERIFIED.

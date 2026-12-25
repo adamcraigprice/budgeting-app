@@ -9,9 +9,12 @@ from django.urls import reverse
 from apps.ai import gateway, health, providers
 from apps.ai.models import AISettings, AIUsage, ChatMessage, Conversation, LLMCredential
 
+from .conftest import make_key
+
 pytestmark = pytest.mark.django_db
 
 HTMX = {"HX-Request": "true"}
+OPENCODE_KEY = "sk-" + "o" * 44 + "c0de"
 REFUSED = "Groq refused your key, so the AI can't answer until you replace it."
 
 
@@ -65,6 +68,39 @@ def test_the_limit_is_said_at_80_percent_and_when_it_is_reached(client, ai_user,
     for url in ("home", "ai_settings", "ai_chat"):
         page = text(client.get(reverse(url), headers=HTMX if url == "ai_panel" else {}))
         assert said in page and button in page, url
+
+
+def test_a_small_limit_says_when_another_question_wont_fit(client, ai_user, fake_llm):
+    """77% of 20,000 is under the usual warning, and still too little to ask with (ISSUE-905)."""
+    client.force_login(ai_user)
+    make_key(ai_user, provider="opencode_go", api_key=OPENCODE_KEY)
+    AISettings.objects.filter(user=ai_user).update(provider="opencode_go")
+    use(ai_user, 0, cap=20_000)
+    assert health.trouble(ai_user) is None
+    use(ai_user, 15_500, cap=20_000)
+    said = (
+        "This month's AI limit has 4,500 tokens left, and a question needs about 18,000. It starts "
+        f"over on {health._resets()}."
+    )
+    for url in ("home", "ai_chat"):
+        page = text(client.get(reverse(url)))
+        assert said in page and ">Raise the limit</a>" in page, url
+        assert "data-starter" not in page, url
+    page = text(
+        client.post(reverse("ai_panel"), {"message": "How much did I spend?"}, headers=HTMX)
+    )
+    assert fake_llm.calls == [] and page.count(said) == 1  # it was so: the question is refused
+    assert "15,500 of 20,000 tokens used, not enough for a question" in text(
+        client.get(reverse("ai_activity"))
+    )
+
+
+def test_a_question_needs_room_for_its_answer_too(ai_user):
+    """The gateway sets the longest answer aside before it asks."""
+    use(ai_user, 987_500)  # 12,500 left: a question's usual 12,000, but not with an answer
+    assert health.trouble(ai_user).stops
+    use(ai_user, 980_000)
+    assert not health.trouble(ai_user).stops
 
 
 def test_the_limit_is_also_counted_in_the_users_own_questions(client, ai_user):

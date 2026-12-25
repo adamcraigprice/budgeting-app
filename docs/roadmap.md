@@ -230,8 +230,8 @@ Goal: every everyday flow works for someone who isn't technical, on a laptop and
 - [x] Imports: 2,000 rows in 526 queries, an unwanted import leaves nothing, statements pasted without a header row, bank transfers recognized
 - [x] The assistant: names in its answers, ready-made answers from Python, short cards that corrections replace, a refused key or used-up limit said with its button
 - [x] Phones: Back closes the assistant and the search, bigger press areas, the answer gets the screen
-- [ ] Live check of the assistant after the OpenCode Go allowance resets (Dec 26, 12:39 p.m. Toronto): the questions are in the tickets still marked READY_FOR_RETEST; `ai_eval` too
-- [ ] Yours, a word each: (1) the "over your plan" card stays quiet until the plan covers half of your spending (`.swarm` ISSUE-504, changes a logged decision); (2) no monthly summary for a first month that starts after the 7th (ISSUE-503, changes a logged decision); (3) a goal started late in the month asks only for a share of the first month (ISSUE-107); (4) "Cash" as a choice when adding a purchase, the account made on first use (ISSUE-323); (5) a default AI limit three times higher (ISSUE-411)
+- [ ] Live check of the assistant after the OpenCode Go allowance resets (Dec 26, 12:39 p.m. Toronto): the questions are in the tickets still marked READY_FOR_RETEST; `ai_eval` too; also "rent is $900 from January", "and $950 from July", "no, 920" (ISSUE-909)
+- [x] Your five answers (Dec 25, all yes): no "over plan" until the plan covers half of the spending, no summary for a first part month, a goal started late asks for a share, Cash when adding a purchase, a 3,000,000-token AI limit
 - [ ] Yours: ten minutes on your real phone (Safari or the installed app wasn't tried): open the assistant, press Back, press a transaction, import a file
 
 ## Your to-dos

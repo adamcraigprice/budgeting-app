@@ -2496,5 +2496,23 @@ the assistant's wording since the fixes. Home takes 159 queries, up from 127 (0.
 count what was carried in. Migration that runs in the build, besides Milestone 18's: imports 0012 (one new
 column).
 Files: apps/, static/, templates/, config/formats/, .swarm/, docs/
-Next: your five answers and the live check (Milestone 19), then /ship when you say so (production still
-runs v1.5).
+Next: your five answers and the live check (Milestone 19), then /ship.
+
+## 2026-12-25: Release v1.6
+Changed: your five yeses (Milestone 19), then /ship of Milestones 18 and 19. (1) Nothing says "over plan"
+until the plan covers half of the spending, (2) no monthly summary for a first part month, (3) a goal
+started late in the month asks it for a share only, (4) Cash is a choice when adding a purchase, (5) the AI
+limit starts at 3,000,000 tokens, and yours goes up if you never changed it. Release review: nothing
+critical; 4 serious and 14 smaller problems, all fixed (tickets 903 to 925): a goal's name typed on its card
+could reach the AI, forms couldn't be sent on iOS 15 or older, a file uploaded to a second account copied
+its balance there, and a pasted first or last line that couldn't be read disappeared. Checks: 4,981 tests
+pass, 1,786 of them on Postgres too, preflight OK, ruff clean, no missing migrations, `check --deploy` clean
+(stand-in production values), CRON_SECRET rejection tests pass, 135 pages in Chromium on desktop and on a
+dark phone with no errors, and the upgrade from v1.5 rehearsed on Postgres (v1.5 can still import on the new
+schema, so a rollback is safe, except that it can't delete a transaction you've marked "Not a transfer").
+Migrations that run in the build: ai 0014 and 0015, imports 0012, transactions 0008. Skills: none stale.
+Not checked: the assistant's answers from a real model since the fixes, Safari, a real iOS 15 phone, your
+real bank files.
+Files: apps/, static/, templates/, tests/test_browser.py, .swarm/, docs/
+Next: the live check of the assistant after Dec 26, 12:39 p.m. Toronto (Milestone 19), then ten minutes on
+your phone.

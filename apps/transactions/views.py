@@ -301,6 +301,7 @@ class TransactionCreate(FormView):
         return {**super().get_form_kwargs(), "user": user, "instance": Transaction(user=user)}
 
     def form_valid(self, form):
+        new_account = form.cleaned_data["account"]._state.adding
         try:
             transaction = services.create_transaction(
                 Actor.for_user(self.request.user), **form.model_data()
@@ -308,7 +309,8 @@ class TransactionCreate(FormView):
         except ValidationError as error:
             form.add_error(None, error)
             return self.form_invalid(form)
-        messages.success(self.request, f"Added {transaction.merchant_name}.")
+        also = f" {transaction.account} is now one of your accounts." if new_account else ""
+        messages.success(self.request, f"Added {transaction.merchant_name}.{also}")
         return redirect("transaction_list")
 
 

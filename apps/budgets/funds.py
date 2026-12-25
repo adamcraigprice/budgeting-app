@@ -23,15 +23,23 @@ month" is that month's amount less what was added since, never below $0 or above
 When the fund holds less than it did then (money was taken out), what it holds now is what
 counts, so the figure is always enough to reach the target.
 
+A fund that starts part-way through a month (after the 1st) asks that month for a share only: its
+days left, the start day included, over the days in the month. The later months make up the rest,
+so "per month" is what each of them asks for and `first_month` is that share ($2,400 from Dec 24
+to Jun 30: $98.97 for December, then $383.51 a month). Only what the fund started with counts as
+saved then; anything added since, on the first day too, counts against the share. A fund due in the
+month it starts asks for all of it, a repeating fund's later cycles have no such share, and from
+its second month on a fund is counted like any other.
+
 Progress is saved ÷ target; a fund is on track when saved is at least the even path from its
 (cycle's) start date to the target date. A one-off fund shows Reached once saved meets the target
 and Due from its target date; past its date it stops counting in the plan and safe to spend
 until its date moves or it's archived.
 
 The monthly plan counts each counting fund's per-month amount this month (or from the month it
-starts), what's left after it spread over the months after this one through its target month, and
-for a repeating fund each later month at target ÷ the months between its dates. Safe to spend
-today takes off what's still needed this month spread over the days left in it
+starts, at its share), what's left after it spread over the months after this one through its
+target month, and for a repeating fund each later month at target ÷ the months between its dates.
+Safe to spend today takes off what's still needed this month spread over the days left in it
 (`Book.per_day`).
 
 Savings goals ("$10k by August") are funds of kind goal (one-off only), counted the same way:
@@ -95,6 +103,21 @@ def weeks_left(day, due):
     """Monday-to-Sunday weeks from the one holding `day` to the one holding `due`, both
     included."""
     return (_monday(due) - _monday(day)).days // 7 + 1 if due >= day else 0
+
+
+def _starts_part_way(start, months):
+    """Whether the first of a fund's `months` asks for a share only: it starts after the 1st, and
+    later months can make up the rest."""
+    return start.day > 1 and months > 1
+
+
+def _from_part_month(need, start, months):
+    """(the first month's share, each later month) of `need` over `months`, the first of which
+    begins on `start`."""
+    in_month = calendar.monthrange(start.year, start.month)[1]
+    days = in_month - start.day + 1
+    first = _up(need * days / (days + in_month * (months - 1)))
+    return first, _up(max(need - first, ZERO) / (months - 1))
 
 
 def due_date(fund, cycle):
@@ -166,6 +189,7 @@ class FundStatus:
     counts: bool  # in the monthly plan and safe to spend
     unknown: bool = False  # linked account with no balance (or no rate) yet: saved is $0
     shared_with: int = 0  # other active funds linked to the same account
+    first_month: Decimal | None = None  # the share a start part-way through a month asks of it
 
     @property
     def target(self):
@@ -214,22 +238,43 @@ class FundStatus:
         return max(self.expected - self.saved, ZERO)
 
     @property
+    def later_months(self):
+        return max(self.months_left - 1, 0)
+
+    @property
     def later_per_month(self):
         """Each month after this one until the target date: what's left once this month's
         amount is in, spread evenly (the same as per month while on schedule)."""
-        later = self.months_left - 1
-        if later <= 0:
+        if not self.later_months:
             return ZERO
-        return _up(max(self.remaining - self.this_month, ZERO) / later)
+        return _up(self._left_for_later / self.later_months)
+
+    @property
+    def _left_for_later(self):
+        """What's left to save once the current month's amount is in (the start month's, for a
+        fund that starts part-way through a later one)."""
+        now = self.first_month if self.first_month and not self.started else self.this_month
+        return max(self.remaining - now, ZERO)
+
+    def _month_after_first(self, later):
+        """What the plan asks of the `later`th month after a start part-way through one: an even
+        amount, the last month taking the rounding."""
+        each = self.later_per_month
+        return min(each, max(self._left_for_later - each * (later - 1), ZERO))
 
     def month_amount(self, span):
         """What the plan sets aside for the fund in the month `span`."""
         if not self.counts:
             return ZERO
         index = _month_index(span.start)
-        if index < _month_index(max(self.today, self.fund.start_date)):
+        begins = _month_index(max(self.today, self.fund.start_date))
+        if index < begins:
             return ZERO
         if index <= _month_index(self.due):
+            if self.first_month is not None:
+                if index == begins:
+                    return self.first_month
+                return self._month_after_first(index - begins)
             if not self.started or index == _month_index(self.today):
                 return self.per_month
             return self.later_per_month
@@ -341,6 +386,7 @@ class Book:
         cycle_start, due = cycle_on(fund, today)
         target = fund.target_amount
         unknown = False
+        first_month = None
         if fund.start_date > today:
             # What it will start with: the starting amount, or the account's balance today.
             if fund.account_id:
@@ -351,8 +397,10 @@ class Book:
             saved = saved or ZERO
             months = months_left(fund.start_date, due)
             weeks = weeks_left(fund.start_date, due)
-            per_month = _up(max(target - saved, ZERO) / months)
-            per_week = _up(max(target - saved, ZERO) / weeks)
+            need = max(target - saved, ZERO)
+            per_month, per_week = _up(need / months), _up(need / weeks)
+            if _starts_part_way(fund.start_date, months):
+                first_month, per_month = _from_part_month(need, fund.start_date, months)
             this_month = ZERO
         else:
             saved = self.saved_now(fund)
@@ -366,9 +414,17 @@ class Book:
             else:
                 month_basis = max(today.replace(day=1), cycle_start)
                 at_month = self.saved_at_start(fund, month_basis) or ZERO
-                per_month = _up(max(target - min(at_month, saved), ZERO) / months)
+                part_way = month_basis == fund.start_date and _starts_part_way(month_basis, months)
+                if part_way and not fund.account_id:
+                    # What's put in on the first day is this month's too, not a head start.
+                    at_month = fund.starting_amount
+                need = max(target - min(at_month, saved), ZERO)
+                per_month = _up(need / months)
+                if part_way:
+                    first_month, per_month = _from_part_month(need, fund.start_date, months)
+                asked = per_month if first_month is None else first_month
                 added = max(saved - at_month, ZERO)
-                this_month = min(max(per_month - added, ZERO), remaining)
+                this_month = min(max(asked - added, ZERO), remaining)
                 at_week = self.saved_at_start(fund, max(_monday(today), cycle_start)) or ZERO
                 per_week = _up(max(target - min(at_week, saved), ZERO) / weeks)
         total_days = (due - cycle_start).days
@@ -393,6 +449,7 @@ class Book:
             counts=not fund.archived and due >= today,
             unknown=unknown,
             shared_with=shared,
+            first_month=first_month,
         )
 
     # Totals

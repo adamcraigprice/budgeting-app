@@ -8,6 +8,7 @@ from django.db import connection
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.ai import prompt_data
 from apps.banking.models import Account, BalanceSnapshot
 from apps.budgets import funds, rollover, services
 from apps.budgets.models import Budget, FundAdjustment, SinkingFund
@@ -192,9 +193,146 @@ def test_starting_amount_counts_as_saved_when_the_month_began(alice):
     fund = make_fund(alice, start_date=OCT_15, starting_amount=Decimal("600.00"))
     result = status(alice, fund)
     assert result.saved == Decimal("600.00")
-    assert result.per_month == Decimal("100.00")  # (1200 - 600) / 6
-    assert result.this_month == Decimal("100.00")
+    # 600 over 17 of October's 31 days and five more months.
+    assert result.this_month == result.first_month == Decimal("59.31")
+    assert result.per_month == Decimal("108.14")
     assert result.state == funds.State.ON_TRACK  # an even path from today needs $0
+
+
+# A fund that starts part-way through a month (ISSUE-107)
+
+DEC_24 = date(2026, 12, 24)
+
+
+def oven(alice, **fields):
+    oven = {"name": "New oven", "target_amount": "2400.00", "target_date": date(2027, 6, 30)}
+    return make_fund(alice, **{"start_date": DEC_24, **oven, **fields})
+
+
+def months_from(result, first, count):
+    span, amounts = Span.containing(Period.MONTHLY, first), []
+    for _ in range(count):
+        amounts.append(result.month_amount(span))
+        span = span.next()
+    return amounts
+
+
+@pytest.mark.parametrize(
+    "today", [date(2026, 11, 30), date(2026, 12, 20), DEC_24, date(2026, 12, 31)]
+)
+def test_the_first_month_asks_for_a_share_by_its_days_left(alice, today):
+    """8 of December's 31 days, then six whole months; the last takes the rounding."""
+    result = status(alice, oven(alice), today)
+    assert result.first_month == Decimal("98.97")
+    assert result.per_month == result.later_per_month == Decimal("383.51")
+    assert result.this_month == (Decimal("98.97") if today >= DEC_24 else 0)
+    amounts = months_from(result, DEC_24, 8)
+    assert amounts == [Decimal("98.97"), *[Decimal("383.51")] * 5, Decimal("383.48"), 0]
+    assert sum(amounts) == Decimal("2400.00")
+
+
+def test_the_share_paid_the_next_month_asks_what_was_said(alice):
+    fund = oven(alice)
+    add(fund, "98.97", DEC_24)
+    january = status(alice, fund, date(2027, 1, 1))
+    assert january.first_month is None
+    assert january.per_month == january.this_month == Decimal("383.51")
+
+
+def test_money_put_in_the_first_month_counts_against_its_share(alice):
+    """On the first day too; what it started with doesn't."""
+    fund = oven(alice, target_amount="3000.00", starting_amount=Decimal("600.00"))
+    add(fund, "50.00", DEC_24)
+    result = status(alice, fund, date(2026, 12, 28))
+    assert (result.first_month, result.this_month) == (Decimal("98.97"), Decimal("48.97"))
+    add(fund, "350.00", date(2026, 12, 28))
+    more = status(alice, fund, date(2026, 12, 28))
+    assert (more.first_month, more.this_month) == (Decimal("98.97"), 0)
+    assert more.per_month == Decimal("383.51")  # stays put all month
+    assert more.later_per_month == Decimal("333.34")  # 2,000 / 6
+    assert sum(months_from(more, date(2027, 1, 1), 6)) == Decimal("2000.00")
+
+
+def test_money_taken_out_in_the_first_month_raises_its_share(alice):
+    fund = oven(alice, starting_amount=Decimal("600.00"))
+    add(fund, "-600.00", date(2026, 12, 26))
+    assert status(alice, fund, date(2026, 12, 28)).this_month == Decimal("98.97")
+
+
+def test_a_fund_due_the_month_it_starts_asks_for_all_of_it(alice):
+    result = status(alice, oven(alice, target_date=date(2026, 12, 31)), DEC_24)
+    assert result.first_month is None
+    assert result.per_month == result.this_month == Decimal("2400.00")
+
+
+def test_a_linked_account_counts_from_its_balance_that_day(alice):
+    savings = Account.objects.create(user=alice, name="Savings", type="savings")
+    balance(savings, "600.00", DEC_24)
+    fund = oven(alice, target_amount="3000.00", account=savings)
+    balance(savings, "640.00", date(2026, 12, 28))
+    result = status(alice, fund, date(2026, 12, 28))
+    assert (result.first_month, result.this_month) == (Decimal("98.97"), Decimal("58.97"))
+
+
+def test_a_repeating_funds_next_round_has_no_share(alice):
+    """Only a fund's own start is part-way: its rounds were already in the plan."""
+    fund = make_fund(
+        alice, start_date=date(2026, 9, 10), target_date=date(2026, 12, 10), frequency="quarterly"
+    )
+    result = status(alice, fund, DEC_24)
+    assert result.cycle_start == date(2026, 12, 11) and result.first_month is None
+    assert result.per_month == Decimal("300.00")  # 1,200 over December to March
+
+
+@pytest.mark.parametrize(
+    "start, today, amounts",
+    [
+        # per month, still needed this month, each later month, the plan from this month on
+        (date(2026, 12, 1), DEC_24, "342.86 292.86 342.86 342.86 342.86"),
+        (date(2027, 1, 1), DEC_24, "400.00 0.00 480.00 0.00 400.00"),
+        (date(2026, 11, 24), DEC_24, "342.86 292.86 342.86 342.86 342.86"),
+        (date(2026, 1, 31), DEC_24, "342.86 292.86 342.86 342.86 342.86"),
+    ],
+)
+def test_a_start_on_the_1st_or_in_an_earlier_month_is_as_it_was(alice, start, today, amounts):
+    """To the cent: the amounts are what the app gave before a first month had a share."""
+    fund = oven(alice, start_date=start)
+    if start < today:
+        add(fund, "50.00", date(2026, 12, 20))
+    result = status(alice, fund, today)
+    plan = months_from(result, today, 2)
+    found = [result.per_month, result.this_month, result.later_per_month, *plan]
+    assert result.first_month is None
+    assert " ".join(str(amount) for amount in found) == amounts
+
+
+def test_the_pages_and_the_ai_agree_on_a_first_month(client, alice, dining, monkeypatch):
+    monkeypatch.setattr(timezone, "localdate", lambda *args: DEC_24)
+    Budget.objects.create(
+        user=alice, category=dining, amount="310.00", period="monthly", start_date=date(2026, 1, 1)
+    )
+    fund = oven(alice, kind="goal")
+    client.force_login(alice)
+    page = client.get(fund.get_absolute_url()).content.decode()
+    assert "$383.51" in page and "$98.97 for December, since it starts on Dec 24" in page
+    assert "then this for 6 months" in page
+    assert "$98.97 for December" in client.get(reverse("goal_list")).content.decode()
+    planner = Planner(alice, today=DEC_24)
+    assert planner.month(DEC_24).total_goals == Decimal("98.97")
+    assert planner.month(date(2027, 1, 1)).total_goals == Decimal("383.51")
+    today = rollover.today_for(alice, DEC_24)
+    assert today.funds_this_month == Decimal("98.97")
+    assert today.funds_per_day == Decimal("12.38")  # over 8 days
+    said = prompt_data.goals_and_funds(alice, DEC_24)
+    assert said["to_put_by_this_month_cad"] == said["still_needed_this_month_cad"] == "98.97"
+    assert (said["items"][0]["first_month_cad"], said["items"][0]["per_month_cad"]) == (
+        "98.97",
+        "383.51",
+    )
+    assert (
+        "December, so that month asks for $98.97 and each later one for $383.51."
+        in (said["items"][0]["line"])
+    )
 
 
 def test_states_reached_due_and_past_its_date(alice):

@@ -215,7 +215,7 @@ class UpdateAccount(Kind):
     }
     writes = (Account,)
     about = ("account",)
-    CHANGES = ("name", "type", "include_in_net_worth")
+    changes = ("name", "type", "include_in_net_worth")
 
     def parse(self, user, arguments):
         values = {
@@ -224,14 +224,14 @@ class UpdateAccount(Kind):
             "type": arguments.get("type") or None,
             "include_in_net_worth": arguments.get("include_in_net_worth"),
         }
-        if all(values[name] is None for name in self.CHANGES):
+        if all(values[name] is None for name in self.changes):
             raise ProposalError("Give a new name, type or include_in_net_worth.")
         return values
 
     def build(self, user, values):
         account = Account.objects.get(pk=values["account"].pk)
         account.current = (account.name, account.type, account.include_in_net_worth)
-        for name in self.CHANGES:
+        for name in self.changes:
             if values.get(name) is not None:
                 setattr(account, name, values[name])
         return account
@@ -283,7 +283,7 @@ class UpdateAccount(Kind):
 
     def apply(self, actor, user, values):
         account = Account.objects.get(pk=values["account"].pk)
-        fields = {name: values[name] for name in self.CHANGES if values.get(name) is not None}
+        fields = {name: values[name] for name in self.changes if values.get(name) is not None}
         return [("update", banking_services.update_account(actor, account, **fields))]
 
     def form(self, user, obj, data=None):
@@ -359,6 +359,8 @@ class SetAccountBalance(Kind):
     fields = {"account": "manual_account", "balance": "money", "date": "date"}
     writes = (BalanceSnapshot,)
     about = ("account",)
+    changes = ("balance",)
+    starts = "date"
 
     def parse(self, user, arguments):
         return {

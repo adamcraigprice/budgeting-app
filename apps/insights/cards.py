@@ -101,8 +101,6 @@ class Card:
     @property
     def question(self):
         """What Ask about this asks the assistant, or "" for a card with nothing to ask."""
-        if "mostly_outside_plan" in self.figures:
-            return "What am I spending on this month that has no budget?"
         return QUESTIONS.get(self.kind, "").format(category=self.figures.get("category", ""))
 
     def as_dict(self):
@@ -232,35 +230,13 @@ def _pace_leaves_out(projection):
     )
 
 
-def _mostly_unplanned_card(month, projection):
-    """In place of "over plan" when the plan leaves out most of what's spent."""
-    _, left_out = _pace_leaves_out(projection)  # the words give no pace
-    return Card(
-        CardKind.PROJECTION,
-        f"{month.start:%Y-%m}",
-        NOTE,
-        "Most of this month isn't in your plan",
-        f"Your plan covers {projection.covered_words} this month: {projection.budgeted_words}.",
-        reverse("budget_create"),
-        "Add budgets",
-        {
-            "projected": str(projection.total),
-            "mostly_outside_plan": True,
-            "plan_covers": str(projection.covered),
-            "spent_or_due_so_far": str(projection.known),
-            "spent_with_no_budget_or_planned_bill": str(projection.unplanned),
-            **left_out,
-        },
-    )
-
-
 def projection_cards(user, today, projection=None):
+    """Nothing while the plan covers less than half of the month's spending: that's a plan
+    still being made, not overspending (`Projection.mostly_unplanned`)."""
     month = Span.containing(Period.MONTHLY, today)
     projection = projection or trends.projection(user, month, today)
-    if not (projection.is_current and projection.over_plan):
+    if not (projection.is_current and projection.over_plan) or projection.mostly_unplanned:
         return []
-    if projection.mostly_unplanned:
-        return [_mostly_unplanned_card(month, projection)]
     if projection.ready:
         text = f"On pace to spend {_dollars(projection.total)} this month, "
     else:  # no pace yet, but what's spent and due already passes the plan
@@ -377,6 +353,10 @@ def fund_cards(user, today, book=None):
         if not status.counts or status.state != budget_funds.State.BEHIND:
             continue
         fund = status.fund
+        put_by, first = f"{_dollars(status.per_month)} a month", {}
+        if status.first_month:  # it started part-way through this month
+            put_by = f"{_dollars(status.first_month)} this month, then {put_by}"
+            first = {"this_month": str(status.first_month)}
         cards.append(
             Card(
                 CardKind.GOAL_BEHIND,
@@ -384,14 +364,14 @@ def fund_cards(user, today, book=None):
                 WARNING,
                 f"{fund.name} is behind",
                 f"{fund.name} is {_dollars(status.behind_by)} behind. Put by "
-                f"{_dollars(status.per_month)} a month to reach {_dollars(status.target)} by "
-                f"{dates.full(status.due)}.",
+                f"{put_by} to reach {_dollars(status.target)} by {dates.full(status.due)}.",
                 fund.get_absolute_url(),
                 "See the goal" if fund.kind == FundKind.GOAL else "See the fund",
                 {
                     "type": fund.kind,
                     "behind_by": str(status.behind_by),
                     "per_month": str(status.per_month),
+                    **first,
                     "target": str(status.target),
                     "saved": str(status.saved),
                 },

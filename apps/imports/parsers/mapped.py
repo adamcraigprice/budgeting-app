@@ -131,6 +131,12 @@ class MappedLayout:
             self.parse_row(cells) is not None
         )
 
+    def fits(self, preview):
+        """True when the mapping could read a Preview's rows."""
+        if self.has_header:
+            return self.header_hash == preview.header_hash
+        return bool(preview.rows) and self.matches(preview.rows[0])
+
     def step(self, cells):
         """The line's RunningBalance, or None (see CSVLayout.step)."""
         row = self.parse_row(cells)
@@ -191,6 +197,8 @@ class Preview:
     header_hash: str = ""
     # The file's first rows as they are, read to guess the mapping and never shown or kept.
     rows: list[list[str]] = field(default_factory=list, repr=False)
+    # The AmountStyle value of a single amount column, when the page says it (pasted.Rows).
+    style: str = ""
 
     @property
     def column_count(self):
@@ -260,6 +268,8 @@ class Preview:
             return found if balance is None else {**found, "balance_column": balance}
 
         def single(index):
+            if self.style:
+                return [{"amount_column": index, "amount_style": self.style}]
             amounts = [parse_amount(value) for value in values[index]]
             positive = sum(1 for value in amounts if value > 0)
             styles = ["negative_out", "positive_out"]
@@ -388,6 +398,7 @@ def preview(lines):
         header_hash=header_hash(header) if header is not None else "",
         # A totals line at the end has no date and would spoil every column's guess.
         rows=[cells for cells in data if any(is_date(cell) for cell in cells)] or data,
+        style=getattr(lines, "style", ""),
     )
 
 

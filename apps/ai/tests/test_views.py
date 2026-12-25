@@ -137,6 +137,20 @@ def test_a_broken_key_in_use_is_said_at_the_top(signed_in, alice):
     assert "Not working" in card
 
 
+def test_a_refused_key_isnt_the_end_when_the_chat_uses_another(signed_in, alice):
+    """The chat goes to Cloudflare anyway, and the page said the AI can't answer (ISSUE-907)."""
+    make_key(alice, status="invalid")
+    make_key(alice, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)
+    make_settings(alice, enabled=True)
+    card = keys_card(page_text(signed_in.get(reverse("ai_settings"))))
+    assert "can't answer" not in card and "with your Cloudflare Workers AI key" in card
+    # What does run on the refused key is said with it.
+    assert (
+        "Groq no longer accepts this key, so category suggestions, tidier merchant names and "
+        "check-ins and monthly summaries wait. Replace it." in card
+    )
+
+
 def test_the_other_free_key_says_it_takes_over(signed_in, alice):
     make_key(alice)
     make_key(alice, provider="cloudflare", api_key=CF_TOKEN, account_id=CF_ACCOUNT)

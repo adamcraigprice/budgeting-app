@@ -24,6 +24,23 @@
   let reached = 0; // when something last answered
   const timers = new WeakMap(); // each form's own GIVE_UP_MS
 
+  // Asking before a form goes takes both of these. A browser without them (iOS 15, Chrome 102)
+  // sends it the ordinary way, unasked.
+  const CAN_ASK = Boolean(window.AbortSignal?.timeout && HTMLFormElement.prototype.requestSubmit);
+
+  // Sends a form as its own button would (chat.js, palette.js). Before iOS 16 that takes a button.
+  window.copiaSubmit = (form) => {
+    if (form.requestSubmit) {
+      form.requestSubmit();
+      return;
+    }
+    const button = document.createElement("button");
+    button.hidden = true;
+    form.append(button);
+    button.click();
+    button.remove();
+  };
+
   // Says something next to the form's buttons, where the press was.
   function say(form, text) {
     quiet(form);
@@ -129,7 +146,8 @@
   function idle(form) {
     clearTimeout(timers.get(form)); // or the check's timer would end the sending that follows it
     delete form.dataset.sending;
-    form.querySelectorAll("[aria-busy]").forEach((button) => button.removeAttribute("aria-busy"));
+    // `elements`, since a button can belong to a form it isn't inside.
+    [...form.elements].forEach((field) => field.removeAttribute("aria-busy"));
   }
 
   document.addEventListener("submit", (event) => {
@@ -147,12 +165,12 @@
       say(form, OFFLINE);
       return;
     }
-    if (Date.now() - checked > OLD_MS && !document.querySelector(".app.signed-out")) {
+    if (CAN_ASK && Date.now() - checked > OLD_MS && !document.querySelector(".app.signed-out")) {
       event.preventDefault();
       checkFirst(form, event.submitter);
       return;
     }
-    if (TOUCH.matches && Date.now() - reached > REACHED_MS && hasTypedText(form)) {
+    if (TOUCH.matches && CAN_ASK && Date.now() - reached > REACHED_MS && hasTypedText(form)) {
       event.preventDefault();
       reachFirst(form, event.submitter);
       return;
@@ -222,7 +240,7 @@
         form.elements[name].value = value;
       });
       const sentBy = event.detail.requestConfig.triggeringEvent?.type || "submit";
-      if (sentBy === "submit") form.requestSubmit();
+      if (sentBy === "submit") window.copiaSubmit(form);
       else window.htmx.trigger(form, sentBy);
     });
   }

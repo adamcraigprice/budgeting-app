@@ -225,9 +225,10 @@ def run(user, budget, *, group=None, saved=True):
     queues = [lambda: queued_import_rows(user, group)]
     if saved:
         queues.append(lambda: queued_transactions(user))
+    size = BATCH_SIZE
     for queue in queues:
         while True:
-            groups = group_rows(queue()[:FETCH_ROWS])[:BATCH_SIZE]
+            groups = group_rows(queue()[:FETCH_ROWS])[:size]
             if not groups:
                 break
             if budget.remaining() < MIN_SECONDS_FOR_A_BATCH:
@@ -235,6 +236,9 @@ def run(user, budget, *, group=None, saved=True):
                 return result
             try:
                 _batch(context, groups, budget, result)
+            except gateway.CutOff:
+                size = len(groups) // 2  # `_batch` raises it for two questions or more
+                continue
             except gateway.GatewayError as error:
                 result.error = error.message
                 result.retry = isinstance(error, RETRY_LATER)
@@ -243,6 +247,9 @@ def run(user, budget, *, group=None, saved=True):
                     result.rate_limited = True
                     result.provider_label = error.provider_label
                     result.resets_at = error.resets_at
+                return result
+            if result.error:
+                result.remaining = queue().exists()
                 return result
     return result
 
@@ -300,8 +307,9 @@ def group_rows(rows):
 
 def _batch(context, groups, budget, result):
     """Asks about one batch of groups (one question each, about its first row) and saves what
-    came back on every row of each group. Raises the GatewayErrors worth stopping for; rows the
-    AI can't be asked about are marked looked at."""
+    came back on every row of each group. Raises the GatewayErrors worth stopping for, and CutOff
+    when the answer didn't fit and fewer questions might; rows the AI can't be asked about are
+    marked looked at."""
     # A rule the user taught since the row was saved settles it, and a row whose fields the
     # redaction scanner flags (a merchant typed by hand can hold anything) would block the
     # whole batch: neither is asked about, and nothing is suggested for them.
@@ -317,6 +325,12 @@ def _batch(context, groups, budget, result):
             categories, names = _suggest(context, asked, budget)
             if context.names_apart:
                 names = _names(context, asked, budget)
+        except gateway.CutOff as error:
+            if len(asked) > 1:
+                raise
+            # No smaller question is left, so this one is given up and the run stops: a model that
+            # thinks this long would go through the whole queue the same way.
+            result.error = error.message
         except GIVE_UP:
             pass
     with db_transaction.atomic():

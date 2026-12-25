@@ -1,7 +1,9 @@
 from django import forms
 from django.db.models import Q
+from django.forms.models import ModelChoiceIterator
 from django.utils import timezone
 
+from apps.banking.cash import NEW_CASH, called_cash, cash_account, new_cash_account
 from apps.banking.models import Account
 from apps.core import dates
 from apps.core.forms import OwnedModelForm
@@ -71,6 +73,35 @@ class OneOffChoiceMixin:
         return self.cleaned_data.get("one_off") or self.instance.one_off
 
 
+CASH = "cash"  # the add form's choice for a Cash account the user doesn't have yet
+
+
+class _AccountsAndCash(ModelChoiceIterator):
+    def __iter__(self):
+        yield from super().__iter__()
+        if self.field.offers_cash:
+            yield CASH, NEW_CASH
+
+
+class AccountField(forms.ModelChoiceField):
+    """The user's accounts and, once `also_cash` is given the user, a Cash account that's made
+    when the form is saved. Offered only while they have none; from a page opened before they
+    had one, it's that one."""
+
+    iterator = _AccountsAndCash
+    offers_cash = False
+    cash_for = None
+
+    def also_cash(self, user):
+        self.cash_for, self.offers_cash = user, not called_cash(user)
+        self.queryset = self.queryset  # the choices again, now with Cash
+
+    def to_python(self, value):
+        if value == CASH and self.cash_for is not None:
+            return cash_account(self.cash_for) or new_cash_account(self.cash_for)
+        return super().to_python(value)
+
+
 class TransactionForm(OneOffChoiceMixin, OwnedModelForm):
     """The amount is entered as a positive number plus spent/received, and stored signed."""
 
@@ -83,6 +114,7 @@ class TransactionForm(OneOffChoiceMixin, OwnedModelForm):
     class Meta:
         model = Transaction
         fields = ["account", "date", "merchant_name", "amount", "category", "one_off", "notes"]
+        field_classes = {"account": AccountField}
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
             "notes": forms.Textarea(attrs={"rows": 3}),
@@ -116,8 +148,19 @@ class TransactionForm(OneOffChoiceMixin, OwnedModelForm):
         if not instance._state.adding:
             self.initial["amount"] = abs(instance.amount)
             self.initial["direction"] = "out" if instance.amount < 0 else "in"
-        elif self.initial.get("date") is None:  # model_to_dict gives the new instance's None
+            return
+        self.fields["account"].also_cash(self.user)
+        if not accounts:
+            self.initial["account"] = CASH  # the only choice there is
+        if self.initial.get("date") is None:  # model_to_dict gives the new instance's None
             self.initial["date"] = timezone.localdate()
+
+    def _get_validation_exclusions(self):
+        exclude = super()._get_validation_exclusions()
+        account = self.cleaned_data.get("account")
+        if account is not None and account._state.adding:
+            exclude.add("account")  # a Cash account is saved with the transaction, not before
+        return exclude
 
     def clean(self):
         cleaned = super().clean()

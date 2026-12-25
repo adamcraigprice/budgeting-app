@@ -894,6 +894,12 @@ def _fund_line(status):
     )
     if status.this_month:
         line += f" It needs {words.money(status.this_month)} more this month."
+    if status.first_month:
+        line += (
+            f" It starts part-way through {status.fund.start_date:%B}, so that month asks for "
+            f"{words.money(status.first_month)} and each later one for "
+            f"{words.money(status.per_month)}."
+        )
     if status.unknown:
         line += " Its linked account has no balance yet, so it counts $0 saved."
     if status.overdue:
@@ -914,6 +920,7 @@ def _fund(status):
         "saved_cad": _money(status.saved),
         "status": status.state,
         "per_month_cad": None if status.overdue else _money(status.per_month),
+        **({"first_month_cad": _money(status.first_month)} if status.first_month else {}),
         "per_week_cad": None if status.overdue else _money(status.per_week),
         "left_to_save_cad": _money(status.remaining),
         **({} if fund.is_goal else {"repeats": fund.frequency}),
@@ -953,7 +960,8 @@ def goals_and_funds(user, day):
         ),
         "items": [_fund(status) for status in book.active],
         "note": "Behind means less saved than an even path to the date. The plan counts each "
-        "per-month amount, and safe to spend takes off what's still needed this month.",
+        "per-month amount (first_month_cad in the month it starts), and safe to spend takes off "
+        "what's still needed this month.",
     }
 
 

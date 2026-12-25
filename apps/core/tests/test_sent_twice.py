@@ -1,12 +1,25 @@
 """A form that arrives twice is acted on once (core.middleware.SentTwiceMiddleware)."""
 
 import re
+import threading
 from urllib.parse import urlencode
 
 import pytest
+from django.core.cache import cache
+from django.core.management import call_command
+from django.db import connection
+from django.test import Client
 from django.urls import reverse
 
-from apps.core.middleware import SENT_FORMS_KEPT, SENT_FORMS_KEY, SENT_TWICE
+from apps.core import middleware
+from apps.core.middleware import (
+    SENT_FORMS_KEPT,
+    SENT_FORMS_KEY,
+    SENT_TWICE,
+    STILL_BEING_SENT,
+    SentTwiceMiddleware,
+)
+from apps.planning import views
 from apps.planning.models import Trip
 
 pytestmark = pytest.mark.django_db
@@ -125,3 +138,159 @@ def test_another_session_is_never_answered_from_this_one(signed_in, alice, clien
     client.force_login(bob)
     send(client, data)
     assert Trip.objects.for_user(bob).count() == 1
+
+
+# --- Both copies here at once (ISSUE-922) ---
+
+
+@pytest.fixture
+def during_the_wait(monkeypatch):
+    """Runs what a test puts in `do` while a second copy waits for the first; lists the waits."""
+    during = {"do": lambda: None, "waits": []}
+
+    def sleep(seconds):
+        during["waits"].append(seconds)
+        if seconds:
+            during["do"]()
+
+    monkeypatch.setattr(middleware.time, "sleep", sleep)
+    return during
+
+
+@pytest.fixture
+def during_the_save(monkeypatch):
+    """Runs what a test puts in `do` inside the trip's own view, before it saves."""
+    during = {"do": lambda: None}
+    save = views.TripCreate.form_valid
+
+    def form_valid(view, form):
+        do, during["do"] = during["do"], lambda: None
+        do()
+        return save(view, form)
+
+    monkeypatch.setattr(views.TripCreate, "form_valid", form_valid)
+    return during
+
+
+def another_tab(client):
+    """A second client in the same session, for a request that comes in the middle of one."""
+    tab = Client(raise_request_exception=False)
+    tab.cookies["sessionid"] = client.cookies["sessionid"].value
+    tab.cookies["csrftoken"] = client.cookies["csrftoken"].value
+    return tab
+
+
+def cut_off(monkeypatch, client, data):
+    """Sends the form to a server that stops half-way, and gives the name it's still held under."""
+    names = []
+
+    def stop(self, request, key, claim):
+        names.append(claim)
+        raise RuntimeError("stopped")
+
+    client.raise_request_exception = False
+    with monkeypatch.context() as patch:
+        patch.setattr(SentTwiceMiddleware, "act", stop)
+        assert send(client, data).status_code == 500
+    return names[0]
+
+
+def test_a_copy_that_arrives_during_the_first_is_not_acted_on_or_called_saved(
+    signed_in, alice, during_the_save, during_the_wait
+):
+    data = fill_in(signed_in)
+    tab = another_tab(signed_in)
+    page = reverse(URL)
+    second = []
+
+    def twin():
+        second.append(send(tab, data, headers={"referer": f"http://testserver{page}?from=menu"}))
+        second.append(tab.get(second[0].url).content.decode())
+
+    during_the_save["do"] = twin
+    assert send(signed_in, data).status_code == 302
+    answer, html = second
+    assert answer.status_code == 302 and answer.url == f"{page}?from=menu"
+    assert STILL_BEING_SENT.replace("'", "&#x27;") in html and SENT_TWICE not in html
+    assert sum(during_the_wait["waits"]) == middleware.TWIN_WAIT_SECONDS
+    assert Trip.objects.for_user(alice).count() == 1
+
+
+def test_a_copy_goes_where_the_first_went_once_that_finishes(
+    signed_in, alice, monkeypatch, during_the_wait
+):
+    data = fill_in(signed_in)
+    claim = cut_off(monkeypatch, signed_in, data)
+    during_the_wait["do"] = lambda: cache.set(claim, "/planning/trips/")
+    assert send(signed_in, data).url == "/planning/trips/"
+    assert SENT_TWICE in signed_in.get("/planning/trips/").content.decode()
+    assert not Trip.objects.for_user(alice).exists()  # this copy did nothing itself
+
+
+def test_a_copy_is_acted_on_when_the_first_was_refused_meanwhile(
+    signed_in, alice, monkeypatch, during_the_wait
+):
+    data = fill_in(signed_in)
+    claim = cut_off(monkeypatch, signed_in, data)
+    during_the_wait["do"] = lambda: cache.delete(claim)
+    assert send(signed_in, data).status_code == 302
+    assert Trip.objects.for_user(alice).count() == 1
+
+
+def test_a_form_whose_page_failed_can_be_sent_again(
+    signed_in, alice, during_the_save, during_the_wait
+):
+    def fail():
+        raise RuntimeError("the database went away")
+
+    data = fill_in(signed_in)
+    signed_in.raise_request_exception = False
+    during_the_save["do"] = fail
+    assert send(signed_in, data).status_code == 500
+    assert send(signed_in, data).status_code == 302
+    assert Trip.objects.for_user(alice).count() == 1 and during_the_wait["waits"] == []
+
+
+def test_a_form_cut_off_half_way_is_free_again_soon(signed_in, alice, monkeypatch, during_the_wait):
+    monkeypatch.setattr(middleware, "CLAIM_SECONDS", 0.05)
+    data = fill_in(signed_in)
+    claim = cut_off(monkeypatch, signed_in, data)
+    during_the_wait["do"] = lambda: threading.Event().wait(0.1)
+    assert send(signed_in, data).status_code == 302
+    assert Trip.objects.for_user(alice).count() == 1
+    assert cache.get(claim) == reverse("trip_list")
+
+
+def test_a_slower_request_saving_the_session_does_not_make_it_new(signed_in, alice):
+    data = fill_in(signed_in)
+    session = signed_in.session
+    session.items()  # reads it now, as a request that started before the form was sent has
+    first = send(signed_in, data)
+    session.save()
+    assert signed_in.session.get(SENT_FORMS_KEY) is None
+    assert send(signed_in, data).url == first.url
+    assert Trip.objects.for_user(alice).count() == 1
+
+
+def test_in_the_database_cache_production_uses(signed_in, alice, settings):
+    settings.CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "django_cache",
+        }
+    }
+    call_command("createcachetable")
+    data = fill_in(signed_in)
+    session = signed_in.session
+    session.items()
+    first = send(signed_in, data)
+    session.save()
+    assert signed_in.session.get(SENT_FORMS_KEY) is None
+    assert send(signed_in, data).url == first.url
+    assert Trip.objects.for_user(alice).count() == 1
+    # Neither what was typed nor the session's key.
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT cache_key FROM django_cache")
+        names = str(cursor.fetchall())
+    assert "sent_form:" in names
+    assert "Montreal" not in names and signed_in.session.session_key not in names

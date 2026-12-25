@@ -29,6 +29,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.budgets.models import Budget, SinkingFund
@@ -37,6 +38,7 @@ from apps.core.audit import Actor
 from apps.planning.models import IncomePeriod, RecurringExpense
 from apps.planning.plan import compare
 
+from . import scanner
 from .kinds import KINDS, NEVER_AVAILABLE, TOOLS, Kind, ProposalError
 from .kinds.base import cad, drafting_on, errors_text, signed
 from .models import AIProposal, ProposalBundle, ProposalStatus
@@ -294,7 +296,9 @@ def replace_earlier(conversation, bundle, saved):
 
 
 def restore(user, proposal):
-    """Puts back a proposal a later one replaced, waiting for the user again: they meant both."""
+    """Puts back a proposal a later one replaced, waiting for the user again: they meant both.
+    The EXPIRY_DAYS of both start again, from `decided_at`: keeping them was a decision. Returns
+    whether the later one still waits too."""
     with transaction.atomic():
         locked = AIProposal.objects.select_for_update().get(pk=proposal.pk)
         if locked.user_id != user.pk:
@@ -303,18 +307,22 @@ def restore(user, proposal):
         by = preview.pop("replaced_by", None)
         if locked.status != ProposalStatus.REJECTED or not by:
             raise ValidationError("Both changes are there already.")
+        now, both = timezone.now(), False
         for later in AIProposal.objects.for_user(user).filter(pk=by):
+            if later.status == ProposalStatus.PENDING:
+                later.decided_at, both = now, True
             later.preview = json.dumps(
                 {k: v for k, v in later.preview_data.items() if k != "replaces"}
             )
-            later.save(update_fields=["preview", "updated_at"])
-        return core_services.update(
+            later.save(update_fields=["preview", "decided_at", "updated_at"])
+        core_services.update(
             Actor.for_user(user),
             locked,
             status=ProposalStatus.PENDING,
-            decided_at=None,
+            decided_at=now,
             preview=json.dumps({**preview, "kept": True}),
         )
+    return both
 
 
 # What the model hears a proposal's state is.
@@ -329,14 +337,17 @@ BECAME = {
 def what_became(user, conversation):
     """What became of the changes proposed in a chat, for the model: earlier answers in the
     history still call them waiting. Says each as the model was told it, never a name on the
-    card. "" when the chat has none."""
+    card, and only what kind it was when that would be blocked (an email address typed in a
+    label while adjusting it). "" when the chat has none."""
     if conversation is None or conversation.pk is None:
         return ""
     recent = AIProposal.objects.for_user(user).filter(conversation=conversation)
     lines = []
     for proposal in reversed(recent.order_by("-created_at")[:MAX_PER_TURN]):
         kind, preview = KINDS.get(proposal.tool), proposal.preview_data
-        told = preview.get("told") or (kind.label if kind else "A change")
+        told, label = preview.get("told"), kind.label if kind else "A change"
+        if not told or scanner.scan_text(told):
+            told = label
         state = "replaced by a later one" if preview.get("replaced_by") else BECAME[proposal.status]
         lines.append(f"- {told}: {state}.")
     if not lines:
@@ -347,14 +358,21 @@ def what_became(user, conversation):
     )
 
 
+def _pending(user):
+    """The user's pending proposals, each with when its EXPIRY_DAYS began: proposed, or kept
+    (`restore`)."""
+    return (
+        AIProposal.objects.for_user(user)
+        .filter(status=ProposalStatus.PENDING)
+        .alias(since=Coalesce("decided_at", "created_at"))
+    )
+
+
 def expire_stale(user, now=None):
     """Marks the user's proposals left pending for EXPIRY_DAYS as expired."""
     now = now or timezone.now()
-    return (
-        AIProposal.objects.for_user(user)
-        .filter(status=ProposalStatus.PENDING, created_at__lt=now - timedelta(days=EXPIRY_DAYS))
-        .update(status=ProposalStatus.EXPIRED, decided_at=now)
-    )
+    stale = _pending(user).filter(since__lt=now - timedelta(days=EXPIRY_DAYS))
+    return stale.update(status=ProposalStatus.EXPIRED, decided_at=now)
 
 
 def waiting(user, now=None):
@@ -362,9 +380,7 @@ def waiting(user, now=None):
     EXPIRY_DAYS (those are about to be marked expired by `expire_stale`). Reads nothing else,
     so it's cheap enough for every page (the Assistant item's count)."""
     now = now or timezone.now()
-    return AIProposal.objects.for_user(user).filter(
-        status=ProposalStatus.PENDING, created_at__gte=now - timedelta(days=EXPIRY_DAYS)
-    )
+    return _pending(user).filter(since__gte=now - timedelta(days=EXPIRY_DAYS))
 
 
 def kind_of(proposal):
@@ -497,7 +513,13 @@ def tweak(user, proposal, form):
     with transaction.atomic():
         locked = _decide(proposal, user)
         values = kind.load(user, locked.args_data)
-        values.update({k: v for k, v in form.model_data().items() if k in kind.fields})
+        typed = {k: v for k, v in form.model_data().items() if k in kind.fields}
+        # The form shows the saved thing whole: what neither the proposal nor the user changes
+        # stays out, or a later change to it would take this one's place.
+        for name in kind.changes:
+            if values.get(name) is None and name in form.fields and name not in form.changed_data:
+                typed.pop(name, None)
+        values.update(typed)
         obj = kind.check(user, values)
         return core_services.update(
             Actor.for_user(user),

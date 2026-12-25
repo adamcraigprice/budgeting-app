@@ -1,7 +1,8 @@
 # ISSUE-107: Adding a savings goal on Dec 24 drops "safe to spend today" to $0.00, while the goal says it needs nothing yet
-Status: NEEDS_DECISION
+Status: VERIFIED
 Severity: S2
 Area: Goals, Home, Budgets (safe to spend)
+Owner: fixer-money
 Tester: 1, cycle 1
 Rubric: 4, 3, 2
 
@@ -22,3 +23,6 @@ As decided (docs/decisions.md, 2026-10-26 "Sinking funds" and "Goal planning": t
 
 ## History
 - cycle 1: logged
+- owner's answer, Dec 25: yes. The first month asks for a share, from the day the goal starts, and the later months make up the rest
+- fixer 6: 1f9f8ca: a goal or fund that starts after the 1st asks its first month for days left (start day included) over the days in the month; later months make up the rest, the last taking the rounding (New oven 2,400: 98.97 for December, then 383.51 a month). Goal page, goals list, plan, Budgets, Home, the behind card, the AI's preview and figures use the same number. Money added on the first day counts against the share. A start on the 1st or in an earlier month is unchanged: 37,118 made-up goals compared with the old code, none a cent off.
+- retest at 1f9f8ca (orchestrator), $2,400 to save from Dec 25 to Jun 30: $87.05 for December, then $385.50 a month (checked by hand); safe to spend goes from $20.00 to $7.56, the same on Home and Budgets. VERIFIED.

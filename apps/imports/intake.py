@@ -25,6 +25,8 @@ PREVIEW_ROWS = 5
 # Rows an account must already hold to be recognised by them (one can be a coincidence).
 OVERLAP_ROWS = 2
 CHECK = "Check it's the right one"
+# What a mapping says about its columns, besides their names.
+ANSWERS = ("date_format", "amount_style", *ColumnMapping.COLUMN_FIELDS)
 
 
 @dataclass
@@ -63,6 +65,7 @@ class Inspection:
     guess: dict | None = None
     proven: bool = False
     already: int = 0  # rows the matched account already has
+    copied: bool = False  # pasted from a page
 
     @property
     def needs_mapping(self):
@@ -85,16 +88,22 @@ class Inspection:
         return -sum((row.amount for row in self.rows if row.amount < 0), Decimal(0))
 
     def examples(self):
-        """(date, merchant, amount) for the first rows, cleaned the way an import cleans them."""
+        """(date, merchant, amount) for the first rows, cleaned the way an import cleans them.
+        Pasted rows show their last one too: no balance comes before the oldest one, so its sign
+        is the one that's only a guess (parsers.pasted)."""
+        rows = self.rows[:PREVIEW_ROWS]
+        if self.copied and len(self.rows) > PREVIEW_ROWS:
+            rows[-1] = self.rows[-1]
         return [
             (row.date, cleaning.clean_merchant(row.description, row.amount), row.amount)
-            for row in self.rows[:PREVIEW_ROWS]
+            for row in rows
         ]
 
 
-def inspect(user, data, mapping=None):
+def inspect(user, data, mapping=None, copied=False):
     """The file's Inspection. `mapping` (MappingForm values) reads it with those columns instead
-    of the guessed ones. Raises ValidationError for a file that can't be read at all."""
+    of the guessed ones. `copied` says it's pasted text: a saved mapping fills in its answers, and
+    how it reads is still shown. Raises ValidationError for a file that can't be read at all."""
     if mapping is None and not parsers.pdf.is_pdf(data) and not parsers.ofx.is_ofx(data):
         found = parsers.activity.parse(data, parsers.MAX_ROWS)
         if found is not None:
@@ -102,23 +111,50 @@ def inspect(user, data, mapping=None):
     mappings = list(ColumnMapping.objects.for_user(user))
     if mapping is None:
         try:
-            result = parsers.parse(data, mappings=mappings)
+            result = parsers.parse(data, mappings=() if copied else mappings, copied=copied)
         except parsers.UnknownLayout as unknown:
-            return _unknown(user, data, unknown.preview, unknown.preview.guess())
+            preview = unknown.preview
+            guess, saved = preview.guess(), None
+            if copied and (saved := _saved_for(preview, mappings, guess)):
+                guess = {name: getattr(saved, name) for name in ANSWERS}
+                if preview.style and guess["amount_column"] is not None:
+                    guess["amount_style"] = preview.style  # the page's own marks say which
+                if not preview.has_header:
+                    preview.names = saved.names
+            return _unknown(user, data, preview, guess, copied, saved)
         # A card's PDF counts purchases as positive, which only its account type says.
         if result.details.account_type == AccountType.CREDIT_CARD:
-            result = parsers.parse(data, mappings=mappings, debt=True)
+            result = parsers.parse(data, mappings=mappings, debt=True, copied=copied)
         saved = result.layout.mapping_id if result.layout.name == Parser.COLUMN_MAPPING else None
         inspection = Inspection(
             label=Parser(result.layout.name).label, rows=result.rows, details=result.details
         )
         return _matched(user, inspection, result.layout.name, saved)
-    return _unknown(user, data, parsers.preview_of(data), mapping)
+    preview = parsers.preview_of(data, copied)
+    # Pasted rows read again with other answers still say why they go where they go.
+    saved = _saved_for(preview, mappings, mapping) if copied else None
+    return _unknown(user, data, preview, mapping, copied, saved)
 
 
-def _unknown(user, data, preview, guess):
-    """A file whose layout isn't saved yet, read with the guessed or posted columns."""
-    inspection = Inspection(label="New layout", preview=preview, guess=guess)
+def _saved_for(preview, mappings, guess):
+    """The saved mapping pasted text fits, or None: one that counts money out the way this page
+    seems to, when there are several."""
+    fit = [
+        mapping
+        for mapping in mappings
+        if mapping.has_header == preview.has_header
+        and mapping.column_count == preview.column_count
+        and MappedLayout.from_mapping(mapping).fits(preview)
+    ]
+    alike = [mapping for mapping in fit if mapping.amount_style == guess.get("amount_style")]
+    return next(iter(alike or fit), None)
+
+
+def _unknown(user, data, preview, guess, copied=False, saved=None):
+    """A file whose layout isn't saved yet, read with the guessed or posted columns, or pasted
+    text, whose answers can come from a `saved` mapping."""
+    label = "Copied rows" if copied else "New layout"
+    inspection = Inspection(label=label, preview=preview, guess=guess, copied=copied)
     needed = {"date_column", "date_format", "description_column", "amount_style"}
     if needed <= {key for key, value in guess.items() if value not in (None, "")}:
         layout = MappedLayout(
@@ -129,12 +165,12 @@ def _unknown(user, data, preview, guess):
             **{k: v for k, v in guess.items() if k in MappedLayout.__dataclass_fields__},
         )
         try:
-            result = parsers.parse(data, layouts=[layout])
+            result = parsers.parse(data, layouts=[layout], copied=copied)
         except (parsers.UnknownLayout, parsers.NoRows):
             return inspection
         inspection.rows, inspection.details = result.rows, result.details
         inspection.proven = preview.proves(guess)
-    return _matched(user, inspection, Parser.COLUMN_MAPPING, None)
+    return _matched(user, inspection, Parser.COLUMN_MAPPING, saved and saved.pk)
 
 
 def _activity(user, found):

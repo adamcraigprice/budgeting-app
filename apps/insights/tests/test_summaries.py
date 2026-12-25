@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 import pytest
 from django.db import connection
+from django.urls import reverse
 
 from apps.ai import prompt_data
 from apps.ai.models import LLMCallLog
@@ -53,13 +54,58 @@ def spending(alice, category, txn):
     return alice
 
 
+@pytest.fixture
+def signed_in(client, alice):
+    client.force_login(alice)
+    return client
+
+
 def handled_through(user, day):
     UserSettings.objects.create(user=user, last_summary_date=day)
 
 
 class TestDue:
-    def test_backfills_from_the_first_transaction(self, spending):
-        assert [m.start.month for m in summaries.due_months(spending, FIRST)] == [7, 8, 9, 10]
+    def test_backfills_from_the_first_month_covered(self, spending):
+        """July's transactions start on the 15th: too little of it to sum up."""
+        assert [m.start.month for m in summaries.due_months(spending, FIRST)] == [8, 9, 10]
+
+    @pytest.mark.parametrize("day, months", [(1, [9, 10]), (7, [9, 10]), (8, [10])])
+    def test_a_first_month_counts_when_it_starts_by_the_7th(
+        self, alice, category, txn, day, months
+    ):
+        txn("-10.00", category("Dining"), date(2026, 9, day))
+        assert [m.start.month for m in summaries.due_months(alice, FIRST)] == months
+
+    def test_none_yet(self, signed_in, alice, category, txn, monkeypatch):
+        """Only the end of last month is in the app: the cron, Home and Insights have nothing to
+        show, and older statements imported later bring the summary."""
+        txn("-25.04", category("Groceries"), date(2026, 10, 29))
+        monkeypatch.setattr(checkins, "today_local", lambda: FIRST)
+        cron.monthly_summary(alice, TimeBudget(240))
+        assert not CheckIn.objects.exists()
+        assert settings_for(alice).last_summary_date is None
+        assert checkins.latest_unread(alice) is None
+        assert "/insights/check-ins/" not in signed_in.get(reverse("home")).content.decode()
+        assert "after your first full month" in signed_in.get(reverse("insights")).content.decode()
+        txn("-10.00", category("Groceries"), date(2026, 10, 2))
+        assert summaries.due_months(alice, FIRST) == [OCTOBER]
+
+    def test_a_summary_already_written_stays(self, signed_in, alice, category, txn):
+        """One for the end of a month, from before such months were skipped."""
+        txn("-25.04", category("Groceries"), date(2026, 10, 29))
+        data = summaries.numbers(alice, OCTOBER, FIRST) | {"transactions_start_on": "2026-10-29"}
+        old = CheckIn.objects.create(
+            user=alice,
+            kind=CheckInKind.MONTHLY,
+            period_start=OCTOBER.start,
+            period_end=OCTOBER.end,
+            numbers=json.dumps(data),
+            text="It's your first month in the app.",
+            written_by=WrittenBy.TEMPLATE,
+        )
+        assert summaries.generate(alice, FIRST, budget()) == []
+        html = signed_in.get(old.get_absolute_url()).content.decode()
+        assert "It&#x27;s your first month in the app." in html and "the last 3 days only" in html
 
     def test_only_the_month_after_the_last_handled(self, spending):
         handled_through(spending, date(2026, 9, 30))
@@ -87,7 +133,7 @@ class TestDue:
 class TestGenerate:
     def test_a_first_run_writes_every_month_oldest_first(self, spending):
         written = summaries.generate(spending, FIRST, budget())
-        assert [s.period_start.month for s in written] == [7, 8, 9, 10]
+        assert [s.period_start.month for s in written] == [8, 9, 10]
         assert {s.kind for s in written} == {CheckInKind.MONTHLY}
         assert settings_for(spending).last_summary_date == OCTOBER.end
         assert summaries.generate(spending, date(2026, 11, 2), budget()) == []
@@ -101,9 +147,9 @@ class TestGenerate:
 
     def test_a_run_out_of_time_carries_on_the_next_day(self, spending):
         assert len(summaries.generate(spending, FIRST, Ticking(2))) == 2
-        assert settings_for(spending).last_summary_date == date(2026, 8, 31)
+        assert settings_for(spending).last_summary_date == date(2026, 9, 30)
         written = summaries.generate(spending, date(2026, 11, 2), budget())
-        assert [s.period_start.month for s in written] == [9, 10]
+        assert [s.period_start.month for s in written] == [10]
 
     def test_a_deleted_summary_isnt_written_again(self, spending):
         handled_through(spending, date(2026, 9, 30))
@@ -351,29 +397,8 @@ class TestTemplate:
         text = summaries.template_text(summaries.numbers(alice, OCTOBER, FIRST))
         assert "**What to watch**\n- Nothing to watch right now." in text
 
-    def test_a_month_covered_only_at_its_end_concludes_nothing(self, alice, category, txn):
-        txn("2.67", category("Pay"), date(2026, 10, 29))
-        txn("-25.04", category("Groceries"), date(2026, 10, 30))
-        data = summaries.numbers(alice, OCTOBER, FIRST)
-        assert data["income"]["income"] == "2.67" and data["income"]["rate_percent"] is None
-        assert summaries.template_text(data) == (
-            "**It's your first month in the app.** Your transactions start on Oct 29, so this "
-            "only covers Oct 29 to Oct 31, the last 3 days of October. You spent $25.04 then, too "
-            "short a time to say how a month goes. Your first full summary comes after a whole "
-            "month of transactions."
-        )
-
 
 class TestAI:
-    def test_a_month_covered_only_at_its_end_leaves_the_ais_turn(
-        self, ai_user, category, txn, fake_llm
-    ):
-        txn("-25.04", category("Groceries"), date(2026, 9, 29))
-        txn("-30.00", category("Groceries"), date(2026, 10, 5))
-        fake_llm.replies = [reply("You spent $30.00.")]
-        written = summaries.generate(ai_user, FIRST, budget())
-        assert [s.written_by for s in written] == [WrittenBy.TEMPLATE, WrittenBy.AI]
-
     def test_ai_off_uses_the_template_without_a_call(self, spending, fake_llm):
         written = summaries.generate(spending, FIRST, budget())
         assert {s.written_by for s in written} == {WrittenBy.TEMPLATE}
@@ -448,7 +473,7 @@ class TestStorage:
         # The months written with it as a backfill are history: reading it brings up the week's
         # check-in, then nothing.
         checkins.mark_read(Actor.for_user(spending), written[-1])
-        assert len(written) == 4 and checkins.latest_unread(spending) == weekly
+        assert len(written) == 3 and checkins.latest_unread(spending) == weekly
         checkins.mark_read(Actor.for_user(spending), weekly)
         assert checkins.latest_unread(spending) is None
 
@@ -461,4 +486,4 @@ class TestCron:
         monkeypatch.setattr(checkins, "today_local", lambda: FIRST + timedelta(days=1))
         cron.monthly_summary(spending, TimeBudget(240))
         cron.monthly_summary(spending, TimeBudget(240))
-        assert CheckIn.objects.filter(user=spending, kind=CheckInKind.MONTHLY).count() == 4
+        assert CheckIn.objects.filter(user=spending, kind=CheckInKind.MONTHLY).count() == 3

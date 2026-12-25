@@ -9,9 +9,10 @@ from datetime import date
 
 from apps.budgets import rollover, summary
 from apps.budgets.periods import Period, Span
+from apps.core.templatetags.money import signed_money as _money
 from apps.planning import recurring, runway
 
-from .today import ComingUp, _day, _money, _on, brief, coming_up
+from .today import ComingUp, _day, _on, brief, coming_up
 
 
 @dataclass

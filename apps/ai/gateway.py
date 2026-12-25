@@ -181,6 +181,16 @@ class InvalidOutput(GatewayError):
     message = "The AI's answer wasn't in the expected format. Try again."
 
 
+class CutOff(InvalidOutput):
+    """Not a wrong answer: the model ran out of room (`max_tokens`, thinking included) before it
+    finished one. Asking for less at once can work."""
+
+    message = (
+        "The AI ran out of room before it finished answering. Try again, or pick another model "
+        "in AI settings."
+    )
+
+
 class ProviderFailed(GatewayError):
     message = "The AI provider didn't answer. Try again shortly."
 
@@ -682,13 +692,17 @@ class _Attempt:
             tokens_out=reply.tokens_out,
             latency_ms=latency,
         )
+        cut_off = reply.finish_reason in providers.CUT_OFF
         try:
             tool_calls = _parse_tool_calls(reply.tool_calls, tools)
             wants_json = self.json_output and not tool_calls
             data = _parse_json(reply.text, self.response_schema) if wants_json else None
         except InvalidOutput:
-            row.status, row.error = CallStatus.ERROR, "invalid_output"
+            row.status = CallStatus.ERROR
+            row.error = "cut_off" if cut_off else "invalid_output"
             row.save(update_fields=["status", "error", "updated_at"])
+            if cut_off:
+                raise CutOff from None
             raise
         return Result(
             text=reply.text,
@@ -700,5 +714,5 @@ class _Attempt:
             tool_calls=tool_calls,
             data=data,
             fallback_from=fallback_from,
-            cut_off=reply.finish_reason in providers.CUT_OFF,
+            cut_off=cut_off,
         )

@@ -314,8 +314,10 @@ OBJECT_LISTS = {
 }
 
 
-def _compared(value):
+def _compared(value, kind):
     """A stored argument, however it's written or ordered."""
+    if kind == "money" and value is not None:
+        return Decimal(value)
     if isinstance(value, list):
         return frozenset(value)
     return value.casefold() if isinstance(value, str) else value
@@ -350,16 +352,36 @@ class Kind:
     # The fields that say what a proposal is about (a budget's category): one the chat proposes
     # later about the same thing takes its place (`proposals.replace_earlier`). Empty: never.
     about = ()
+    # For a change to something saved, the fields it can change: one proposed later corrects it only
+    # when both change the same field. A new amount, then a new category, are two changes.
+    changes = ()
+    # The field with the date it counts from: $900 from January, then $950 from July, are two
+    # changes too. The same amount from another date is the date corrected.
+    starts = ""
     # Only one proposed the same day is corrected: another day's coffee is another purchase.
     corrected_same_day = False
 
     def likeness(self, args, earlier):
         """How surely a proposal with these stored `args` corrects one with the `earlier` ones:
         0 when it's another change. Of several alike, the likeliest is the one it replaces."""
-        return int(
-            bool(self.about)
-            and all(_compared(args.get(n)) == _compared(earlier.get(n)) for n in self.about)
-        )
+
+        def same(names):
+            return all(
+                _compared(args.get(n), self.fields[n]) == _compared(earlier.get(n), self.fields[n])
+                for n in names
+            )
+
+        def given(name):
+            return args.get(name) is not None and earlier.get(name) is not None
+
+        if not self.about or not same(self.about):
+            return 0
+        if self.changes and not any(given(name) for name in self.changes):
+            return 0
+        if not self.starts or same([self.starts]):
+            return 2
+        # Another date is a correction when only the date changed, or when none was said.
+        return int(args.get(self.starts) is None or same(self.changes))
 
     @property
     def verb(self):

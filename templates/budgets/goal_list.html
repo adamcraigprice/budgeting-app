@@ -38,7 +38,7 @@
               </td>
               <td>{{ status.due|date }}</td>
               <td>{% include "budgets/partials/fund_progress.html" %}</td>
-              <td class="num">{% if status.overdue %}–{% else %}${{ status.per_month|money }}{% endif %}</td>
+              <td class="num">{% if status.overdue %}–{% else %}${{ status.per_month|money }}{% if status.first_month %} <small>${{ status.first_month|money }} for {{ status.fund.start_date|date:"F" }}</small>{% endif %}{% endif %}</td>
               <td class="num">{% if status.overdue %}–{% else %}${{ status.per_week|money }}{% endif %}</td>
               <td>{% include "budgets/partials/fund_badge.html" %}</td>
             </tr>

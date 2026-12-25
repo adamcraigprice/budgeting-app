@@ -9,10 +9,10 @@ moved (`_evidence`), and when two rows fit equally well neither is offered.
 or the user marked the same two sides before."""
 
 import re
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
-from itertools import product
 
 from django.db import transaction as db_transaction
 from django.utils import timezone
@@ -128,12 +128,27 @@ def _evidence(out, into, asked=False):
 
 def _score(out, into, asked=False):
     """How well two halves fit, best first: (evidence, days apart). None when they aren't a
-    pair. Money that arrives on or after the day it left beats money that arrived before."""
+    pair. Money that arrives on or after the day it left beats money that arrived before. What
+    they say is only read when the accounts and days fit: most rows with one amount don't."""
     gap = (into.date - out.date).days
+    if out.account_id == into.account_id or abs(gap) > TRANSFER_DAYS:
+        return None
     evidence = _evidence(out, into, asked)
-    if out.account_id == into.account_id or abs(gap) > TRANSFER_DAYS or not evidence:
+    if not evidence:
         return None
     return -evidence, gap * 2 if gap >= 0 else -gap * 2 + 1
+
+
+def _near(outs, ins):
+    """(out, into) for every two rows at most TRANSFER_DAYS apart, without looking at the ones
+    further off: an amount sent every week has hundreds of those."""
+    ins = sorted(ins, key=lambda row: row.date)
+    days = [row.date for row in ins]
+    reach = timedelta(days=TRANSFER_DAYS)
+    for out in outs:
+        first, last = bisect_left(days, out.date - reach), bisect_right(days, out.date + reach)
+        for into in ins[first:last]:
+            yield out, into
 
 
 def _unpaired(user, today, asked=False):
@@ -184,7 +199,7 @@ def _matches(rows, dismissed, asked=False, unclear=None):
     found = []
     for outs, ins in by_amount.values():
         by_score = defaultdict(list)
-        for out, into in product(outs, ins):
+        for out, into in _near(outs, ins):
             score = _score(out, into, asked)
             if score is not None and (out.pk, into.pk) not in dismissed:
                 by_score[score].append((out, into))
@@ -231,19 +246,22 @@ class Asked:
     unclear: int = 0  # money out that fits more than one arrival, or the other way round
     dismissed: int = 0  # the user said these aren't one transfer
     marked: int = 0  # marked as transfers already
+    filed: int = 0  # the user put them in a category, and didn't name them now
 
 
-def asked_for(user, fits, today=None):
+def asked_for(user, fits, today=None, named=True):
     """The transfers the user asks to have marked, in words: every pair `fits` accepts, newest
-    first. `possible` leaves out what the user filed by hand; here their new word beats the old
-    one, so "that wasn't pay, I moved it" finds it (the caller shows what it was filed under)."""
+    first. `possible` leaves out what the user filed by hand. When they `named` which ones (an
+    account, an amount or a day) their new word beats the old one, so "that $500 wasn't pay, I
+    moved it" finds it (the caller shows what it was filed under). "Mark my transfers" names
+    none, so what they filed stays."""
     today = today or timezone.localdate()
     said_no = dismissed_pairs(user)
     waiting = possible(user, today)
     taken = {pk for pair in waiting for pk in pair.ids}
-    rows = [row for row in _unpaired(user, today, asked=True) if row.pk not in taken]
+    rows = [row for row in _unpaired(user, today, asked=named) if row.pk not in taken]
     unclear = []
-    pairs = waiting + _matches(rows, said_no, asked=True, unclear=unclear)
+    pairs = waiting + _matches(rows, said_no, asked=named, unclear=unclear)
     pairs = [pair for pair in pairs if fits(pair)]
     new = [pair for pair in pairs if not pair.already_transfers]
     new.sort(key=lambda pair: (pair.into.date, str(pair.out.pk)), reverse=True)
@@ -262,6 +280,7 @@ def asked_for(user, fits, today=None):
         unclear=len({pair.out.pk for pair in unclear if fits(pair)}),
         dismissed=sum(fits(Pair(no.money_out, no.money_in)) for no in nos),
         marked=len(pairs) + sum(fits(Pair(out, out.transfer_pair)) for out in linked),
+        filed=0 if named else len(asked_for(user, fits, today).pairs),
     )
 
 

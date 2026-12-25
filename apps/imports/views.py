@@ -112,7 +112,7 @@ class ImportUpload(FormView):
         if fields := form.new_account():
             user = self.request.user
             return banking.create_account(Actor.for_user(user), user=user, **fields)
-        match = intake.inspect(self.request.user, data, mapping).match
+        match = intake.inspect(self.request.user, data, mapping, is_pasted(self.request)).match
         if match.account and match.sure:
             return match.account
         raise ValidationError("Pick the account this statement is for.", code="account")
@@ -122,10 +122,11 @@ class ImportUpload(FormView):
         layout recognises answers with the mapping form; the file isn't kept, so it's sent again
         with the mapping."""
         data = form.cleaned_data["file"].read()
+        copied = is_pasted(self.request)
         mapping_form = None
         if self.request.POST.get("mapping") == "1":
             try:
-                preview = parsers.preview_of(data)
+                preview = parsers.preview_of(data, copied)
             except ValidationError as error:
                 form.add_error("file", error)
                 return self.form_invalid(form)
@@ -143,6 +144,7 @@ class ImportUpload(FormView):
                     group=form.cleaned_data["group"],
                     mapping=mapping,
                     opened_account=form.new_account() is not None,
+                    copied=copied,
                 )
         except parsers.UnknownLayout as unknown:
             return self.needs_mapping(form, self.mapping_form(unknown.preview))
@@ -182,14 +184,16 @@ class ImportCheck(View):
         if not form.is_valid():
             return JsonResponse({"errors": all_errors(form)}, status=400)
         data = form.cleaned_data["file"].read()
+        copied = is_pasted(request)
         mapping_form = None
         try:
             if request.POST.get("mapping") == "1":
-                mapping_form = panel_mapping_form(request, parsers.preview_of(data), request.POST)
+                preview = parsers.preview_of(data, copied)
+                mapping_form = panel_mapping_form(request, preview, request.POST)
                 if not mapping_form.is_valid():
                     return JsonResponse({"errors": all_errors(mapping_form)}, status=400)
             found = intake.inspect(
-                request.user, data, mapping_form.mapping_values() if mapping_form else None
+                request.user, data, mapping_form and mapping_form.mapping_values(), copied
             )
         except ValidationError as error:
             return JsonResponse({"errors": error.messages}, status=400)
@@ -201,6 +205,11 @@ class ImportCheck(View):
                 request=request,
             )
         return JsonResponse(answer)
+
+
+def is_pasted(request):
+    """True for rows typed or pasted into the box, which the script sends as a file."""
+    return request.POST.get("pasted") == "1"
 
 
 def all_errors(form):
@@ -348,18 +357,19 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             .select_related("batch__account")
             .order_by("batch__created_at", "position")
         )
-        earlier = {}
+        batches = {batch.pk: batch for batch in self.object.pending_batches()}
+        for batch in batches.values():
+            batch.earlier_imports = list(batch.earlier_imports_of_same_file())
+            batch.elsewhere = batch.imported_elsewhere(batch.earlier_imports)
         for row in [*rows, *activity_rows]:
-            if row.batch_id not in earlier:
-                earlier[row.batch_id] = list(row.batch.earlier_imports_of_same_file())
-            row.batch.earlier_imports = earlier[row.batch_id]
-            row.batch.elsewhere = row.batch.imported_elsewhere(earlier[row.batch_id])
+            # One object per file, so its rows and its balance start from the same answer.
+            row.batch = batches.get(row.batch_id, row.batch)
         return ReviewForm(
             data,
             user=self.object.user,
             rows=rows,
             activity_rows=activity_rows,
-            offers=balances.offers(list(self.object.pending_batches()), rows),
+            offers=balances.offers(list(batches.values()), rows),
         )
 
     def get_context_data(self, **kwargs):

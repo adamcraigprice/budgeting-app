@@ -18,6 +18,8 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from django import forms
+from django.utils import timezone
 
 from apps.ai import (
     apphelp,
@@ -30,7 +32,7 @@ from apps.ai import (
     suggestions,
     toolsets,
 )
-from apps.ai.models import CallStatus, LLMCallLog
+from apps.ai.models import CallStatus, Conversation, LLMCallLog
 from apps.ai.tests.conftest import (
     ANTHROPIC_KEY,
     CF_ACCOUNT,
@@ -63,6 +65,7 @@ from apps.planning import recurring
 from apps.planning import services as planning_services
 from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term, Trip
 from apps.planning.scenarios import Kind, Lever
+from apps.transactions import services as transactions
 from apps.transactions.models import Category, CategoryKind, Transaction
 from apps.users.services import set_fhsa_settings, set_term_mode
 
@@ -986,6 +989,82 @@ def chat_with_every_tool(user, wire):
         )
 
 
+# Kinds whose summary may hold text the user typed, since the AI reads it anyway: plan items'
+# labels (`plan_items`), category names, and the merchant or e-transfer label of a transaction
+# (`transaction`). Any other kind names its thing by reference, amount or date only.
+MAY_SAY_WHAT_WAS_TYPED = {
+    "add_income_period",
+    "add_recurring_expense",
+    "add_category",
+    "update_category",
+    "end_category",
+    "add_transaction",
+    "set_merchant_label",
+    "delete_merchant_label",
+}
+# Calls for the kinds `every_tool_call` leaves out (their labels are the model's own words).
+MORE_PROPOSALS = (
+    (
+        "add_income_period",
+        {
+            "label": "Tutoring",
+            "kind": "other",
+            "amount": "400",
+            "basis": "net",
+            "frequency": "monthly",
+            "start_date": "2099-01-01",
+        },
+    ),
+    (
+        "add_recurring_expense",
+        {"label": "Rent", "amount": "900", "frequency": "monthly", "start_date": "2099-01-01"},
+    ),
+)
+
+
+def with_a_transfer_and_a_label(user):
+    """$512.34 that left one account for another whose name carries a canary, and a label on
+    each person of the planted e-transfers."""
+    day = transaction_days(user)[-1]
+    for name, amount in (("Jordan Quinlan's chequing", "-512.34"), ("Priya's savings", "512.34")):
+        Transaction.objects.create(
+            user=user,
+            account=Account.objects.create(user=user, name=name, type="chequing"),
+            date=day,
+            amount=amount,
+            merchant_name="Interac e-Transfer",
+            kind="expense" if amount.startswith("-") else "income",
+        )
+    for row in Transaction.objects.for_user(user).exclude(counterparty_hash=""):
+        transactions.set_label(Actor.for_user(user), row, "Roommate")
+    return user
+
+
+def one_draft_a_kind(user):
+    """{kind name: a Draft over the planted data}, for every kind there is."""
+    today = transaction_days(user)[-1]
+    drafts = {}
+    for name, arguments in [*every_tool_call(user), *every_delete_call(user), *MORE_PROPOSALS]:
+        if name in proposals.KINDS and name not in drafts:
+            try:
+                drafts[name] = proposals.draft(user, name, arguments, today=today)
+            except proposals.ProposalError:
+                pass
+    return drafts
+
+
+def adjusted(form, typed):
+    """What a proposal's form posts with every box the user can write in holding `typed`."""
+    data = {}
+    for name, field in form.fields.items():
+        value = form[name].value()
+        if type(field) is forms.CharField:
+            value = typed
+        if value is not None and value is not False:
+            data[form.add_prefix(name)] = getattr(value, "pk", value)
+    return data
+
+
 # "module:function" of each function that calls ai.gateway.call -> a function that runs it for
 # the planted user (with the provider wire mocked) so the harness can check what was sent.
 GATEWAY_CALLER_CASES = {
@@ -1277,6 +1356,36 @@ def test_a_chat_turn_with_every_tool_is_prompt_safe_on_each_provider(planted, wi
     # What became of the first turn's changes goes with the second question.
     assert "still waiting for the user to confirm" in deletes
     assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()
+
+
+@pytest.mark.parametrize(
+    "typed", ["Zephyrine's surprise", "Zephyrine, zephyrine@example.com"], ids=["name", "email"]
+)
+def test_what_became_of_every_kind_after_an_adjust_is_prompt_safe(planted, typed, monkeypatch):
+    """The card may name a goal, an account or a term; what the AI hears of it later may not,
+    also when the user typed the name while adjusting it. An email address in a label (the
+    gateway would block every later question in the chat) leaves only what kind it was."""
+    with_contributions(with_subscriptions(with_funds(with_terms(with_plan(with_budgets(planted))))))
+    day, real = transaction_days(planted)[-1], timezone.localdate
+    monkeypatch.setattr(timezone, "localdate", lambda *a, **k: real(*a, **k) if a else day)
+    drafts = one_draft_a_kind(with_a_transfer_and_a_label(planted))
+    assert set(drafts) == set(proposals.KINDS)  # a new kind needs a call above
+    leaks = {}
+    for name, draft in drafts.items():
+        conversation = Conversation.objects.create(user=planted, title="Changes")
+        [saved] = proposals.save(planted, conversation, None, [draft])
+        said = [proposals.what_became(planted, conversation)]
+        if not saved.is_delete:  # a delete has nothing to adjust
+            form = proposals.tweak_form(saved, adjusted(proposals.tweak_form(saved), typed))
+            assert form.is_valid(), (name, form.errors)
+            proposals.tweak(planted, saved, form)
+            said.append(proposals.what_became(planted, conversation))
+        found = problems(said, PLAN_LABELS)
+        if "zephyrine" in said[-1].casefold() and name not in MAY_SAY_WHAT_WAS_TYPED:
+            found.append("what was typed on the card")
+        if found:
+            leaks[name] = (found, said[-1])
+    assert not leaks
 
 
 @pytest.mark.parametrize(

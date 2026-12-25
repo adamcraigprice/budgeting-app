@@ -386,6 +386,76 @@ def test_pasted_rows_that_cant_be_told_apart_are_refused(alice, text):
     assert pasted.rows(text) is None
 
 
+THREE_PURCHASES = "2026-12-03 TIM HORTONS $5.00\n2026-12-02 LCBO $22.40\n2026-12-01 METRO $6.10\n"
+THREE_CELLS = "2026-12-03\nTIM HORTONS\n$5.00\n2026-12-02\nLCBO\n$22.40\n2026-12-01\nMETRO\n$6.10\n"
+
+
+@pytest.mark.parametrize(
+    "text, line",
+    [
+        (THREE_PURCHASES + "2026-11-30 LOBLAWS 60\n", "2026-11-30 LOBLAWS 60"),
+        (THREE_PURCHASES + "2026-11-30 HOLD\nPage 1 of 3\n", "2026-11-30 HOLD"),
+        ("2026-12-04 LOBLAWS 60\n" + THREE_PURCHASES, "2026-12-04 LOBLAWS 60"),
+        (THREE_PURCHASES + "2026-11-30 LOBLAWS 60\n2026-11-29 A $1.00", "2026-11-30 LOBLAWS 60"),
+        (
+            "2026-12-04 TIM $5.00 $95.00\n2026-12-03 LCBO $10.00 $100.00\n"
+            "2026-12-02 HYDRO $90.00 $110.00\n2026-12-01 OPENING BALANCE $200.00\n",
+            "2026-12-01 OPENING BALANCE $200.00",
+        ),
+        (THREE_CELLS + "2026-11-30\nLOBLAWS\n60\n", "2026-11-30 LOBLAWS 60"),
+        (THREE_CELLS + "2026-11-30 LOBLAWS $60.00\n", "2026-11-30 LOBLAWS $60.00"),
+        (THREE_CELLS + "2026-11-30\n", "2026-11-30"),
+        ("2026-12-04 LOBLAWS $60.00\n" + THREE_CELLS, "2026-12-04 LOBLAWS $60.00"),
+        ("2026-12-04\nLOBLAWS\n60\n" + THREE_CELLS, "2026-12-04 LOBLAWS 60"),
+    ],
+)
+def test_a_pasted_line_with_a_date_is_never_left_out_quietly(text, line):
+    with pytest.raises(ValidationError) as refused:
+        parsers.preview_of(text.encode())
+    assert f'We can\'t read this line: "{line}".' in refused.value.messages[0]
+
+
+def test_an_unread_line_is_named_without_its_account_number():
+    with pytest.raises(ValidationError) as refused:
+        parsers.preview_of(f"{THREE_PURCHASES}2026-11-30 CARD 4500123412341234 60\n".encode())
+    assert "4500123412341234" not in refused.value.messages[0]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("rows", [THREE_PURCHASES, THREE_CELLS], ids=["a line each", "cells"])
+def test_what_a_page_prints_around_its_table_goes_by_quietly(alice, rows):
+    text = "My Visa\nBalance $120.50\nDate Details Amount\n" + rows
+    for after in ("Total $33.50\n", "Total\n$33.50\n", "Closing balance\n$120.50\n"):
+        found = intake.inspect(alice, f"{text}{after}Page 1 of 3\n1\n2\nNext\n".encode())
+        assert [(row.description, row.amount) for row in found.rows] == [
+            ("TIM HORTONS", Decimal("-5.00")),
+            ("LCBO", Decimal("-22.40")),
+            ("METRO", Decimal("-6.10")),
+        ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "text, amounts",
+    [
+        (
+            THREE_PURCHASES + "2026-12-01 PAYMENT THANK YOU $500.00 CR",
+            ["-5", "-22.4", "-6.1", "500"],
+        ),
+        ("2026-12-02 PAYMENT $500.00CR\n2026-12-01 TIM 5.00", ["500", "-5"]),
+        ("2026-12-02 PAYMENT 500.00 cr\n2026-12-01 REFUND $5.00 CR", ["500", "5"]),
+        ("2026-12-02 PAYROLL $900.00\n2026-12-01 TIM $5.00 DR", ["900", "-5"]),
+        ("2026-12-02 PAYROLL $900.00 CR\n2026-12-01 TIM $5.00 DB", ["900", "-5"]),
+        ("2026-12-02 PAYROLL $900.00 CR\n2026-12-01 TIM -$5.00", ["900", "-5"]),
+        (THREE_CELLS + "2026-12-01\nPAYMENT\n$500.00\nCR\n", ["-5", "-22.4", "-6.1", "500"]),
+        ("2026-12-01 PAYMENT $500.00 CR $40.00 CR\n2026-12-01 TIM $5.00 $540.00", ["500", "-5"]),
+    ],
+)
+def test_a_credit_mark_on_a_page_is_money_in(alice, text, amounts):
+    found = intake.inspect(alice, text.encode())
+    assert [row.amount for row in found.rows] == [Decimal(amount) for amount in amounts]
+
+
 # --- Matching -----------------------------------------------------------------------------------
 
 
@@ -585,6 +655,161 @@ def test_check_shows_how_an_unknown_file_reads(client_alice):
     assert answer["needs_mapping"] and answer["proven"] and 'id="id_map3_' in answer["mapping_html"]
     assert answer["examples"][1] == {"date": "Sep 5, 2026", "text": "Loblaws", "amount": "−$64.20"}
     assert not ColumnMapping.objects.exists()
+
+
+CARD_PAGE = (
+    "Dec 3, 2026\tTIM HORTONS\t$5.00\nDec 2, 2026\tLCBO\t$22.40\nDec 1, 2026\tMETRO\t$6.10\n"
+)
+BANK_PAGE = "Dec 3, 2026\tRENT\t-$780.00\nDec 2, 2026\tPAYROLL\t$1500.00\n"
+
+
+def paste(client, url, text, answers=None, **fields):
+    """What the page's box sends, with the mapping form's `answers` once it has shown them."""
+    if answers is not None:
+        names = answers.pop("names", [f"Column {i + 1}" for i in range(3)])
+        fields |= {f"map-name_{i}": name for i, name in enumerate(names)}
+        fields |= {f"map-{key}": value for key, value in answers.items() if value is not None}
+        fields["mapping"] = "1"
+    return post(client, url, text.encode(), name="Pasted rows.txt", pasted="1", **fields)
+
+
+@pytest.mark.parametrize("separator", ["\t", "  "])
+def test_pasted_rows_are_shown_even_when_a_saved_mapping_fits(client_alice, alice, separator):
+    card_page, bank_page = CARD_PAGE.replace("\t", separator), BANK_PAGE.replace("\t", separator)
+    visa = make_account(alice, "Visa", "credit_card")
+    guess = parsers.preview_of(card_page.encode(), copied=True).guess()
+    assert guess["amount_style"] == "positive_out"
+    names = ["Date", "What", "Amount"]
+    paste(client_alice, "import_upload_file", card_page, {**guess, "names": names}, account=visa.pk)
+    card = ColumnMapping.objects.get()
+    # A page that counts the other way starts from the saved answers, and says how it reads.
+    answer = paste(client_alice, "import_check", bank_page).json()
+    assert answer["needs_mapping"] and 'value="What"' in answer["mapping_html"]
+    assert [row["amount"] for row in answer["examples"]] == ["$780.00", "−$1,500.00"]
+    assert answer["reason"] == "Your last file like this went here"
+    again = {**guess, "amount_style": "negative_out", "names": names}
+    again = paste(client_alice, "import_check", bank_page, again).json()
+    assert [row["amount"] for row in again["examples"]] == ["−$780.00", "$1,500.00"]
+    assert again["reason"] == answer["reason"]
+    # In and out are swapped: the card's answers stay as they were, next to these.
+    chequing = make_account(alice, "Chequing")
+    swapped = {**guess, "amount_style": "negative_out", "names": names}
+    paste(client_alice, "import_upload_file", bank_page, swapped, account=chequing.pk)
+    batch = ImportBatch.objects.get(account=chequing)
+    assert [row.amount for row in batch.rows.all()] == [Decimal("-780.00"), Decimal("1500.00")]
+    assert ColumnMapping.objects.count() == 2 and batch.mapping != card
+    # Next time each page starts from the answers that count its way, and none is saved twice.
+    for text, style in ((card_page, "positive_out"), (bank_page, "negative_out")):
+        found = intake.inspect(alice, text.encode(), copied=True)
+        assert found.guess["amount_style"] == style and found.needs_mapping
+    paste(client_alice, "import_upload_file", card_page, {**guess, "names": names}, account=visa.pk)
+    assert ColumnMapping.objects.count() == 2
+
+
+def test_pasted_rows_never_go_in_unseen(client_alice, alice):
+    chequing = make_account(alice, "Chequing")
+    guess = parsers.preview_of(CARD_PAGE.encode(), copied=True).guess()
+    paste(client_alice, "import_upload_file", CARD_PAGE, guess, account=chequing.pk)
+    refused = paste(client_alice, "import_upload_file", BANK_PAGE, account=chequing.pk)
+    assert refused.status_code == 400 and "mapping_html" in refused.json()
+    # A file with the same columns is still read the way the mapping says (2026-10-23).
+    assert not post(client_alice, "import_check", CARD_PAGE.encode()).json()["needs_mapping"]
+
+
+def test_swapping_pasted_rows_leaves_the_files_mapping_alone(client_alice, alice):
+    file = "Date,What,Amount\n2026-12-03,TIM,5.00\n2026-12-02,LCBO,22.40\n2026-12-01,METRO,6.10\n"
+    chequing = make_account(alice, "Chequing")
+    guess = parsers.preview_of(file.encode()).guess()
+    services.create_batch(Actor.for_user(alice), chequing, file.encode(), mapping=guess)
+    page = "Date\tWhat\tAmount\n2026-12-03\tRENT\t-780.00\n2026-12-02\tPAYROLL\t1500.00\n"
+    swapped = {**guess, "amount_style": "negative_out"}
+    paste(client_alice, "import_upload_file", page, swapped, account=chequing.pk)
+    batch = ImportBatch.objects.first()
+    assert (batch.rows.first().amount, batch.mapping) == (Decimal("-780.00"), None)
+    assert ColumnMapping.objects.get().amount_style == "positive_out"
+
+
+@pytest.mark.django_db
+def test_a_copied_table_is_read_with_its_marks_and_nothing_missing(alice):
+    marked = CARD_PAGE + "Dec 1, 2026\tPAYMENT\t$ 500.00 CR\n\t\tTotal\t$33.50\n"
+    found = intake.inspect(alice, marked.encode(), copied=True)
+    assert [row.amount for row in found.rows][-2:] == [Decimal("-6.10"), Decimal("500.00")]
+    with pytest.raises(ValidationError, match='this line: "Nov 30, 2026 HYDRO pending"'):
+        intake.inspect(alice, f"{CARD_PAGE}Nov 30, 2026\tHYDRO\tpending\n".encode(), copied=True)
+
+
+NEWEST_FIRST = ["2026-12-03 TIM $5.00 $95.00", "2026-12-02 PAYROLL $60.00 $100.00"]
+NEWEST_FIRST += ["2026-12-01 METRO $6.00 $40.00"]
+BALANCES = {
+    "newest first": "\n".join(NEWEST_FIRST),
+    "oldest first": "\n".join(reversed(NEWEST_FIRST)),
+    "one day": "\n".join(line.replace("-03", "-02").replace("-01", "-02") for line in NEWEST_FIRST),
+    "a cell a line": "\n".join(NEWEST_FIRST).replace(" ", "\n"),
+    "tabs": "Date\tDetails\tAmount\tBalance\n" + "\n".join(NEWEST_FIRST).replace(" ", "\t"),
+    "tabs and an opening balance": "\n".join(NEWEST_FIRST).replace(" ", "\t")
+    + "\n2026-11-30\tOPENING BALANCE\t\t$46.00",
+}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("text", BALANCES.values(), ids=BALANCES)
+def test_a_pasted_running_balance_says_what_came_in(alice, text):
+    found = intake.inspect(alice, text.encode(), copied=True)
+    assert {row.description: row.amount for row in found.rows} == {
+        "TIM": Decimal("-5.00"),
+        "PAYROLL": Decimal("60.00"),
+        "METRO": Decimal("-6.00"),
+    }
+
+
+@pytest.mark.django_db
+def test_a_pasted_balance_gives_the_closing_balance_too(alice):
+    found = intake.inspect(alice, BALANCES["newest first"].encode(), copied=True)
+    assert found.proven
+    assert (found.details.balance, found.details.balance_date.day) == (Decimal("95.00"), 3)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "text, amounts",
+    [
+        # The page's own signs, on an account that mostly takes money in.
+        ("2026-12-04 PAY 10.00 65.00\n2026-12-03 PAY 20.00 55.00\n2026-12-02 PAY 30.00 35.00\n"
+         "2026-12-01 ATM -5.00 5.00", ["10", "20", "30", "-5"]),
+        # An opening balance settles the oldest row.
+        ("2026-12-02\tPAY\t$10.00\t$60.00\n2026-12-01\tPAY\t$20.00\t$50.00\n"
+         "2026-11-30\tOPENING BALANCE\t\t$30.00", ["10", "20"]),
+        # Either order adds up on one day, or neither: nothing to go by.
+        ("2026-12-02 A $5.00 $95.00\n2026-12-02 B $5.00 $90.00", ["5", "5"]),
+        ("2026-12-02 A $5.00 $95.00\n2026-12-01 B $6.00 $70.00", ["5", "6"]),
+    ],
+)  # fmt: skip
+def test_signs_come_from_a_balance_only_when_it_adds_up(alice, text, amounts):
+    found = intake.inspect(alice, text.encode(), copied=True)
+    assert [row.amount for row in found.rows] == [Decimal(amount) for amount in amounts]
+
+
+@pytest.mark.django_db
+def test_a_blank_balance_on_a_copied_row_isnt_another_banks_layout(alice):
+    text = "2026-12-02\tREFUND\t$5.00\t\n2026-12-01\tTIM\t-$5.00\t$95.00\n"
+    found = intake.inspect(alice, text.encode(), copied=True)
+    assert found.needs_mapping
+    assert [row.amount for row in found.rows] == [Decimal("5.00"), Decimal("-5.00")]
+
+
+@pytest.mark.django_db
+def test_a_files_signs_are_still_read_the_same_way(alice):
+    file = "\n".join(NEWEST_FIRST).replace(" ", ",").encode()
+    found = intake.inspect(alice, file)
+    assert [row.amount for row in found.rows] == [Decimal("-5"), Decimal("-60"), Decimal("-6")]
+
+
+@pytest.mark.django_db
+def test_the_last_pasted_row_is_shown_with_the_first_ones(alice):
+    # Its sign is the one no balance settles.
+    lines = [f"2026-12-{day:02} SHOP{day} $1.00 ${100 + day}.00" for day in range(9, 0, -1)]
+    found = intake.inspect(alice, "\n".join(lines).encode(), copied=True)
+    assert [day.day for day, _, _ in found.examples()] == [9, 8, 7, 6, 1]
 
 
 def test_check_reads_a_file_again_with_changed_columns(client_alice):

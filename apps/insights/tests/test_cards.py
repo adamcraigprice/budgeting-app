@@ -2,7 +2,6 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.budgets.models import Budget, FundAdjustment, FundKind, SinkingFund
@@ -116,24 +115,28 @@ class TestProjection:
             "Your spending and the bills still due come to $195.00 this month, $50.00 over"
         )
 
-    def test_a_plan_that_leaves_most_of_the_month_out(self, alice, category, txn):
+    def test_quiet_until_the_plan_covers_half_of_the_month(self, alice, category, txn):
         Budget.objects.create(
             user=alice, category=category("Dining"), amount="100.00", start_date=date(2026, 1, 1)
         )
         txn("-60.00", category("Dining"), date(2026, 10, 4))
         txn("-150.00", category("Groceries"), date(2026, 10, 5))
+        assert cards.projection_cards(alice, TODAY) == []
+        extra = txn("-89.99", category("Dining"), date(2026, 10, 6))  # $149.99 of $299.99
+        assert cards.projection_cards(alice, TODAY) == []
+        extra.amount = Decimal("-90.00")  # exactly half
+        extra.save()
         (card,) = cards.projection_cards(alice, TODAY)
-        assert card.severity == cards.NOTE and card.url == reverse("budget_create")
-        assert card.title == "Most of this month isn't in your plan"
-        assert card.text == (
-            "Your plan covers $60.00 of the $210.00 spent so far this month: "
-            "only Dining has a budget."
+        assert card.severity == cards.WARNING
+        assert card.text == "You've spent $300.00 this month, $200.00 over your plan's $100.00."
+
+    def test_a_planned_bill_counts_as_covered(self, alice, category, txn):
+        """By its merchant: a charge from it needs no budget."""
+        Budget.objects.create(
+            user=alice, category=category("Dining"), amount="100.00", start_date=date(2026, 1, 1)
         )
-        assert card.figures["plan_covers"] == "60.00" and "planned" not in card.figures
-        assert card.figures["spent_or_due_so_far"] == "210.00"
-        assert card.figures["spent_with_no_budget_or_planned_bill"] == "150.00"
-        assert "over_by" not in card.figures and "no budget" in card.question
-        # A planned bill counts as planned, by its merchant.
+        txn("-60.00", category("Dining"), date(2026, 10, 4))
+        txn("-150.00", category("Groceries"), date(2026, 10, 5))
         RecurringExpense.objects.create(
             user=alice, label="Shop", amount="20.00", start_date=date(2026, 10, 30)
         )
@@ -211,6 +214,22 @@ class TestFunds:
         assert card.title == "Car is behind"
         assert card.url == goal.get_absolute_url()
         assert "name" not in card.figures and card.figures["type"] == "goal"
+        assert "Put by $133.34 a month to reach" in card.text and "this_month" not in card.figures
+
+    def test_a_goal_behind_in_the_month_it_starts(self, alice):
+        """It asks this month for the days it had left only, as the goal's page does."""
+        SinkingFund.objects.create(
+            user=alice,
+            kind=FundKind.GOAL,
+            name="Oven",
+            target_amount="2400.00",
+            start_date=TODAY - timedelta(days=5),
+            target_date=date(2027, 4, 30),
+        )
+        (card,) = cards.fund_cards(alice, TODAY)
+        first, later = card.figures["this_month"], card.figures["per_month"]
+        assert f"Put by ${first} this month, then ${later} a month to reach" in card.text
+        assert Decimal(first) < Decimal(later)
 
     def test_on_track_is_fine(self, alice):
         fund = SinkingFund.objects.create(

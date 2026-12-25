@@ -55,6 +55,7 @@ class SmartLLM:
         self.categories = {}
         self.names = {}
         self.errors = []
+        self.fits = None  # more questions than this and the answer is cut off
         self.prompts = []
         self.requests = []
 
@@ -82,7 +83,10 @@ class SmartLLM:
                     for row in offered_names(prompt)
                 ]
             }
-        return reply(json.dumps(answer))
+        text = json.dumps(answer)
+        if self.fits is not None and len(prompt["rows"]) > self.fits:
+            return reply(text[: len(text) // 2], finish_reason="length")
+        return reply(text)
 
     def sent(self, key):
         if key == "merchants":
@@ -271,6 +275,34 @@ def test_rows_go_in_batches(ai_user, account, llm, monkeypatch):
     result = run(ai_user)
     assert result.checked == 5
     assert [len(p["rows"]) for p in llm.prompts] == [2, 2, 1]
+
+
+def test_an_answer_cut_off_is_asked_for_again_in_smaller_batches(ai_user, account, llm):
+    """Rows whose answer didn't fit counted as looked at, for good (ISSUE-903)."""
+    rows = [saved(account, f"Shop {chr(65 + index)}") for index in range(6)]
+    llm.categories = {row.merchant_name: "Shopping" for row in rows}
+    llm.fits = 3
+    result = run(ai_user)
+    assert [len(p["rows"]) for p in llm.prompts] == [6, 3, 3]
+    assert (result.checked, result.suggested, result.error) == (6, 6, "")
+    assert list(LLMCallLog.objects.order_by("created_at").values_list("status", "error")) == [
+        (CallStatus.ERROR, "cut_off"),
+        (CallStatus.OK, ""),
+        (CallStatus.OK, ""),
+    ]
+
+
+def test_an_answer_cut_off_even_for_one_row_keeps_the_others_queued(ai_user, account, llm):
+    for index in range(4):
+        saved(account, f"Shop {chr(65 + index)}")
+    llm.fits = 0
+    result = run(ai_user)
+    assert [len(p["rows"]) for p in llm.prompts] == [4, 2, 1]
+    assert (result.checked, result.remaining) == (1, True)
+    assert "ran out of room" in result.error
+    assert suggestions.queued_count(ai_user) == 3
+    llm.fits = None
+    assert run(ai_user).checked == 3
 
 
 def test_a_merchant_is_asked_about_once_for_all_its_rows(ai_user, account, llm):

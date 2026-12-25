@@ -3,7 +3,6 @@
 import re
 from datetime import date, timedelta
 from decimal import Decimal
-from html import unescape
 
 import pytest
 from django.urls import reverse
@@ -225,7 +224,7 @@ class TestKeyNumbers:
         assert text == "$30.00 at your usual pace"
 
     def test_a_plan_that_leaves_most_of_the_month_out(self, signed_in, alice, category, txn, older):
-        """The number, the card and Trends all say how much the plan covers, never "over"."""
+        """The number and Trends say how much the plan covers, never "over", and no card does."""
         Budget.objects.create(
             user=alice, category=category("Dining"), amount="100.00", start_date=date(2026, 1, 1)
         )
@@ -233,13 +232,18 @@ class TestKeyNumbers:
         txn("-150.00", category("Groceries"), date(2026, 10, 3))
         html = page(signed_in)
         assert stat(html, "Month-end projection")[1] == (
-            "$210.00 your plan covers $60.00 of the $210.00 spent so far"
+            "$210.00 your plan covers $60.00 of the $210.00 spent so far. Add budgets"
         )
-        assert "Most of this month isn't in your plan" in unescape(html)
-        assert "over your plan" not in html
+        assert "over your plan" not in html and "over plan" not in html
+        assert '<dd class="nowrap">$210.00</dd>' in html  # not in red
         trends = signed_in.get(reverse("trends")).content.decode()
         assert "covers $60.00 of the $210.00 spent so far: only Dining has a budget." in trends
         assert reverse("budget_create") in trends and "the $100.00 your" not in trends
+        # Half of it covered: as before.
+        txn("-90.00", category("Dining"), date(2026, 10, 4))
+        html = page(signed_in)
+        assert stat(html, "Month-end projection")[1] == "$300.00 $200.00 over your plan"
+        assert "This month is heading over plan" in html
 
     def test_no_projection_before_a_month_of_transactions(self, signed_in, category, txn):
         txn("-30.00", category("Dining"), date(2026, 10, 2))

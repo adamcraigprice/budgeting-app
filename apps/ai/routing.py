@@ -133,7 +133,7 @@ MODELS = {
 
 # Each user's monthly token budget (input + output) unless they set their own on the AI
 # activity page, and the range they may pick from.
-DEFAULT_MONTHLY_TOKEN_CAP = 1_000_000
+DEFAULT_MONTHLY_TOKEN_CAP = 3_000_000
 MIN_MONTHLY_TOKEN_CAP = 10_000
 MAX_MONTHLY_TOKEN_CAP = 20_000_000
 

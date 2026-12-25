@@ -45,7 +45,7 @@
                 {% endfor %}
               </ul>
               {% if batch.elsewhere %}
-                <p>It's already in {{ batch.elsewhere.account }}, and in both accounts the same money would count twice, so its rows start unticked. If {{ batch.elsewhere.account }} was the wrong account, <a href="{% url 'import_undo' batch.elsewhere.pk %}">undo that import</a>, then come back to this review.</p>
+                <p>It's already in {{ batch.elsewhere.account }}, and in both accounts the same money would count twice, so its rows{% if file.save %} and its balance{% endif %} start unticked. If {{ batch.elsewhere.account }} was the wrong account, <a href="{% url 'import_undo' batch.elsewhere.pk %}">undo that import</a>, then come back to this review.</p>
               {% elif file.is_activity %}
                 <p>Rows already in the ledger are skipped.</p>
               {% elif file.already %}

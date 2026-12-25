@@ -148,6 +148,21 @@ def test_their_new_word_beats_the_category_they_once_picked(ai_user, filed_as_pa
     assert (into.kind, into.transfer_pair) == ("transfer", out)
 
 
+def test_mark_my_transfers_leaves_what_they_categorized_themselves(ai_user, filed_as_pay):
+    """Only transfers named by account, amount or day beat their own category (ISSUE-904)."""
+    found = proposals.draft(ai_user, TOOL, {})
+    assert found.values["transactions"] == list(filed_as_pay[2])
+    services.mark_transfer(Actor.for_user(ai_user), *filed_as_pay[2])
+    with pytest.raises(proposals.ProposalError) as error:
+        proposals.draft(ai_user, TOOL, {})
+    said = error.value.message
+    assert "2 there are left out because the user put them in a category themselves" in said
+    assert "1 there is marked as transfers already" in said
+    assert proposals.draft(ai_user, TOOL, {"from_account": "BMO"}).preview["rows"] == [
+        ["Transfers", "2, $580.00 in all"]
+    ]
+
+
 def test_one_transfer_is_found_by_its_amount_and_day(ai_user, filed_as_pay):
     out, into = filed_as_pay[0]
     found = proposals.draft(ai_user, TOOL, {"amount": "500.00", "date": out.date.isoformat()})

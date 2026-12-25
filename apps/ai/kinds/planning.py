@@ -284,6 +284,48 @@ def _fresh(values):
     return type(item).objects.select_related("term").get(pk=item.pk)
 
 
+def _next_part(item):
+    """What `item` goes on as: a change from a date ends it and adds a copy from the next day."""
+    if item.end_date is None:
+        return None
+    after = (
+        type(item)
+        .objects.select_related("term")
+        .filter(user=item.user, start_date=item.end_date + timedelta(days=1))
+    )
+    # Labels are encrypted, so they're compared here.
+    return next((part for part in after if part.label == item.label), None)
+
+
+def _part_on(item, day):
+    """The part of `item` that's paid on `day`: another change may have split it since this one
+    was proposed ("$900 from January", confirmed, then "$950 from July")."""
+    while day and item.end_date and item.end_date < day:
+        after = _next_part(item)
+        if after is None:
+            break
+        item = after
+    return item
+
+
+def _parts_changed_along(item, changes):
+    """The later parts of `item` a change without a date is about too, with it made: those that
+    still had the same. Rent's new category goes for the part from January as well, a new amount
+    only when that part had the old one."""
+    parts, part = [], item
+    while part := _next_part(part):
+        part.changes = {
+            name: value
+            for name, value in changes.items()
+            if name != "start_date" and getattr(part, name) == item.current[name]
+        }
+        for name, value in part.changes.items():
+            setattr(part, name, value)
+        if part.changes:
+            parts.append(part)
+    return parts
+
+
 def _what(item):
     return "income" if isinstance(item, IncomePeriod) else "the expense"
 
@@ -340,6 +382,8 @@ class UpdatePlanItem(DatedKind):
     key_rows = ()
     leads_with_plan = True
     about = ("income", "expense")
+    changes = CHANGES
+    starts = "from_date"
 
     def parse(self, user, arguments):
         values = _plan_item(user, arguments)
@@ -368,16 +412,17 @@ class UpdatePlanItem(DatedKind):
         return values
 
     def build(self, user, values):
-        item = _fresh(values)
+        start = values.get("from_date")
+        item = _part_on(_fresh(values), start)
         item.current = {name: getattr(item, name, None) for name in (*CHANGES, "end_date")}
         item.proposed = values
         changes = {name: values[name] for name in CHANGES if values.get(name) is not None}
-        start = values.get("from_date")
         item.split = None
         if start is None or start <= item.start_date:
             for name, value in changes.items():
                 setattr(item, name, value)
-            item.plan_changes = [item]
+            item.later_parts = _parts_changed_along(item, changes)
+            item.plan_changes = [item, *item.later_parts]
             return item
         if item.frequency == Frequency.ONCE:
             raise ProposalError("A one-off can't change from a date: give no from_date.")
@@ -466,6 +511,11 @@ class UpdatePlanItem(DatedKind):
                 "earlier months keep what they were."
             )
         data["rows"].insert(0, ["Changes", self._change(obj)])
+        if obj.split is None:
+            data["notes"].extend(
+                f"The part from {day_text(part.start_date)} changes too."
+                for part in obj.later_parts
+            )
         if getattr(obj.split or obj, "basis", None) == Basis.GROSS:
             data["notes"].append(
                 "Gross pay: the monthly plan counts it after estimated tax, CPP and EI."
@@ -477,7 +527,10 @@ class UpdatePlanItem(DatedKind):
         update = _update(obj)
         if obj.split is None:
             changes = {name: getattr(obj, name) for name in CHANGES if values.get(name)}
-            return [("update", update(actor, obj, **changes))]
+            return [
+                ("update", update(actor, obj, **changes)),
+                *(("update", update(actor, p, **p.changes)) for p in obj.later_parts),
+            ]
         split = obj.split
         fields = {name: getattr(split, name) for name in COPIED[type(split)]}
         fields.update(start_date=split.start_date, source=split.source)

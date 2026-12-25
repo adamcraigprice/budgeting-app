@@ -1,4 +1,7 @@
+import importlib
+
 import pytest
+from django.apps import apps as global_apps
 from django.core.exceptions import PermissionDenied, ValidationError
 
 from apps.ai import keycheck, services
@@ -236,3 +239,22 @@ def test_delete_without_settings_saves_none(alice):
     services.delete_key(actor(alice), make_key(alice))
     assert not AISettings.objects.exists()
     assert AuditEvent.objects.filter(user=alice, action="delete").count() == 1
+
+
+@pytest.mark.parametrize(
+    ("staff", "had", "has"),
+    [
+        (True, 1_000_000, 3_000_000),
+        (True, 500_000, 500_000),  # their own choice
+        (False, 1_000_000, 1_000_000),  # a friend's own key and money
+    ],
+)
+def test_the_new_default_limit_reaches_only_the_owner_who_had_the_old_one(alice, staff, had, has):
+    alice.is_staff = staff
+    alice.save()
+    current = make_settings(alice, monthly_token_cap=had)
+    migration = importlib.import_module("apps.ai.migrations.0015_default_monthly_limit")
+    migration.raise_the_owners_limit(global_apps, None)
+    current.refresh_from_db()
+    assert current.monthly_token_cap == has
+    assert AISettings().monthly_token_cap == 3_000_000  # what someone new starts with

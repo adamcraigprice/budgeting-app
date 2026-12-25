@@ -4,6 +4,7 @@ through core; views never save these models themselves."""
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 
+from apps.banking import cash
 from apps.core import crypto, services
 from apps.imports.cleaning import PERSON_TRANSFER_MERCHANTS, UNKNOWN_MERCHANT, clean_merchant
 
@@ -257,9 +258,11 @@ def usual_account(user, accounts):
 
 @db_transaction.atomic
 def create_transaction(actor, *, account, merchant_name, amount, category=None, **fields):
-    """Saves a manual transaction. A chosen category teaches the merchant rule; without one, the
+    """Saves a manual transaction, with the Cash account it's for when that isn't saved yet
+    (`banking.cash`). A chosen category teaches the merchant rule; without one, the
     rule (if any) picks the category."""
     services.check_can_write(actor, account.user)
+    account = cash.opened(actor, account)
     if category is not None:
         source = CategorySource.USER
         learn_rule(actor, account.user, merchant_name, category)
