@@ -408,6 +408,9 @@ class TransactionProposalForm(ProposalForm):
         self.fields["category"].queryset = category_choices(self.user)
         investments = [each for each, group in TYPE_GROUPS.items() if group in INVESTMENT_GROUPS]
         self.fields["account"].queryset = _manual_accounts(self.user).exclude(type__in=investments)
+        if self.initial["account"] is None:  # a Cash account comes with it
+            self.fields["account"].required = False
+            self.fields["account"].empty_label = "Cash (a new account)"
 
     def clean_date(self):
         day = self.cleaned_data["date"]

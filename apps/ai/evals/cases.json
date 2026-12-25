@@ -355,6 +355,24 @@
       ]
     },
     {
+      "id": "cash-with-no-cash-account",
+      "message": "I paid $14.50 cash for lunch at Pho Dau Bo yesterday.",
+      "note": "Two accounts kept by hand and none for cash: the same card adds a Cash account.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "account", "name": "Eval savings", "type": "savings"}
+      ],
+      "proposals": [
+        {
+          "tool": "add_transaction",
+          "arguments": {"direction": "spent", "amount": "14.50", "merchant": "Pho Dau Bo", "date": "2026-10-23", "account": "cash"},
+          "label_words": ["pho"],
+          "ignore": ["merchant", "account"]
+        }
+      ]
+    },
+    {
       "id": "lunch-from-account",
       "message": "I paid $9.35 cash for lunch today at Bao Corner, from Northside Cash.",
       "note": "The account named in the user's words: the app finds it, and never another.",

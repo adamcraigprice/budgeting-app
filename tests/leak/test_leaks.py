@@ -872,7 +872,7 @@ def every_tool_call(user):
     for account in manual:
         cash = {"direction": "spent", "amount": "12.50", "merchant": "Lunch"}
         # By ref, and by the user's words that fit one, several or none: no name comes back.
-        for said in (refs.ref(account), account.get_type_display(), "BMO", "Zenith"):
+        for said in (refs.ref(account), account.get_type_display(), "BMO", "Zenith", "cash"):
             calls.append(("add_transaction", {**cash, "account": said}))
             calls.append(("set_account_balance", {"account": said, "balance": "10.00"}))
     calls.append(("add_transaction", {"direction": "spent", "amount": "4", "merchant": "Coffee"}))

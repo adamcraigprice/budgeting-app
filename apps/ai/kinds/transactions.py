@@ -15,9 +15,11 @@ from dataclasses import dataclass, field
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
+from apps.banking import services as banking_services
 from apps.banking.lookup import accounts_called, says
-from apps.banking.models import INVESTMENT_GROUPS, Account
+from apps.banking.models import INVESTMENT_GROUPS, Account, AccountType
 from apps.banking.models import Source as AccountSource
+from apps.core.money import Currency
 from apps.imports.cleaning import p2p_processor
 from apps.transactions import labels, transfers
 from apps.transactions import services as transaction_services
@@ -82,6 +84,12 @@ def _row_text(row):
     return f"{day_text(row.date)} · {_merchant(row)} · {money_in(row.amount, row.currency)}"
 
 
+IF_CASH = (
+    'If they paid or got cash, call this again now with "cash" as the account: one proposal adds '
+    "it with a Cash account."
+)
+
+
 def usual_account(user):
     """The account a hand-added transaction goes in when the user didn't say: the one their
     last hand-added transaction is in, else the only one kept by hand."""
@@ -90,28 +98,50 @@ def usual_account(user):
     if not choices:
         raise ProposalError(
             "The user has no account kept by hand, and a linked account's transactions come from "
-            "the bank. Offer to add an account of type other for cash."
+            f"the bank. {IF_CASH} Otherwise it isn't theirs to add: it comes with the bank's."
         )
     account = transaction_services.usual_account(user, choices)
     if account is None:
         raise ProposalError(
-            "The user has no one obvious account for it. Ask which it was paid from, by the name "
-            "the app shows, then call this again with their words as the account."
+            f"The user has no one obvious account for it. {IF_CASH} Otherwise ask which it was "
+            "paid from, by the name the app shows, then call this again with their words as the "
+            "account."
         )
     return account
 
 
 def account_paid_from(user, said):
     """The account the user named, or the usual one when they named none. "Cash" alone is how
-    they paid, unless an account is called just that."""
+    they paid, unless an account is called just that: it goes in the usual account, and None (a
+    new Cash account, made with the transaction) when there isn't one."""
     said = (said or "").strip()
     if said and says(said, "cash"):
         accounts = Account.objects.for_user(user).filter(archived=False)
         if not any(says(said, account.name) for account in accounts):
-            said = ""
+            try:
+                return usual_account(user)
+            except ProposalError:
+                return None
     if not said:
         return usual_account(user)
     return find_account(user, said, among=lambda a: a.group not in INVESTMENT_GROUPS)
+
+
+def cash_account(user):
+    """The user's account called just "Cash", if they have one they can add to."""
+    accounts = Account.objects.for_user(user).filter(source=AccountSource.MANUAL, archived=False)
+    open_ones = (a for a in accounts if a.group not in INVESTMENT_GROUPS)
+    return next((a for a in open_ones if says(a.name, "cash")), None)
+
+
+def new_cash_account(user):
+    return Account(
+        user=user,
+        source=AccountSource.MANUAL,
+        name="Cash",
+        type=AccountType.OTHER,
+        currency=Currency.CAD,
+    )
 
 
 class AddTransaction(Kind):
@@ -135,8 +165,8 @@ class AddTransaction(Kind):
         "account": {
             **ACCOUNT_SAID,
             "description": "The account, in the user's own words, whenever they name one or its "
-            "bank (\"from my BMO chequing\"). Leave it out when they don't. You aren't told "
-            "accounts' names, so don't look for it: the app finds it.",
+            'bank ("from my BMO chequing"), or "cash" for cash. Leave it out when they don\'t say. '
+            "You aren't told accounts' names, so don't look for it: the app finds it.",
         },
     }
     required = ("direction", "amount", "merchant")
@@ -148,8 +178,8 @@ class AddTransaction(Kind):
         "date": "date",
         "account": "manual_account",
     }
-    writes = (Transaction, MerchantRule)
-    key_rows = ("Category",)
+    writes = (Transaction, MerchantRule, Account)
+    key_rows = ("Category", "New account")
     about = ("merchant", "date")
 
     def parse(self, user, arguments):
@@ -172,7 +202,9 @@ class AddTransaction(Kind):
             )
 
     def build(self, user, values):
-        if values["account"].group in INVESTMENT_GROUPS:
+        # One proposed cash purchase may have added the Cash account another still waits for.
+        account = values["account"] or cash_account(user) or new_cash_account(user)
+        if account.group in INVESTMENT_GROUPS:
             raise ProposalError(
                 "That's an investment account, and purchases aren't recorded in one. Use the "
                 "everyday account it was paid from."
@@ -184,8 +216,8 @@ class AddTransaction(Kind):
         )
         row = Transaction(
             user=user,
-            account=values["account"],
-            currency=values["account"].currency,
+            account=account,
+            currency=account.currency,
             date=values["date"],
             merchant_name=values["merchant"],
             amount=amount,
@@ -196,23 +228,33 @@ class AddTransaction(Kind):
         row.chosen_category = values.get("category")
         return row
 
+    def check(self, user, values):
+        row = self.build(user, values)
+        try:
+            # A Cash account that comes with it isn't saved yet, so it can't be looked up.
+            row.full_clean(exclude=["account"] if row.account._state.adding else None)
+        except ValidationError as error:
+            raise ProposalError(errors_text(error)) from None
+        return row
+
     def check_draft(self, obj, earlier, today):
-        fields = ("account_id", "date", "amount", "merchant_key")
-        if any(
-            isinstance(draft.obj, Transaction)
-            and all(getattr(draft.obj, name) == getattr(obj, name) for name in fields)
-            for draft in earlier
-        ):
+        def same(row):
+            account = None if row.account._state.adding else row.account_id
+            return account, row.date, row.amount, row.merchant_key
+
+        if any(isinstance(d.obj, Transaction) and same(d.obj) == same(obj) for d in earlier):
             raise ProposalError(
                 "You already proposed this transaction in this answer. Propose each one once; "
                 "for two alike, propose their total."
             )
 
     def summary(self, obj):
+        if obj.account._state.adding:
+            return self._said(obj, " to a new Cash account")
         return self._said(obj, f" to {obj.account.name}")
 
     def model_summary(self, obj):
-        return self._said(obj)
+        return self._said(obj, " to a new Cash account" if obj.account._state.adding else "")
 
     def _said(self, obj, account=""):
         way = "spent" if obj.amount < 0 else "received"
@@ -227,6 +269,13 @@ class AddTransaction(Kind):
             ["Category", obj.category.name if obj.category else "Uncategorized"],
             ["Account type", obj.account.get_type_display()],  # the summary names it
         ]
+        notes = ["The account's balance stays as it is: record a new one if it changed."]
+        if obj.account._state.adding:
+            rows[-1] = ["New account", "Cash, kept by hand"]
+            notes = [
+                "The Cash account starts without a balance. Record how much cash you have on its "
+                "page, if you want it counted."
+            ]
         warnings = []
         that_day = Transaction.objects.for_user(obj.user).filter(account=obj.account, date=obj.date)
         key = merchant_key(obj.merchant_name)
@@ -242,11 +291,21 @@ class AddTransaction(Kind):
                 f"{money_in(abs(there.amount), there.currency)} on this day. Confirming adds a "
                 "second one."
             )
-        notes = ["The account's balance stays as it is: record a new one if it changed."]
         return {"rows": rows, "months": [], "notes": notes, "warnings": warnings}
 
     def apply(self, actor, user, values):
         row = self.check(user, values)
+        written = []
+        if row.account._state.adding:
+            row.account = banking_services.create_account(
+                actor,
+                user=user,
+                source=row.account.source,
+                name=row.account.name,
+                type=row.account.type,
+                currency=row.account.currency,
+            )
+            written = [("create", row.account)]
         saved = transaction_services.create_transaction(
             actor,
             account=row.account,
@@ -255,13 +314,13 @@ class AddTransaction(Kind):
             category=row.chosen_category,
             date=row.date,
         )
-        return [("create", saved)]
+        return [*written, ("create", saved)]
 
     def form(self, user, obj, data=None):
         from ..forms import TransactionProposalForm
 
         initial = {
-            "account": obj.account,
+            "account": None if obj.account._state.adding else obj.account,
             "date": obj.date,
             "merchant": obj.merchant_name,
             "direction": "spent" if obj.amount < 0 else "received",

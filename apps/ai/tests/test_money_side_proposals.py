@@ -762,6 +762,49 @@ def test_the_account_is_the_one_last_used_by_hand_or_the_one_named(alice):
     assert "to Jar" in propose(alice, "add_transaction", LUNCH).summary
 
 
+def test_cash_with_nowhere_to_go_brings_its_own_account(alice):
+    """Paying cash took three messages and an empty account first (ISSUE-416)."""
+    make_account(alice, name="Chequing"), make_account(alice, name="Savings", type="savings")
+    with pytest.raises(proposals.ProposalError, match='call this again now with "cash"'):
+        propose(alice, "add_transaction", LUNCH)
+    paid_cash = {**LUNCH, "account": "cash"}
+    first = propose(alice, "add_transaction", paid_cash)
+    second = propose(alice, "add_transaction", {**paid_cash, "merchant": "Bao Corner"})
+    assert first.summary == ("Add “Pho Dau Bo” to a new Cash account: $14.50 spent on Oct 23, 2026")
+    assert ["New account", "Cash, kept by hand"] in first.preview_data["rows"]
+    form = proposals.tweak_form(first)
+    assert ("", "Cash (a new account)") in list(form.fields["account"].choices)
+    assert Account.objects.count() == 2
+
+    proposals.confirm(alice, first)
+    account = Transaction.objects.get().account
+    assert (account.name, account.type, account.currency) == ("Cash", "other", "CAD")
+    assert (account.user, account.source) == (alice, "manual")
+    # The one still waiting goes in the account the first one made.
+    proposals.confirm(alice, second)
+    assert Transaction.objects.filter(account=account).count() == 2
+    assert Account.objects.count() == 3
+
+
+def test_a_new_cash_account_can_be_changed_for_another_before_confirming(alice):
+    savings = make_account(alice, name="Savings", type="savings")
+    make_account(alice, name="Chequing")
+    saved = propose(alice, "add_transaction", {**LUNCH, "account": "cash"})
+    data = {
+        "merchant": "Pho Tien",
+        "direction": "spent",
+        "amount": "16.00",
+        "date": "2026-10-22",
+        "category": "",
+        "account": "",
+    }
+    for account, said in (("", "a new Cash account"), (str(savings.pk), "Savings")):
+        form = proposals.tweak_form(saved, {**data, "account": account})
+        assert form.is_valid(), form.errors
+        saved = proposals.tweak(alice, saved, form)
+        assert saved.summary == f"Add “Pho Tien” to {said}: $16.00 spent on Oct 22, 2026"
+
+
 def test_the_account_is_found_by_the_users_own_words_and_never_guessed(alice, bob):
     """ "From Wealthsimple Cash" was proposed on the chequing account it was last used with."""
     chequing = make_account(alice, name="BMO Student Chequing")
