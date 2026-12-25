@@ -153,13 +153,14 @@ class TestRecurring:
     def test_a_new_recurring_charge(self, alice, category, txn):
         self.charges(txn, category, ["-9.99"] * 3)
         (card,) = cards.recurring_cards(alice, TODAY)
-        assert card.title == "New recurring charge"
-        assert card.text.startswith("Streamly: $9.99, monthly.")
+        assert card.title == "Looks like a regular charge"  # a guess until it's confirmed
+        assert card.text.startswith("Streamly: about $9.99 a month.")
         assert card.figures == {
             "change": "new",
             "amount": "9.99",
             "frequency": "monthly",
             "subscription": True,
+            "confirmed": False,
         }
         assert "streamly" not in card.key.casefold()
 
@@ -181,6 +182,16 @@ class TestRecurring:
         assert (card.title, card.severity) == ("A price went up", cards.WARNING)
         assert card.text == "Streaming went up from $9.99 to $10.99."
         assert card.figures["was"] == "9.99" and card.figures["now"] == "10.99"
+        assert card.figures["confirmed"] is True
+
+    def test_a_price_increase_on_a_guess_reads_as_one(self, alice, category, txn):
+        self.charges(txn, category, ["-9.99", "-9.99", "-9.99", "-10.99"])
+        card = next(c for c in cards.recurring_cards(alice, TODAY) if "went up" in c.text)
+        assert card.title == "A price may have gone up"
+        assert card.text == (
+            "Streamly, which looks like a regular charge, went up from $9.99 to $10.99."
+        )
+        assert card.figures["confirmed"] is False
 
 
 class TestFunds:

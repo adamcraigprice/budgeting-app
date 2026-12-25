@@ -232,8 +232,17 @@ class TestNumbers:
             row.save()
         found = self.data(alice)["recurring"]
         assert found["new"] == [
-            {"name": "Streamly", "amount": "9.99", "frequency": "monthly", "subscription": True}
+            {
+                "name": "Streamly",
+                "amount": "9.99",
+                "frequency": "monthly",
+                "subscription": True,
+                "confirmed": False,
+            }
         ]
+        text = summaries.template_text(self.data(alice))
+        assert "- Looks like a regular charge: Streamly, about $9.99 a month." in text
+        assert "New recurring" not in text
         # September's summary didn't know it yet.
         september = summaries.numbers(alice, OCTOBER.previous(), FIRST)
         assert september["recurring"]["new"] == []

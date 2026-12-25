@@ -26,6 +26,7 @@ from django.db import transaction
 from apps.ai import prompt_data
 from apps.ai import services as ai_services
 from apps.ai.chat import for_model
+from apps.ai.words import per
 from apps.banking import networth
 from apps.budgets import funds as budget_funds
 from apps.budgets.periods import Period, Span
@@ -80,6 +81,8 @@ Rules:
   saying so when it has nothing.
 - End with one practical suggestion for next month that adds no new numbers.
 - Plain text only: short paragraphs, "- " lists and **bold**. No headings, links or tables.
+- A recurring charge with `confirmed` false is the app's guess: say it looks like a regular
+  charge, never that it is one.
 - A negative amount saved, or saved into goals or funds, is money that went the other way (more
   spent than came in, or taken out of them): say so in words and write it without the minus sign.
 - Education only: never recommend a specific investment or product."""
@@ -238,7 +241,8 @@ def _goals(user, month):
 
 def _recurring(user, month):
     """Recurring charges that became regular in the month, and price increases charged in it
-    (merchant and expense names for the user's eyes only)."""
+    (merchant and expense names for the user's eyes only). One that isn't `confirmed` is the
+    app's guess, and is said as one."""
     audit = recurring.audit(user, month.end)
     new = [
         {
@@ -246,15 +250,22 @@ def _recurring(user, month):
             "amount": str(c.amount),
             "frequency": c.frequency,
             "subscription": c.is_subscription,
+            "confirmed": False,
         }
         for c in audit.candidates
         if insight_cards._became_regular(c) in month
     ]
-    found = [(i.expense.label, i.price_change, i.last_charge) for i in audit.items]
-    found += [(c.merchant_name, c.price_change, c.latest) for c in audit.candidates]
+    found = [(i.expense.label, i.price_change, i.last_charge, True) for i in audit.items]
+    found += [(c.merchant_name, c.price_change, c.latest, False) for c in audit.candidates]
     increases = [
-        {"name": name, "was": str(change.was), "now": str(change.now), "currency": change.currency}
-        for name, change, last in found
+        {
+            "name": name,
+            "was": str(change.was),
+            "now": str(change.now),
+            "currency": change.currency,
+            "confirmed": confirmed,
+        }
+        for name, change, last, confirmed in found
         if change is not None and change.is_increase and last is not None and last.date in month
     ]
     return {"new": new, "price_increases": increases}
@@ -435,11 +446,13 @@ def _to_watch(data):
             lines.append(f"{row['category']} rose {row['change_percent']}% on last month.")
     recurring_found = data["recurring"]
     for item in recurring_found["new"]:
-        lines.append(f"New recurring charge: {item['name']}, {_d(item['amount'])}.")
+        cost = per(item["amount"], item["frequency"])
+        lines.append(f"Looks like a regular charge: {item['name']}, about {cost}.")
     for item in recurring_found["price_increases"]:
         currency = "" if item["currency"] == "CAD" else f" {item['currency']}"
+        guess = "" if item["confirmed"] else ", which looks like a regular charge,"
         lines.append(
-            f"{item['name']} went up from {_d(item['was'])}{currency} to "
+            f"{item['name']}{guess} went up from {_d(item['was'])}{currency} to "
             f"{_d(item['now'])}{currency}."
         )
     for goal in data["goals"]["behind"]:

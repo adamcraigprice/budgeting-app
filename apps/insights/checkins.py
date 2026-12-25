@@ -69,6 +69,8 @@ Rules:
   that the user is over their plan.
 - End with one practical suggestion for the coming week that adds no new numbers.
 - Plain text only: short paragraphs, "- " lists and **bold**. No headings, links or tables.
+- A recurring charge with `confirmed` false is the app's guess: say it looks like a regular
+  charge, never that it is one.
 - A negative amount saved, or saved into goals or funds, is money that went the other way (more
   spent than came in, or taken out of them): say so in words and write it without the minus sign.
 - Education only: never recommend a specific investment or product."""

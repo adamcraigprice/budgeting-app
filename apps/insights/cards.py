@@ -15,6 +15,7 @@ from decimal import Decimal
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.ai.words import per
 from apps.budgets import funds as budget_funds
 from apps.budgets import summary as budget_summary
 from apps.budgets.models import FundKind
@@ -318,20 +319,21 @@ def recurring_cards(user, today, audit=None):
     month = f"{today:%Y-%m}"
     url = reverse("recurring")
     cards = []
-    increases = [(item.expense.label, item.price_change, item.last_charge) for item in audit.items]
-    for candidate in audit.candidates:
-        increases.append((candidate.merchant_name, candidate.price_change, candidate.latest))
+    increases = [
+        (item.expense.label, item.price_change, item.last_charge, True) for item in audit.items
+    ]
+    for candidate in audit.candidates:  # guesses until they're confirmed, and said as guesses
+        increases.append((candidate.merchant_name, candidate.price_change, candidate.latest, False))
         if (today - _became_regular(candidate)).days > NEW_RECURRING_DAYS:
             continue
-        frequency = candidate.get_frequency_display().lower()
         cards.append(
             Card(
                 CardKind.RECURRING,
                 f"{month}:new:{_ref(candidate.merchant_key)}",
                 NOTE,
-                "New recurring charge",
-                f"{candidate.merchant_name}: {_dollars(candidate.amount)}, {frequency}. "
-                "Confirm it to plan for it, or dismiss it.",
+                "Looks like a regular charge",
+                f"{candidate.merchant_name}: about {per(candidate.amount, candidate.frequency)}. "
+                "If it's a bill, confirm it to plan for it. If not, dismiss it.",
                 url,
                 "See recurring charges",
                 {
@@ -339,10 +341,11 @@ def recurring_cards(user, today, audit=None):
                     "amount": str(candidate.amount),
                     "frequency": candidate.frequency,
                     "subscription": candidate.is_subscription,
+                    "confirmed": False,
                 },
             )
         )
-    for name, change, last in increases:
+    for name, change, last, confirmed in increases:
         if change is None or not change.is_increase or last is None:
             continue
         if (today - last.date).days > PRICE_INCREASE_DAYS:
@@ -352,8 +355,9 @@ def recurring_cards(user, today, audit=None):
                 CardKind.RECURRING,
                 f"{month}:price:{_ref(last.transaction.merchant_key or name)}",
                 WARNING,
-                "A price went up",
-                f"{name} went up from {_price(change.was, change.currency)} to "
+                "A price went up" if confirmed else "A price may have gone up",
+                f"{name}{'' if confirmed else ', which looks like a regular charge,'} went up "
+                f"from {_price(change.was, change.currency)} to "
                 f"{_price(change.now, change.currency)}.",
                 url,
                 "See recurring charges",
@@ -362,6 +366,7 @@ def recurring_cards(user, today, audit=None):
                     "was": str(change.was),
                     "now": str(change.now),
                     "currency": change.currency,
+                    "confirmed": confirmed,
                 },
             )
         )
