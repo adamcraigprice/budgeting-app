@@ -148,6 +148,14 @@ def save(actor, batch, amount=None):
     )
 
 
+def leave(actor, batch):
+    """Forgets the balance the file states when it wasn't saved, so that a confirmed batch with a
+    closing balance is one that added or replaced it (the result message and recap.py)."""
+    if batch.closing_date is None:
+        return batch
+    return services.update(actor, batch, closing_balance=None, closing_date=None)
+
+
 def added(batch):
     """The balance this import added, unless it's been changed since; else None."""
     snapshot = batch.balance_snapshot

@@ -5,8 +5,8 @@ the page's Ask button hands the question, not these figures, to the assistant.""
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import cached_property
 
-from django.db.models import Max
 from django.utils import timezone
 
 from apps.banking.models import INVESTMENT_GROUPS, BalanceSnapshot
@@ -38,20 +38,21 @@ class Recap:
     over: list = field(default_factory=list)  # this month's budget rows
     nearly: list = field(default_factory=list)
 
-    @property
+    @cached_property
     def balances(self):
-        """(batch, the date of a newer balance or None) for each closing balance saved: only an
-        account's newest balance is the one in today's net worth."""
-        saved = [batch for batch in self.batches if batch.balance_snapshot_id]
-        newest = dict(
-            BalanceSnapshot.objects.filter(account__in=[batch.account_id for batch in saved])
-            .values_list("account")
-            .annotate(newest=Max("date"))
-            .order_by()
-        )
+        """(batch, the date of a newer balance or None) for each closing balance it added or
+        replaced, unless that's been changed since: only an account's newest balance is the one
+        in today's net worth."""
+        saved = [batch for batch in self.batches if batch.closing_date]
+        known = defaultdict(dict)
+        for account, day, balance in BalanceSnapshot.objects.filter(
+            account__in=[batch.account_id for batch in saved]
+        ).values_list("account", "date", "balance"):
+            known[account][day] = balance
         return [
-            (batch, day if (day := newest[batch.account_id]) > batch.closing_date else None)
+            (batch, newest if (newest := max(there)) > batch.closing_date else None)
             for batch in saved
+            if (there := known[batch.account_id]).get(batch.closing_date) == batch.closing_balance
         ]
 
     @property
@@ -69,10 +70,10 @@ class Recap:
 
 
 def for_group(group, today=None):
-    """The group's Recap, or None when nothing in it was imported as transactions."""
+    """The group's Recap, or None when it brought in no transactions and no balance."""
     batches = list(
         group.batches.filter(status=BatchStatus.COMMITTED, kind=BatchKind.TRANSACTIONS)
-        .select_related("account", "balance_snapshot")
+        .select_related("account")
         .order_by("created_at")
     )
     rows = list(
@@ -80,9 +81,9 @@ def for_group(group, today=None):
         .filter(import_batch__in=batches)
         .select_related("category", "category__parent")
     )
-    if not rows:
-        return None
     recap = Recap(batches=batches, count=len(rows))
+    if not rows:
+        return recap if recap.balances else None
     rates = fx.rates_for(row.date for row in rows if row.currency != Currency.CAD)
     totals, touched = defaultdict(Decimal), set()
     for row in rows:

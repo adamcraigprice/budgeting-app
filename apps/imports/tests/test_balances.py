@@ -202,6 +202,41 @@ def test_a_new_amount_left_unticked_is_asked_about(client_alice, actor, card, st
     assert BalanceSnapshot.objects.get(account=card).balance == Decimal("812.00")
 
 
+def test_a_replaced_balance_is_said_with_nothing_else_new(client_alice, actor, card, stated):
+    """ISSUE-502: it changed the balance and said "Nothing new to import"."""
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    data = review(stated, **{f"save_balance_{stated.pk}": "on"})
+    data = {name: value for name, value in data.items() if not name.startswith("include_")}
+    page = client_alice.post(stated.group.get_absolute_url(), data, follow=True)
+    content = page.content.decode()
+    assert not Transaction.objects.exists()
+    assert "Updated 1 balance." in content and "Nothing new to import" not in content
+    assert "Import done" in content and "<strong>$844.67</strong> owed on Oct 15" in content
+    # No row of zeros above it, and no transactions to undo.
+    assert "after refunds, in CAD" not in content and "Changed your mind?" not in content
+
+
+def test_a_replaced_balance_is_said_next_to_the_transactions(client_alice, actor, card, stated):
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    data = review(stated, **{f"save_balance_{stated.pk}": "on"})
+    page = client_alice.post(stated.group.get_absolute_url(), data, follow=True)
+    content = page.content.decode()
+    assert "Imported " in content and "Updated 1 balance." in content
+    assert "<strong>$844.67</strong> owed on Oct 15" in content
+
+
+@pytest.mark.parametrize("before", ["800.00", "844.67"])
+def test_a_balance_that_stays_is_not_called_updated(client_alice, actor, card, stated, before):
+    """Left unticked, or already what the file says."""
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal(before))
+    data = {name: value for name, value in review(stated).items() if "include_" not in name}
+    data.pop(f"save_balance_{stated.pk}", None)
+    page = client_alice.post(stated.group.get_absolute_url(), data, follow=True)
+    content = page.content.decode()
+    assert "Nothing new to import." in content and "Updated" not in content
+    assert "owed on Oct 15" not in content
+
+
 def test_recap_offers_to_add_a_missing_balance(client_alice, silent):
     page = client_alice.post(silent.group.get_absolute_url(), review(silent), follow=True)
     assert reverse("balance_create", kwargs={"pk": silent.account.pk}) in page.content.decode()

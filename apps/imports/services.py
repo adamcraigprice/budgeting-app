@@ -269,7 +269,7 @@ def confirm_group(actor, group, excluded=(), categories=None, renames=(), closin
     # Oldest first, so a counted balance starts from one an earlier file states.
     keep = sorted((batch for batch in confirmed if batch.pk in closing), key=lambda b: b.last_date)
     saved = {batch.pk: balances.save(actor, batch, closing[batch.pk]) for batch in keep}
-    return [saved.get(batch.pk, batch) for batch in confirmed]
+    return [saved.get(batch.pk) or balances.leave(actor, batch) for batch in confirmed]
 
 
 @db_transaction.atomic

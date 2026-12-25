@@ -399,13 +399,11 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             messages.error(request, " ".join(error.messages))
             return redirect(self.object)
         count = sum(batch.committed_count for batch in batches)
-        saved = sum(1 for batch in batches if batch.balance_snapshot_id)
-        text = f"Imported {count} transaction{pluralize(count)}."
-        if not count:
-            text = "Nothing new to import."
+        saved = sum(1 for batch in batches if batch.closing_date)  # added or replaced
+        done = [f"Imported {count} transaction{pluralize(count)}."] if count else []
         if saved:
-            text += f" Updated {saved} balance{pluralize(saved)}."
-        messages.success(request, text)
+            done.append(f"Updated {saved} balance{pluralize(saved)}.")
+        messages.success(request, " ".join(done) or "Nothing new to import.")
         return redirect(self.object)
 
 

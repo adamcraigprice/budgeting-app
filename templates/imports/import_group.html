@@ -93,11 +93,11 @@
       <div class="form-actions sticky-actions"><button type="submit" class="primary" x-text="buttonText">Import ticked rows</button></div>
     </form>
   {% elif recap %}
-    <dl class="stats">
+    {% if recap.count %}<dl class="stats">
       <div class="stat"><dt>Added</dt><dd>{{ recap.count }}</dd><dd class="stat-note">transaction{{ recap.count|pluralize }}{% if recap.transfers %}, {{ recap.transfers }} between your accounts{% endif %}</dd></div>
       <div class="stat"><dt>Spent</dt><dd>{{ recap.spent|signed_money }}</dd><dd class="stat-note">after refunds, in CAD</dd></div>
       <div class="stat"><dt>Came in</dt><dd>{{ recap.received|signed_money }}</dd><dd class="stat-note">{% if recap.unsorted_in %}{% if recap.unsorted_in != recap.received %}{{ recap.unsorted_in|signed_money }} of it {% endif %}not sorted yet{% else %}income, not transfers{% endif %}</dd></div>
-    </dl>
+    </dl>{% endif %}
     {% if recap.unconverted %}<p class="note">{{ recap.unconverted }} USD transaction{{ recap.unconverted|pluralize }} {{ recap.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ recap.unconverted|pluralize:"isn't,aren't" }} in these totals.</p>{% endif %}
     <div class="grid">
       {% if recap.categories %}
@@ -127,7 +127,7 @@
           {% endfor %}
           {% if recap.possible_transfers %}<li>{% icon "arrow-right" %}<span>{{ recap.possible_transfers }} amount{{ recap.possible_transfers|pluralize }} look{{ recap.possible_transfers|pluralize:"s," }} moved between your own accounts. <a href="{% url 'transfer_list' %}">Review {{ recap.possible_transfers|pluralize:"it,them" }}</a></span></li>{% endif %}
           {% if recap.uncategorized %}<li>{% icon "receipt" %}<span>{{ recap.uncategorized }} transaction{{ recap.uncategorized|pluralize }} still {{ recap.uncategorized|pluralize:"needs,need" }} a category. <a href="{% url 'transaction_list' %}?category=none">Sort {{ recap.uncategorized|pluralize:"it,them" }}</a></span></li>{% endif %}
-          <li>{% icon "circle-check" %}<span>Changed your mind? <a href="#files">Undo a file</a> and its transactions go too.</span></li>
+          {% if recap.count %}<li>{% icon "circle-check" %}<span>Changed your mind? <a href="#files">Undo a file</a> and its transactions go too.</span></li>{% endif %}
         </ul>
         <p class="actions">{% ask "What stands out in my spending this month compared with last month?" %}</p>
       </section>
