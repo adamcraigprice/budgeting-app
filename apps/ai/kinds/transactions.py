@@ -525,6 +525,12 @@ def _no_transfers(found, elsewhere, one=False):
             "said Not a transfer. To change that, they open the transaction and press Mark as a "
             "transfer."
         )
+    if found.filed:
+        said.append(
+            f"{found.filed} there {_is(found.filed)} left out because the user put them in a "
+            "category themselves. To mark those, they say which: the account, the amount or the "
+            "day."
+        )
     if found.unclear:
         said.append(
             f"{found.unclear} there could go with more than one amount, so the app can't tell "
@@ -596,7 +602,8 @@ class SetOwnAccountMatches(Kind):
                 and (day is None or day in (pair.out.date, pair.into.date))
             )
 
-        found = transfers.asked_for(user, fits, draft_day())
+        named = any(said is not None for said in (left, reached, amount, day))
+        found = transfers.asked_for(user, fits, draft_day(), named)
         if not found.pairs:
             elsewhere = len(transfers.possible(user, draft_day()))
             raise ProposalError(_no_transfers(found, elsewhere, one=bool(amount or day)))

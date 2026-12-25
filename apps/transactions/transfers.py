@@ -231,19 +231,22 @@ class Asked:
     unclear: int = 0  # money out that fits more than one arrival, or the other way round
     dismissed: int = 0  # the user said these aren't one transfer
     marked: int = 0  # marked as transfers already
+    filed: int = 0  # the user put them in a category, and didn't name them now
 
 
-def asked_for(user, fits, today=None):
+def asked_for(user, fits, today=None, named=True):
     """The transfers the user asks to have marked, in words: every pair `fits` accepts, newest
-    first. `possible` leaves out what the user filed by hand; here their new word beats the old
-    one, so "that wasn't pay, I moved it" finds it (the caller shows what it was filed under)."""
+    first. `possible` leaves out what the user filed by hand. When they `named` which ones (an
+    account, an amount or a day) their new word beats the old one, so "that $500 wasn't pay, I
+    moved it" finds it (the caller shows what it was filed under). "Mark my transfers" names
+    none, so what they filed stays."""
     today = today or timezone.localdate()
     said_no = dismissed_pairs(user)
     waiting = possible(user, today)
     taken = {pk for pair in waiting for pk in pair.ids}
-    rows = [row for row in _unpaired(user, today, asked=True) if row.pk not in taken]
+    rows = [row for row in _unpaired(user, today, asked=named) if row.pk not in taken]
     unclear = []
-    pairs = waiting + _matches(rows, said_no, asked=True, unclear=unclear)
+    pairs = waiting + _matches(rows, said_no, asked=named, unclear=unclear)
     pairs = [pair for pair in pairs if fits(pair)]
     new = [pair for pair in pairs if not pair.already_transfers]
     new.sort(key=lambda pair: (pair.into.date, str(pair.out.pk)), reverse=True)
@@ -262,6 +265,7 @@ def asked_for(user, fits, today=None):
         unclear=len({pair.out.pk for pair in unclear if fits(pair)}),
         dismissed=sum(fits(Pair(no.money_out, no.money_in)) for no in nos),
         marked=len(pairs) + sum(fits(Pair(out, out.transfer_pair)) for out in linked),
+        filed=0 if named else len(asked_for(user, fits, today).pairs),
     )
 
 
