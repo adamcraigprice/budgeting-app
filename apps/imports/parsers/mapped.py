@@ -191,6 +191,8 @@ class Preview:
     header_hash: str = ""
     # The file's first rows as they are, read to guess the mapping and never shown or kept.
     rows: list[list[str]] = field(default_factory=list, repr=False)
+    # The AmountStyle value of a single amount column, when the page says it (pasted.Rows).
+    style: str = ""
 
     @property
     def column_count(self):
@@ -260,6 +262,8 @@ class Preview:
             return found if balance is None else {**found, "balance_column": balance}
 
         def single(index):
+            if self.style:
+                return [{"amount_column": index, "amount_style": self.style}]
             amounts = [parse_amount(value) for value in values[index]]
             positive = sum(1 for value in amounts if value > 0)
             styles = ["negative_out", "positive_out"]
@@ -388,6 +392,7 @@ def preview(lines):
         header_hash=header_hash(header) if header is not None else "",
         # A totals line at the end has no date and would spoil every column's guess.
         rows=[cells for cells in data if any(is_date(cell) for cell in cells)] or data,
+        style=getattr(lines, "style", ""),
     )
 
 

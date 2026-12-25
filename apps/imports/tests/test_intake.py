@@ -386,6 +386,76 @@ def test_pasted_rows_that_cant_be_told_apart_are_refused(alice, text):
     assert pasted.rows(text) is None
 
 
+THREE_PURCHASES = "2026-12-03 TIM HORTONS $5.00\n2026-12-02 LCBO $22.40\n2026-12-01 METRO $6.10\n"
+THREE_CELLS = "2026-12-03\nTIM HORTONS\n$5.00\n2026-12-02\nLCBO\n$22.40\n2026-12-01\nMETRO\n$6.10\n"
+
+
+@pytest.mark.parametrize(
+    "text, line",
+    [
+        (THREE_PURCHASES + "2026-11-30 LOBLAWS 60\n", "2026-11-30 LOBLAWS 60"),
+        (THREE_PURCHASES + "2026-11-30 HOLD\nPage 1 of 3\n", "2026-11-30 HOLD"),
+        ("2026-12-04 LOBLAWS 60\n" + THREE_PURCHASES, "2026-12-04 LOBLAWS 60"),
+        (THREE_PURCHASES + "2026-11-30 LOBLAWS 60\n2026-11-29 A $1.00", "2026-11-30 LOBLAWS 60"),
+        (
+            "2026-12-04 TIM $5.00 $95.00\n2026-12-03 LCBO $10.00 $100.00\n"
+            "2026-12-02 HYDRO $90.00 $110.00\n2026-12-01 OPENING BALANCE $200.00\n",
+            "2026-12-01 OPENING BALANCE $200.00",
+        ),
+        (THREE_CELLS + "2026-11-30\nLOBLAWS\n60\n", "2026-11-30 LOBLAWS 60"),
+        (THREE_CELLS + "2026-11-30 LOBLAWS $60.00\n", "2026-11-30 LOBLAWS $60.00"),
+        (THREE_CELLS + "2026-11-30\n", "2026-11-30"),
+        ("2026-12-04 LOBLAWS $60.00\n" + THREE_CELLS, "2026-12-04 LOBLAWS $60.00"),
+        ("2026-12-04\nLOBLAWS\n60\n" + THREE_CELLS, "2026-12-04 LOBLAWS 60"),
+    ],
+)
+def test_a_pasted_line_with_a_date_is_never_left_out_quietly(text, line):
+    with pytest.raises(ValidationError) as refused:
+        parsers.preview_of(text.encode())
+    assert f'We can\'t read this line: "{line}".' in refused.value.messages[0]
+
+
+def test_an_unread_line_is_named_without_its_account_number():
+    with pytest.raises(ValidationError) as refused:
+        parsers.preview_of(f"{THREE_PURCHASES}2026-11-30 CARD 4500123412341234 60\n".encode())
+    assert "4500123412341234" not in refused.value.messages[0]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("rows", [THREE_PURCHASES, THREE_CELLS], ids=["a line each", "cells"])
+def test_what_a_page_prints_around_its_table_goes_by_quietly(alice, rows):
+    text = "My Visa\nBalance $120.50\nDate Details Amount\n" + rows
+    for after in ("Total $33.50\n", "Total\n$33.50\n", "Closing balance\n$120.50\n"):
+        found = intake.inspect(alice, f"{text}{after}Page 1 of 3\n1\n2\nNext\n".encode())
+        assert [(row.description, row.amount) for row in found.rows] == [
+            ("TIM HORTONS", Decimal("-5.00")),
+            ("LCBO", Decimal("-22.40")),
+            ("METRO", Decimal("-6.10")),
+        ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "text, amounts",
+    [
+        (
+            THREE_PURCHASES + "2026-12-01 PAYMENT THANK YOU $500.00 CR",
+            ["-5", "-22.4", "-6.1", "500"],
+        ),
+        ("2026-12-02 PAYMENT $500.00CR\n2026-12-01 TIM 5.00", ["500", "-5"]),
+        ("2026-12-02 PAYMENT 500.00 cr\n2026-12-01 REFUND $5.00 CR", ["500", "5"]),
+        ("2026-12-02 PAYROLL $900.00\n2026-12-01 TIM $5.00 DR", ["900", "-5"]),
+        ("2026-12-02 PAYROLL $900.00 CR\n2026-12-01 TIM $5.00 DB", ["900", "-5"]),
+        ("2026-12-02 PAYROLL $900.00 CR\n2026-12-01 TIM -$5.00", ["900", "-5"]),
+        (THREE_CELLS + "2026-12-01\nPAYMENT\n$500.00\nCR\n", ["-5", "-22.4", "-6.1", "500"]),
+        ("2026-12-01 PAYMENT $500.00 CR $40.00 CR\n2026-12-01 TIM $5.00 $540.00", ["500", "-5"]),
+    ],
+)
+def test_a_credit_mark_on_a_page_is_money_in(alice, text, amounts):
+    found = intake.inspect(alice, text.encode())
+    assert [row.amount for row in found.rows] == [Decimal(amount) for amount in amounts]
+
+
 # --- Matching -----------------------------------------------------------------------------------
 
 
