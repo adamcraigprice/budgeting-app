@@ -65,6 +65,8 @@ Rules:
 - Start with one sentence on the week's spending against the average week.
 - Then a short list (lines starting with "- ") of what stood out: top categories, budgets over,
   goals, and anything from the insight cards.
+- `mostly_outside_plan` means the plan leaves out most of the month's spending: say that, never
+  that the user is over their plan.
 - End with one practical suggestion for the coming week that adds no new numbers.
 - Plain text only: short paragraphs, "- " lists and **bold**. No headings, links or tables.
 - A negative amount saved, or saved into goals or funds, is money that went the other way (more
@@ -217,7 +219,14 @@ def _projection(user, today):
     result = {"month": f"{month.start:%Y-%m}", "projected": str(projection.total)}
     if projection.days_left and projection.one_offs:
         result["pace_leaves_out_one_offs"] = str(_cents(projection.one_offs.amount))
-    if projection.planned is not None:
+    if projection.mostly_unplanned:
+        # Not "over the plan": the plan leaves most of the month out.
+        result.update(
+            planned=str(projection.planned),
+            mostly_outside_plan=True,
+            spent_with_no_budget_or_planned_bill=str(_cents(projection.unplanned)),
+        )
+    elif projection.planned is not None:
         result.update(
             planned=str(projection.planned),
             difference=str(projection.plan_difference),

@@ -165,6 +165,17 @@ class TestNumbers:
         assert "no earlier week" in checkins.template_text(data)
         assert data["projection"] is None  # five days of history say nothing about the month
 
+    def test_a_plan_that_leaves_most_of_the_month_out(self, alice, category, txn, older):
+        Budget.objects.create(
+            user=alice, category=category("Dining"), amount="50.00", start_date=date(2026, 1, 1)
+        )
+        txn("-150.00", category("Groceries"), WEEK.start)
+        data = checkins.numbers(alice, WEEK, MONDAY)
+        assert data["projection"]["mostly_outside_plan"] is True
+        assert "direction" not in data["projection"] and "difference" not in data["projection"]
+        text = checkins.template_text(data)
+        assert "only Dining has a budget" in text and "over your plan" not in text
+
     def test_a_week_begun_near_its_end_isnt_averaged(self, alice, category, txn):
         txn("-5.00", category("Dining"), date(2026, 10, 17))  # the Saturday before
         txn("-20.00", category("Dining"), date(2026, 10, 21))

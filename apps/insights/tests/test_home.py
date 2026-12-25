@@ -3,6 +3,7 @@
 import re
 from datetime import date, timedelta
 from decimal import Decimal
+from html import unescape
 
 import pytest
 from django.urls import reverse
@@ -222,6 +223,21 @@ class TestKeyNumbers:
         link, text = stat(page(signed_in), "Month-end projection")
         assert link == reverse("trends")
         assert text == "$30.00 at your usual pace"
+
+    def test_a_plan_that_leaves_most_of_the_month_out(self, signed_in, alice, category, txn, older):
+        """The number, the card and Trends all say how much the plan covers, never "over"."""
+        Budget.objects.create(
+            user=alice, category=category("Dining"), amount="100.00", start_date=date(2026, 1, 1)
+        )
+        txn("-60.00", category("Dining"), date(2026, 10, 2))
+        txn("-150.00", category("Groceries"), date(2026, 10, 3))
+        html = page(signed_in)
+        assert stat(html, "Month-end projection")[1] == "$210.00 your plan covers $100.00 of it"
+        assert "Most of this month isn't in your plan" in unescape(html)
+        assert "over your plan" not in html
+        trends = signed_in.get(reverse("trends")).content.decode()
+        assert "covers $100.00 of it: only Dining has a budget." in trends
+        assert reverse("budget_create") in trends and "the $100.00 your" not in trends
 
     def test_no_projection_before_a_month_of_transactions(self, signed_in, category, txn):
         txn("-30.00", category("Dining"), date(2026, 10, 2))

@@ -510,6 +510,8 @@ class Projection:
     pace_days: int = 0  # days of history the pace comes from, 0 with too few to have one
     pace_since: object = None  # the pace's first day, when it runs on to today
     planned: Decimal | None = None  # the monthly plan's spending, None with no plan
+    unplanned: Decimal = ZERO  # spent so far with no budget or planned bill, once over the plan
+    budgeted: list = field(default_factory=list)  # the names of the categories with a budget
     unconverted: int = 0
     one_offs: LeftOut = field(default_factory=LeftOut)  # left out of (or counted in) the pace
 
@@ -557,6 +559,24 @@ class Projection:
         return abs(self.total - self.planned) if self.planned is not None else None
 
     @property
+    def mostly_unplanned(self):
+        """Over the plan because the plan leaves most of the spending out, not because of what's
+        in it: one small budget against a whole month. Said in other words, never as a warning."""
+        return self.over_plan and self.unplanned * 2 > self.spent + self.bills_total
+
+    @property
+    def budgeted_words(self):
+        """ "only Dining has a budget"."""
+        names = self.budgeted
+        if not names:
+            return "none of your categories has a budget"
+        if len(names) == 1:
+            return f"only {names[0]} has a budget"
+        if len(names) > 3:
+            return f"only {len(names)} categories have a budget"
+        return f"only {', '.join(names[:-1])} and {names[-1]} have a budget"
+
+    @property
     def labels(self):
         return [str(day.day) for day in self.days]
 
@@ -584,6 +604,19 @@ def _set_pace(result, user, today, bill_keys, include_one_offs=False):
     everyday = sum((r.spent for r in found.rows if r.merchant_key not in bill_keys), ZERO)
     result.pace = _cents(max(everyday, ZERO) / days)
     result.pace_days, result.pace_since = days, since
+
+
+def _unplanned(user, plan, rows):
+    """What `rows` spent outside the month's plan: not in a budget's category (or a subcategory
+    of it), nor a charge from one of its bills."""
+    budgeted = {line.budget.category_id for line in plan.budgets}
+    inside = Category.objects.for_user(user).filter(parent__in=budgeted)
+    budgeted |= set(inside.values_list("pk", flat=True))
+    bills = {key for line in plan.expenses for key in expense_keys(line.item)}
+    return sum(
+        (r.spent for r in rows if r.category_id not in budgeted and r.merchant_key not in bills),
+        ZERO,
+    )
 
 
 def projection(user, span, today, include_one_offs=False):
@@ -627,6 +660,9 @@ def projection(user, span, today, include_one_offs=False):
                 result.bills.append(Bill(expense, due, expense.amount))
     result.bills.sort(key=lambda bill: (bill.day, bill.expense.label.casefold()))
     _set_pace(result, user, today, bill_keys, include_one_offs)
+    if result.over_plan:
+        result.unplanned = _unplanned(user, plan, found.rows)
+        result.budgeted = [line.budget.category.name for line in plan.budgets]
     if not result.ready:
         return result
 

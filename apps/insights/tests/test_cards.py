@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.budgets.models import Budget, FundAdjustment, FundKind, SinkingFund
@@ -103,8 +104,9 @@ class TestProjection:
         Budget.objects.create(
             user=alice, category=category("Dining"), amount="100.00", start_date=date(2026, 1, 1)
         )
-        txn("-150.00", category("Groceries"), date(2026, 10, 5))
+        txn("-150.00", category("Dining"), date(2026, 10, 5))
         (card,) = cards.projection_cards(alice, TODAY)
+        assert card.severity == cards.WARNING
         assert card.text == "You've spent $150.00 this month, $50.00 over your plan's $100.00."
         RecurringExpense.objects.create(
             user=alice, label="Phone", amount="45.00", start_date=date(2026, 10, 30)
@@ -113,6 +115,27 @@ class TestProjection:
         assert card.text.startswith(
             "Your spending and the bills still due come to $195.00 this month, $50.00 over"
         )
+
+    def test_a_plan_that_leaves_most_of_the_month_out(self, alice, category, txn):
+        Budget.objects.create(
+            user=alice, category=category("Dining"), amount="100.00", start_date=date(2026, 1, 1)
+        )
+        txn("-60.00", category("Dining"), date(2026, 10, 4))
+        txn("-150.00", category("Groceries"), date(2026, 10, 5))
+        (card,) = cards.projection_cards(alice, TODAY)
+        assert card.severity == cards.NOTE and card.url == reverse("budget_create")
+        assert card.title == "Most of this month isn't in your plan"
+        assert card.text == (
+            "Your plan covers $100.00 of this month's $210.00: only Dining has a budget."
+        )
+        assert card.figures["spent_with_no_budget_or_planned_bill"] == "150.00"
+        assert "over_by" not in card.figures and "no budget" in card.question
+        # A planned bill counts as planned, by its merchant.
+        RecurringExpense.objects.create(
+            user=alice, label="Shop", amount="20.00", start_date=date(2026, 10, 30)
+        )
+        (card,) = cards.projection_cards(alice, TODAY)
+        assert card.severity == cards.WARNING and "over your plan" in card.text
 
     def test_no_plan_no_card(self, alice, category, txn):
         txn("-150.00", category("Groceries"), date(2026, 10, 5))

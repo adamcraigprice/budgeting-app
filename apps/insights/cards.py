@@ -100,6 +100,8 @@ class Card:
     @property
     def question(self):
         """What Ask about this asks the assistant, or "" for a card with nothing to ask."""
+        if "mostly_outside_plan" in self.figures:
+            return "What am I spending on this month that has no budget?"
         return QUESTIONS.get(self.kind, "").format(category=self.figures.get("category", ""))
 
     def as_dict(self):
@@ -216,11 +218,54 @@ def category_cards(user, today):
 # (c) The month-end projection over the plan
 
 
+def _pace_leaves_out(projection):
+    """(a sentence, its figure) on the one-offs the pace leaves out (decisions.md, "One-off
+    expenses left out of forecasts"), or nothing."""
+    left_out = projection.one_offs
+    if not (projection.days_left and left_out) or left_out.include:
+        return "", {}
+    return (
+        f" The pace leaves out {_dollars(left_out.amount)} of one-off spending.",
+        {"pace_leaves_out_one_offs": str(left_out.amount)},
+    )
+
+
+def _mostly_unplanned_card(month, projection):
+    """In place of "over plan" when the plan leaves out most of what's spent."""
+    total = _dollars(projection.total)
+    note, left_out = _pace_leaves_out(projection)
+    if projection.ready and projection.days_left:
+        whole = f"the {total} this month is heading for"
+    elif projection.bills:
+        whole = f"this month's {total}, with the bills still due"
+    else:
+        whole = f"this month's {total}"
+    return Card(
+        CardKind.PROJECTION,
+        f"{month.start:%Y-%m}",
+        NOTE,
+        "Most of this month isn't in your plan",
+        f"Your plan covers {_dollars(projection.planned)} of {whole}: "
+        f"{projection.budgeted_words}.{note}",
+        reverse("budget_create"),
+        "Add budgets",
+        {
+            "projected": str(projection.total),
+            "planned": str(projection.planned),
+            "mostly_outside_plan": True,
+            "spent_with_no_budget_or_planned_bill": str(projection.unplanned),
+            **left_out,
+        },
+    )
+
+
 def projection_cards(user, today, projection=None):
     month = Span.containing(Period.MONTHLY, today)
     projection = projection or trends.projection(user, month, today)
     if not (projection.is_current and projection.over_plan):
         return []
+    if projection.mostly_unplanned:
+        return [_mostly_unplanned_card(month, projection)]
     if projection.ready:
         text = f"On pace to spend {_dollars(projection.total)} this month, "
     else:  # no pace yet, but what's spent and due already passes the plan
@@ -235,11 +280,9 @@ def projection_cards(user, today, projection=None):
         "planned": str(projection.planned),
         "over_by": str(projection.plan_difference),
     }
-    left_out = projection.one_offs
-    if projection.days_left and left_out and not left_out.include:
-        # The pace leaves one-offs out (decisions.md, "One-off expenses left out of forecasts").
-        text += f" The pace leaves out {_dollars(left_out.amount)} of one-off spending."
-        figures["pace_leaves_out_one_offs"] = str(left_out.amount)
+    note, left_out = _pace_leaves_out(projection)
+    text += note
+    figures.update(left_out)
     return [
         Card(
             CardKind.PROJECTION,
