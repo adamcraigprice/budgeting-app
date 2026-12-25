@@ -37,7 +37,7 @@ def test_activity_lists_the_users_own_calls(client, alice, bob):
     client.force_login(alice)
     page = text(client.get(reverse("ai_activity")))
     assert "Category suggestions" in page and "GPT-OSS 20B" in page
-    assert "1,234" in page and "of 1,000,000 tokens" in page
+    assert "1,234" in page and "of 3,000,000 tokens" in page
     assert "Looked like: card number, email address" in page
     assert "Check-ins and monthly summaries" not in page
     assert "Pizza Nova" not in page
