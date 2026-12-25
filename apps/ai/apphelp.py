@@ -36,8 +36,15 @@ class Topic:
     text: str
     # (label, URL name) of the pages it's about, or a function of (user, question).
     pages: tuple | Callable = ()
-    # A short question matching this is answered without the AI (empty: never).
+    # A short question matching this is answered without the AI (empty: never), unless a word
+    # about money says it may be about more than the app (`MONEY`).
     asks: str = ""
+    # As `asks`, for questions that are about the app whatever else they say.
+    asks_anyway: str = ""
+
+    def is_asked(self, text):
+        patterns = [self.asks_anyway] if MONEY.search(text) else [self.asks, self.asks_anyway]
+        return any(p and re.search(p, text, re.IGNORECASE) for p in patterns)
 
     def links(self, user, question=""):
         """[{"label", "url"}], the page to go to first."""
@@ -63,6 +70,18 @@ def _key_links(user, question):
     if not named and len(saved) < len(Provider.values):
         links = [_link("Add an AI key", "ai_key_connect")]
     return [*links, _link("Open AI settings", "ai_settings")]
+
+
+def _page_links(user, question):
+    """A button for each page the question names ("where is my budget page"), then Settings."""
+    asked = question.lower()
+    named = [
+        _link(f"Open {tab.label}", tab.url_name)
+        for section in navigation.NAV
+        for tab in section.tabs
+        if not tab.flag and re.search(rf"\b{re.escape(tab.label.lower().rstrip('s'))}", asked)
+    ]
+    return named[:3] or [_link("Open Settings", "settings")]
 
 
 def _pages_text():
@@ -99,7 +118,33 @@ TOPICS = {
             asks=rf"\b(add|put|enter|paste|set ?up|use|using|switch|change|replace|connect|"
             rf"delete|remove|where|how (do|can|to)|swap)\b.*"
             rf"(\b(api|ai|llm|default|{PROVIDER})('s)?\s*(api\s*)?keys?\b)"
-            rf"|\b(switch|change|swap)\b.*\b(to|from)\b.*({PROVIDER})",
+            rf"|\b(switch|change|swap)\b.*\b(to|from)\b.*({PROVIDER})"
+            r"|\b(add|put|enter|paste)\b.{0,6}\b(my|a|the) key\b",
+        ),
+        Topic(
+            "ai_off",
+            "Turning the AI on or off",
+            "In AI settings, press **Turn AI off**. Nothing is sent after that, your keys stay "
+            "saved and everything else in Copia works as before. To turn it on again, press "
+            "**Turn on with** and your provider's name there. To take a key out for good, press "
+            "**Delete** beside it.",
+            (("Open AI settings", "ai_settings"),),
+            asks=r"\b(turn|switch|shut)\b.{0,12}\b(on|off)\b.{0,8}\b(ai|assistant)\b(?!.*\bkeys?\b)"
+            r"|\b(turn|switch|shut)\b.{0,8}\b(ai|assistant)\b.{0,6}\b(on|off)\b"
+            r"|\b(disable|enable|deactivate|stop using|get rid of|opt out of)\b.{0,8}"
+            r"\b(ai|assistant)\b(?!.*\bkeys?\b)",
+        ),
+        Topic(
+            "ai_cost",
+            "What the AI costs",
+            "Copia charges nothing. The AI runs on your own key, so any cost is between you and "
+            "your provider: Groq and Cloudflare have a free plan, Anthropic charges for what you "
+            "use and OpenCode Go is a subscription. The Activity page shows how much you've used "
+            "and lets you set a monthly limit.",
+            (("See usage and limit", "ai_activity"), ("Open AI settings", "ai_settings")),
+            asks_anyway=r"\b(how much|what)\b.{0,12}\b(ai|assistant)\b.{0,6}\bcosts?\b.{0,16}$"
+            r"|\bcosts?\b.{0,12}\b(ai|assistant)\b.{0,16}$"
+            r"|\bis (the|this) (ai|assistant) free\b",
         ),
         Topic(
             "ai_models",
@@ -136,7 +181,9 @@ TOPICS = {
             (("See what was sent", "ai_activity"), ("Read the privacy note", "privacy")),
             asks=r"\bwhat\b.{0,12}\bai\b.{0,8}\bsees?\b"
             r"|\b(is|are) my (data|info|information|details)\b.{0,12}\b(safe|private|secure)\b"
-            r"|\btrain(ed|ing|s)? on my\b",
+            r"|\btrain(ed|ing|s)? on my\b"
+            r"|\b(can|do|does|will)\b.{0,8}\b(you|ai|it|assistant)\b.{0,8}\b(see|know|read|have|store)"
+            r"\b.{0,20}\b((account|card) numbers?|bank details|passwords?|my name)\b",
         ),
         Topic(
             "banks",
@@ -152,6 +199,17 @@ TOPICS = {
             (("Open bank connections", "plaid_connections"), ("Plaid setup guide", "plaid_guide")),
             asks=r"\b(link|connect|reconnect|sync|set ?up)\b.{0,20}\b(plaid|banks?|institution)\b"
             r"|\badd (my|a|another) bank\b(?! account)",
+        ),
+        Topic(
+            "accounts",
+            "Adding an account",
+            "1. In Accounts, press **Add an account**.\n"
+            "2. Give it a name and a type, and its balance if you know it.\n"
+            "Importing a statement can add its account for you, and a linked bank adds its own. "
+            "You can also tell the assistant, and confirm what it proposes. An account you no "
+            "longer use is archived from its page.",
+            (("Add an account", "account_create"), ("Import a statement", "import_upload")),
+            asks=r"\b(how|where)\b.{0,15}\badd\b.{0,14}\baccounts?\b",
         ),
         Topic(
             "import",
@@ -220,7 +278,22 @@ TOPICS = {
             "made it.",
             (("Open your data", "your_data"), ("Change log", "audit_log")),
             asks=r"\b(export|download|back ?up)\b.{0,12}\b(my|all)\b.{0,8}\b(data|everything)\b"
-            r"|\bchange ?log\b",
+            r"|\bchange ?log\b|\bhow\b.{0,12}\bexport\b"
+            r"|\bexport\b.{0,20}\b(excel|csv|spreadsheets?|sheets)\b",
+            asks_anyway=r"\bhow\b.{0,12}\bexport\b.{0,25}\b(excel|csv|spreadsheets?|sheets)\b",
+        ),
+        Topic(
+            "delete_account",
+            "Deleting your Copia account",
+            "This is about your Copia account, not one at a bank. In Settings, open Your data and "
+            "press **Delete my account…**. It deletes your sign-in and everything the app holds "
+            "about you, and can't be undone; you're asked to confirm first, and the same page "
+            "has a download to keep.\n"
+            "To stop tracking one bank account instead, open it in Accounts and press "
+            "**Archive**. Nothing changes at your bank.",
+            (("Open your data", "your_data"), ("Open Accounts", "account_list")),
+            asks=r"\b(delete|close|remove|cancel)\b (my|this|the) ((copia|app) )?account"
+            r"( (from|on|in) (copia|here|this app|the app))?\s*[?.!]*$",
         ),
         Topic(
             "setup",
@@ -236,7 +309,14 @@ TOPICS = {
             r"|\bset ?up (this|the|my) (app|copia)\b|\bset (this|the|my) (app|copia) up\b"
             r"|\bset ?up copia\b",
         ),
-        Topic("pages", "Finding a page", _pages_text(), (("Open Settings", "settings"),)),
+        Topic(
+            "pages",
+            "Finding a page",
+            _pages_text(),
+            _page_links,
+            asks_anyway=r"\bwhere\b.{0,30}\b(page|screen|tab)\b"
+            r"|\bhow\b.{0,12}\b(get to|find|open)\b.{0,20}\b(page|screen|tab)\b",
+        ),
     )
 }
 
@@ -256,9 +336,9 @@ MONEY = re.compile(
 def find(question):
     """The one topic a short, plain question about the app asks for, or None."""
     text = " ".join(question.split())
-    if len(text.split()) > MAX_WORDS or MONEY.search(text):
+    if len(text.split()) > MAX_WORDS:
         return None
-    found = [t for t in TOPICS.values() if t.asks and re.search(t.asks, text, re.IGNORECASE)]
+    found = [topic for topic in TOPICS.values() if topic.is_asked(text)]
     return found[0] if len(found) == 1 else None
 
 

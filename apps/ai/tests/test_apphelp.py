@@ -51,6 +51,19 @@ FAKE_KEY = "gsk_" + "FakeKey1234" * 3
         ("is my data safe?", "ai_privacy"),
         ("how do I get started", "setup"),
         ("help me set up the app", "setup"),
+        ("how do i turn off the ai", "ai_off"),
+        ("Turn the assistant off", "ai_off"),
+        ("can I disable AI?", "ai_off"),
+        ("how do i add my key", "ai_keys"),
+        ("how much does the ai cost", "ai_cost"),
+        ("can you see my bank account number", "ai_privacy"),
+        ("how do i add an account", "accounts"),
+        ("how do i delete my account", "delete_account"),
+        ("How do I delete my Copia account?", "delete_account"),
+        ("delete my account from here", "delete_account"),
+        ("how do i export to excel", "data"),
+        ("how do I export my transactions to Excel?", "data"),
+        ("where is my budget page", "pages"),
     ],
 )
 def test_short_questions_about_the_app_find_their_topic(question, topic):
@@ -74,6 +87,12 @@ def test_short_questions_about_the_app_find_their_topic(question, topic):
         "mark my transfers from BMO to CIBC",
         "import 5 statements and set up my plan",
         "delete my savings account",
+        "delete my account at BMO",
+        "delete my account with $50 in it",
+        "how do I delete my BMO account",
+        "how do I add $50 to my account",
+        "what did the AI cost me in my subscriptions and where can I cut back",
+        "turn off my Netflix",
         # Two topics: the AI can answer both.
         "how do I add an API key and link my bank",
         # Long: more than a plain question.
@@ -100,6 +119,31 @@ def test_adding_a_key_is_answered_at_once_with_the_right_button(ai_user, fake_ll
         },
         {"label": "Open AI settings", "url": reverse("ai_settings")},
     ]
+
+
+def test_the_page_asked_for_has_its_button(ai_user, fake_llm):
+    links = ask(ai_user, "where is my budget page").answer.tools_used[0]["links"]
+    assert links == [{"label": "Open Budgets", "url": reverse("budget_list")}]
+    links = ask(ai_user, "where is the page for my password").answer.tools_used[0]["links"]
+    assert [link["label"] for link in links] == ["Open Settings"]
+    assert not fake_llm.calls
+
+
+def test_deleting_my_account_means_the_copia_one(client, ai_user, fake_llm):
+    turn = ask(ai_user, "how do I delete my account?")
+    assert turn.answer.content.startswith("This is about your Copia account, not one at a bank.")
+    [button, _] = turn.answer.tools_used[0]["links"]
+    client.force_login(ai_user)
+    assert "Delete my account…</a>" in client.get(button["url"]).content.decode()
+    assert not fake_llm.calls and not AIProposal.objects.exists()
+
+
+def test_the_ai_can_be_turned_off_where_the_answer_says(client, ai_user):
+    client.force_login(ai_user)
+    page = client.get(reverse("ai_settings")).content.decode()
+    assert "Turn AI off</button>" in page and ">Delete</a>" in page
+    client.post(reverse("ai_toggle"), {"enabled": "off"})
+    assert ">Turn on with Groq</button>" in client.get(reverse("ai_settings")).content.decode()
 
 
 def test_a_saved_key_points_at_the_switch(ai_user, fake_llm):
