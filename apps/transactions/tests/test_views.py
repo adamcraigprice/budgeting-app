@@ -591,6 +591,24 @@ def test_a_transactions_pages_keep_the_list_it_was_opened_from(signed_in, alice,
     assert signed_in.post(delete).url == "/transactions/?q=costco"
 
 
+def test_deleting_a_label_goes_back_to_where_it_was_asked(signed_in, alice, chequing):
+    """From an e-transfer's page to that page, search kept; from the Labels page to that."""
+    row = e_transfer(alice, chequing)
+    label, _ = services.set_label(Actor.for_user(alice), row, "Rent")
+    path = reverse("label_delete", args=[label.pk])
+    url = row.get_absolute_url()
+    for page in (url, f"{url}?next=%2Ftransactions%2F%3Fq%3Drent"):
+        opened = f"{path}?next={quote(page, safe='')}"
+        assert f'href="{opened}"' in signed_in.get(page).content.decode()
+        assert f'<a href="{page}">Cancel</a>' in signed_in.get(opened).content.decode()
+    assert signed_in.post(opened).url == page
+    label, _ = services.set_label(Actor.for_user(alice), row, "Rent")
+    path = reverse("label_delete", args=[label.pk])
+    for asked in (path, f"{path}?next=https://evil.example/"):
+        assert '<a href="/labels/">Cancel</a>' in signed_in.get(asked).content.decode()
+    assert signed_in.post(asked).url == "/labels/"
+
+
 def test_a_transactions_pages_ignore_a_next_on_another_site(signed_in, alice, chequing):
     row = add(alice, chequing, "Costco")
     for name in ("update", "one_off", "transfer", "recategorize"):

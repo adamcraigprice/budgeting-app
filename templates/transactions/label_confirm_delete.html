@@ -14,7 +14,7 @@
       {% csrf_token %}
       <div class="form-actions">
         <button type="submit" class="danger">Delete</button>
-        <a href="{% url 'label_list' %}">Cancel</a>
+        <a href="{{ back_url }}">Cancel</a>
       </div>
     </form>
   </section>

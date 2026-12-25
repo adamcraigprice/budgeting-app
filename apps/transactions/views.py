@@ -683,6 +683,7 @@ class LabelDelete(OwnedObjectMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["transaction_count"] = services.label_rows(self.object).count()
+        context["back_url"] = safe_next(self.request, reverse("label_list"))
         return context
 
     def post(self, request, *args, **kwargs):
@@ -693,4 +694,4 @@ class LabelDelete(OwnedObjectMixin, DetailView):
             f"Label deleted. {count} transaction{'s' if count != 1 else ''} went back to "
             "the e-transfer wording.",
         )
-        return redirect("label_list")
+        return redirect(safe_next(request, reverse("label_list")))
