@@ -142,3 +142,29 @@ def test_no_search_box_before_there_were_dialogs(open_page, alice):
     assert not page.locator("[data-palette-open]").first.is_visible()
     page.keyboard.press("Control+k")
     assert page.failures == []
+
+
+# --- The search box and Back on a phone (back.js) ---
+
+
+def test_a_question_from_the_search_box_arrives_on_a_phone(open_page, alice):
+    """Closing the box takes its step out of the history, which stopped the page change to the
+    chat when the answer took a moment (ISSUE-923). Setup's own chat takes no questions."""
+    make_key(alice)
+    make_settings(alice, enabled=True)
+    page = open_page(alice, **PHONE)
+    page.goto(reverse("ai_setup"))
+    held = []
+    page.route("**/chat/?ask=*", lambda route: held.append(route))
+    page.locator("[data-palette-open]:visible").first.tap()
+    page.fill("#palette-input", "How much did I spend on food?")
+    page.locator("[data-palette-ask]").tap()
+    page.wait_for_timeout(400)
+    held[0].continue_()
+    page.wait_for_url("**/chat/?ask=*")
+    assert page.input_value("#chat-message") == "How much did I spend on food?"
+    # Back shows the page it was asked on, with nothing over it, and needs one press only.
+    page.go_back()
+    page.wait_for_url(f"**{reverse('ai_setup')}")
+    page.wait_for_function("!history.state?.covered")
+    assert not page.locator("dialog[open]").count()

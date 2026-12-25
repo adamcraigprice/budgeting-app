@@ -82,6 +82,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const question = input.value.trim();
     dialog.close();
     if (window.copiaAskFrom && window.copiaAskFrom(question, null)) return;
+    // No chat here. Keep the box's step in the history (back.js), as something else covering the
+    // page would: taking it away would stop this page change.
+    window.copiaCover(() => {});
     const url = ask.querySelector("[data-palette-ask]").dataset.url;
     window.location.assign(`${url}?ask=${encodeURIComponent(question)}`);
   }
