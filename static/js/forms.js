@@ -146,7 +146,8 @@
   function idle(form) {
     clearTimeout(timers.get(form)); // or the check's timer would end the sending that follows it
     delete form.dataset.sending;
-    form.querySelectorAll("[aria-busy]").forEach((button) => button.removeAttribute("aria-busy"));
+    // `elements`, since a button can belong to a form it isn't inside.
+    [...form.elements].forEach((field) => field.removeAttribute("aria-busy"));
   }
 
   document.addEventListener("submit", (event) => {

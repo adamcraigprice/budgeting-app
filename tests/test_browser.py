@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from allauth.account.models import EmailAddress
+from allauth.mfa.totp.internal.auth import TOTP, generate_totp_secret
 from django.urls import reverse
 
 from apps.ai.tests.conftest import make_key, make_settings
@@ -66,6 +67,11 @@ def open_page(chromium, live_server, client):
 @pytest.fixture
 def chequing(alice):
     return Account.objects.create(user=alice, name="Everyday", type="chequing")
+
+
+def stop(route):
+    """What the browser's Stop does to a page change: the page stays as it is."""
+    route.abort("aborted")
 
 
 def fill_in_purchase(page):
@@ -142,6 +148,28 @@ def test_no_search_box_before_there_were_dialogs(open_page, alice):
     assert not page.locator("[data-palette-open]").first.is_visible()
     page.keyboard.press("Control+k")
     assert page.failures == []
+
+
+# --- One press, one form (forms.js) ---
+
+
+def test_a_button_outside_its_form_stops_waiting_too(open_page, alice):
+    """Cancel while signing in with a code belongs to a form further down the page (ISSUE-924)."""
+    EmailAddress.objects.create(user=alice, email=alice.email, verified=True, primary=True)
+    TOTP.activate(alice, generate_totp_secret())
+    page = open_page()
+    page.clock.install()
+    page.goto(reverse("account_login"))
+    page.fill("main [name=login]", alice.email)
+    page.fill("main [name=password]", "x-password-123")
+    page.click("main form button[type=submit]")
+    page.wait_for_url(f"**{reverse('mfa_authenticate')}")
+    page.route(f"**{reverse('account_logout')}", stop)
+    cancel = page.get_by_role("button", name="Cancel")
+    cancel.click()
+    sync_api.expect(cancel).to_have_attribute("aria-busy", "true")
+    page.clock.fast_forward(21_000)
+    sync_api.expect(cancel).not_to_have_attribute("aria-busy", "true")
 
 
 # --- The search box and Back on a phone (back.js) ---
