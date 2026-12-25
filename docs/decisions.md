@@ -3106,8 +3106,12 @@ Alternatives: showing the carry as a separate line everywhere (still two numbers
 Decision: `static/js/forms.js` sends a form once per press and keeps it on the page when there's no
 connection. On a touch screen, a form with typed text first waits for one tiny request to be answered (4
 seconds, 15 after a miss), since a phone often shows a signal that lets nothing through.
-`SentTwiceMiddleware` answers an identical form from the same page by going where the first
-one went; the session keeps hashes of the last 20, never the content. An edit saved over someone's
+A browser without `AbortSignal.timeout` or `requestSubmit` (iOS 15, Chrome 102 and older) sends every
+form the ordinary way. `SentTwiceMiddleware` answers an identical form from the same page by going where
+the first one went; the session keeps hashes of the last 20, never the content. Two copies can arrive at
+once, so it claims the form in the cache first (a keyed hash of session and form) and lets go unless it
+was done. A second copy waits a second, then goes where the first went, runs itself if that was let go,
+or says it's still being saved. A claim lasts 60 seconds, and where it went 5 minutes. An edit saved over someone's
 newer one (another tab) merges by field, and asks when both changed the same field. A form whose picks
 are the work, like an import review, is held the same way (`data-keep-picks`).
 `SignInRequiredMiddleware`, a subclass of Django's, brings you back to the page your form was on after
@@ -3130,21 +3134,26 @@ models still slipped).
 Decision: A card shows what changes, one number and Confirm, with the rest folded. A later proposal about
 the same thing closes the earlier one ("no, 16"), and Keep both opens it again. For a purchase, the same
 thing is the same amount or the same place, proposed the same day; only the likeliest card closes, never
-one you chose to keep, and the new card says which. The prompt says what became of each proposal in the
+one you chose to keep, and the new card says which. A later change to something saved replaces the
+earlier one only when both change the same field from the same date, or when only the date is corrected
+or left out: a raise from January and another from July are two cards, confirmed in either order. Keep
+both starts the seven days of both cards again. The prompt says what became of each proposal in the
 chat, never with a name. Cash never comes out of a card, a line of credit or a loan: a cash purchase with
-nowhere to go is one card that adds a Cash account too, and one that lands in chequing says why. Transfers you ask for by account are offered even when you had categorized a row
-yourself; the ones Copia finds by itself still leave those alone.
+nowhere to go is one card that adds a Cash account too, and one that lands in chequing says why. Transfers you ask for by account, amount or day are offered even
+when you had categorized a row yourself; "mark my transfers" and the ones Copia finds by itself leave
+those alone.
 Why: A correction left two cards, and confirming both recorded lunch twice. After Confirm, the assistant
 kept asking you to confirm.
 Alternatives: a time limit instead of matching the thing (would close a real second purchase as well);
 letting the model edit an earlier card (it can't see which one you mean).
-Catch: two real purchases at one shop on one day need Keep both, and correcting the amount and the place
-at once leaves two cards.
+Catch: two real purchases at one shop on one day need Keep both, and correcting two things at once (the
+amount and the place, or the amount and the date) leaves two cards.
 
 ## 2026-12-25: 6,000 output tokens for models that think, and a cut-off answer says so (Milestone 19; refines "LLM gateway")
 Decision: The chat and the check-ins may use 6,000 output tokens (4,000 on Cloudflare, 1,200 on Groq);
 quick tasks 4,000 (2,000 on Groq). An answer cut off for length is asked for once more, shorter, and
-if that's cut off too it's shown with a line saying so.
+if that's cut off too it's shown with a line saying so. A category answer that's cut off is asked for again
+with half the rows; one row alone that's cut off is given up and the run stops.
 Why: The thinking counts toward the limit, so some answers stopped mid-sentence or came back empty.
 Alternatives: turning thinking off (not every provider allows it, and answers got worse).
 
@@ -3162,9 +3171,15 @@ An account that an upload opened goes when its file is discarded or undone and n
 (`ImportBatch.opened_account`). A file already imported into another account starts unticked. A category
 you pick in the review spreads to that merchant's untouched rows, except e-transfers and matched
 transfers. An import that only replaced a balance offers "Change the balance" instead of Undo, since the
-old amount isn't kept. A pasted statement can have no header row (`parsers/pasted.py`).
+old amount isn't kept. A file already in another account starts with its balance unticked too, and left
+untouched it changes nothing here. A pasted statement can have no header row (`parsers/pasted.py`). For
+pasted text, not files, a saved column mapping (2026-10-23) only fills in the answers: the examples and the
+swap button always show. Signs come from CR and DR marks, else from a running balance that adds up, else
+from the saved mapping, else a guess. A line that starts with a date and can't be read refuses the paste
+and is quoted.
 Why: 2,000 rows took 30,685 queries and could run past Vercel's limit; now 526, and 58 to undo.
 Alternatives: importing in several requests (half an import if one fails).
+Catch: a pasted card page that shows a running amount owed reads backwards until you press the swap button.
 
 ## 2026-12-25: Sign-up does the same work for an email that already has an account (Milestone 19; refines "Approved sign-up")
 Decision: Sign-up hashes the password for a taken email too, and a new account's default categories are
@@ -3194,3 +3209,21 @@ how the workers share the repo in `.swarm/WORKERS.md`. docs/issues.md keeps what
 plus one entry that sums up a round.
 Why: 100-odd tickets with steps and screenshots would bury the few issues that need you.
 Alternatives: GitHub issues (public if the repository ever is).
+
+## 2026-12-25: Your five answers to the testers' questions (Milestone 19; changes part of "Proactive insights and weekly check-ins", "Remaining graphs on a Trends page" and "Monthly summaries"; refines "Sinking funds", "Goal planning" and "LLM gateway")
+Decision: (1) Nothing says or colours "over plan", the AI included, until budgets and planned bills cover at
+least half of the month's spending; until then Home and Trends say how much is covered, with Add budgets.
+(2) A first month whose transactions start after the 7th gets no monthly summary; those already written
+stay. (3) A goal or fund that starts after the 1st asks that month for its days left out of its days, and
+the later months make up the rest, the last one taking the rounding. Money added on the first day counts
+toward that share. (4) "Cash" is a choice when adding a purchase. The account is made with the first
+purchase, never alone, by the same code as the assistant's card (`banking/cash.py`). (5) The AI limit starts
+at 3,000,000 tokens a month. People who already had a limit keep it, except a staff member's untouched
+1,000,000 (migration ai 0015).
+Why: You said yes to each. One dining budget made a new person "$1,219.10 over plan"; the first thing the app
+wrote was a summary of three days; a goal added on Dec 24 dropped safe to spend to $0.00; cash had nowhere to
+go; and the old limit lasted about 80 questions.
+Alternatives: raising everyone's limit (it's their key and their money); taking goals off what the plan
+leaves over first (hides that saving costs something today).
+Catch: "Per week" still counts a goal's first week whole, and a repeating fund's later rounds have no
+such share.

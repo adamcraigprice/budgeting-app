@@ -550,7 +550,7 @@ def changes_to(user, tool, *changes):
 )
 def test_a_second_change_to_the_same_thing_leaves_both(alice, tool, first, second):
     """ "Rent is $900 from January", then "and $950 from July": the first was closed
-    (ISSUE-902)."""
+    (ISSUE-909)."""
     assert waiting_like(alice, *changes_to(alice, tool, first, second))
 
 
