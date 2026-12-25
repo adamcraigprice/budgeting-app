@@ -4,6 +4,7 @@ and never a credential."""
 import csv
 import io
 import zipfile
+from datetime import date
 
 import pytest
 from allauth.account.models import EmailAddress
@@ -11,8 +12,10 @@ from allauth.mfa.totp.internal.auth import TOTP
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.ai import refs
 from apps.ai.models import ChatMessage, Conversation, LLMCredential
 from apps.banking.models import Account
+from apps.budgets.models import FundKind, SinkingFund
 from apps.core.fields import BlindIndexField
 from apps.core.models import AuditEvent
 from apps.plaid_sync.tests.conftest import CLIENT_ID, SECRET, make_credentials, make_item
@@ -66,6 +69,29 @@ def test_export_holds_the_users_rows_decrypted_with_names(alice):
     assert "user_id" not in row and "description_hash" not in row
     assert "alice@example.com" in files["README.txt"]
     assert table(files["banking/accounts.csv"])[0]["name"] == "alice@example.com chequing"
+
+
+def test_an_exported_chat_has_the_names_its_page_shows(alice, bob):
+    goal, theirs = (
+        SinkingFund.objects.create(
+            user=user,
+            kind=FundKind.GOAL,
+            name=name,
+            target_amount="900.00",
+            start_date=date(2026, 10, 1),
+            target_date=date(2027, 6, 1),
+        )
+        for user, name in ((alice, "New laptop"), (bob, "Bob's boat"))
+    )
+    said = f"{refs.stand_in(goal)} is on track, {refs.stand_in(theirs)} isn't."
+    ChatMessage.objects.create(
+        user=alice,
+        conversation=Conversation.objects.create(user=alice, title="Goals"),
+        role="assistant",
+        content=said,
+    )
+    [row] = table(unzip(export.stream(alice))["ai/chat_messages.csv"])
+    assert row["content"] == "New laptop is on track, a deleted goal isn't."
 
 
 def test_export_never_holds_another_users_rows(alice, bob):

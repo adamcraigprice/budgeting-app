@@ -144,6 +144,11 @@ def _name_lookups(model, user):
     return lookups
 
 
+# Columns written as the page shows them: a chat answer is stored with stand-ins for the names
+# the AI isn't told (`ai.refs`).
+AS_SHOWN = {("ai.ChatMessage", "content"): "shown"}
+
+
 def model_rows(model, user):
     """The header row, then one row per object `user` owns."""
     fields = exported_fields(model)
@@ -155,9 +160,10 @@ def model_rows(model, user):
             header.append(f"{field.name}_name")
     yield header
     for obj in _pages(model.objects.filter(user=user)):
+        obj.user = user  # no query a row for it
         row = []
         for field in fields:
-            value = getattr(obj, field.attname)
+            value = getattr(obj, AS_SHOWN.get((model._meta.label, field.name), field.attname))
             row.append(cell(value))
             if field.name in lookups:
                 row.append(cell(lookups[field.name].get(value)))
