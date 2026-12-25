@@ -1,5 +1,5 @@
 # ISSUE-807: Two things at the same price in one message: only the first is proposed
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-last
 Area: Assistant, purchases
@@ -24,5 +24,6 @@ Happened: only Tea. The second call gets the error "You already proposed this tr
 `apps/ai/kinds/transactions.py`, `AddTransaction.check_draft`: it compares `row.merchant_key`, which is only filled in by `Transaction.fill_in()` on save. On an unsaved draft it is blank (checked for Tea and Bus), so any two purchases with the same account, day and amount look the same.
 
 ## History
+- tester 4, last retest at ff2598a with fake answers, no live AI: two purchases at $3.00 in one answer give one card with both and Confirm all 2 (page, 1280 and 390); one double click on it made exactly two rows each time. The same thing twice is still refused, also when only the capitals differ, and a third purchase at that price beside it is still proposed. Screenshots t4/shots/r807-fixed-1280.png and -390.png.
 - fixer-last: the repeat check compares the place itself (cleaned like merchant rules do), not the key an unsaved row lacks; tea and bus are both proposed, a true repeat is still refused (3b4605c)
 - logged at 0ea0023, found with fake model answers, no live AI

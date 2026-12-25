@@ -3080,12 +3080,14 @@ real lack of time is called that.
 Why: The work was done and thrown away, and the message sent you looking for the wrong cause.
 Alternatives: more steps (slower, and a model that searches without a way to finish uses those too).
 
-## 2026-12-25: Averages count only what the transactions cover (Milestone 19; refines "Runway: cash less credit cards, trailing average, planned income on top" and "Proactive insights and weekly check-ins")
+## 2026-12-25: Averages count only what the transactions cover, totals count refunds (Milestone 19; refines "Runway: cash less credit cards, trailing average, planned income on top", "Charts dashboard details" and "Proactive insights and weekly check-ins")
 Decision: Every average and month-on-month comparison uses runway's rule (`transactions/coverage.py`): a
 month counts when the transactions start by its 7th, a week by its 3rd day. The month-end projection
 waits for 28 days of transactions. A month that isn't covered gets no savings rate, and its summary
-names the days it covers. One-offs are judged from charges up to today. Bills' headline includes bills
-that start later, and a summary line about a charge you haven't confirmed says it's a guess.
+names the days it covers. A month's total counts a category with more refunds than spending; the donut
+still leaves it out, and its table lists it. One-offs are judged from charges up to today.
+Bills' headline includes bills that start later, and a summary line about a charge you haven't confirmed
+says it's a guess.
 Why: Three days of November counted as a month made every figure after it look high, on the first day
 someone uses the app. The thresholds and the detection rules themselves haven't changed.
 Alternatives: hiding insights for the first month (nothing to look at); scaling a part month up (one
@@ -3093,7 +3095,8 @@ rent payment becomes ten).
 
 ## 2026-12-25: A budget and a goal count what's there now (Milestone 19; refines "Rollover and safe to spend" and "Sinking funds")
 Decision: A budget's row counts what it carried in, so "left" is the same on Budgets, Home and in the
-chat; a row converted to another period doesn't, since the carry belongs to the budget's own. A fund
+chat; a row converted to another period doesn't, since the carry belongs to the budget's own. The AI gets
+the amount you set, with the carry beside it, so it never calls the sum your budget. A fund
 that holds less than it did at the month's start asks for the amount that still reaches its target.
 Why: Two pages gave two answers for the same budget, and a fund you'd taken money out of kept asking for
 too little to get there.
@@ -3105,7 +3108,8 @@ connection. On a touch screen, a form with typed text first waits for one tiny r
 seconds, 15 after a miss), since a phone often shows a signal that lets nothing through.
 `SentTwiceMiddleware` answers an identical form from the same page by going where the first
 one went; the session keeps hashes of the last 20, never the content. An edit saved over someone's
-newer one (another tab) merges by field, and asks when both changed the same field.
+newer one (another tab) merges by field, and asks when both changed the same field. A form whose picks
+are the work, like an import review, is held the same way (`data-keep-picks`).
 `SignInRequiredMiddleware`, a subclass of Django's, brings you back to the page your form was on after
 signing in, and says why. Two separate forms with the same content are two purchases.
 Why: Pressing Save twice on a slow connection added the purchase twice, and on a dropped one it looked

@@ -1,5 +1,5 @@
 # ISSUE-806: Wednesday's coffee closes the card for Monday's, which I never confirmed
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-small
 Area: Assistant, proposals
@@ -19,3 +19,4 @@ Happens now: the same place or amount replaces the earlier card whatever the day
 ## History
 - logged by the orchestrator while reviewing the fix for ISSUE-801
 - fixer 7: fixed in 7e5c422. Only purchases proposed on the same local day (`created_at`) are replaced; other kinds, such as a budget, as before. Tested without the browser.
+- retest at ff2598a (orchestrator, on a scratch copy): cards from two days ago and today both wait; "no, it was yesterday" replaces only today's; confirming what waits adds exactly two rows. VERIFIED.

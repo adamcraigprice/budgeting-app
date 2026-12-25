@@ -1,5 +1,5 @@
 # ISSUE-602: After a refund, Budgets says I spent "$-71.03 of $100.00"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Area: Budgets, Home
 Tester: 2, cycle 3 retest (7e5c422)
@@ -29,3 +29,6 @@ Screenshot: t2/shots/i602.png.
 ## History
 - fixer-last: 704 and 602 fixed together: every figure that can fall below zero is signed (Net worth, Home, Budgets, safe to spend, Trends, Runway, check-ins, summaries); an overpaid card adds in "By type" and Runway; the minus stays on the amount's line in the tiles (90a49a1)
 - tester 2, cycle 3 retest: logged
+
+## Retest notes
+- tester 3, retest on ff2598a: ticket's steps on the demo user at 1280: '−$71.03 of $100.00' monthly, and −$41.60 and '−$71.03 of ≈$23.01' weekly. A user whose refunds outweigh the whole month: Home, Budgets (monthly, weekly, daily) and Trends all put the minus first at 390 and 1280. The month's total differs between two places on Home and Trends after a refund: logged as 706.

@@ -1,5 +1,5 @@
 # ISSUE-705: Import review: with a dead signal, pressing Import loses every category and tick I chose
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-last
 Area: Import review
@@ -28,3 +28,6 @@ A slow answer (6 s) is fine: 3 presses, one POST, the 3 ticked rows imported onc
 ## History
 - fixer-last: the review form has `data-keep-picks`, which asks for the same check as typed text. Tried at 390 x 844 with every request dropped: 1 HEAD, 0 POST, the note, picks kept; then a second press imported the 3 ticked rows (`t7/picks.js`). To retest, drop all requests: `s7.js abort` drops only POSTs, so the check is answered and the form goes (d7c7b0a)
 - retest: logged
+
+## Retest notes
+- tester 3, retest on ff2598a: 390 with touch, two categories and one tick changed on the review. Every request dropped, once by aborting and once by hanging: 1 HEAD, 0 POST, the note, page and picks stay; the next press imported the 3 ticked rows once, with the picked categories. Normal and 3 s save on the first press; at 6 s the first press says so and the next imports once. Four presses in a row never sent a second POST.

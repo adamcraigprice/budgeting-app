@@ -1,5 +1,5 @@
 # ISSUE-808: The AI is told a whole month's Coffee and Groceries spending is "This week"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-last
 Area: Monthly summary, AI data
@@ -22,5 +22,6 @@ Happened: daily and weekly budgets carry the whole month's amounts with the peri
 `apps/insights/checkins.py`, `_budgets()`: it labels every budget not set by the month "This week". `apps/insights/summaries.py` line 342 calls it with a month. The label came in with 11b2a76.
 
 ## History
+- tester 4, last retest at ff2598a with fake answers, no live AI: all six budget rows name the month in the summary data for September, October and November (Groceries, "November", $220.71 of $235.71). Check-ins for two weeks still say "This week" for Coffee and Groceries and "December so far" or "November so far" for the monthly ones.
 - fixer-last: `_budgets()` names the month on every row when it is given a month ("November"); a check-in still says "This week" for daily and weekly budgets (ed39cb9)
 - logged at 0ea0023, found with fake model answers, no live AI
