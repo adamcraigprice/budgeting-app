@@ -156,11 +156,28 @@ def behind(user, today):
 def still_behind(user, items, today):
     """The banks in `items` (that Plaid isn't updating) a statement would still help: every page
     asks for one until the imports have caught up. A bank whose accounts aren't in the coverage,
-    or whose investments are stuck too, stays: a bank statement can't settle those."""
+    or whose investments are stuck too, stays: a bank statement can't settle those.
+
+    Each one's `behind_since` is the day Home and Import give, imports counted, or Plaid's own
+    last update when no account of that bank is behind."""
     if not items:
         return []
-    waiting = {}
-    for each in coverage(user, today):
+    covered, since = set(), {}
+    for each in coverage(user, today):  # the longest behind first
         item = each.account.plaid_item_id
-        waiting[item] = waiting.get(item, False) or each.is_behind
-    return [item for item in items if item.investments_not_updating or waiting.get(item.pk, True)]
+        covered.add(item)
+        if each.is_behind:
+            since.setdefault(item, each.through)
+    found = []
+    for item in items:
+        if item.pk in since:
+            item.behind_since = since[item.pk]
+        elif item.investments_not_updating or item.pk not in covered:
+            last = item.plaid_updated_at
+            if item.investments_not_updating:
+                last = item.investments_updated_at
+            item.behind_since = last and timezone.localtime(last).date()
+        else:
+            continue
+        found.append(item)
+    return found

@@ -203,6 +203,9 @@ class PlaidItem(OwnedModel):
         }
     )
 
+    # For the "hasn't updated since" banner (imports/coverage.py, still_behind).
+    behind_since = None
+
     class Meta:
         ordering = ["institution_name", "created_at"]
 
