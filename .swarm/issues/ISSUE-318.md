@@ -1,5 +1,5 @@
 # ISSUE-318: In the dark theme the spending calendar says the opposite of what it shows
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-phone
 Area: Trends, spending calendar
@@ -23,3 +23,6 @@ Happened: "The darker a day, the more you spent", but in the dark theme the bigg
 ## History
 - cycle 1: logged
 - 2026-12-25 fixer-phone: the caption says 'The stronger the colour, the more you spent' and 'a dashed outline means no spending' (7e306e5). Read at 390 dark and 360 light.
+
+## Retest notes
+- tester 3, retest on 09f0f74: dark at 390: 'The stronger the colour, the more you spent', and Dec 1 is the strongest. t3/shots/rvm.png.

@@ -1,5 +1,5 @@
 # ISSUE-313: After half an hour away, Save sends me to sign-in and my form is gone
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-shell
 Area: Any form after the session ends
@@ -24,3 +24,6 @@ The login redirect carries only `next`. Any cure must not keep what was typed on
 ## History
 - cycle 1: logged
 - fixer 7: the sign-in page says "You were signed out, so what you just sent wasn't saved" and leads back to the page the form was on. When the page has been open over 10 minutes (as after a real half hour away), Save asks the server first: signed out, the form stays filled in with a link to sign in in a new tab, and Save then works. Nothing typed is stored (no-store decision kept). To retest the second part without waiting, move the page's clock forward (t7/away.js); clearing cookies on a fresh page shows the first part. Commit c53125f.
+
+## Retest notes
+- tester 3, retest on 09f0f74: session gone on a fresh page: sign-in says 'You were signed out, so what you just sent wasn't saved'. On a page an hour old: Save keeps the form, says so, and after signing in in the other tab Save adds it. t3/shots/rgm.png. Not checked in the app added to a Home Screen, where a new tab may behave differently.

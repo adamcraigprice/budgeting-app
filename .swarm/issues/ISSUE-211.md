@@ -1,5 +1,5 @@
 # ISSUE-211: I lose my place in the transactions list each time I sort a merchant or open a purchase
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Owner: fixer-small
 Area: Transactions list

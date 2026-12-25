@@ -23,3 +23,5 @@ Goal and fund names stay out of the AI on purpose (`prompt_data._fund`; docs/dec
 - triage: use placeholders swapped for the real name by the app; names still never reach the AI
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
 - fixer-ai, a07992d: goals, funds and accounts are named. The AI gets a stand-in ({goal-abcdefgh}) and a sentence ready to quote; the app swaps the name in when the answer is shown, so names still never leave. Live, "how are my savings goals doing": 2 of 2 name all four, 10 s (before: 0 of 2).
+- tester 4, retest at a273b3f with fake answers, no live AI: the tool's lines match the funds in the database and hold stand-ins only. The app puts the four names in, also in bold, without braces, or for a goal since deleted ("a deleted goal"). None of 163 requests held an account, goal, fund, trip or person's name.
+Live check: "how are my savings goals doing", expect all four by name: New laptop on track, the other three behind

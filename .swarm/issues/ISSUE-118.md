@@ -34,3 +34,4 @@ Older templates that print `amount|currency` and `date|date:"j M Y"` or `"Y-m-d 
 - tester 4, cycle 1 (1280, light): the AI suggestions list writes "312.50 CAD", "-84.75 CAD" and "15 Dec 2026" (t4/shots/sugg-list.png). Answers in the chat are ISSUE-409.
 - fixer 6: fixed in 0800743 for accounts, net worth, transactions, transfers, budgets, plan and insights ("Dec 24, 2026", "$1,234.56", a code only for USD). templates/imports/ is done apart by fixer 5 (ISSUE-334).
 - fixer 5: 09d8aaa. templates/imports/ done: dates as 'Dec 24, 2026', amounts as '−$12.00 USD' or '$1,234.56', the 'Layout' column is gone.
+- tester 3, retest on a273b3f: the import pages (upload card, review, done, undo, list, one import) read 'Dec 1 to Dec 20, 2026' and '−$17.13' at 360 and 390 px; no ISO dates, no 'CAD' after amounts. Status left as it was.

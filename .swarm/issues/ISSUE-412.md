@@ -1,5 +1,5 @@
 # ISSUE-412: One small change makes a card two screens tall, with Confirm at the very bottom
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, proposal cards
@@ -26,3 +26,4 @@ Screenshots: t4/shots/ch-2.png, dock-card.png.
 ## History
 - fixer-cards: cycle 1: the change, one number, then Confirm/Tweak/Reject in a row; the rest under Details; $ and dates as on the pages (c289331). The panel opening at the answer's start came with f796469
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: the rent card is 208 px tall (about 1,300 before), with Confirm in view when the answer arrives, on the page and in the panel, 390 and 1280. The months are under Details. Screenshot t4/shots/r412-1280.png.

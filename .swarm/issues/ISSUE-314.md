@@ -1,7 +1,7 @@
 # ISSUE-314: If the connection drops on Save, going back loses everything I typed
 Status: OPEN
-Severity: S2
-Owner: fixer-shell
+Severity: S3
+Owner: fixer-small
 Area: Any form
 Tester: 3, cycle 1
 Rubric: 8, 10

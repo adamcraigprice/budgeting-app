@@ -1,5 +1,5 @@
 # ISSUE-419: "Not financial advice" is repeated under answers that have nothing to do with investing
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-cards
 Area: Assistant
@@ -22,3 +22,4 @@ Happened: 10 of 97 answers carry the full two-sentence note, and 7 of those have
 ## History
 - fixer-cards: cycle 1: only when the question is about investing, an investing tool was used or the answer names something to invest in (bdcff9e)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: no note under "how much do i owe", "how much can i spend today", "how do i add my wife to this" or the cash lunch; still there for a TFSA or ETF question.

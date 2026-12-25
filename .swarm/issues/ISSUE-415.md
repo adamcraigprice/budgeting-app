@@ -29,3 +29,5 @@ Happened, over 97 answers: median 89 words, one in ten over 167, the longest 239
 ## History
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
 - fixer-ai, a07992d and b9a5d7d: the length rule comes first, the prompt is 2,863 characters (3,237 before), and one look-up answers most questions. Live, one run each: "how much do i owe" 4 s, "how long will my money last" 7.5 s (one look-up), "why is dining so high" 10.5 s (41 s before), the Groceries button 9.4 s (30 s before). A "why" question still gets five or six lines.
+- tester 4, retest at a273b3f with fake answers, no live AI: the length rule comes first in the prompt, and the tools' ready answers are one or two sentences. How long the answers turn out is up to the model.
+Live check: "how much do i owe", expect $626.12 on the credit card, in three sentences at most, under 10 s

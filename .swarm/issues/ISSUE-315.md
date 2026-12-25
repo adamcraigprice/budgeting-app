@@ -1,5 +1,5 @@
 # ISSUE-315: I named the account, and the assistant proposed another one
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-ai
 Area: Chat, adding a purchase
@@ -27,3 +27,6 @@ The AI never sees account names (by design, keep that). `apps/banking/lookup.py`
 ## Also seen
 - tester 4, cycle 1 (1280, light): "log 4.25 coffee today from my bmo account" (GLM-5.4): 47 s, 5 calls, $0.04, then "the one with a balance of 2449.36 or the one with 1200.00?". Answering "no, 5.25" gets the same question again (18 s). Asking for a balance by bank name is ISSUE-408.
 - fixer-ai, 3eb23bb: the propose tools for a transaction, a balance and an account take the person's own words, matched in Python (exact name first, archived ones and, for purchases, investments left out); none or several is a question, a linked account says so. Live: before 0 of 2 (one on the wrong account); after 2 of 2 on Wealthsimple Cash, 9.4 and 11.6 s, one tool call. Eval cases lunch-from-account and account-not-found.
+
+## Retest notes
+- tester 3, retest on 09f0f74: with a stand-in AI that passes on 'Wealthsimple Cash', the proposal and the saved purchase are on Wealthsimple Cash, not BMO. No live calls this time, so the real model's own part rests on the fixer's 2 of 2.

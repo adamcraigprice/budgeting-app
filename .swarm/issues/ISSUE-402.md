@@ -25,3 +25,5 @@ No tool returns safe to spend. `prompt_data.budgets()` with period "daily" gives
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
 - tester 4: 1ac8b46 (ISSUE-123) adds a get_safe_to_spend tool, which may settle this too. Not checked: my server was still at e77385e. Retest with these exact words.
 - fixer-ai, settled by 1ac8b46 (get_safe_to_spend). "whats safe to spend today", 2 of 2 now say $0.00 with Home's reason, 6.5 and 8.5 s; before, 0 of 3 in 10 to 21 s.
+- tester 4, retest at a273b3f with fake answers, no live AI: the tool's answer is Home's: "$0.00 is safe to spend today ... Your budgets leave $18.49 a day, but your goals and sinking funds still need $39.72 a day". Matches the database, nothing private in it, and all three wordings get the tool at the first step.
+Live check: "whats safe to spend today", expect $0.00 with that reason (Home's figure on the day)

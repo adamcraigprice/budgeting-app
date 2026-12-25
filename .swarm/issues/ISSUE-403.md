@@ -1,5 +1,5 @@
 # ISSUE-403: An answer stops in the middle of a sentence and is shown as if it were finished
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Owner: fixer-ai
 Area: Assistant, check-ins
@@ -23,3 +23,4 @@ The providers already return `finish_reason` (`apps/ai/providers/openai_compatib
 ## History
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
 - fixer-ai, b57bfac: the reply's finish_reason now reaches the chat (Result.cut_off). Cut off: asked once more for a short, whole answer from what was found; cut off again (or on the last step): shown with "This answer was cut short. Ask again, or ask for one part of it." Models that think first get 6,000 tokens instead of 4,000 (chat) and 3,000 (check-ins), and a cut-off check-in keeps the template. Tested with fake replies for both providers' reasons; it can't be forced live, and the question that caused it needs far less now (ISSUE-405).
+- tester 4, retest at a273b3f with fake answers, no live AI: cut off once: asked again for a short answer, and only the whole one shows. Cut off twice: the text, "...", then "This answer was cut short. Ask again, or ask for one part of it." Page and panel, 390 and 1280. Screenshot t4/shots/r-cut_off_for_good.png.

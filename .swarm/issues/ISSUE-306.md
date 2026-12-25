@@ -1,5 +1,5 @@
 # ISSUE-306: With the phone's text set larger, Home breaks names into single letters and slides sideways
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-phone
 Area: Home, bottom bar
@@ -24,3 +24,6 @@ The three-column rows on Home keep date and amount at full width and leave the n
 ## History
 - cycle 1: logged
 - cycle 1: fixed in 9b6557e. At 150, 175 and 200% Home is 390 px wide, tiles go one by one, rows stack (date over, amount under when it has no room), words stay whole, the bottom bar's five names are whole at 13 px. Transactions rows stack too at 200%. All 38 pages checked at 200% on 390 px: none slides sideways.
+
+## Retest notes
+- tester 3, retest on 09f0f74: 150 and 200% at 390 px: Home and Transactions are 390 px wide, names whole, rows stack, the five names in the bar whole. Small leftover, not reopened: at 200% a two-digit count on Assistant covers part of the Spending icon. t3/shots/rvm.png.

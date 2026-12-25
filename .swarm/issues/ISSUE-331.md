@@ -1,5 +1,5 @@
 # ISSUE-331: A double tap on Confirm adds a red "Nothing in this bundle is waiting for you"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-cards
 Area: AI proposals
@@ -22,3 +22,6 @@ Happened: it's added once, as it should be, but the green message is followed by
 ## History
 - fixer-cards: cycle 1: a second press says "You've already confirmed this.", not in red (bdcff9e)
 - cycle 1: logged
+
+## Retest notes
+- tester 3, retest on 09f0f74: a double press on a 2 s answer sends once and shows only 'Done: Add Bao Corner...'; confirming the same proposal from a second tab says 'You've already confirmed this.' on blue. t3/shots/rim.png.

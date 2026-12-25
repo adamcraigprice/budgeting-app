@@ -1,5 +1,5 @@
 # ISSUE-401: "Mark my e-transfers from BMO to CIBC as transfers" is refused, with three wrong reasons, when one side was ever filed as Pay
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Owner: fixer-cards
 Area: Assistant, transfers
@@ -26,3 +26,4 @@ Happened: refused 4 of 4 times, after 14 to 38 s. The AI finds both halves itsel
 ## History
 - fixer-cards: cycle 1: asked in words, pairs with a hand-picked side are found, shown as (now Pay) on the card, and can be named by amount or day; the error gives the real reason (e1cc832)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: three same-day pairs with the CIBC side filed as Pay by hand. All three wordings give the right card (3 transfers, $450.00, each "now Pay"; one for the $200.00 of Dec 5). Confirm marks all six rows; asking again says they are marked already, which is true. Screenshot t4/shots/r401.png.

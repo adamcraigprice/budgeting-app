@@ -24,3 +24,5 @@ Happened: "confirming the pending transfer proposal in the app would reclassify 
 ## History
 - fixer-cards: cycle 1: each question goes with where the chat's changes are now: confirmed, rejected, replaced or still waiting (8a12f1d). Not tried live
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: read in the request: "Set the Entertainment budget to $50.00 monthly: replaced by a later one" and "... $45.00 monthly: confirmed: it's done". No names from the card in it.
+Live check: "did that work" in the same chat, after pressing Confirm on "set my entertainment budget to 50", expect yes, it's done, and nothing about waiting or confirming

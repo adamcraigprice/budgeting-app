@@ -1,5 +1,5 @@
 # ISSUE-335: Charts still animate when the phone asks for less motion
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-phone
 Area: Home, Trends, other charts
@@ -22,3 +22,6 @@ Happened: `Chart.defaults.animation` stays at 1,000 ms.
 ## History
 - cycle 1: logged
 - 2026-12-25 fixer-phone: charts don't animate with Reduce Motion on (6ddede2).
+
+## Retest notes
+- tester 3, retest on 09f0f74: Chart.defaults.animation is false with Reduce Motion on.

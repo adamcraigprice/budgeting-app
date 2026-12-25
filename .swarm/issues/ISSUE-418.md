@@ -1,5 +1,5 @@
 # ISSUE-418: The follow-up buttons are missing after the most common answers, and odd after others
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-cards
 Area: Assistant, follow-up buttons
@@ -22,3 +22,4 @@ Happened: no buttons under any answer about spending or budgets (every time), th
 ## History
 - fixer-cards: cycle 1: labels match on the part before the comma; the yearly total only for a merchant or category; a scenario's own follow-up alone (bdcff9e)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: spending, budget, account and goal answers have their buttons; the yearly total only after a merchant or category search; a scenario offers "How long would my savings last with that?".

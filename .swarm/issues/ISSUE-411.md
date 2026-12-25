@@ -1,5 +1,5 @@
 # ISSUE-411: The monthly AI limit runs out after about 80 questions, and the message has no way forward
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, AI activity
@@ -29,3 +29,4 @@ Good: the question stays in the box, and questions about the app still get answe
 - fixer-cards: cycle 1: Raise the limit button, the reset date, a line from 80%, and the limit in questions on Activity; also on Home and AI settings (39d0e68). The default limit is unchanged, for the owner
 - triage: fix the message, the button, the reset date, a note at 80% and "about N questions"; the default limit itself is for the owner (on the decision list), leave it
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: at 84%: "room for about 3 more questions" with Raise the limit, on Home, AI settings and Chat. At 100%: "This month's AI limit is used up. It starts over on Jan 1, 2027." with the button, the question kept in the box, help still answered. Activity counts in questions. Screenshots t4/shots/r411-1280.png, r411-390.png.

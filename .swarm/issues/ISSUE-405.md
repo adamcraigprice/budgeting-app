@@ -27,3 +27,6 @@ Happened:
 ## History
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
 - fixer-ai, 6a175ce: get_spending now ranks the top merchants and the biggest purchases over every row, in Python, for a period or since a day; find_transactions has largest_first. Live, before: stores 0 of 2 right after first place (47 and 61 s, 5 calls, $0.06 to $0.08); biggest purchases wrong (29 s, 5 calls). After: stores 2 of 2 right (T&T $872.68, then Food Basics, Farm Boy), 8.8 and 10.5 s, 2 calls; biggest purchases 2 of 2 right (tuition, then the $1,250.00 rents), 11.2 and 16.6 s, 2 calls, about $0.01 each. Eval cases top-store and biggest-purchases.
+- tester 4, retest at a273b3f with fake answers, no live AI: the tool's top merchants and biggest purchases for the year match the database row for row (T&T $872.68, Presto $720.00, Food Basics $645.71, Farm Boy $615.71; tuition $6,950.00, then four rents of $1,250.00), total $25,087.53.
+Live check: "which store do i spend the most at this year", expect T&T $872.68, then Food Basics $645.71 and Farm Boy $615.71 (Presto $720.00 second if transit counts)
+Live check: "biggest purchases this year", expect tuition $6,950.00, then the four $1,250.00 rents

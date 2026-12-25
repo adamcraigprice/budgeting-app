@@ -1,0 +1,16 @@
+# ISSUE-703: With very large text, the assistant's count covers part of the Spending icon
+Status: OPEN
+Severity: S3
+Owner: fixer-small
+Area: Phone tab bar
+Tester: 3, split off from ISSUE-306 by the orchestrator
+Rubric: large text
+
+## Steps to reproduce
+390 wide, text at 200%, with a two-digit count on Assistant in the bottom bar.
+
+## Expected, and what happened
+Expected: the count sits on its own icon. Happened: it covers part of the Spending icon beside it. See the note in ISSUE-306.
+
+## History
+- logged from tester 3's retest report

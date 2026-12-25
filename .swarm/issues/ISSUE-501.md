@@ -1,5 +1,5 @@
 # ISSUE-501: How long sign-up takes tells you whether an email already has an account
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Sign-up
 Tester: 1, cycle 1
@@ -25,3 +25,4 @@ Not caused by the ISSUE-110 fix. allauth's `BaseSignupForm.try_save` hashes the 
 ## History
 - cycle 1 retest: logged
 - fixed in ef7cd4d: a taken address gets the same password hashing, and a new account's 22 default categories are saved together (170 queries down to a few). About 10 ms is left. Medians on this machine: new 212 ms, taken 201 to 202; password reset 5 to 6 ms either way
+- cycle 1 retest 2: median 215 ms for a new address, 202 and 203 for taken ones, ranges overlapping (5 tries each, this machine). Same page, redirect and cookies word for word; each address gets one email, which only its owner sees (tester 1, 9528242)

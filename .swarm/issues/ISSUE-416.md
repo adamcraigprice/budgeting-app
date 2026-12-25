@@ -1,5 +1,5 @@
 # ISSUE-416: "I paid $14.50 cash for lunch" isn't recorded: it asks which account, then has me start over
-Status: READY_FOR_RETEST
+Status: OPEN
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, adding a purchase
@@ -25,3 +25,9 @@ Happened, 2 of 2: 16 and 22 s to be asked which of "Chequing (CAD) with balance 
 - fixer-cards: cycle 1: with nowhere for cash, one card adds a Cash account and the purchase; Tweak can pick another account (64b3c84). Not tried live: whether the model says "cash" at once
 - triage: when the person says cash and there is no cash account, one card that creates both is fine: they confirm it
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: fails once any purchase was added by hand before.
+
+## Retest notes
+- With no purchase added by hand before, it works: one card adds a Cash account and the lunch.
+- After one purchase on the credit card was confirmed, "I paid $14.50 cash for lunch" and "cash 3 for coffee" propose "Add “Lunch” to CIBC Student Visa: $14.50", though the model passed "cash" as the account. 5 of 5, page and panel. Cash can't come out of a credit card, and the person has to notice it in the headline. `account_paid_from()` in `apps/ai/kinds/transactions.py` sends "cash" to `usual_account()`, which is the account of the last hand-added purchase. Go to the Cash account, or a new one, at least when the usual one is a card or a loan.
+- With one hand-kept chequing account and nothing else, the card says it plainly in its headline: "Add “Purchase” to Everyday chequing: $14.50 spent". It doesn't say why a cash purchase goes there; Tweak can change it. Screenshots: t4/shots/r416-one-18.png, s-390-page-no_16.png.

@@ -1,5 +1,5 @@
 # ISSUE-326: Three file messages don't say what to do next
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-imports
 Area: Import, bad files
@@ -23,3 +23,6 @@ The empty message is Django's `FileField` default. The photo falls to the genera
 - cycle 1: logged
 - fixer 5: taken
 - fixer 5: 00bbe0b. Empty: 'This file is empty. Download it from your bank again.' PNG, JPEG, HEIC, GIF and WebP: 'This is a picture, and pictures can't be read. Download the statement itself...' A note: each transaction needs a date with its year, a description and an amount, and what to download.
+
+## Retest notes
+- tester 3, retest on 09f0f74: 390 px: empty file, PNG, HEIC and a note each say what it is and what to download, right under the file's name, in view. Review with only a refused file says 'None of these can be read.' t3/shots/rim.png, rjm.png.

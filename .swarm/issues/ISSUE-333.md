@@ -1,5 +1,5 @@
 # ISSUE-333: "orthdale Student Rentals" in Top merchants
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-phone
 Area: Trends, Top merchants chart
@@ -22,3 +22,6 @@ The chart's label axis is narrower than the longest name; shorten long labels in
 ## History
 - cycle 1: logged
 - 2026-12-25 fixer-phone: a name takes at most 40% of the chart's width and is shortened at its end (7514cb4), in Top merchants and Month over month; pressing the bar shows the whole name. Viewed at 360, 390, 1280.
+
+## Retest notes
+- tester 3, retest on 09f0f74: 360 px: 'Northdale Student...' with its first letter. t3/shots/rvm.png.

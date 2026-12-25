@@ -1,5 +1,5 @@
 # ISSUE-502: I pressed "Save 1 balance" and the page said "Nothing new to import", though it changed my balance
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Area: Import review, balances
 Tester: 1, cycle 1
@@ -24,3 +24,4 @@ Happened: the balance and net worth do change ($1,204.55 to $1,111.00, then $1,1
 ## History
 - cycle 1 retest: logged
 - fixed in 09f0f74: a replaced balance is counted in the message and listed in What changed; a balance-only import gets the Import done page
+- cycle 1 retest 2: same-day balance replaced twice: with a new row 'Imported 1 transaction. Updated 1 balance.', alone 'Updated 1 balance.', and What changed names the amount and the day both times; net worth agrees. Undoing a balance-only import: ISSUE-510 (tester 1, 9528242)

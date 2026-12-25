@@ -1,5 +1,5 @@
 # ISSUE-421: I corrected the amount, and now there are two cards: confirm both and lunch is recorded twice
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, proposals
@@ -26,3 +26,4 @@ Nothing in `apps/ai/proposals.py` withdraws an earlier proposal: `waiting()` ret
 ## History
 - fixer-cards: cycle 1: a later proposal about the same thing (same place and day, same category's budget, same bill...) in the chat replaces the waiting one; 'Keep both' / 'Keep this one too' bring it back; confirming the old one from an old tab is refused (c289331)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: corrected twice ($14.50, $16.00, $17.00): one card can be confirmed. Confirm in an old tab: "A later change in the chat took this one's place, so nothing changed". Double click, then the same card in a second tab: one lunch recorded, "already confirmed this". Corrected after confirming: the new card warns "already has Lunch for $17.00 on this day. Confirming adds a second one". Two coffees at one shop: Keep both brings back the first. No single press recorded anything twice. Two neighbours logged: ISSUE-801 and ISSUE-802.

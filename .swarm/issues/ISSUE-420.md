@@ -1,5 +1,5 @@
 # ISSUE-420: After my first question the page still says "Chat", with no New chat button and my chat missing from the list
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-cards
 Area: Chat page
@@ -22,3 +22,4 @@ Happened: the address changes to the new chat, but the heading stays "Chat" with
 ## History
 - fixer-cards: cycle 1: the title, New chat, Your chats, the note and the count of proposals waiting come with each answer (a273b3f)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: after the first question, with no reload: the title, New chat, the chat in the list, the introduction gone and the waiting count up by one, at 390 and 1280.

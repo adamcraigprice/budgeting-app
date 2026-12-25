@@ -1,5 +1,5 @@
 # ISSUE-505: After a partial statement, Home says the bank stopped on Dec 3 and every other page says Nov 30
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Area: Bank connections banner
 Tester: 1, cycle 1
@@ -23,3 +23,4 @@ The banner in `templates/base.html` prints the Plaid item's own last update; Hom
 ## History
 - cycle 1 retest: logged
 - fixed in 1705d6a: the banner takes its day from imports/coverage.py, as Home and Import do
+- cycle 1 retest 2: with a statement through Dec 3, Home, Import and the banner on seven other pages all say Dec 3; through Dec 22 it's gone (tester 1, 9528242)

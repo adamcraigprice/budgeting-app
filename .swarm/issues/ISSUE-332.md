@@ -1,5 +1,5 @@
 # ISSUE-332: A purchase I just confirmed is flagged as a possible duplicate of itself
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-cards
 Area: AI proposals, chat
@@ -22,3 +22,6 @@ Happened: under "Confirmed" it says "That account already has a transaction for 
 ## History
 - fixer-cards: cycle 1: the note is a warning shown only while it waits (bdcff9e)
 - cycle 1: logged
+
+## Retest notes
+- tester 3, retest on 09f0f74: after confirming, the card says Confirmed and nothing about a duplicate, also when the chat is opened again. t3/shots/rhm.png.

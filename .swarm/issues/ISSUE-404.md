@@ -1,5 +1,5 @@
 # ISSUE-404: Every help answer from the AI ends in a block of raw code, and up to 15 buttons
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Owner: fixer-cards
 Area: Assistant, help with the app
@@ -24,3 +24,4 @@ Answers the app gives by itself ("turn on 2fa") are fine.
 ## History
 - fixer-cards: cycle 1: 'Looked at: App help', buttons of one topic only, at most 3 (924b09d)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: eight help topics read at once: "Looked at: App help" and two buttons; one topic: "App help: AI keys" and two buttons. No raw code anywhere, page and panel, 390 and 1280.

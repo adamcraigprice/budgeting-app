@@ -1,5 +1,5 @@
 # ISSUE-414: "Everything sent is listed on the Activity page" isn't true: it lists times and token counts
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-cards
 Area: AI activity, privacy
@@ -23,3 +23,4 @@ The same answer covers only the AI. It leaves out what the AI settings page does
 ## History
 - fixer-cards: cycle 1: Activity lists the last ten questions with what each answer looked at; the privacy answer's words and button match it, and it names the person who runs the app (ce9d8be)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: Activity lists each question with what it looked at. The answer's buttons are "See every request" and "Read the privacy note", which names the person who runs the app.

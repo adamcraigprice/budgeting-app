@@ -1,5 +1,5 @@
 # ISSUE-601: Monthly summaries call a coffee shop, a grocery store and a shawarma place a "New recurring charge"
-Status: OPEN
+Status: IN_PROGRESS
 Severity: S2
 Area: Monthly summary, Insights
 Tester: 2, cycle 3 (1705d6a)

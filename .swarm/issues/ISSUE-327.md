@@ -1,5 +1,5 @@
 # ISSUE-327: A key cut short while copying is blamed on its characters
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-ai
 Area: AI settings, key form
@@ -22,3 +22,6 @@ Happened: "Paste the key exactly as the provider shows it: letters, digits, dash
 ## History
 - cycle 1: logged
 - fixer-ai, 76ce6e2: "That looks too short. Copy the whole key and paste it again." on both key forms; the characters message only for wrong characters.
+
+## Retest notes
+- tester 3, retest on 09f0f74: gsk_abc123: 'That looks too short. Copy the whole key and paste it again.'

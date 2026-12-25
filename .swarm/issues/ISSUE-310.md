@@ -1,5 +1,5 @@
 # ISSUE-310: When my AI key is refused, the assistant tells me to go to AI settings but gives no way there
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-cards
 Area: Assistant sheet, Home's ask box
@@ -28,3 +28,6 @@ The messages come from `apps/ai/gateway.py` as text. The chat's error partial co
 ## Also seen
 - tester 4, cycle 1 (1280, light): the monthly limit message has the same gap: "Raise it on the AI activity page or wait", with no link (t4/shots/cap-0.png). See ISSUE-411.
 - tester 4, cycle 1 (1280, light): after one refused call the key is marked as not working, and only AI settings says so. Home's "Needs you" doesn't mention it, and the ask box, "Why?" buttons and suggestions stay as if all were well (t4/shots/deadkey-home.png, key-ai.png). "Replace key" on AI settings then works well.
+
+## Retest notes
+- tester 3, retest on 09f0f74: on a273b3f. Key refused: the sheet, the reopened sheet and Home's ask box say 'OpenCode Go refused your key, so the AI can't answer until you replace it' with Replace the key, which opens that key's form. Limit used up: the same places say when it starts over, with Raise the limit, which opens Activity at the limit field. The question is kept. t3/shots/rhm.png, rim.png.

@@ -1,5 +1,5 @@
 # ISSUE-413: "How do I turn off the AI" is told there is no switch. There is one
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-ai
 Area: Assistant, help with the app
@@ -23,3 +23,4 @@ Other common questions that no help topic covers, so they cost an AI call and a 
 ## History
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
 - fixer-ai, 815071b: all eight questions are answered at once by the app, no AI call, with the right button (13 wordings in the tests; none answered before). "Delete my account" answers about the Copia account and says so; "delete my account at BMO" still goes to the assistant.
+- tester 4, retest at a273b3f with fake answers, no live AI: all eight questions, plus "turn ai off pls" and "how do i switch the assistant off", are answered at once with the right button and no request to the AI.

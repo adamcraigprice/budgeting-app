@@ -24,3 +24,5 @@ The tools send "1484.81" and "2026-12-24", and the prompt says to write numbers 
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
 - tester 4: 1ac8b46 says amounts now reach the assistant as the app writes them and dates in an answer are put in words, which may settle most of this. Not checked: my server was still at e77385e. The check-in's text is a separate path.
 - fixer-ai, b9a5d7d: amounts and dates are written as the app writes them, in the tools, the profile and now the check-in and summary ($2,260.96, Oct 31); a date the AI copies raw is put in words. Live: none of the last 10 answers had an ISO date, a bare amount or a missing comma (before: 38, 30 and 19 of 97).
+- tester 4, retest at a273b3f with fake answers, no live AI: every amount in the tools, the profile and the check-in is written "$1,234.56". Dates the model copies raw come out in words. An amount the model retypes without $ still shows as it wrote it, so that part needs a live look.
+Live check: "how long will my money last", expect about 2 months, until around Feb 23, 2027; every amount with $ and commas, no date like 2027-02-23

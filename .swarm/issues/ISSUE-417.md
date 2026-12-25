@@ -1,5 +1,5 @@
 # ISSUE-417: Ending Netflix says "13 payments, $246.87, in the year after"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, proposal cards
@@ -22,3 +22,4 @@ Happened: "13 payments, $246.87, in the year after", and the AI repeats it. It c
 ## History
 - fixer-cards: cycle 1: the year after is 12 months, not a day more (3b243e0)
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
+- tester 4, retest at a273b3f with fake answers, no live AI: "12 payments, $227.88, in the year after". Screenshot t4/shots/r417.png.

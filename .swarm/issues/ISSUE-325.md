@@ -1,5 +1,5 @@
 # ISSUE-325: Some mistakes are explained in the framework's words
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S3
 Owner: fixer-shell
 Area: Forms
@@ -25,3 +25,6 @@ Django's default `MinValueValidator` and `MaxValueValidator` messages. One place
 ## Also seen
 - tester 2, cycle 1 (1280, light): the scenario form says "Ensure this value is less than or equal to 100." for a cut of 150%.
 - fixer 7: amounts below a cent say "Enter an amount above zero.", other limits "Enter 2000 or more." / "Enter 100 or less.", on every form in the app (core/form_errors.py); too many decimals and too long a text are in plain words too. Commit 920441d.
+
+## Retest notes
+- tester 3, retest on 09f0f74: -5 on budgets, funds, goals, income and expenses: 'Enter an amount above zero.'

@@ -1,5 +1,5 @@
 # ISSUE-323: Adding a coffee I paid in cash starts with picking a bank account
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-money
 Area: Add a transaction
@@ -27,3 +27,6 @@ Happened: Account comes first, is required, starts at "Select an account" every 
 ## Also seen
 - tester 4, cycle 1 (1280, light): the assistant has the same gap: "I paid $14.50 cash for lunch" asks for a bank account. Logged as ISSUE-416.
 - fixer 6: fixed in f2c7752 (order) and 386e55f (account). Amount, spent or received, merchant, account, date; the account is the last one used for a typed-in entry, or the only one. The Cash account is left for the owner.
+
+## Retest notes
+- tester 3, retest on 09f0f74: amount, spent or received, merchant, account, date; after a purchase on CIBC Student Visa the next form starts on CIBC Student Visa. The Cash account stays on the owner's list.
