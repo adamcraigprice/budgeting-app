@@ -3079,3 +3079,118 @@ app; with none, the message says it took too many steps and to ask for one part 
 real lack of time is called that.
 Why: The work was done and thrown away, and the message sent you looking for the wrong cause.
 Alternatives: more steps (slower, and a model that searches without a way to finish uses those too).
+
+## 2026-12-25: Averages count only what the transactions cover, totals count refunds (Milestone 19; refines "Runway: cash less credit cards, trailing average, planned income on top", "Charts dashboard details" and "Proactive insights and weekly check-ins")
+Decision: Every average and month-on-month comparison uses runway's rule (`transactions/coverage.py`): a
+month counts when the transactions start by its 7th, a week by its 3rd day. The month-end projection
+waits for 28 days of transactions. A month that isn't covered gets no savings rate, and its summary
+names the days it covers. A month's total counts a category with more refunds than spending; the donut
+still leaves it out, and its table lists it. One-offs are judged from charges up to today.
+Bills' headline includes bills that start later, and a summary line about a charge you haven't confirmed
+says it's a guess.
+Why: Three days of November counted as a month made every figure after it look high, on the first day
+someone uses the app. The thresholds and the detection rules themselves haven't changed.
+Alternatives: hiding insights for the first month (nothing to look at); scaling a part month up (one
+rent payment becomes ten).
+
+## 2026-12-25: A budget and a goal count what's there now (Milestone 19; refines "Rollover and safe to spend" and "Sinking funds")
+Decision: A budget's row counts what it carried in, so "left" is the same on Budgets, Home and in the
+chat; a row converted to another period doesn't, since the carry belongs to the budget's own. The AI gets
+the amount you set, with the carry beside it, so it never calls the sum your budget. A fund
+that holds less than it did at the month's start asks for the amount that still reaches its target.
+Why: Two pages gave two answers for the same budget, and a fund you'd taken money out of kept asking for
+too little to get there.
+Alternatives: showing the carry as a separate line everywhere (still two numbers to add up).
+
+## 2026-12-25: A form is sent once, and what you typed survives (Milestone 19; refines "Auth details")
+Decision: `static/js/forms.js` sends a form once per press and keeps it on the page when there's no
+connection. On a touch screen, a form with typed text first waits for one tiny request to be answered (4
+seconds, 15 after a miss), since a phone often shows a signal that lets nothing through.
+`SentTwiceMiddleware` answers an identical form from the same page by going where the first
+one went; the session keeps hashes of the last 20, never the content. An edit saved over someone's
+newer one (another tab) merges by field, and asks when both changed the same field. A form whose picks
+are the work, like an import review, is held the same way (`data-keep-picks`).
+`SignInRequiredMiddleware`, a subclass of Django's, brings you back to the page your form was on after
+signing in, and says why. Two separate forms with the same content are two purchases.
+Why: Pressing Save twice on a slow connection added the purchase twice, and on a dropped one it looked
+saved when it wasn't.
+Alternatives: refusing a purchase that looks like the last one (two coffees are real); keeping typed text
+on the device (breaks the no on-device copies rule).
+
+## 2026-12-25: The app writes names into the AI's answers, and Python writes the sentence (Milestone 19; refines "AI data rules wording" and "The user's words for an account are matched in Python")
+Decision: The AI gets a stand-in for a goal, fund, account, term, bill or pay ("{goal-kqmzrtwp}") and the
+app puts the name in when it shows the answer (`refs.with_names`). Tools that answer a common question
+return a finished `answer` in words (runway, safe to spend, spending) for the AI to pass on.
+Why: "Your goal goal-kqmzrtwp" made no sense to read. All six models tried on the same questions got a
+different part of a ranking or a date wrong when they put it into words themselves.
+Alternatives: sending names (breaks an approved rule); more prompt rules (every call pays for them, and
+models still slipped).
+
+## 2026-12-25: Proposal cards: short, corrected in place, and remembered (Milestone 19; refines "AI proposals" and "Transfers between your own accounts are found and asked about")
+Decision: A card shows what changes, one number and Confirm, with the rest folded. A later proposal about
+the same thing closes the earlier one ("no, 16"), and Keep both opens it again. For a purchase, the same
+thing is the same amount or the same place, proposed the same day; only the likeliest card closes, never
+one you chose to keep, and the new card says which. The prompt says what became of each proposal in the
+chat, never with a name. Cash never comes out of a card, a line of credit or a loan: a cash purchase with
+nowhere to go is one card that adds a Cash account too, and one that lands in chequing says why. Transfers you ask for by account are offered even when you had categorized a row
+yourself; the ones Copia finds by itself still leave those alone.
+Why: A correction left two cards, and confirming both recorded lunch twice. After Confirm, the assistant
+kept asking you to confirm.
+Alternatives: a time limit instead of matching the thing (would close a real second purchase as well);
+letting the model edit an earlier card (it can't see which one you mean).
+Catch: two real purchases at one shop on one day need Keep both, and correcting the amount and the place
+at once leaves two cards.
+
+## 2026-12-25: 6,000 output tokens for models that think, and a cut-off answer says so (Milestone 19; refines "LLM gateway")
+Decision: The chat and the check-ins may use 6,000 output tokens (4,000 on Cloudflare, 1,200 on Groq);
+quick tasks 4,000 (2,000 on Groq). An answer cut off for length is asked for once more, shorter, and
+if that's cut off too it's shown with a line saying so.
+Why: The thinking counts toward the limit, so some answers stopped mid-sentence or came back empty.
+Alternatives: turning thinking off (not every provider allows it, and answers got worse).
+
+## 2026-12-25: AI trouble is said before you type, with its fix (Milestone 19; refines "AI settings page and keys")
+Decision: `ai/health.py` says on every page with a question box when a key was refused or the month's
+limit is used up, with a button to replace the key or raise the limit, and gives a note from 80%. The
+limit is also shown as about how many questions it buys. The default limit is still 1,000,000 tokens.
+Why: You found out only after writing the question, and "tokens" says nothing about how many are left.
+Alternatives: raising the default as well (your money, so it's your call; asked, see the roadmap).
+
+## 2026-12-25: Imports write in bulk, and an unwanted import leaves nothing (Milestone 19; refines "Import intelligence" and "Statements find their own account")
+Decision: Confirm and undo use `core.services.create_many` and `delete_many`, which still validate every
+row and write one audit event each, but send no `post_save` (`transactions_added` tells the budgets).
+An account that an upload opened goes when its file is discarded or undone and nothing else is in it
+(`ImportBatch.opened_account`). A file already imported into another account starts unticked. A category
+you pick in the review spreads to that merchant's untouched rows, except e-transfers and matched
+transfers. An import that only replaced a balance offers "Change the balance" instead of Undo, since the
+old amount isn't kept. A pasted statement can have no header row (`parsers/pasted.py`).
+Why: 2,000 rows took 30,685 queries and could run past Vercel's limit; now 526, and 58 to undo.
+Alternatives: importing in several requests (half an import if one fails).
+
+## 2026-12-25: Sign-up does the same work for an email that already has an account (Milestone 19; refines "Approved sign-up")
+Decision: Sign-up hashes the password for a taken email too, and a new account's default categories are
+saved in one go. The page, the redirect and the emails were already the same.
+Why: 13 ms against 374 ms told anyone with a stopwatch who has an account. Now 201 ms and 212 ms here
+(not measured on Vercel).
+Alternatives: a fixed delay (slows everyone, and still leaks when the server is busy).
+
+## 2026-12-25: On a phone, Back closes what covers the page (Milestone 19; refines "Assistant panel details" and "Visual refresh details")
+Decision: Under 900px the assistant and the search add one step to the browser's history (`back.js`), so
+Back closes them. htmx keeps no page copies on the device. The question box is one growing line, with
+its notes folded. Buttons, links and rows are pressable past what's drawn, on touch screens only.
+Why: Back left the page with the question in it. The box and its notes took two thirds of the screen.
+htmx's own copies went against "no on-device copies of pages".
+Alternatives: the assistant as a page of its own on phones (loses the page you're asking about).
+
+## 2026-12-25: One way to write dates and money (Milestone 19)
+Decision: "Dec 24, 2026" everywhere ("Dec 24" when the year is plain), from `config/formats/en_CA/` and
+`core/dates.py`. Canadian amounts carry no code; other currencies do. A typed date can be at most a year
+ahead or 50 back, and a balance can't be dated after today.
+Why: Four date styles on one page, and "$200.00 CAD" beside "$200.00". "2062" for "2026" was saved.
+Alternatives: ISO dates (exact, but not how anyone reads a statement).
+
+## 2026-12-25: UX problems found by testers are kept as tickets in `.swarm/` (Milestone 19; refines "Issues log in docs/issues.md")
+Decision: Your swarm brief: tickets in `.swarm/issues/`, the bar they're held to in `.swarm/RUBRIC.md`,
+how the workers share the repo in `.swarm/WORKERS.md`. docs/issues.md keeps what you or a friend report,
+plus one entry that sums up a round.
+Why: 100-odd tickets with steps and screenshots would bury the few issues that need you.
+Alternatives: GitHub issues (public if the repository ever is).

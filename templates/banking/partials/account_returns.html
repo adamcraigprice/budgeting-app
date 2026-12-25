@@ -12,7 +12,7 @@
       <div class="stat"><dt>Annual return</dt><dd>{% if r.annual is not None %}{{ r.annual }}%{% else %}<span class="muted">—</span>{% endif %}</dd></div>
     </dl>
     <div class="table-scroll">
-      <table>
+      <table class="breakdown">
         <tbody>
           {% if r.opening %}<tr><th scope="row">Opening value on {{ r.start }}</th><td class="num">{{ r.opening|signed_money }}</td></tr>{% endif %}
           <tr><th scope="row">Deposits and contributions</th><td class="num">{{ r.deposits|signed_money }}</td></tr>

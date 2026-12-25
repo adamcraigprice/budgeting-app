@@ -55,6 +55,10 @@ class ProviderReply:
     limits: object = None
 
 
+# `finish_reason` when the answer stopped at `max_tokens`: OpenAI-style providers, Anthropic.
+CUT_OFF = frozenset({"length", "max_tokens"})
+
+
 class ProviderError(Exception):
     """The provider didn't answer usefully. `code` is a short label for the call log."""
 

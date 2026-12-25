@@ -13,8 +13,60 @@
 // dock.js opens first. A saved chat with several questions opens at the latest one.
 (() => {
   document.addEventListener("DOMContentLoaded", () => {
+    grow();
     const asked = document.querySelectorAll(".chat-card .chat-message.user");
     if (asked.length > 1 && !location.hash) asked[asked.length - 1].scrollIntoView();
+  });
+
+  // What was asked, without the bubble shown while it's sent.
+  function questions(panel) {
+    return [...panel.querySelectorAll(".chat-message.user:not([data-sending])")];
+  }
+
+  // An answer reads from its start: a new question goes to the top (in the panel, where the
+  // messages scroll by themselves, always; on the chat page when the answer doesn't fit). Any
+  // other change, like a proposal's Reject, leaves the messages where they were.
+  let left = null;
+
+  document.addEventListener("htmx:beforeSwap", () => {
+    const panel = document.getElementById("chat-panel");
+    const scroller = panel && panel.querySelector(".chat-scroll");
+    left = scroller && { asked: questions(panel).length, top: scroller.scrollTop };
+  });
+
+  document.addEventListener("htmx:afterSettle", (event) => {
+    const panel = document.getElementById("chat-panel");
+    if (!panel || !(panel === event.target || event.target.contains(panel))) return;
+    grow();
+    const asked = questions(panel);
+    const latest = asked[asked.length - 1];
+    if (!latest) return;
+    const docked = latest.closest(".dock .chat-scroll");
+    if (left && left.asked === asked.length) {
+      if (docked) docked.scrollTop = left.top;
+      return;
+    }
+    const { top } = latest.getBoundingClientRect();
+    if (docked) {
+      docked.scrollTop += top - docked.getBoundingClientRect().top;
+      return;
+    }
+    const form = panel.querySelector("#chat-form");
+    const room = form ? form.getBoundingClientRect().top : window.innerHeight;
+    const end = panel.querySelector(".chat-log").getBoundingClientRect().bottom;
+    if (top < 0 || end > room) latest.scrollIntoView();
+  });
+
+  // The question box grows with what's typed (app.css, field-sizing). For browsers that can't:
+  function grow() {
+    const box = document.getElementById("chat-message");
+    if (!box || CSS.supports("field-sizing", "content")) return;
+    box.style.height = "auto";
+    box.style.height = `${box.scrollHeight}px`;
+  }
+
+  document.addEventListener("input", (event) => {
+    if (event.target.id === "chat-message") grow();
   });
 
   // Puts the question in the chat's box and sends it. False while there's no box to use (the
@@ -64,8 +116,11 @@
     if (event.target.value.trim()) event.target.form.requestSubmit();
   });
 
+  const NEXT = ".follow-ups, .ask-ai"; // what to do after the last answer
+
   // What was asked shows in the chat at once, with a sign the AI is on it: an answer can take a
-  // while. The answer replaces the whole panel; a request that fails puts the question back.
+  // while. The answer replaces the whole panel; a request that fails puts the question back
+  // and says why.
   function bubble(role, who) {
     const item = document.createElement("li");
     item.className = `chat-message ${role}`;
@@ -77,6 +132,21 @@
     body.className = "chat-body";
     item.append(name, body);
     return { item, body };
+  }
+
+  // Says what went wrong where the server's own messages go (chat_panel.html).
+  function problem(panel, text) {
+    const message = document.createElement("li");
+    message.className = "message error";
+    message.textContent = text;
+    const list = document.createElement("ul");
+    list.className = "messages";
+    list.setAttribute("role", "alert");
+    list.append(message);
+    const wait = panel.querySelector(".chat-wait");
+    if (wait) wait.before(list);
+    else panel.append(list);
+    list.scrollIntoView({ block: "center" }); // clear of the question box over a phone's page
   }
 
   document.addEventListener("htmx:beforeRequest", (event) => {
@@ -92,6 +162,7 @@
     if (!log) {
       log = document.createElement("ol");
       log.className = "chat-log";
+      log.dataset.sending = ""; // goes again with the question when the request fails
       const examples = panel.querySelector(".chat-examples");
       if (examples) {
         examples.hidden = true;
@@ -100,17 +171,19 @@
         panel.prepend(log);
       }
     }
+    panel.querySelectorAll(NEXT).forEach((each) => (each.hidden = true));
     const asked = bubble("user", "You");
     asked.body.textContent = box.value;
     const thinking = bubble("assistant thinking", "AI");
     thinking.item.setAttribute("aria-hidden", "true"); // the form's status line says it
     thinking.body.append(...[1, 2, 3].map(() => document.createElement("span")));
     log.append(asked.item, thinking.item);
-    log.scrollTop = log.scrollHeight;
     thinking.item.scrollIntoView({ block: "nearest" });
-    if (box.id === "chat-message") {
-      box.dataset.asked = box.value;
+    const main = panel.querySelector("#chat-message");
+    if (main) main.dataset.asked = box.value;
+    if (box === main) {
       box.value = "";
+      grow();
     }
   });
 
@@ -121,8 +194,14 @@
     panel.querySelectorAll("[data-sending]").forEach((item) => item.remove());
     const examples = panel.querySelector(".chat-examples");
     if (examples) examples.hidden = false;
+    panel.querySelectorAll(NEXT).forEach((each) => (each.hidden = false));
+    const why = event.detail.xhr?.status ? "Something went wrong." : "No connection.";
     const box = panel.querySelector("#chat-message");
-    if (box && box.dataset.asked) box.value = box.dataset.asked;
+    if (!box?.dataset.asked) return problem(panel, `${why} Try again in a moment.`);
+    if (!box.value) box.value = box.dataset.asked;
+    delete box.dataset.asked;
+    grow();
+    problem(panel, `${why} Your question is still here: try again in a moment.`);
   });
 })();
 

@@ -89,6 +89,8 @@ class AddTerm(Kind):
         "tuition": "money",
     }
     writes = (Term, IncomePeriod, RecurringExpense)
+    leads_with_plan = True
+    about = ("name",)
 
     def parse(self, user, arguments):
         values = {
@@ -279,6 +281,7 @@ class UpdateTerm(Kind):
     required = ("ref",)
     fields = {"term": "term", "name": "text", "start_date": "date", "end_date": "date"}
     writes = (Term,)
+    about = ("term",)
     CHANGES = ("name", "start_date", "end_date")
 
     def parse(self, user, arguments):

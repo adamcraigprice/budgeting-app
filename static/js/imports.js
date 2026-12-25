@@ -97,17 +97,26 @@ function register() {
       this.pasting = !this.pasting;
     },
 
-    addPasted() {
+    // The box keeps its text until it has been read, so a mistake can be fixed and sent again.
+    async addPasted() {
       if (!this.pasted.trim()) {
         return;
       }
-      this.add([new File([this.pasted], "Pasted rows.txt", { type: "text/plain" })]);
-      this.pasted = "";
-      this.pasting = false;
+      this.files = this.files.filter((item) => !(item.pasted && item.state === "failed"));
+      const text = this.pasted;
+      const file = new File([text], "Pasted rows.txt", { type: "text/plain" });
+      const [item] = await this.add([file], true);
+      if (item.state === "ready" && this.pasted === text) {
+        this.pasted = "";
+        this.pasting = false;
+        this.reveal(item);
+      }
     },
 
-    add(files) {
+    // Resolves with the new items once each has been read.
+    async add(files, pasted = false) {
       this.error = "";
+      const added = [];
       for (const file of files) {
         panels += 1;
         this.files.push({
@@ -127,9 +136,28 @@ function register() {
           newInstitution: "",
           mapped: false,
           editing: false,
+          pasted,
         });
-        this.read(this.files[this.files.length - 1]);
+        added.push(this.files[this.files.length - 1]);
       }
+      if (added.length === 0) return added;
+      const read = Promise.all(added.map((item) => this.read(item)));
+      this.reveal(added[0]);
+      await read;
+      this.reveal(added[0]);
+      return added;
+    },
+
+    // On a phone the list starts below the screen: brings the file and the button under it into
+    // view, and does nothing when they already are.
+    async reveal(item) {
+      await this.$nextTick();
+      // x-show shows things a moment later, and they count in where the button ends up.
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+      const card = this.$root.querySelector(`[data-file="${item.panel}"]`);
+      if (!card) return;
+      this.$root.querySelector("[data-actions]").scrollIntoView({ block: "nearest" });
+      card.scrollIntoView({ block: card.getBoundingClientRect().top < 0 ? "start" : "nearest" });
     },
 
     remove(item) {
@@ -159,7 +187,7 @@ function register() {
         item.newCurrency = fresh.currency;
         item.newInstitution = fresh.institution_name;
       }
-      if (!item.account && fresh && this.accounts.length === 0) {
+      if (fresh && answer.opens_new) {
         item.account = NEW;
       }
       if (answer.mapping_html) {
@@ -221,6 +249,10 @@ function register() {
       this.reread(item);
     },
 
+    accountPicked() {
+      this.error = "";
+    },
+
     picksNew(item) {
       return item.account === NEW;
     },
@@ -255,8 +287,14 @@ function register() {
         this.error = this.empty ? "Add at least one statement first." : "None of these can be read.";
         return;
       }
-      if (waiting.some((item) => !item.account)) {
-        this.error = "Pick the account for every file.";
+      const unpicked = waiting.find((item) => !item.account);
+      if (unpicked) {
+        this.error = `Pick the account ${unpicked.name} goes into.`;
+        // After the message is on the page, so it can't cover the list it's about.
+        await this.$nextTick();
+        const list = this.$root.querySelector(`[data-account="${unpicked.panel}"]`);
+        list.focus();
+        list.scrollIntoView({ block: "center" });
         return;
       }
       if (waiting.some((item) => item.account === NEW && !item.newName.trim())) {
@@ -357,19 +395,103 @@ function register() {
     },
   }));
 
-  // The review: its button says how many rows are ticked, across every file and folded group.
+  // The review: its button says how many rows are ticked, across every file and folded group,
+  // and a category picked for a merchant goes on its other rows too.
   window.Alpine.data("importReview", () => ({
     ticked: 0,
     balances: 0,
 
     init() {
+      // Rows whose category the user picked, and rows that took it from one of those.
+      this.picked = new Set();
+      this.follows = new Map();
       this.count();
+      document.addEventListener("htmx:afterSettle", () => this.fillIn());
+    },
+
+    // The AI answers while the review is being worked on: its rows go in one by one, except
+    // where a category was picked (or is being picked) already. Ticks are never touched.
+    async fillIn() {
+      const notice = document.querySelector(".ai-run[data-suggested]");
+      if (!notice) return;
+      const url = notice.dataset.suggested;
+      delete notice.dataset.suggested; // once for each answer
+      try {
+        const response = await fetch(url, { credentials: "same-origin" });
+        if (!response.ok || response.redirected) throw new Error(response.status);
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        page.querySelectorAll("tr").forEach((row) => this.suggest(row));
+      } catch {
+        notice.querySelector(".message").textContent =
+          "The AI's suggestions couldn't be shown. Carry on without them, or refresh the page to see them, which starts your changes here over.";
+      }
+    },
+
+    suggest(row) {
+      const name = row.querySelector('select[name^="category_"]').name;
+      const list = this.$root.querySelector(`select[name="${name}"]`);
+      if (!list || this.picked.has(list) || this.follows.has(list)) return;
+      if (list === document.activeElement) return;
+      const mine = list.closest("tr");
+      mine.querySelector(".c-category").replaceWith(row.querySelector(".c-category"));
+      // A tidier name comes with its own tick, unless the row has one already.
+      const what = mine.querySelector(".c-what");
+      if (!what.querySelector("input")) what.replaceWith(row.querySelector(".c-what"));
+    },
+
+    changed(event) {
+      this.count();
+      if (event.target.name.startsWith("category_")) this.pick(event.target);
+    },
+
+    // A row picked on its own keeps its category. One that had followed another is an exception,
+    // so the rest stay as they are.
+    pick(list) {
+      this.picked.add(list);
+      if (this.follows.delete(list)) return;
+      const merchant = list.closest("tr").dataset.merchant;
+      if (!merchant) return;
+      const same = [...this.$root.querySelectorAll('select[name^="category_"]')].filter(
+        (other) =>
+          other.closest("tr").dataset.merchant === merchant &&
+          !this.picked.has(other) &&
+          (this.follows.get(other) === list || other.selectedOptions[0]?.defaultSelected),
+      );
+      for (const other of same) {
+        other.value = list.value;
+        this.follows.set(other, list);
+      }
+      this.say(list, same.length);
+    },
+
+    say(list, count) {
+      const cell = list.parentElement;
+      let note = cell.querySelector("[data-followed]");
+      if (!note && !count) return;
+      if (!note) {
+        note = document.createElement("small");
+        note.dataset.followed = "";
+        note.setAttribute("role", "status");
+        list.after(note);
+      }
+      note.textContent = count ? `Also on ${plural(count, "other row")} from this merchant` : "";
     },
 
     count() {
       const boxes = 'input[type="checkbox"][name^="include_"], input[type="checkbox"][name^="activity_"]';
       this.ticked = this.checked(boxes);
-      this.balances = this.checked('input[type="checkbox"][name^="save_balance_"]');
+      const typed = [...this.$root.querySelectorAll(".review-balance")].filter((each) => {
+        const tick = each.querySelector('input[type="checkbox"]');
+        return tick ? tick.checked : each.querySelector('input[type="number"]').value;
+      });
+      this.balances = typed.length;
+    },
+
+    // Typing a balance is asking to save it; clearing it isn't.
+    typedBalance(event) {
+      const tick = event.target.closest(".review-balance").querySelector('input[type="checkbox"]');
+      if (tick) tick.checked = event.target.value !== "";
+      this.count();
     },
 
     checked(boxes) {

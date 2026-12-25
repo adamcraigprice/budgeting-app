@@ -255,6 +255,15 @@ def test_end_plan_item_previews_what_it_drops_and_confirms(alice):
     assert audited("planning.incomeperiod", "update").get().actor_type == "ai"
 
 
+def test_the_year_after_an_end_is_twelve_monthly_payments(alice):
+    """Ending the day before a payment, as the app suggests, counted that day twice (ISSUE-417)."""
+    expense = rent(alice, amount=Decimal("18.99"), start_date=date(2026, 9, 15))
+    for day in ("2027-01-14", "2027-01-20"):
+        found = proposals.draft(alice, "end_plan_item", {"ref": refs.ref(expense), "end_date": day})
+        rows = dict(found.preview["rows"])
+        assert rows["No longer planned"] == "12 payments, $227.88, in the year after"
+
+
 def test_a_one_off_has_no_end(alice):
     once = rent(alice, frequency="once", start_date=date(2026, 12, 1))
     with pytest.raises(proposals.ProposalError, match="one-off"):

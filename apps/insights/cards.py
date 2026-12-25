@@ -15,11 +15,12 @@ from decimal import Decimal
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.ai.words import per
 from apps.budgets import funds as budget_funds
 from apps.budgets import summary as budget_summary
 from apps.budgets.models import FundKind
 from apps.budgets.periods import Period, Span
-from apps.core import crypto
+from apps.core import crypto, dates
 from apps.core import services as core_services
 from apps.core.money import Currency
 from apps.plaid_sync.models import PlaidItem, needs_reconnect
@@ -74,10 +75,6 @@ def _ref(text):
     return crypto.blind_index(text.casefold(), REF_PURPOSE)[:16]
 
 
-def _day(day):
-    return f"{day.day} {day:%b %Y}"
-
-
 def _plural(count, word):
     return f"{count} {word}{'' if count == 1 else 's'}"
 
@@ -104,6 +101,8 @@ class Card:
     @property
     def question(self):
         """What Ask about this asks the assistant, or "" for a card with nothing to ask."""
+        if "mostly_outside_plan" in self.figures:
+            return "What am I spending on this month that has no budget?"
         return QUESTIONS.get(self.kind, "").format(category=self.figures.get("category", ""))
 
     def as_dict(self):
@@ -116,6 +115,16 @@ class Card:
 
 
 # (a) Budgets on pace to overspend
+
+
+def budget_figures(row):
+    """What a budget can spend in the period, and what earlier periods carried into that, as
+    text: cards, check-ins and summaries keep these. `budget_set` is the amount the user set,
+    for the AI (`prompt_data`), when something was carried in."""
+    figures = {"budget": str(row.available)}
+    if row.carry_note:
+        figures |= {"budget_set": str(row.amount), "budget_note": row.carry_note}
+    return figures
 
 
 def budget_cards(user, today):
@@ -132,10 +141,11 @@ def budget_cards(user, today):
             figures = {
                 "category": name,
                 "period": period,
-                "budget": str(row.amount),
+                **budget_figures(row),
                 "spent": str(row.spent),
                 "days_left": days_left,
             }
+            budget = _dollars(row.available) + (f" ({row.carry_note})" if row.carry_note else "")
             url = f"{reverse('budget_list')}?view={period}"
             key = f"{span.start.isoformat()}:{row.budget.pk}"
             if row.over:
@@ -145,7 +155,7 @@ def budget_cards(user, today):
                         key,
                         ALERT,
                         f"{name} is over budget",
-                        f"{name}: {_dollars(row.spent)} of {_dollars(row.amount)}, "
+                        f"{name}: {_dollars(row.spent)} of {budget}, "
                         f"{_dollars(row.over_by)} over{left}.",
                         url,
                         "See budgets",
@@ -154,14 +164,14 @@ def budget_cards(user, today):
                 )
                 continue
             pace = (row.spent * span.days / elapsed).quantize(Decimal("0.01"))
-            if days_left and pace > row.amount and row.spent >= row.amount * PACE_MIN_SHARE:
+            if days_left and pace > row.available and row.spent >= row.available * PACE_MIN_SHARE:
                 cards.append(
                     Card(
                         CardKind.BUDGET_PACE,
                         key,
                         WARNING,
                         f"{name} is on pace to go over",
-                        f"{name}: {_dollars(row.spent)} of {_dollars(row.amount)}{left}. At "
+                        f"{name}: {_dollars(row.spent)} of {budget}{left}. At "
                         f"this pace it ends near {_dollars(pace)}.",
                         url,
                         "See budgets",
@@ -177,7 +187,10 @@ def budget_cards(user, today):
 def category_cards(user, today):
     month = Span.containing(Period.MONTHLY, today)
     cards = []
-    for row in trends.month_over_month(user, month).rows:
+    changes = trends.month_over_month(user, month)
+    if not changes.comparable:
+        return cards
+    for row in changes.rows:
         if row.name == OTHER_NAME or row.last_month <= 0:
             continue
         if row.change >= CATEGORY_UP_DOLLARS and row.change_share >= CATEGORY_UP_SHARE:
@@ -207,26 +220,64 @@ def category_cards(user, today):
 # (c) The month-end projection over the plan
 
 
+def _pace_leaves_out(projection):
+    """(a sentence, its figure) on the one-offs the pace leaves out (decisions.md, "One-off
+    expenses left out of forecasts"), or nothing."""
+    left_out = projection.one_offs
+    if not (projection.days_left and left_out) or left_out.include:
+        return "", {}
+    return (
+        f" The pace leaves out {_dollars(left_out.amount)} of one-off spending.",
+        {"pace_leaves_out_one_offs": str(left_out.amount)},
+    )
+
+
+def _mostly_unplanned_card(month, projection):
+    """In place of "over plan" when the plan leaves out most of what's spent."""
+    _, left_out = _pace_leaves_out(projection)  # the words give no pace
+    return Card(
+        CardKind.PROJECTION,
+        f"{month.start:%Y-%m}",
+        NOTE,
+        "Most of this month isn't in your plan",
+        f"Your plan covers {projection.covered_words} this month: {projection.budgeted_words}.",
+        reverse("budget_create"),
+        "Add budgets",
+        {
+            "projected": str(projection.total),
+            "mostly_outside_plan": True,
+            "plan_covers": str(projection.covered),
+            "spent_or_due_so_far": str(projection.known),
+            "spent_with_no_budget_or_planned_bill": str(projection.unplanned),
+            **left_out,
+        },
+    )
+
+
 def projection_cards(user, today, projection=None):
     month = Span.containing(Period.MONTHLY, today)
     projection = projection or trends.projection(user, month, today)
     if not (projection.is_current and projection.over_plan):
         return []
-    text = (
-        f"On pace to spend {_dollars(projection.total)} this month, "
-        f"{_dollars(projection.plan_difference)} over your plan's "
-        f"{_dollars(projection.planned)}."
+    if projection.mostly_unplanned:
+        return [_mostly_unplanned_card(month, projection)]
+    if projection.ready:
+        text = f"On pace to spend {_dollars(projection.total)} this month, "
+    else:  # no pace yet, but what's spent and due already passes the plan
+        what = "Your spending and the bills still due come to"
+        text = f"{what if projection.bills else "You've spent"} {_dollars(projection.total)} "
+        text += "this month, "
+    text += (
+        f"{_dollars(projection.plan_difference)} over your plan's {_dollars(projection.planned)}."
     )
     figures = {
         "projected": str(projection.total),
         "planned": str(projection.planned),
         "over_by": str(projection.plan_difference),
     }
-    left_out = projection.one_offs
-    if projection.days_left and left_out and not left_out.include:
-        # The pace leaves one-offs out (decisions.md, "One-off expenses left out of forecasts").
-        text += f" The pace leaves out {_dollars(left_out.amount)} of one-off spending."
-        figures["pace_leaves_out_one_offs"] = str(left_out.amount)
+    note, left_out = _pace_leaves_out(projection)
+    text += note
+    figures.update(left_out)
     return [
         Card(
             CardKind.PROJECTION,
@@ -262,20 +313,21 @@ def recurring_cards(user, today, audit=None):
     month = f"{today:%Y-%m}"
     url = reverse("recurring")
     cards = []
-    increases = [(item.expense.label, item.price_change, item.last_charge) for item in audit.items]
-    for candidate in audit.candidates:
-        increases.append((candidate.merchant_name, candidate.price_change, candidate.latest))
+    increases = [
+        (item.expense.label, item.price_change, item.last_charge, True) for item in audit.items
+    ]
+    for candidate in audit.candidates:  # guesses until they're confirmed, and said as guesses
+        increases.append((candidate.merchant_name, candidate.price_change, candidate.latest, False))
         if (today - _became_regular(candidate)).days > NEW_RECURRING_DAYS:
             continue
-        frequency = candidate.get_frequency_display().lower()
         cards.append(
             Card(
                 CardKind.RECURRING,
                 f"{month}:new:{_ref(candidate.merchant_key)}",
                 NOTE,
-                "New recurring charge",
-                f"{candidate.merchant_name}: {_dollars(candidate.amount)}, {frequency}. "
-                "Confirm it to plan for it, or dismiss it.",
+                "Looks like a regular charge",
+                f"{candidate.merchant_name}: about {per(candidate.amount, candidate.frequency)}. "
+                "If it's a bill, confirm it to plan for it. If not, dismiss it.",
                 url,
                 "See recurring charges",
                 {
@@ -283,10 +335,11 @@ def recurring_cards(user, today, audit=None):
                     "amount": str(candidate.amount),
                     "frequency": candidate.frequency,
                     "subscription": candidate.is_subscription,
+                    "confirmed": False,
                 },
             )
         )
-    for name, change, last in increases:
+    for name, change, last, confirmed in increases:
         if change is None or not change.is_increase or last is None:
             continue
         if (today - last.date).days > PRICE_INCREASE_DAYS:
@@ -296,8 +349,9 @@ def recurring_cards(user, today, audit=None):
                 CardKind.RECURRING,
                 f"{month}:price:{_ref(last.transaction.merchant_key or name)}",
                 WARNING,
-                "A price went up",
-                f"{name} went up from {_price(change.was, change.currency)} to "
+                "A price went up" if confirmed else "A price may have gone up",
+                f"{name}{'' if confirmed else ', which looks like a regular charge,'} went up "
+                f"from {_price(change.was, change.currency)} to "
                 f"{_price(change.now, change.currency)}.",
                 url,
                 "See recurring charges",
@@ -306,6 +360,7 @@ def recurring_cards(user, today, audit=None):
                     "was": str(change.was),
                     "now": str(change.now),
                     "currency": change.currency,
+                    "confirmed": confirmed,
                 },
             )
         )
@@ -330,7 +385,7 @@ def fund_cards(user, today, book=None):
                 f"{fund.name} is behind",
                 f"{fund.name} is {_dollars(status.behind_by)} behind. Put by "
                 f"{_dollars(status.per_month)} a month to reach {_dollars(status.target)} by "
-                f"{_day(status.due)}.",
+                f"{dates.full(status.due)}.",
                 fund.get_absolute_url(),
                 "See the goal" if fund.kind == FundKind.GOAL else "See the fund",
                 {
@@ -400,7 +455,7 @@ def good_news_cards(user, today):
                 f"streak:{start.isoformat()}",
                 GOOD,
                 f"{count} no-spend days in a row",
-                f"No spending since {start.day} {start:%b}: {_plural(count, 'day')} in a row.",
+                f"No spending since {dates.month_day(start)}: {_plural(count, 'day')} in a row.",
                 reverse("trends"),
                 "See trends",
                 {"news": "no_spend_streak", "days": count},

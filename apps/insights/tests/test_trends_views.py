@@ -31,7 +31,7 @@ def bobs_spending(bob, txn):
 
 
 class TestTrendsPage:
-    def test_tables_charts_and_calendar(self, signed_in, category, txn):
+    def test_tables_charts_and_calendar(self, signed_in, category, txn, older):
         txn("-30.00", category("Dining"))
         txn("-20.00", category("Dining"), day=date(2026, 9, 10))
         txn("2000.00", category("Pay"))
@@ -42,22 +42,54 @@ class TestTrendsPage:
         assert "98.5%" in html  # savings rate
         assert '<a href="/transactions/?q=%22Shop%22' in html
         assert 'class="heatmap"' in html and "heat-4" in html
+        # The biggest day is the darkest square in light and the lightest in dark.
+        assert "The stronger the colour, the more you spent" in html
         assert f'data-url="{reverse("chart_projection")}?month=2026-10"' in html
         for name in API:
             assert reverse(name) in html
         assert "?month=2026-09" in html and "?month=2026-11" in html
 
-    def test_empty_month(self, signed_in):
+    def test_no_comparison_with_a_month_the_transactions_dont_cover(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"))
+        txn("-20.00", category("Dining"), day=date(2026, 9, 28))
+        html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
+        assert (
+            "Spent $30.00 in October 2026. Your transactions start on Sep 28, 2026, so "
+            "there's no full September to compare it with." in html
+        )
+        assert "(50.0%)" not in html
+
+    def test_no_transactions_at_all_is_one_empty_state(self, signed_in, bobs_spending):
+        html = signed_in.get(reverse("trends")).content.decode()
+        assert html.count('class="empty"') == 1 and reverse("import_upload") in html
+        assert "At this pace" not in html and "No-spend days" not in html
+        assert "<canvas" not in html
+
+    def test_empty_month(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"), day=date(2025, 3, 2))
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
         assert "No spending in September 2026 or October 2026." in html
         assert "so there's no savings rate" in html
+        assert "No spending in the 12 weeks to Nov 1, 2026." in html
 
-    def test_a_bad_month_falls_back_to_this_month(self, signed_in):
+    def test_no_savings_rate_from_the_end_of_a_month(self, signed_in, category, txn):
+        txn("2.67", category("Pay"), day=date(2026, 9, 28))
+        txn("-25.04", category("Dining"), day=date(2026, 9, 29))
+        html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
+        assert "837" not in html
+        assert (
+            "Your transactions start on Sep 28, 2026, partway through September 2026. A savings "
+            "rate needs a month with income from its start." in html
+        )
+
+    def test_a_bad_month_falls_back_to_this_month(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"), day=date(2025, 3, 2))
         response = signed_in.get(reverse("trends"), {"month": "nope"})
         assert response.status_code == 200 and response.context["is_this_month"]
         assert "Back to this month" not in response.content.decode()
 
-    def test_only_your_numbers(self, signed_in, bobs_spending):
+    def test_only_your_numbers(self, signed_in, bobs_spending, category, txn):
+        txn("-30.00", category("Dining"), day=date(2025, 3, 2))
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
         assert "777" not in html and "8,888" not in html
 
@@ -96,11 +128,11 @@ class TestApi:
         txn("-30.00", category("Dining"), day=date(2026, 9, 30))
         data = signed_in.get(reverse("chart_week_over_week"), {"month": "2026-09"}).json()
         assert data["weeks"][-1] == "2026-09-28"
-        assert data["labels"][-1] == "28 Sep"
+        assert data["labels"][-1] == "Sep 28"
         assert data["amounts"][-1] == "30.00" and len(data["amounts"]) == 12
-        assert data["average"] == "2.50" and data["partial"] is False
+        assert data["average"] == "30.00" and data["partial"] is False
 
-    def test_savings_rate(self, signed_in, category, txn):
+    def test_savings_rate(self, signed_in, category, txn, older):
         txn("-500.00", category("Rent"))
         txn("2000.00", category("Pay"))
         data = signed_in.get(reverse("chart_savings_rate"), {"month": "2026-10"}).json()
@@ -170,7 +202,8 @@ class TestMovedCharts:
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
         assert '<td class="num">−$80.00</td>' in html
 
-    def test_empty_states(self, signed_in):
+    def test_empty_states(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"), day=date(2025, 3, 2))
         html = signed_in.get(reverse("trends"), {"month": "2026-10"}).content.decode()
         assert "No spending in the 12 months to October 2026." in html
         assert "No income or spending in the 12 months to October 2026." in html

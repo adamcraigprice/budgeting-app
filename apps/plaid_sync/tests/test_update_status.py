@@ -197,15 +197,18 @@ def test_an_item_to_reconnect_gets_only_the_reconnect_banner(signed_in, alice):
     assert "needs you to sign in again" in html
 
 
-def test_banners_are_one_query(signed_in, alice, django_assert_num_queries):
+def test_banners_are_one_query_until_a_bank_is_stuck(
+    signed_in, alice, django_assert_num_queries, django_assert_max_num_queries
+):
     from apps.plaid_sync.context_processors import reconnect_banner
 
     item_with(alice, status=ItemStatus.LOGIN_REQUIRED)
-    PlaidItem.objects.filter(pk=item_with(alice, 2).pk).update(
-        transactions_update_failed_at=NOW - HOUR
-    )
+    second = item_with(alice, 2)
     request = signed_in.get(reverse("home")).wsgi_request
     with django_assert_num_queries(1):
+        assert reconnect_banner(request)["not_updating_items"] == []
+    PlaidItem.objects.filter(pk=second.pk).update(transactions_update_failed_at=NOW - HOUR)
+    with django_assert_max_num_queries(4):
         context = reconnect_banner(request)
     assert [str(item) for item in context["reconnect_items"]] == ["Bank 1"]
     assert [str(item) for item in context["not_updating_items"]] == ["Bank 2"]

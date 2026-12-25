@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
@@ -7,7 +8,9 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q
 
 from apps.banking.models import Account, AccountType
+from apps.core import dates
 from apps.core.money import Currency
+from apps.core.templatetags.money import signed_money
 from apps.core.validators import no_account_numbers
 from apps.transactions.models import Category, CategorySource
 
@@ -18,16 +21,30 @@ from .services import MAX_FILE_BYTES
 # Ready rows fold away from this many on.
 FOLD_READY = 8
 
+EMPTY_FILE = "This file is empty. Download it from your bank again."
+PHOTO = (
+    "This is a picture, and pictures can't be read. Download the statement itself from your bank, "
+    "as Quicken (QFX), CSV or PDF."
+)
+# How PNG, JPEG, GIF, WebP and HEIC (an iPhone's photos) files start.
+IMAGE = re.compile(
+    rb"\x89PNG|\xff\xd8\xff|GIF8|RIFF....WEBP|....ftyp(?:hei|hev|mif|msf|avif)", re.S
+)
+
 
 class CheckForm(forms.Form):
     """A file to read and describe (ImportCheck); nothing is saved."""
 
-    file = forms.FileField()
+    file = forms.FileField(error_messages={"empty": EMPTY_FILE})
 
     def clean_file(self):
         upload = self.cleaned_data["file"]
         if upload.size > MAX_FILE_BYTES:
             raise forms.ValidationError("Statement files can be at most 4 MB.")
+        start = upload.read(12)
+        upload.seek(0)
+        if IMAGE.match(start):
+            raise forms.ValidationError(PHOTO)
         return upload
 
 
@@ -43,6 +60,7 @@ class UploadForm(CheckForm):
     )
     file = forms.FileField(
         label="Statement file",
+        error_messages={"empty": EMPTY_FILE},
         help_text=(
             "A Quicken (QFX), QuickBooks (QBO) or OFX download, a CSV, a PDF statement, or a "
             "brokerage activity export, up to 4 MB. It's read in memory, never stored."
@@ -180,31 +198,50 @@ def needs_a_look(row):
     return row.is_low_confidence and row.category_source != CategorySource.RULE
 
 
+def tick(what, row):
+    """A row's tick box, named for a screen reader by what it imports."""
+    day = dates.full(row.date) if row.batch.crosses_years else dates.month_day(row.date)
+    label = f"Import {what}, {signed_money(row.amount)}, {day}"
+    return forms.CheckboxInput(attrs={"aria-label": label})
+
+
 class ReviewForm(forms.Form):
     """An include checkbox and a category picker per row, for every file in the review. Choices
     are built once, not per row, so a long statement doesn't run a query for every dropdown.
-    A brokerage activity file's rows (`activity_rows`) get an include checkbox only, and none
-    when they're already in the ledger: those are always skipped.
+    Rows start ticked, except likely duplicates and a whole file that's already in another account
+    (`batch.elsewhere`, set by the view). A brokerage activity file's rows (`activity_rows`) get an
+    include checkbox only, and none when they're already in the ledger: those are always skipped.
 
     `offers` ({batch pk: balances.Offer}) adds each file's closing balance: an amount and a tick
-    to save it."""
+    to save it. An offer with no amount has no tick: typing one is the answer."""
 
     def __init__(self, *args, user, rows, activity_rows=(), offers=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.rows = rows
         self.offers = offers or {}
         for pk, offer in self.offers.items():
+            label = f"Balance on {offer.date:%b} {offer.date.day}"
             self.fields[f"balance_{pk}"] = forms.DecimalField(
-                max_digits=14, decimal_places=2, required=False, initial=offer.amount
+                max_digits=14,
+                decimal_places=2,
+                required=False,
+                initial=offer.amount,
+                label=label,
+                widget=forms.NumberInput(attrs={"aria-label": label, "x-on:input": "typedBalance"}),
             )
-            self.fields[f"save_balance_{pk}"] = forms.BooleanField(
-                required=False, initial=offer.ticked, label="Update the balance"
-            )
+            if offer.amount is not None:
+                self.fields[f"save_balance_{pk}"] = forms.BooleanField(
+                    required=False, initial=offer.ticked, label="Update the balance"
+                )
         self.activity_rows = list(activity_rows)
         for row in self.activity_rows:
             if not row.is_duplicate:
+                what = f"{row.get_type_display()} {row.symbol or row.name}".strip()
                 self.fields[f"activity_{row.pk}"] = forms.BooleanField(
-                    required=False, initial=True, label="Import"
+                    required=False,
+                    initial=not row.batch.elsewhere,
+                    label="Import",
+                    widget=tick(what, row),
                 )
         suggested = {c for row in rows for c in (row.category_id, row.ai_category_id) if c}
         categories = (
@@ -215,9 +252,11 @@ class ReviewForm(forms.Form):
         self.categories = {str(category.pk): category for category in categories}
         choices = [("", "Uncategorized")] + [(pk, str(c)) for pk, c in self.categories.items()]
         for row in rows:
-            # Likely duplicates start unticked.
             self.fields[f"include_{row.pk}"] = forms.BooleanField(
-                required=False, initial=not row.is_duplicate, label="Import"
+                required=False,
+                initial=not row.is_duplicate and not row.batch.elsewhere,
+                label="Import",
+                widget=tick(row.merchant_name, row),
             )
             # The AI's suggestion, when there is one, is where the row starts.
             self.fields[f"category_{row.pk}"] = forms.ChoiceField(
@@ -225,6 +264,7 @@ class ReviewForm(forms.Form):
                 required=False,
                 initial=str(row.ai_category_id or row.category_id or ""),
                 label="Category",
+                widget=forms.Select(attrs={"aria-label": f"Category for {row.merchant_name}"}),
             )
             if row.ai_merchant_name:
                 self.fields[f"rename_{row.pk}"] = forms.BooleanField(
@@ -248,33 +288,35 @@ class ReviewForm(forms.Form):
         """A ReviewFile per file, in upload order."""
         found = []
         for batch, rows in self.batches():
-            offer = self.offers.get(batch.pk)
-            fields = (
-                {"balance": self[f"balance_{batch.pk}"], "save": self[f"save_balance_{batch.pk}"]}
-                if offer
-                else {}
-            )
-            found.append(ReviewFile(batch, rows, offer, **fields))
+            fields = {}
+            if batch.pk in self.offers:
+                fields["balance"] = self[f"balance_{batch.pk}"]
+            if f"save_balance_{batch.pk}" in self.fields:
+                fields["save"] = self[f"save_balance_{batch.pk}"]
+            found.append(ReviewFile(batch, rows, self.offers.get(batch.pk), **fields))
         return found
 
     def clean(self):
         cleaned = super().clean()
-        for pk in self.offers:
-            if (
-                cleaned.get(f"save_balance_{pk}")
-                and f"balance_{pk}" in cleaned
-                and cleaned[f"balance_{pk}"] is None
-            ):
+        for pk, offer in self.offers.items():
+            if f"balance_{pk}" not in cleaned or offer.amount is None:
+                continue
+            amount, ticked = cleaned[f"balance_{pk}"], cleaned.get(f"save_balance_{pk}")
+            if ticked and amount is None:
                 self.add_error(f"balance_{pk}", "Type the balance, or untick it.")
+            elif not ticked and not offer.ticked and amount not in (None, offer.amount):
+                # It started unticked, so a new amount alone doesn't say which was meant.
+                self.add_error(f"balance_{pk}", "Tick it to save this balance, or clear it.")
         return cleaned
 
     def closing(self):
-        """{batch pk: amount} for the balances left ticked; None counts it again from the rows
-        that were kept, which is what an untouched counted balance means."""
+        """{batch pk: amount} for the balances left ticked, or typed where none was offered;
+        None counts it again from the rows that were kept, which is what an untouched counted
+        balance means."""
         found = {}
         for pk, offer in self.offers.items():
             amount = self.cleaned_data[f"balance_{pk}"]
-            if not self.cleaned_data[f"save_balance_{pk}"] or amount is None:
+            if amount is None or not self.cleaned_data.get(f"save_balance_{pk}", True):
                 continue
             found[pk] = None if offer.counted and amount == offer.amount else amount
         return found

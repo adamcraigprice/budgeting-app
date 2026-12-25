@@ -5,17 +5,17 @@
 {% block content %}
   <header class="page-header">
     <div>
-      <p class="crumb"><a href="{% url 'plan_items' %}">← Income and recurring expenses</a></p>
+      <p class="crumb">{% if from_bills %}<a href="{% url 'recurring' %}">← Bills</a>{% else %}<a href="{% url 'plan_items' %}">← Income and recurring expenses</a>{% endif %}</p>
       <h1>{% if object %}Edit {{ object.label }}{% elif noun == "income" %}Add income{% else %}Add a {{ noun }}{% endif %}</h1>
     </div>
-    {% if object %}<div class="actions"><a class="button" href="{% if noun == 'income' %}{% url 'income_delete' object.pk %}{% else %}{% url 'expense_delete' object.pk %}{% endif %}">Delete</a></div>{% endif %}
+    {% if object %}<div class="actions"><a class="button" href="{% if noun == 'income' %}{% url 'income_delete' object.pk %}{% else %}{% url 'expense_delete' object.pk %}{% if from_bills %}?from=bills{% endif %}{% endif %}">Delete</a></div>{% endif %}
   </header>
   <form method="post" class="card">
     {% csrf_token %}
     {{ form.as_div }}
     <div class="form-actions">
       <button type="submit" class="primary">Save</button>
-      <a href="{% url 'plan_items' %}">Cancel</a>
+      <a href="{% if from_bills %}{% url 'recurring' %}{% else %}{% url 'plan_items' %}{% endif %}">Cancel</a>
     </div>
   </form>
 {% endblock %}

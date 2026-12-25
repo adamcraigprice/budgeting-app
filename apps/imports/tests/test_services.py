@@ -1,11 +1,14 @@
 import hashlib
 import uuid
+from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import call, patch
 
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.banking import services as banking
@@ -516,3 +519,56 @@ def test_the_release_before_bank_name_can_still_save_a_batch(batch):
             f"INSERT INTO {table} (id, {others}) SELECT %s, {others} FROM {table}", [new_id]
         )
     assert ImportBatch.objects.exclude(pk=batch.pk).get().bank_name == ""
+
+
+def big_file(rows):
+    merchants = ["PIZZA NOVA", "KENSINGTON DELI", "TIM HORTONS #21", "ACME HARDWARE"]
+    lines = ["First Bank Card,Transaction Type,Date Posted, Transaction Amount,Description"]
+    for i in range(rows):
+        day = f"2026{1 + i % 11:02}{1 + i % 28:02}"
+        lines.append(f"'500000',DEBIT,{day},-{1 + i}.25,[PR]{merchants[i % 4]}")
+    return "\r\n".join(lines).encode()
+
+
+def test_a_long_file_takes_no_more_queries_than_a_short_one(alice, chequing):
+    actor = Actor.for_user(alice)
+
+    def queries(action, *args, **kwargs):
+        with CaptureQueriesContext(connection) as captured:
+            action(actor, *args, **kwargs)
+        return len(captured)
+
+    dining = category(alice, "Dining")
+    counts = []
+    for rows in (20, 400):
+        batch = services.create_batch(actor, chequing, big_file(rows))
+        picks = {row.pk: dining for row in batch.rows.all()}
+        excluded = [row.pk for row in batch.rows.all() if not row.position]
+        imported = queries(services.confirm_group, batch.group, excluded, picks)
+        assert batch.transactions.count() == rows - 1
+        ids = {str(pk) for pk in batch.transactions.values_list("pk", flat=True)}
+        batch.refresh_from_db()
+        undone = queries(services.undo_batch, batch)
+        assert not batch.transactions.exists()
+        # Every transaction still has its own events.
+        events = AuditEvent.objects.filter(object_id__in=ids).values_list("action", "changes")
+        actions = Counter(action for action, _ in events)
+        assert actions == {"create": len(ids), "delete": len(ids)}
+        assert all(changes["amount"] for action, changes in events if action == "create")
+        counts.append((imported, undone))
+    (short_import, short_undo), (long_import, long_undo) = counts
+    assert long_import <= short_import + 10
+    assert long_undo <= short_undo + 30
+
+
+def test_importing_and_undoing_settle_earlier_budgets_again(alice, chequing):
+    actor = Actor.for_user(alice)
+    batch = services.create_batch(actor, chequing, big_file(40))
+    with patch("apps.budgets.rollover.mark_changed") as marked:
+        services.confirm_group(actor, batch.group)
+    assert marked.call_args_list == [call(alice.pk, batch.first_date)]
+    batch.refresh_from_db()
+    with patch("apps.budgets.rollover.mark_changed") as marked:
+        services.undo_batch(actor, batch)
+    assert min(each.args[1] for each in marked.call_args_list) == batch.first_date
+    assert marked.call_count < 40

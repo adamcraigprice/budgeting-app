@@ -1,12 +1,12 @@
 {% load money %}
-<tr>
-  <td class="c-pick">{{ include }}</td>
-  <td class="c-date">{{ row.date|date:"M j" }}</td>
+<tr data-merchant="{{ row.follows }}">
+  <td class="c-pick"><label class="tick">{{ include }}</label></td>
+  <td class="c-date">{% if years %}{{ row.date }}{% else %}{{ row.date|date:"MONTH_DAY_FORMAT" }}{% endif %}</td>
   <td class="c-what">
     <strong>{{ row.merchant_name }}</strong>
     {% if row.raw_description and row.raw_description != row.merchant_name %}<small class="muted">{{ row.raw_description }}</small>{% endif %}
     {% if row.duplicate_of %}
-      <small><span class="badge warning">{% if row.duplicate_of.source == "plaid" %}Already synced from Plaid{% else %}Already imported{% endif %}</span> <a href="{{ row.duplicate_of.get_absolute_url }}">{{ row.duplicate_of.date|date:"M j" }} {{ row.duplicate_of.merchant_name }}</a></small>
+      <small><span class="badge warning">{% if row.duplicate_of.source == "plaid" %}Already synced from Plaid{% else %}Already imported{% endif %}</span> <a href="{{ row.duplicate_of.get_absolute_url }}">{{ row.duplicate_of.date|date:"MONTH_DAY_FORMAT" }} {{ row.duplicate_of.merchant_name }}</a></small>
     {% elif row.duplicate_of_row_id %}
       <small><span class="badge warning">Also in another file waiting for review</span> into this account</small>
     {% endif %}
@@ -15,14 +15,14 @@
   <td class="c-category">
     {{ category.errors }}{{ category }}
     {% if row.transfer_match %}
-      <small>Transfer with {{ row.transfer_match.account }} on {{ row.transfer_match.date|date:"M j" }}</small>
+      <small>Transfer with {{ row.transfer_match.account }} on {{ row.transfer_match.date|date:"MONTH_DAY_FORMAT" }}</small>
     {% elif row.transfer_match_row %}
-      <small>Transfer with {{ row.transfer_match_row.batch.account }} on {{ row.transfer_match_row.date|date:"M j" }} (in this review)</small>
+      <small>Transfer with {{ row.transfer_match_row.batch.account }} on {{ row.transfer_match_row.date|date:"MONTH_DAY_FORMAT" }} (in this review)</small>
     {% elif row.ai_category %}
       <small><span class="badge">AI</span> suggested {{ row.ai_category }}{% if row.category %} (a {% if row.category_source == "rule" %}built-in rule{% else %}rule{% endif %} said {{ row.category }}){% endif %}</small>
     {% elif row.is_low_confidence %}
       <small class="muted">{% if row.category_source == "rule" %}Built-in match{% else %}<strong>Check:</strong> from your rule for a similar merchant{% endif %}</small>
     {% endif %}
   </td>
-  <td class="c-amount num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|signed_money }}{% if currency != "CAD" %} {{ currency }}{% endif %}</td>
+  <td class="c-amount num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|in_currency:currency }}</td>
 </tr>

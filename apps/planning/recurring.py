@@ -218,7 +218,7 @@ class Candidate:
 
 @dataclass
 class Item:
-    """A recurring expense active today, with the charges that match its merchant."""
+    """A recurring expense that hasn't ended, with the charges that match its merchant."""
 
     expense: RecurringExpense
     charges: list  # matching charges in the lookback, oldest first
@@ -239,8 +239,13 @@ class Item:
     @property
     def next_date(self):
         """The plan's next payment date, today or later (None once it has ended)."""
-        found = self.expense.payment_dates(self.today, self.today + timedelta(days=400))
+        start = max(self.today, self.expense.start_date)
+        found = self.expense.payment_dates(start, start + timedelta(days=400))
         return found[0] if found else None
+
+    @property
+    def starts_later(self):
+        return self.expense.start_date > self.today
 
     @property
     def price_change(self):
@@ -262,6 +267,7 @@ class Item:
 class Audit:
     today: date
     items: list = field(default_factory=list)  # recurring expenses active today
+    upcoming: list = field(default_factory=list)  # the ones that start after today
     candidates: list = field(default_factory=list)  # most per month first
     dismissed: list = field(default_factory=list)
     unconverted: int = 0  # USD charges with no exchange rate, left out
@@ -271,8 +277,29 @@ class Audit:
         return [i for i in self.items if i.expense.is_subscription]
 
     @property
-    def others(self):
-        return [i for i in self.items if not i.expense.is_subscription]
+    def upcoming_subscriptions(self):
+        return [i for i in self.upcoming if i.expense.is_subscription]
+
+    @property
+    def bills(self):
+        """Every recurring expense that isn't a subscription, the ones that start later too: a
+        bill typed in with its next due date is on the list at once."""
+        found = [i for i in (*self.items, *self.upcoming) if not i.expense.is_subscription]
+        return sorted(found, key=_most_per_month_first)
+
+    @property
+    def bills_total(self):
+        return sum((i.monthly for i in self.bills), ZERO)
+
+    @property
+    def bills_starting_later(self):
+        return sum(i.starts_later for i in self.bills)
+
+    @property
+    def next_bill(self):
+        """The bill or subscription paid next."""
+        dated = [i for i in (*self.items, *self.upcoming) if i.next_date]
+        return min(dated, key=lambda i: (i.next_date, -i.expense.amount), default=None)
 
     @property
     def monthly_total(self):
@@ -291,9 +318,15 @@ class Audit:
         return next((c for c in self.candidates if c.merchant_key == key), None)
 
 
+def _most_per_month_first(item):
+    return -item.monthly, item.expense.label.casefold()
+
+
 def expense_keys(expense):
-    """The merchant keys a recurring expense covers: its merchant's and its label's."""
-    return {k for k in (merchant_key(expense.merchant or ""), merchant_key(expense.label)) if k}
+    """The merchant keys a recurring expense covers, the surest first: its merchant's, then its
+    label's."""
+    keys = merchant_key(expense.merchant or ""), merchant_key(expense.label)
+    return tuple(dict.fromkeys(k for k in keys if k))
 
 
 def charges_by_merchant(user, today):
@@ -323,7 +356,8 @@ def charges_by_merchant(user, today):
 
 
 def audit(user, today):
-    """Every recurring expense active today with its charges, and the candidates on offer."""
+    """Every recurring expense that hasn't ended with its charges (the ones that start after
+    today apart, in `upcoming`), and the candidates on offer."""
     groups, unconverted = charges_by_merchant(user, today)
     expenses = list(
         RecurringExpense.objects.for_user(user).select_related("category").order_by("start_date")
@@ -332,13 +366,17 @@ def audit(user, today):
     covered = set()
     for expense in expenses:
         keys = expense_keys(expense)
-        if not expense.has_ended(today):
-            covered |= keys
-        if expense.frequency == Frequency.ONCE or not expense.is_active_on(today):
+        if expense.has_ended(today):
             continue
+        covered.update(keys)
+        if expense.frequency == Frequency.ONCE:
+            continue
+        # The label's charges only when the merchant has none: "Rent" may name an older place.
         key = next((k for k in keys if groups.get(k)), None)
-        result.items.append(Item(expense, groups.get(key, []) if key else [], today))
-    result.items.sort(key=lambda i: (-i.monthly, i.expense.label.casefold()))
+        item = Item(expense, groups.get(key, []) if key else [], today)
+        (result.upcoming if item.starts_later else result.items).append(item)
+    result.items.sort(key=_most_per_month_first)
+    result.upcoming.sort(key=_most_per_month_first)
     result.dismissed = list(RecurringDismissal.objects.for_user(user))
     dismissed = {d.merchant_key for d in result.dismissed}
     for key, charges in groups.items():

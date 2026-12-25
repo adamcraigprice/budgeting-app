@@ -173,12 +173,112 @@ def test_a_counted_balance_leaves_out_unticked_rows(client_alice, actor, silent)
     assert latest.balance == Decimal("1000.00") + total
 
 
-def test_a_ticked_balance_needs_an_amount(client_alice, silent):
-    data = review(silent, **{f"save_balance_{silent.pk}": "on"})
-    page = client_alice.post(silent.group.get_absolute_url(), data)
+def test_a_ticked_balance_needs_an_amount(client_alice, stated):
+    data = review(stated, **{f"balance_{stated.pk}": ""})
+    page = client_alice.post(stated.group.get_absolute_url(), data)
     assert page.status_code == 200
     assert page.context["form"].errors
     assert ImportBatch.objects.get().status == BatchStatus.PARSED
+
+
+def test_a_balance_typed_where_none_was_offered_is_saved(client_alice, silent):
+    page = client_alice.get(silent.group.get_absolute_url()).content.decode()
+    assert f"save_balance_{silent.pk}" not in page and "None" not in page  # no box to miss
+    data = review(silent, **{f"balance_{silent.pk}": "1850.25"})
+    page = client_alice.post(silent.group.get_absolute_url(), data, follow=True)
+    assert b"Updated 1 balance." in page.content
+    snapshot = BalanceSnapshot.objects.get(account=silent.account)
+    assert (snapshot.balance, snapshot.date) == (Decimal("1850.25"), silent.last_date)
+
+
+def test_a_new_amount_left_unticked_is_asked_about(client_alice, actor, card, stated):
+    """This day already has a balance, so the offer starts unticked; nothing is dropped quietly."""
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    data = review(stated, **{f"balance_{stated.pk}": "812.00"})
+    page = client_alice.post(stated.group.get_absolute_url(), data)
+    assert "Tick it to save this balance" in page.content.decode()
+    data[f"save_balance_{stated.pk}"] = "on"
+    client_alice.post(stated.group.get_absolute_url(), data)
+    assert BalanceSnapshot.objects.get(account=card).balance == Decimal("812.00")
+
+
+def test_a_replaced_balance_is_said_with_nothing_else_new(client_alice, actor, card, stated):
+    """ISSUE-502: it changed the balance and said "Nothing new to import"."""
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    data = review(stated, **{f"save_balance_{stated.pk}": "on"})
+    data = {name: value for name, value in data.items() if not name.startswith("include_")}
+    page = client_alice.post(stated.group.get_absolute_url(), data, follow=True)
+    content = page.content.decode()
+    assert not Transaction.objects.exists()
+    assert "Updated 1 balance." in content and "Nothing new to import" not in content
+    assert "Import done" in content and "<strong>$844.67</strong> owed on Oct 15" in content
+    # No row of zeros above it, and no transactions to undo.
+    assert "after refunds, in CAD" not in content and "Changed your mind?" not in content
+
+
+def test_an_import_that_only_replaced_a_balance_offers_to_change_it(
+    client_alice, actor, card, stated
+):
+    """ISSUE-510: undoing it "deleted 0 transactions" and left the balance."""
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    data = review(stated, **{f"save_balance_{stated.pk}": "on"})
+    data = {name: value for name, value in data.items() if not name.startswith("include_")}
+    undo = reverse("import_undo", args=[stated.pk])
+    change = f"{reverse('balance_create', args=[card.pk])}?date=2026-10-15"
+    group = client_alice.post(stated.group.get_absolute_url(), data, follow=True)
+    for page in (group, client_alice.get(stated.get_absolute_url())):
+        assert undo not in page.content.decode()
+        assert f'href="{change}">Change the balance</a>' in page.content.decode()
+    page = client_alice.get(undo).content.decode()
+    assert "This import can't be undone" in page and f'href="{change}"' in page
+    assert "$844.67" in page and "0 transactions" not in page and "Undo import</button>" not in page
+    assert 'value="2026-10-15"' in client_alice.get(change).content.decode()
+
+
+def test_undo_says_a_replaced_balance_stays(client_alice, actor, card, stated):
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    data = review(stated, **{f"save_balance_{stated.pk}": "on"})
+    client_alice.post(stated.group.get_absolute_url(), data)
+    undo = reverse("import_undo", args=[stated.pk])
+    page = client_alice.get(undo).content.decode()
+    assert "This deletes the" in page and "$844.67, stays" in page
+    done = client_alice.post(undo, follow=True).content.decode()
+    assert "removed its transactions. Your balance for Oct 15 stays." in done
+    assert not Transaction.objects.exists()
+    assert BalanceSnapshot.objects.get(account=card).balance == Decimal("844.67")
+
+
+def test_undo_says_an_added_balance_goes(client_alice, stated):
+    client_alice.post(stated.group.get_absolute_url(), review(stated))
+    page = client_alice.get(reverse("import_undo", args=[stated.pk])).content.decode()
+    assert "The balance it added for" in page and "$844.67, goes too" in page
+    assert "stays:" not in page
+
+
+def test_a_replaced_balance_is_said_next_to_the_transactions(client_alice, actor, card, stated):
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal("800.00"))
+    data = review(stated, **{f"save_balance_{stated.pk}": "on"})
+    page = client_alice.post(stated.group.get_absolute_url(), data, follow=True)
+    content = page.content.decode()
+    assert "Imported " in content and "Updated 1 balance." in content
+    assert "<strong>$844.67</strong> owed on Oct 15" in content
+
+
+@pytest.mark.parametrize("before", ["800.00", "844.67"])
+def test_a_balance_that_stays_is_not_called_updated(client_alice, actor, card, stated, before):
+    """Left unticked, or already what the file says."""
+    banking.record_balance(actor, card, date(2026, 10, 15), Decimal(before))
+    data = {name: value for name, value in review(stated).items() if "include_" not in name}
+    data.pop(f"save_balance_{stated.pk}", None)
+    page = client_alice.post(stated.group.get_absolute_url(), data, follow=True)
+    content = page.content.decode()
+    assert "Nothing new to import." in content and "Updated" not in content
+    assert "owed on Oct 15" not in content
+
+
+def test_recap_offers_to_add_a_missing_balance(client_alice, silent):
+    page = client_alice.post(silent.group.get_absolute_url(), review(silent), follow=True)
+    assert reverse("balance_create", kwargs={"pk": silent.account.pk}) in page.content.decode()
 
 
 # --- The review's groups and the recap ----------------------------------------------------------
@@ -230,6 +330,20 @@ def test_recap_adds_up_the_import(actor, alice, stated):
     assert found.categories[0][1:] == (Decimal("1299.00"), 100)
     assert [str(row.budget.category) for row in found.over] == ["Dining"]
     assert [(batch.pk, newer) for batch, newer in found.balances] == [(stated.pk, None)]
+
+
+def test_recap_doesnt_call_unsorted_money_income(client_alice, actor, chequing):
+    rows = [
+        "First Bank Card,Transaction Type,Date Posted, Transaction Amount,Description",
+        "'500000',CREDIT,20261216,600.00,[DS]WEALTHSIMPLE CASH TRANSFER",
+        "'500000',CREDIT,20261217,40.00,[DS]SOMETHING ODD",
+    ]
+    batch = services.create_batch(actor, chequing, "\r\n".join(rows).encode())
+    page = client_alice.post(batch.group.get_absolute_url(), review(batch), follow=True)
+    found = page.context["recap"]
+    assert (found.transfers, found.received, found.unsorted_in) == (1, Decimal("40"), Decimal("40"))
+    html = page.content.decode()
+    assert "not sorted yet" in html and "income, not transfers" not in html
 
 
 def test_recap_is_none_without_transactions(stated):

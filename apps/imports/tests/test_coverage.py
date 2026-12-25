@@ -158,3 +158,61 @@ def test_home_says_which_account_needs_a_statement_and_then_stops(client, alice,
     imported(alice, account, date(2026, 12, 19))
     assert ImportBatch.objects.get().status == "committed"
     assert 'data-need="behind"' not in client.get(reverse("home")).content.decode()
+
+
+def test_the_banner_stops_once_a_statement_has_caught_the_bank_up(client, alice, monkeypatch):
+    monkeypatch.setattr("django.utils.timezone.localdate", lambda *args, **kwargs: TODAY)
+    account = linked(alice, date(2026, 12, 9))
+    client.force_login(alice)
+    page = reverse("transaction_list")
+    assert "Banks Plaid isn" in client.get(page).content.decode()
+    imported(alice, account, date(2026, 12, 19))
+    assert "Banks Plaid isn" not in client.get(page).content.decode()
+    # An account of the same bank with no statement yet still needs one.
+    Account.objects.create(
+        user=alice,
+        source="plaid",
+        plaid_item=account.plaid_item,
+        plaid_account_id="a2",
+        name="BMO Savings",
+        type="savings",
+    )
+    assert "Banks Plaid isn" in client.get(page).content.decode()
+
+
+def test_every_page_gives_the_same_day_after_a_partial_statement(client, alice, monkeypatch):
+    """ISSUE-505: the banner gave Plaid's own last day, as if the import hadn't counted."""
+    monkeypatch.setattr("django.utils.timezone.localdate", lambda *args, **kwargs: TODAY)
+    account = linked(alice, date(2026, 12, 2))
+    imported(alice, account, date(2026, 12, 9))
+    client.force_login(alice)
+    pages = {
+        name: client.get(reverse(name)).content.decode()
+        for name in ("home", "transaction_list", "import_list")
+    }
+    assert "hasn&#x27;t updated since Dec 9." in pages["home"]
+    assert "BMO Bank of Montreal hasn't updated since Dec 9." in pages["transaction_list"]
+    assert "updated through Dec 9" in pages["import_list"]
+
+
+def test_the_banner_gives_the_day_of_the_account_longest_behind(alice):
+    account = linked(alice, date(2026, 12, 2))
+    imported(alice, account, date(2026, 12, 9))
+    Account.objects.create(
+        user=alice,
+        source="plaid",
+        plaid_item=account.plaid_item,
+        plaid_account_id="a2",
+        name="BMO Savings",
+        type="savings",
+    )
+    (item,) = coverage.still_behind(alice, [account.plaid_item], TODAY)
+    assert item.behind_since == coverage.behind(alice, TODAY)[0].through == date(2026, 12, 2)
+
+
+def test_the_banner_stays_while_investments_are_stuck_too(alice):
+    account = linked(alice, date(2026, 12, 9), investments_updated_at=at(date(2026, 12, 1)))
+    imported(alice, account, date(2026, 12, 19))
+    item = account.plaid_item
+    assert coverage.still_behind(alice, [item], TODAY) == [item]
+    assert item.behind_since == date(2026, 12, 1)  # the investments' own last update

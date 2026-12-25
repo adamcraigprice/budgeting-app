@@ -1,0 +1,18 @@
+{% extends "allauth/layouts/entrance.html" %}
+{# After signing up, or signing in with an address that isn't confirmed yet (apps/users/confirm.py). The same words for an address that already has an account. #}
+
+{% block head_title %}Check your email{% endblock %}
+
+{% block content %}
+  <h1>Check your email</h1>
+  <p>{% if sent_to %}We sent a link to <strong>{{ sent_to }}</strong>.{% else %}We sent you a link.{% endif %} Open it to confirm that the address is yours.</p>
+  <p>Unless you came with an invite, the person who runs this app then approves your account by hand, and you'll get another email once it's open.</p>
+  <p class="muted">It can take a few minutes. If it isn't in your spam folder either, send it again.</p>
+  <form method="post" action="{% url 'account_email_verification_sent' %}">
+    {% csrf_token %}
+    <div class="form-actions">
+      <button type="submit">Send it again</button>
+    </div>
+  </form>
+  <p class="muted">Not your address? <a href="{% url 'account_signup' %}">Sign up again</a> with the right one.</p>
+{% endblock %}

@@ -51,6 +51,19 @@ FAKE_KEY = "gsk_" + "FakeKey1234" * 3
         ("is my data safe?", "ai_privacy"),
         ("how do I get started", "setup"),
         ("help me set up the app", "setup"),
+        ("how do i turn off the ai", "ai_off"),
+        ("Turn the assistant off", "ai_off"),
+        ("can I disable AI?", "ai_off"),
+        ("how do i add my key", "ai_keys"),
+        ("how much does the ai cost", "ai_cost"),
+        ("can you see my bank account number", "ai_privacy"),
+        ("how do i add an account", "accounts"),
+        ("how do i delete my account", "delete_account"),
+        ("How do I delete my Copia account?", "delete_account"),
+        ("delete my account from here", "delete_account"),
+        ("how do i export to excel", "data"),
+        ("how do I export my transactions to Excel?", "data"),
+        ("where is my budget page", "pages"),
     ],
 )
 def test_short_questions_about_the_app_find_their_topic(question, topic):
@@ -74,6 +87,12 @@ def test_short_questions_about_the_app_find_their_topic(question, topic):
         "mark my transfers from BMO to CIBC",
         "import 5 statements and set up my plan",
         "delete my savings account",
+        "delete my account at BMO",
+        "delete my account with $50 in it",
+        "how do I delete my BMO account",
+        "how do I add $50 to my account",
+        "what did the AI cost me in my subscriptions and where can I cut back",
+        "turn off my Netflix",
         # Two topics: the AI can answer both.
         "how do I add an API key and link my bank",
         # Long: more than a plain question.
@@ -100,6 +119,31 @@ def test_adding_a_key_is_answered_at_once_with_the_right_button(ai_user, fake_ll
         },
         {"label": "Open AI settings", "url": reverse("ai_settings")},
     ]
+
+
+def test_the_page_asked_for_has_its_button(ai_user, fake_llm):
+    links = ask(ai_user, "where is my budget page").answer.tools_used[0]["links"]
+    assert links == [{"label": "Open Budgets", "url": reverse("budget_list")}]
+    links = ask(ai_user, "where is the page for my password").answer.tools_used[0]["links"]
+    assert [link["label"] for link in links] == ["Open Settings"]
+    assert not fake_llm.calls
+
+
+def test_deleting_my_account_means_the_copia_one(client, ai_user, fake_llm):
+    turn = ask(ai_user, "how do I delete my account?")
+    assert turn.answer.content.startswith("This is about your Copia account, not one at a bank.")
+    [button, _] = turn.answer.tools_used[0]["links"]
+    client.force_login(ai_user)
+    assert "Delete my account…</a>" in client.get(button["url"]).content.decode()
+    assert not fake_llm.calls and not AIProposal.objects.exists()
+
+
+def test_the_ai_can_be_turned_off_where_the_answer_says(client, ai_user):
+    client.force_login(ai_user)
+    page = client.get(reverse("ai_settings")).content.decode()
+    assert "Turn AI off</button>" in page and ">Delete</a>" in page
+    client.post(reverse("ai_toggle"), {"enabled": "off"})
+    assert ">Turn on with Groq</button>" in client.get(reverse("ai_settings")).content.decode()
 
 
 def test_a_saved_key_points_at_the_switch(ai_user, fake_llm):
@@ -160,7 +204,7 @@ def test_a_key_typed_into_the_chat_is_never_kept_sent_or_shown(client, ai_user, 
         )
         html = response.content.decode()
         assert "That looks like an API key, so nothing was sent or saved." in html
-        assert '<a href="/ai/">Open AI settings</a></li>' in html
+        assert 'href="/ai/">Open AI settings</a></li>' in html
         assert FAKE_KEY not in html
     assert not ChatMessage.objects.exists() and not fake_llm.calls
 
@@ -174,6 +218,37 @@ def test_the_panel_shows_who_answered_and_the_buttons(client, ai_user, fake_llm)
     assert "Answered by the app. Nothing was sent to the AI." in html
     assert re.search(r'href="/ai/keys/new/opencode_go/">Add an OpenCode Go key</a>', html)
     assert "Looked at" not in html and "Open this scenario" not in html
+
+
+def test_an_answer_that_read_many_topics_shows_one_topics_buttons(client, ai_user, fake_llm):
+    topics = ["security", "ai_keys", "ai_models", "banks", "ai_privacy"]
+    calls = [RawToolCall(t, "get_app_help", json.dumps({"topic": t})) for t in topics]
+    fake_llm.replies = [
+        reply(tool_calls=calls),
+        reply("Open AI settings and press Turn off."),
+    ]
+    client.force_login(ai_user)
+    asked = "how do I turn off the thing that answers me when I pay my bills"
+    html = client.post(
+        reverse("ai_panel"), {"message": asked}, headers={"HX-Request": "true"}
+    ).content.decode()
+    assert '<p class="note">Looked at: App help</p>' in html
+    assert "&#x27;label&#x27;" not in html and "{" not in html.split('class="chat-log"')[1][:3000]
+    (row,) = re.findall(r'<p class="chat-links">(.*?)</p>', html)
+    assert re.findall(r">([^<]+)</a>", row) == ["Open AI settings", "Models per task"]
+
+
+@pytest.mark.parametrize(
+    "question, answer, shown",
+    [
+        ("how do i add an ai key", "Go to Settings.", "Add an AI key"),  # what was asked
+        ("where is it", "It's in Bank connections.", "Open bank connections"),  # what it names
+        ("where is it", "It's there.", "Import a statement"),  # else the last one read
+    ],
+)
+def test_the_buttons_fit_the_answer(ai_user, question, answer, shown):
+    read = [apphelp.label(apphelp.TOPICS[t], ai_user) for t in ("ai_keys", "banks", "import")]
+    assert apphelp.buttons(read, question, answer)[0]["label"] == shown
 
 
 def test_the_question_can_still_go_to_the_ai(client, ai_user, fake_llm):

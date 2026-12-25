@@ -21,8 +21,8 @@
   <section class="card">
     {% with reason=object.reconnect_reason %}
       {% if reason == "login_required" %}<p><span class="badge warning">Login required</span> Your bank needs you to sign in again (a changed password or an expired session) before Plaid can sync.</p>
-      {% elif reason == "expired" %}<p><span class="badge danger">Consent expired</span> Your consent for Plaid to read this bank ended on <time datetime="{{ object.consent_expires_at|date:'c' }}">{{ object.consent_expires_at|date:"N j, Y" }}</time>. Renew it to sync again.</p>
-      {% elif reason == "expiring" %}<p><span class="badge warning">Consent expiring</span> Your consent for Plaid to read this bank {% if object.consent_expires_at %}ends on <time datetime="{{ object.consent_expires_at|date:'c' }}">{{ object.consent_expires_at|date:"N j, Y" }}</time>{% else %}ends soon{% endif %}. Renew it to keep syncing.</p>
+      {% elif reason == "expired" %}<p><span class="badge danger">Consent expired</span> Your consent for Plaid to read this bank ended on <time datetime="{{ object.consent_expires_at|date:'c' }}">{{ object.consent_expires_at|date }}</time>. Renew it to sync again.</p>
+      {% elif reason == "expiring" %}<p><span class="badge warning">Consent expiring</span> Your consent for Plaid to read this bank {% if object.consent_expires_at %}ends on <time datetime="{{ object.consent_expires_at|date:'c' }}">{{ object.consent_expires_at|date }}</time>{% else %}ends soon{% endif %}. Renew it to keep syncing.</p>
       {% elif reason == "revoked" %}<p><span class="badge danger">Access revoked</span> Access to this bank was revoked, at your bank or in Plaid's portal. Reconnecting can restore access revoked at your bank; if Plaid can't, this page says so.</p>
       {% elif object.status == "error" %}<p><span class="badge danger">Sync error</span> If Sync now keeps failing, signing in to your bank again may fix it.</p>
       {% else %}<p>This connection is working. You can still reconnect it, for example after changing your bank password.</p>{% endif %}

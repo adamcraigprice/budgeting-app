@@ -4,10 +4,11 @@ from datetime import date, timedelta
 import pytest
 from django.db import connection
 
+from apps.ai import prompt_data
 from apps.ai.models import LLMCallLog
 from apps.ai.providers import RateLimited
 from apps.ai.tests.conftest import reply
-from apps.budgets.models import Budget, FundKind, SinkingFund
+from apps.budgets.models import Budget, FundAdjustment, FundKind, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.models import AuditEvent
@@ -127,7 +128,7 @@ class TestNumbers:
             "direction": "up",
             "change_percent": "14.0",
         }
-        assert data["months_averaged"] == 3
+        assert data["months_averaged"] == 2  # July's transactions only start on the 15th
         assert (data["average_month"], data["average_change"], data["average_direction"]) == (
             "300.00",
             "42.00",
@@ -186,6 +187,20 @@ class TestNumbers:
         assert data["months_averaged"] == 0 and "direction" not in data["last_month"]
         assert "first month in the app" in summaries.template_text(data)
 
+    def test_a_month_begun_near_its_end_isnt_compared_with(self, alice, category, txn):
+        txn("-25.04", category("Groceries"), date(2026, 9, 28))
+        txn("-323.73", category("Groceries"), date(2026, 10, 10))
+        txn("2000.00", category("Pay"), date(2026, 9, 29))
+        txn("2000.00", category("Pay"), date(2026, 10, 14))
+        data = self.data(alice)
+        assert data["months_averaged"] == 0 and data["last_month"] == {"name": "September"}
+        assert data["categories_up"] == [] and data["categories_down"] == []
+        assert data["income"]["last_month_rate_percent"] is None
+        text = summaries.template_text(data)
+        assert text.startswith(
+            "**You spent $323.73 in October.** It's your first full month in the app."
+        )
+
     def test_budgets_over_and_kept(self, spending, category):
         for name, amount in (("Dining", "150.00"), ("Groceries", "200.00")):
             Budget.objects.create(
@@ -197,6 +212,23 @@ class TestNumbers:
             )
         budgets = self.data(spending)["budgets"]
         assert (budgets["over"], budgets["under"]) == (1, 1)
+
+    def test_every_budget_is_said_to_cover_the_month(self, spending, category):
+        """A weekly budget's month was sent to the AI as "This week" (ISSUE-808)."""
+        for name, period in (("Dining", "monthly"), ("Groceries", "weekly"), ("Transit", "daily")):
+            Budget.objects.create(
+                user=spending,
+                category=category(name),
+                period=period,
+                amount="40.00",
+                start_date=date(2026, 1, 1),
+            )
+        sent = prompt_data.monthly_summary(self.data(spending))["budgets"]["rows"]
+        assert {row["category"]: (row["period"], row["spent"]) for row in sent} == {
+            "Dining": ("October", "180.00"),
+            "Groceries": ("October", "150.00"),
+            "Transit": ("October", "12.00"),
+        }
 
     def test_goals_behind_keep_their_names_for_the_user(self, spending):
         SinkingFund.objects.create(
@@ -218,8 +250,17 @@ class TestNumbers:
             row.save()
         found = self.data(alice)["recurring"]
         assert found["new"] == [
-            {"name": "Streamly", "amount": "9.99", "frequency": "monthly", "subscription": True}
+            {
+                "name": "Streamly",
+                "amount": "9.99",
+                "frequency": "monthly",
+                "subscription": True,
+                "confirmed": False,
+            }
         ]
+        text = summaries.template_text(self.data(alice))
+        assert "- Looks like a regular charge: Streamly, about $9.99 a month." in text
+        assert "New recurring" not in text
         # September's summary didn't know it yet.
         september = summaries.numbers(alice, OCTOBER.previous(), FIRST)
         assert september["recurring"]["new"] == []
@@ -240,12 +281,63 @@ class TestNumbers:
         assert older["next_month"] is None
 
 
+class TestSpendingMoreThanCameIn:
+    @pytest.fixture
+    def overspent(self, alice, category, txn):
+        for month, spent in ((8, "-10.00"), (9, "-1200.00"), (10, "-1395.92")):
+            txn(spent, category("Rent"), date(2026, month, 2))
+        txn("400.00", category("Pay"), date(2026, 9, 3))
+        txn("660.74", category("Pay"), date(2026, 10, 3))
+        goal = SinkingFund.objects.create(
+            user=alice,
+            kind=FundKind.GOAL,
+            name="Car",
+            target_amount="2000.00",
+            starting_amount="900.00",
+            start_date=date(2026, 7, 1),
+            target_date=date(2027, 6, 30),
+        )
+        FundAdjustment.objects.create(
+            user=alice, fund=goal, date=date(2026, 10, 9), amount="-607.61"
+        )
+        return alice
+
+    def test_it_says_so_in_words(self, overspent):
+        data = summaries.numbers(overspent, OCTOBER, FIRST)
+        text = summaries.template_text(data)
+        assert "- Income $660.74, less than you spent." in text
+        watch = text.split("**What to watch**")[1]
+        assert "- You spent $735.18 more than came in ($660.74 in, $1,395.92 out)." in watch
+        assert "- Took $607.61 out of goals." in watch
+        assert "$-" not in text and "-1" not in text and "kept" not in text
+
+    def test_the_page_says_so_too(self, client, overspent):
+        client.force_login(overspent)
+        handled_through(overspent, date(2026, 9, 30))
+        (summary,) = summaries.generate(overspent, FIRST, budget())
+        html = client.get(summary.get_absolute_url()).content.decode()
+        assert "$735.18 less than you spent" in html
+        assert "Goals: $607.61 taken out; sinking funds: $0.00 put by" in html
+        assert "$-" not in html and "% kept" not in html
+
+    def test_a_better_month_after_one(self, alice, category, txn, older):
+        txn("-1200.00", category("Rent"), date(2026, 9, 2))
+        txn("400.00", category("Pay"), date(2026, 9, 3))
+        txn("-500.00", category("Rent"), date(2026, 10, 2))
+        txn("1000.00", category("Pay"), date(2026, 10, 3))
+        text = summaries.template_text(summaries.numbers(alice, OCTOBER, FIRST))
+        assert (
+            "- Income $1,000.00: you kept $500.00, 50.0% of it (in September you spent more than "
+            "came in)."
+        ) in text
+
+
 class TestTemplate:
     def test_the_template_text(self, spending):
         text = summaries.template_text(summaries.numbers(spending, OCTOBER, FIRST))
         assert text.startswith(
             "**You spent $342.00 in October**, $42.00 more than September ($300.00). That's "
-            "$42.00 more than your 3-month average ($300.00)."
+            "$42.00 more than your 2-month average ($300.00)."
         )
         assert "**What changed**" in text and "**What went well**" in text
         assert "- Income $2,000.00: you kept $1,658.00, 82.9% of it." in text
@@ -254,13 +346,34 @@ class TestTemplate:
         assert "- No-spend days: 29 of 31." in text
         assert "**What to watch**\n- Dining rose 80.0% on last month." in text
 
-    def test_empty_sections_say_so(self, alice, category, txn):
+    def test_empty_sections_say_so(self, alice, category, txn, older):
         txn("-20.00", category("Dining"), date(2026, 10, 21))
         text = summaries.template_text(summaries.numbers(alice, OCTOBER, FIRST))
         assert "**What to watch**\n- Nothing to watch right now." in text
 
+    def test_a_month_covered_only_at_its_end_concludes_nothing(self, alice, category, txn):
+        txn("2.67", category("Pay"), date(2026, 10, 29))
+        txn("-25.04", category("Groceries"), date(2026, 10, 30))
+        data = summaries.numbers(alice, OCTOBER, FIRST)
+        assert data["income"]["income"] == "2.67" and data["income"]["rate_percent"] is None
+        assert summaries.template_text(data) == (
+            "**It's your first month in the app.** Your transactions start on Oct 29, so this "
+            "only covers Oct 29 to Oct 31, the last 3 days of October. You spent $25.04 then, too "
+            "short a time to say how a month goes. Your first full summary comes after a whole "
+            "month of transactions."
+        )
+
 
 class TestAI:
+    def test_a_month_covered_only_at_its_end_leaves_the_ais_turn(
+        self, ai_user, category, txn, fake_llm
+    ):
+        txn("-25.04", category("Groceries"), date(2026, 9, 29))
+        txn("-30.00", category("Groceries"), date(2026, 10, 5))
+        fake_llm.replies = [reply("You spent $30.00.")]
+        written = summaries.generate(ai_user, FIRST, budget())
+        assert [s.written_by for s in written] == [WrittenBy.TEMPLATE, WrittenBy.AI]
+
     def test_ai_off_uses_the_template_without_a_call(self, spending, fake_llm):
         written = summaries.generate(spending, FIRST, budget())
         assert {s.written_by for s in written} == {WrittenBy.TEMPLATE}
@@ -281,7 +394,7 @@ class TestAI:
         request = call[3]
         assert request.messages[0]["content"] == summaries.SYSTEM_PROMPT
         sent = json.loads(request.messages[1]["content"])
-        assert sent["spent"] == "342.00" and "unconverted" not in sent
+        assert sent["spent"] == "$342.00" and "unconverted" not in sent
         assert LLMCallLog.objects.get(user=ai_user).task == "summaries"
 
     def test_an_unverified_number_falls_back(self, ai_user, spending, fake_llm):
@@ -332,6 +445,12 @@ class TestStorage:
         assert checkins.latest_unread(spending) == weekly
         written = summaries.generate(spending, FIRST, budget())
         assert checkins.latest_unread(spending) == written[-1]
+        # The months written with it as a backfill are history: reading it brings up the week's
+        # check-in, then nothing.
+        checkins.mark_read(Actor.for_user(spending), written[-1])
+        assert len(written) == 4 and checkins.latest_unread(spending) == weekly
+        checkins.mark_read(Actor.for_user(spending), weekly)
+        assert checkins.latest_unread(spending) is None
 
 
 class TestCron:

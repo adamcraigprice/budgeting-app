@@ -5,21 +5,21 @@
   <dl class="stats">
     <div class="stat">
       <dt>{% if plan.status == "current" %}Savings now{% else %}Savings when it starts{% endif %}</dt>
-      <dd>{% include "planning/partials/signed.html" with amount=plan.savings_at_start %}</dd>
+      <dd>{{ plan.savings_at_start|signed_money }}</dd>
       <dd class="stat-note">{% if plan.status == "current" %}liquid savings today{% else %}projected from your runway{% endif %}</dd>
     </div>
     <div class="stat">
       <dt>{% if plan.covered %}Left at the end{% else %}Savings run out{% endif %}</dt>
-      <dd{% if not plan.covered %} class="over"{% endif %}>{% if plan.covered %}{% include "planning/partials/signed.html" with amount=plan.end_balance %}{% else %}{{ plan.runs_out|date:"j M Y" }}{% endif %}</dd>
-      <dd class="stat-note">{% if plan.covered %}on {{ plan.term.end_date|date:"j M Y" }}{% else %}short by ${{ plan.end_balance|money|cut:"-" }} at the end{% endif %}</dd>
+      <dd{% if not plan.covered %} class="over"{% endif %}>{% if plan.covered %}{{ plan.end_balance|signed_money }}{% else %}{{ plan.runs_out|date }}{% endif %}</dd>
+      <dd class="stat-note">{% if plan.covered %}on {{ plan.term.end_date|date }}{% else %}short by ${{ plan.end_balance|money|cut:"-" }} at the end{% endif %}</dd>
     </div>
     <div class="stat">
       <dt>Weekly allowance</dt>
-      <dd{% if plan.weekly_allowance < 0 %} class="over"{% endif %}>{% include "planning/partials/signed.html" with amount=plan.weekly_allowance %}</dd>
+      <dd{% if plan.weekly_allowance < 0 %} class="over"{% endif %}>{{ plan.weekly_allowance|signed_money }}</dd>
       <dd class="stat-note">beyond recurring expenses, to finish at $0 (budgets plan ${{ plan.budgeted_per_week|money }})</dd>
     </div>
   </dl>
 {% endif %}
 {% if plan.previous_coop %}
-  <p class="note">The co-op before it, <a href="{{ plan.previous_coop.term.get_absolute_url }}">{{ plan.previous_coop.term.name }}</a>, plans to leave over {% include "planning/partials/signed.html" with amount=plan.previous_coop.left_over %}{% if plan.previous_coop.status == "current" %} from tomorrow to its end{% endif %}.</p>
+  <p class="note">The co-op before it, <a href="{{ plan.previous_coop.term.get_absolute_url }}">{{ plan.previous_coop.term.name }}</a>, plans to leave over {{ plan.previous_coop.left_over|signed_money }}{% if plan.previous_coop.status == "current" %} from tomorrow to its end{% endif %}.</p>
 {% endif %}

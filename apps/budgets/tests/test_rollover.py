@@ -4,10 +4,12 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from apps.budgets import rollover, services
+from apps.budgets import rollover, services, summary, tighten
 from apps.budgets.cron import settle_rollovers
 from apps.budgets.models import Budget, RolloverEntry
+from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
+from apps.insights import cards
 from apps.transactions import services as transaction_services
 from apps.transactions.models import Category
 
@@ -285,3 +287,63 @@ def test_undoing_an_import_re_settles(alice, dining, spend):
     row.delete()  # what undoing a batch does to each of its rows, through services.delete
     settle(alice)
     assert entry(budget, SEP).set_aside == Decimal("300")
+
+
+def overview_row(user, period, day=TODAY):
+    found = summary.overview(user, Span.containing(period, day))
+    [row] = found.rows
+    return found, row
+
+
+def test_the_budgets_page_counts_the_carry_as_safe_to_spend_does(client, alice, dining, spend):
+    budget = budget_for(alice, dining, "carry_forward", SEP)
+    spend(dining, "258.85", day=date(2026, 9, 10))  # $41.15 left over
+    spend(dining, "312.33", day=date(2026, 10, 2))
+    found, row = overview_row(alice, Period.MONTHLY)
+    safe = safe_row(alice, budget)
+    assert (row.carried_in, row.available) == (safe.carried_in, safe.available)
+    assert row.available == Decimal("341.15")
+    assert row.remaining == safe.left == Decimal("28.82") and not row.over
+    assert (found.total_budgeted, found.total_available) == (300, Decimal("341.15"))
+    assert found.total_remaining == Decimal("28.82")
+    assert [c for c in cards.budget_cards(alice, TODAY) if "over budget" in c.title] == []
+
+    client.force_login(alice)
+    page = client.get(reverse("budget_list")).content.decode()
+    assert "Over by" not in page and "$28.82 left" in page
+    assert (
+        page.count("incl. $41.15 carried in") == 2
+    )  # the row, and how safe to spend is worked out
+    assert "plus $41.15 carried in" in page
+    assert "$341.15 budgeted ($41.15 carried in)" in client.get(reverse("home")).content.decode()
+
+
+def test_a_carried_overspend_leaves_nothing_this_week(alice, dining, spend):
+    budget_for(alice, dining, "carry_forward", date(2026, 10, 5), "55.00", period="weekly")
+    spend(dining, "172.15", day=date(2026, 10, 7))  # $117.15 over last week
+    _, row = overview_row(alice, Period.WEEKLY)
+    assert (row.available, row.remaining, row.over) == (0, 0, False)
+    assert row.meter_max > 0 and row.meter_value == 0
+    spend(dining, "10.00", day=date(2026, 10, 13))
+    [card] = cards.budget_cards(alice, TODAY)
+    assert card.text == (
+        "Dining: $10.00 of $0.00 (after $117.15 overspend carried in), $10.00 over with 3 days "
+        "left."
+    )
+    assert card.figures["budget"] == "0.00"
+    assert card.figures["budget_note"] == "after $117.15 overspend carried in"
+    [cap] = tighten.week(alice, TODAY).caps
+    assert (cap.budget, cap.cap, cap.left) == (0, Decimal("10.00"), 0)
+
+
+def test_a_past_period_shows_what_it_could_spend_then(alice, dining, spend):
+    budget_for(alice, dining, "carry_forward", AUG)
+    spend(dining, "250.00", day=date(2026, 8, 10))
+    spend(dining, "320.00", day=date(2026, 9, 10))
+    _, september = overview_row(alice, Period.MONTHLY, SEP)
+    assert (september.carried_in, september.remaining) == (Decimal("50"), Decimal("30"))
+    _, august = overview_row(alice, Period.MONTHLY, AUG)
+    assert (august.carried_in, august.remaining) == (0, Decimal("50"))
+    # The next month isn't known yet, and another period length is only the converted amount.
+    assert overview_row(alice, Period.MONTHLY, date(2026, 11, 1))[1].carried_in == 0
+    assert overview_row(alice, Period.WEEKLY)[1].carried_in == 0

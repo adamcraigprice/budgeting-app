@@ -25,7 +25,7 @@ from apps.banking.models import (
     InvestmentType,
     Security,
 )
-from apps.core import audit, services
+from apps.core import services
 from apps.core.money import Currency
 
 from . import cleaning
@@ -91,7 +91,17 @@ def _text(value, length):
 
 
 @db_transaction.atomic
-def stage(actor, account, brokerage, parser, rows, file_sha256, group=None, skipped=0):
+def stage(
+    actor,
+    account,
+    brokerage,
+    parser,
+    rows,
+    file_sha256,
+    group=None,
+    skipped=0,
+    opened_account=False,
+):
     """Creates an activity batch for `account` with `rows` (ActivityRows) waiting for review,
     in `group` or a new group of its own. A row whose fingerprint is already in the account's
     ledger, or earlier in this file, starts as a duplicate. Returns the batch."""
@@ -136,6 +146,7 @@ def stage(actor, account, brokerage, parser, rows, file_sha256, group=None, skip
         skipped_count=skipped,
         first_date=min(dates),
         last_date=max(dates),
+        opened_account=opened_account,
     )
     counts = {}
     keys = []
@@ -184,8 +195,7 @@ def delete_imported(actor, batch):
     the account's derived holdings."""
     if batch.kind != BatchKind.INVESTMENT_ACTIVITY:
         return
-    for row in batch.investment_transactions.all():
-        services.delete(actor, row)
+    services.delete_many(actor, batch.user, batch.investment_transactions.all())
     derive.rebuild(actor, batch.account)
 
 
@@ -260,20 +270,11 @@ def confirm(actor, batch, excluded=()):
             description=row.description,
             is_contribution=row.is_contribution,
         )
-        # The owner, account, batch and securities are already the user's (checked above and
-        # by SecurityBook), and the fingerprints are unique here, so the per-row foreign key and
-        # uniqueness queries are skipped: up to 3,000 rows save in a few queries, well inside
-        # a request (the unique constraint still guards the database).
-        obj.full_clean(
-            exclude=["user", "account", "import_batch", "security"],
-            validate_unique=False,
-            validate_constraints=False,
-        )
         new.append(obj)
         saved.add(row.fingerprint)
-    created_rows = InvestmentTransaction.objects.bulk_create(new, batch_size=500)
-    audit.record_many(actor, batch.user, "create", created_rows)
-    created = len(created_rows)
+    # The account, batch and securities are the user's (checked above and by SecurityBook), and
+    # the fingerprints are unique here.
+    created = len(services.create_many(actor, batch.user, new))
     batch.investment_rows.all().delete()
     batch = services.update(
         actor,

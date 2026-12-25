@@ -1,0 +1,9 @@
+{% extends "allauth/layouts/entrance.html" %}
+{# Asked again before a security page: the password, or a 2FA code (mfa/reauthenticate.html). #}
+
+{% block head_title %}Confirm it's you{% endblock %}
+
+{% block content %}
+  <h1>Confirm it's you</h1>
+  {% block reauthenticate_content %}{% endblock %}
+{% endblock %}

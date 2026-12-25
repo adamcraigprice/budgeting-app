@@ -9,16 +9,19 @@ without a leak case there fails `test_every_prompt_builder_has_a_leak_case`."""
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.db.models.functions import Abs
+
 from apps.banking import networth
 from apps.banking import returns as banking_returns
-from apps.banking.lookup import accounts_called
+from apps.banking.lookup import account_meant, accounts_called
 from apps.banking.models import Account, AccountType, BalanceSnapshot
 from apps.budgets import funds as budget_funds
 from apps.budgets import summary as budget_summary
 from apps.budgets import tighten
+from apps.budgets.models import Budget
 from apps.budgets.periods import CENT, Period, Span
 from apps.imports.cleaning import PERSON_TRANSFER_MERCHANTS, p2p_processor
-from apps.insights import charts
+from apps.insights import afford, charts, trends
 from apps.planning import contributions as planning_contributions
 from apps.planning import recurring as planning_recurring
 from apps.planning import runway as planning_runway
@@ -26,10 +29,11 @@ from apps.planning import scenarios as planning_scenarios
 from apps.planning import terms as planning_terms
 from apps.planning.models import IncomePeriod, RecurringExpense, Trip
 from apps.transactions import oneoffs as transaction_oneoffs
+from apps.transactions.coverage import covered_before, covers, first_transaction_date
 from apps.transactions.models import Category, Transaction
 from apps.transactions.oneoffs import OneOffs
 
-from . import refs, scanner
+from . import refs, scanner, words
 
 __all__ = [
     "account",
@@ -47,6 +51,7 @@ __all__ = [
     "monthly_summary",
     "plan_items",
     "runway",
+    "safe_to_spend",
     "scenario",
     "spending",
     "subscriptions",
@@ -57,6 +62,10 @@ __all__ = [
     "week_tightening",
 ]
 
+TENTH = Decimal("0.1")
+# How many merchants and single purchases a spending answer ranks.
+TOP_MERCHANTS = 10
+BIGGEST_PURCHASES = 6
 # Rows `transaction_search` lists at most; its totals still count every matching row.
 MAX_TRANSACTIONS = 50
 # Income periods and recurring expenses `plan_items` lists at most, each.
@@ -135,66 +144,113 @@ def app_help(topic):
     return {"topic": topic.label, "answer": topic.text}
 
 
-def accounts_overview(user, day):
-    """Net worth in CAD on `day` (assets, debt, total, each group's total), each included
-    account by type (currency, balance in its own currency and in CAD, the balance's date) and
-    how many balances had no exchange rate. Never an account's name, institution or numbers."""
+def _balance_said(balance, currency, cad):
+    said = words.money(balance)
+    if currency == "CAD":
+        return said
+    return f"{said} {currency}" + (f" ({words.money(cad)} CAD)" if cad is not None else "")
+
+
+def _account_row(account, balance, cad=None, as_of=None):
+    """One account: its line in words, ready to quote ("{acct-kqmzrtwp}: Chequing, $2,449.36"),
+    its `ref` (manual ones), type, currency and balance. Never its name (the line has its
+    stand-in), institution or numbers."""
+    kind = account.get_type_display()
+    said = "no balance yet"
+    if balance is not None:
+        said = _balance_said(balance, account.currency, cad) + (" owed" if account.is_debt else "")
+    row = {
+        "line": f"{refs.stand_in(account)}: {kind}, {said}",
+        **_account_ref(account),
+        "type": kind,
+        "currency": account.currency,
+        "balance": None if balance is None else _money(balance),
+    }
+    if as_of:
+        row["as_of"] = as_of.isoformat()
+    return row
+
+
+def _net_worth_answer(result, lines):
+    """Net worth in words, with what's owed and what isn't counted."""
+    said = f"Net worth: {words.money(result.total)}."
+    owed = [refs.stand_in(li.account) for li in lines if li.account.is_debt and li.balance]
+    if result.debt and owed:
+        said += (
+            f" That's {words.money(result.assets)} in accounts less {words.money(result.debt)} "
+            f"owed on {words.listed(owed)}."
+        )
+    uncounted = [
+        f"{refs.stand_in(li.account)} ({_balance_said(li.balance, li.account.currency, None)})"
+        for li in lines
+        if li.balance is not None and li.cad is None
+    ]
+    if uncounted:
+        said += f" Not counted, with no exchange rate: {words.listed(uncounted)}."
+    return said
+
+
+def accounts_overview(user, day, called=""):
+    """Net worth in CAD on `day` in words, its figures (assets, debt, each group's total) and
+    each included account (`_account_row`). `called`: the user's own words for one account or
+    bank, matched here; only those accounts are given then."""
     result = networth.summary(user, day)
-    types = dict(AccountType.choices)
-    groups, accounts = [], []
-    for group in result.groups:
-        groups.append({"group": group.group, "total_cad": _money(group.total)})
-        for line in group.accounts:
-            accounts.append(
-                {
-                    **_account_ref(line.account),
-                    "type": types.get(line.account.type, line.account.type),
-                    "group": group.group,
-                    "currency": line.account.currency,
-                    "balance": None if line.balance is None else _money(line.balance),
-                    "balance_cad": None if line.cad is None else _money(line.cad),
-                    "as_of": line.balance_date.isoformat() if line.balance_date else None,
-                    "is_debt": line.account.is_debt,
-                }
-            )
+    if called:
+        return _accounts_named(user, result, called)
+    lines = [line for group in result.groups for line in group.accounts]
     left_out = (
         Account.objects.for_user(user)
         .filter(archived=False, include_in_net_worth=False)
         .with_latest_balance()
         .order_by("created_at")
     )
-    others = [
-        {
-            **_account_ref(other),
-            "type": types.get(other.type, other.type),
-            "currency": other.currency,
-            "balance": None if other.latest_balance is None else _money(other.latest_balance),
-        }
-        for other in left_out
-    ]
-    extra = {"not_in_net_worth": others} if others else {}
+    others = [_account_row(other, other.latest_balance) for other in left_out]
     return {
+        "answer": _net_worth_answer(result, lines),
         "as_of": day.isoformat(),
         "net_worth_cad": _money(result.total),
         "assets_cad": _money(result.assets),
         "debt_cad": _money(result.debt),
-        "groups": groups,
-        "accounts": accounts,
-        "balances_without_exchange_rate": result.unconverted,
-        **extra,
-        "note": "A manual account's ref is for the account tools; Plaid accounts have none. "
-        "Accounts are told apart by type, currency and balance: ask when more than one "
-        "could match.",
+        "groups": [{"group": g.group, "total_cad": _money(g.total)} for g in result.groups],
+        "accounts": [_account_row(li.account, li.balance, li.cad, li.balance_date) for li in lines],
+        **({"not_in_net_worth": others} if others else {}),
     }
 
 
-def spending(user, span):
-    """Net spending in CAD in one day, week or month, by top-level category (largest first,
-    with its share of the total)."""
+def _accounts_named(user, result, called):
+    """The balances of the accounts `called` could mean, from `networth.summary`'s own lines
+    (one kept out of net worth has its latest balance), with their sums when there are several:
+    what they hold and what they owe."""
+    pks = [found.pk for found in account_meant(user, called)]
+    meant = Account.objects.for_user(user).filter(pk__in=pks).with_latest_balance()
+    if not meant:
+        return {"error": f'No account goes by "{called}". Say so and ask what the app calls it.'}
+    lines = {line.account.pk: line for group in result.groups for line in group.accounts}
+    rows, held, owed = [], [], []
+    for found in meant:
+        line = lines.get(found.pk)
+        cad = line.cad if line is not None else None
+        if cad is not None:
+            (owed if found.is_debt else held).append(cad)
+        rows.append(_account_row(found, line.balance if line else found.latest_balance, cad))
+    together = {}
+    if len(held) > 1:
+        together["held_together_cad"] = _money(sum(held))
+    if len(owed) > 1:
+        together["owed_together_cad"] = _money(sum(owed))
+    return {"called": called, "accounts": rows, **together}
+
+
+def spending(user, span, names=(), day=None):
+    """Net spending in CAD over `span`, by top-level category (largest first, with its share of
+    them all; those with more refunds than spending apart), the merchants it went to and the
+    biggest single purchases. `names`: categories or subcategories the question is about; only
+    they are given then: their total together, what a month usually comes to (as of `day`),
+    their budgets and where it went. All worked out here, because the model never adds up,
+    ranks or compares."""
     result = charts.category_breakdown(user, span)
-    return {
-        **_span(span),
-        "total_cad": _money(result.total),
+    asked = _spent_together(user, span, names, result.drawn, day) if names else None
+    everything = {
         "categories": [
             {
                 "category": part.name,
@@ -203,31 +259,199 @@ def spending(user, span):
             }
             for part in result.slices
         ],
+        **(
+            {
+                "refunded_more_than_spent": [
+                    {"category": part.name, "came_back_cad": _money(-part.amount)}
+                    for part in result.refunded
+                ]
+            }
+            if result.refunded
+            else {}
+        ),
+        **_where_it_went(user, span),
+    }
+    return {
+        **({"asked_for": asked} if asked else {}),
+        **_span(span),
+        "total_cad": _money(result.total),
+        # With only names that aren't theirs, the real ones say what there is.
+        **({} if asked and "total_cad" in asked else everything),
+        **_history_start(first_transaction_date(user), span),
         "rows_without_exchange_rate": result.unconverted,
     }
 
 
-def budgets(user, span):
-    """Every budget active in one day, week or month: its amount for that span, spent,
-    remaining and whether it's over, plus the totals."""
-    result = budget_summary.overview(user, span)
+def _where_it_went(user, span, categories=None):
+    """The merchants with the most spending and the biggest single purchases of the span,
+    ranked over every row, optionally in `categories` (ids) only."""
+    top = trends.top_merchants(user, span, TOP_MERCHANTS, categories).merchants
+    biggest = trends.biggest_purchases(user, span, BIGGEST_PURCHASES, categories)
+    # Names go through `transaction`, which keeps a person's handle out of them.
+    shown = [merchant.newest for merchant in top] + [row.pk for row in biggest]
+    rows = Transaction.objects.for_user(user).select_related("category").filter(pk__in=shown)
+    names = {row.pk: transaction(row)["merchant"] for row in rows}
     return {
+        "top_merchants": [
+            {
+                "merchant": names[merchant.newest],
+                "spent_cad": _money(merchant.amount),
+                "purchases": merchant.purchases,
+            }
+            for merchant in top
+        ],
+        "biggest_purchases": [
+            {"date": row.day.isoformat(), "merchant": names[row.pk], "spent_cad": _money(row.spent)}
+            for row in biggest
+        ],
+    }
+
+
+def _spent_together(user, span, names, everything, day):
+    """What the `names` the user has come to together (and its share of `everything`), each
+    one's own amount and budget, how this month compares, where it went, and the names that
+    aren't theirs. A subcategory named with its parent counts once."""
+    found = {name: _categories_named(user, name) for name in dict.fromkeys(names)}
+    known = {name: ids for name, ids in found.items() if ids}
+    asked = {}
+    if known:
+        wanted = set().union(*known.values())
+        total = charts.spending_in(user, span, wanted)
+        around = day if day is not None and day in span else span.end
+        asked = {
+            "total_cad": _money(total),
+            "share_percent": str((total * 100 / everything).quantize(TENTH))
+            if everything
+            else None,
+            "each": [
+                {"category": name, "spent_cad": _money(charts.spending_in(user, span, ids))}
+                for name, ids in known.items()
+            ],
+            "budgets": [_budget_line(row) for row in _own_budgets(user, around, wanted)],
+            **_against_other_months(user, span, wanted, day),
+            **_where_it_went(user, span, wanted),
+        }
+    unknown = [name for name in found if name not in known]
+    if unknown:
+        asked["no_category_called"] = unknown
+    return asked
+
+
+def _own_budgets(user, day, categories):
+    """Each budget on one of `categories`, as `budgets.summary` has it in the budget's own
+    period around `day`."""
+    periods = Budget.objects.for_user(user).filter(category__in=categories)
+    return [
+        row
+        for period in sorted(set(periods.values_list("period", flat=True)))
+        for row in budget_summary.overview(user, Span.containing(period, day)).rows
+        if row.budget.period == period and row.budget.category_id in categories
+    ]
+
+
+def _amount_set(row, key="amount_cad"):
+    """The amount the user set, with what was carried in beside it (an overspend is negative),
+    never taken off: a $55.00 budget was sent as "0.00"."""
+    return {
+        key: _money(row.amount),
+        **({"carried_in_cad": _money(row.carried_in)} if row.carried_in else {}),
+    }
+
+
+def _budget_line(row):
+    """A budget in its own period, worded as `budgets` words it: over or left, and what was
+    carried in beside the amount the user set, never for the reader to work out."""
+    state = (
+        {"over_by_cad": _money(row.over_by)} if row.over else {"left_cad": _money(row.remaining)}
+    )
+    return {
+        "line": _budget_said(row, row.budget.period),
+        "category": row.budget.category.name,
+        "period": row.budget.period,
+        **_amount_set(row),
+        "spent_cad": _money(row.spent),
+        **state,
+    }
+
+
+def _against_other_months(user, span, categories, day):
+    """For one month, in a sentence: the month before (only up to the same day, when `span` is
+    still going) and the average of the last full ones with data, in the same `categories`.
+    Words, because with the figures side by side the AI took one for the other."""
+    if span.period != Period.MONTHLY or span != Span.containing(Period.MONTHLY, span.start):
+        return {}
+    before = span.previous()
+    months = covered_before(first_transaction_date(user), span, PROFILE_MONTHS)
+    if not months:
+        return {}
+    spent = [charts.spending_in(user, month, categories) for month in months]
+    name = f"{before.start:%B}"
+    if day is not None and span.start <= day < span.end:
+        same_day = min(before.start + (day - span.start), before.end)
+        so_far = charts.spending_in(user, Span(before.period, before.start, same_day), categories)
+        said = f"By this day in {name}: {words.money(so_far)}."
+    else:
+        said = f"{name}: {words.money(spent[-1])}."
+    if len(spent) > 1:
+        usual = words.money(sum(spent) / len(spent))
+        said += f" A whole month is usually {usual} (the average of the last {len(spent)})."
+    return {"compared": said}
+
+
+def _budget_said(row, noun):
+    """A budget in words, ready to quote: "Dining: $24.05 left. $175.95 spent of $200.00.".
+    `noun`: the span it's worked out for, said when the budget has another period."""
+    left = (
+        f"over by {words.money(row.over_by)}" if row.over else f"{words.money(row.remaining)} left"
+    )
+    said = f"{row.budget.category.name}: {left}. {words.money(row.spent)} spent of "
+    said += f"{'about ' if row.approximate else ''}{words.money(row.amount)}"
+    if row.carry_note:
+        said += f" ({row.carry_note.replace('incl.', 'plus')})"
+    if row.approximate:
+        said += f" for the {noun}, from {words.per(row.budget.amount, row.budget.period)}"
+    return said + "."
+
+
+def _budgets_answer(rows):
+    """Which budgets are over, in a sentence."""
+    over = [f"{row.budget.category.name} by {words.money(row.over_by)}" for row in rows if row.over]
+    if not over:
+        return f"None of the {len(rows)} budgets is over." if len(rows) > 1 else "It isn't over."
+    others = len(rows) - len(over)
+    rest = (
+        f" The other {others} aren't." if others > 1 else " The other one isn't." if others else ""
+    )
+    return f"Over budget: {words.listed(over)}.{rest}"
+
+
+def budgets(user, span):
+    """Every budget active in one day, week or month: which are over, in words; then each one's
+    line, `ref`, amount for that span, what earlier periods carried in (an overspend is
+    negative), spent and remaining (the carry counted), and the totals."""
+    result = budget_summary.overview(user, span)
+    noun = {Period.DAILY: "day", Period.WEEKLY: "week"}.get(span.period, "month")
+    return {
+        **({"answer": _budgets_answer(result.rows)} if result.rows else {}),
         **_span(span),
         "budgets": [
             {
+                "line": _budget_said(row, noun),
                 "ref": refs.ref(row.budget),
                 "category": row.budget.category.name,
                 "budget_period": row.budget.period,
-                "amount_cad": _money(row.amount),
-                "converted_from_another_period": row.approximate,
+                **_amount_set(row),
                 "spent_cad": _money(row.spent),
                 "remaining_cad": _money(row.remaining),
-                "over": row.over,
-                "over_by_cad": _money(row.over_by) if row.over else None,
             }
             for row in result.rows
         ],
         "total_budgeted_cad": _money(result.total_budgeted),
+        **(
+            {"total_carried_in_cad": _money(result.total_carried_in)}
+            if result.total_carried_in
+            else {}
+        ),
         "total_spent_cad": _money(result.total_spent),
         "total_remaining_cad": _money(result.total_remaining),
         "spent_outside_budgets_cad": _money(result.unbudgeted_spent),
@@ -249,34 +473,105 @@ def _months(result):
     ]
 
 
-def income_expenses(user, span, months, include_one_offs=False):
+def _history_start(first, span):
+    """Said when the transactions don't cover `span` (the earliest one asked about): the day they
+    start, so what's before it isn't read as no spending."""
+    if first is None or covers(first, span):
+        return {}
+    return {"transactions_start_on": first.isoformat()}
+
+
+def _averages_answer(usual):
+    """What usually comes in and goes out each month, in a sentence."""
+    came_in, spent = usual.average_income, usual.average
+    left = came_in - spent
+    compared = (
+        f"so {words.money(left)} is left"
+        if left >= 0
+        else f"so {words.money(-left)} more goes out than comes in"
+    )
+    over = words.months(usual.spans[0].start, usual.spans[-1].start)
+    return (
+        f"On average {words.money(came_in)} comes in and {words.money(spent)} is spent a month, "
+        f"{compared} ({over})."
+    )
+
+
+def income_expenses(user, span, months, include_one_offs=False, day=None):
     """Income, net spending and their difference in CAD for each of the `months` calendar
-    months ending with `span`'s month (actual), with the averages over those months: one-off
-    spending left out of them unless `include_one_offs`, and the amount said."""
+    months ending with `span`'s month (actual), and the averages, first in words: those of the
+    last `months` months that are over and the transactions cover, exactly as the runway page
+    averages them (`planning.runway.spending`), so a month still going on `day` never pulls
+    them down. One-off spending is left out of them unless `include_one_offs`, and said."""
     month = charts.month_containing(span.start)
     result = charts.income_vs_expenses(user, month, months)
-    left_out = OneOffs.for_user(user, result.spans[0].start, result.spans[-1].end).left_out(
-        include=include_one_offs
+    going = day is not None and day <= month.end
+    usual = planning_runway.spending(
+        user, day if going else month.next().start, months, include_one_offs
     )
-    averaged = result
-    if left_out.excluded:
-        averaged = charts.income_vs_expenses(user, month, months, exclude=left_out.excluded)
-    count = len(result.spans)
+    rows = _months(result)
+    if going:
+        rows[-1]["so_far"] = True
+    found = {
+        "answer": "There's no full month of transactions to average yet.",
+        "months": rows,
+        "average_income_cad": None,
+        "average_expenses_cad": None,
+        "average_net_cad": None,
+    }
+    if usual.spans:
+        found |= {
+            "answer": _averages_answer(usual),
+            "average_income_cad": _money(usual.average_income),
+            "average_expenses_cad": _money(usual.average),
+            "average_net_cad": _money(usual.average_income - usual.average),
+        }
     return {
-        "months": _months(result),
-        "average_income_cad": _money(sum(averaged.income, Decimal(0)) / count),
-        "average_expenses_cad": _money(sum(averaged.expenses, Decimal(0)) / count),
-        "average_net_cad": _money(sum(averaged.net, Decimal(0)) / count),
-        **_one_offs(left_out),
+        **found,
+        **_one_offs(usual.one_offs),
+        "months_averaged": len(usual.spans),
+        **_history_start(first_transaction_date(user), result.spans[0]),
         "rows_without_exchange_rate": result.unconverted,
     }
+
+
+def safe_to_spend(user, day, price=None):
+    """What's safe to spend on `day` (insights.afford): the answer in words first (with a
+    `price`, whether that purchase fits), then its figures and what's left of each budget active
+    today. Category names and totals only."""
+    result = afford.now(user, day)
+    data = {
+        "answer": result.verdict(price) if price is not None else result.summary(),
+        "safe_to_spend_today_cad": _money(result.safe.total_per_day),
+        "safe_to_spend_rest_of_week_cad": _money(result.safe_until),
+    }
+    if result.has_budgets:
+        data["left_in_budgets_this_month_cad"] = _money(result.month.total_remaining)
+        data["budgets"] = [
+            {
+                "category": row.budget.category.name,
+                "period": row.budget.period,
+                "left_cad": _money(row.left),
+                "per_day_cad": _money(row.per_day),
+            }
+            for row in result.safe.rows
+        ]
+    data["goals_and_funds_still_need_this_month_cad"] = _money(result.safe.funds_this_month)
+    if result.has_cash:
+        data["cash_less_credit_cards_cad"] = _money(result.funds.liquid)
+    pay = result.coming.next_pay
+    if pay is None:
+        return {**data, "bills_due_in_next_2_weeks_cad": _money(result.coming.due)}
+    data["bills_due_before_next_pay_cad"] = _money(result.coming.due)
+    data["next_pay"] = {"date": pay.date.isoformat(), "amount_cad": _money(pay.amount)}
+    return data
 
 
 def week_tightening(user, day, include_one_offs=False):
     """Caps for the rest of the week holding `day` in the categories that can be cut back
     (budgets.tighten): spent so far, the usual week (one-offs left out unless
-    `include_one_offs`), the cap, what's left of it and per day, and what it saves against a
-    usual week."""
+    `include_one_offs`), the budget set for the week and what was carried in, the cap, what's
+    left of it and per day, and what it saves against a usual week."""
     result = tighten.week(user, day, include_one_offs)
     return {
         **_span(result.span),
@@ -286,7 +581,11 @@ def week_tightening(user, day, include_one_offs=False):
                 "category": cap.category.name,
                 "spent_this_week_cad": _money(cap.spent),
                 "usual_week_cad": _money(cap.usual),
-                "budget_this_week_cad": _money(cap.budget) if cap.budget is not None else None,
+                **(
+                    _amount_set(cap.budget_row, "budget_this_week_cad")
+                    if cap.budget_row
+                    else {"budget_this_week_cad": None}
+                ),
                 "over_budget_pace": cap.over_pace,
                 "suggested_weekly_cap_cad": _money(cap.cap),
                 "left_this_week_cad": _money(cap.left),
@@ -303,24 +602,33 @@ def week_tightening(user, day, include_one_offs=False):
     }
 
 
-def _outcome(outcome):
-    if outcome is None:
-        return None
+def _outcome(outcome, day):
+    """How long money lasts, in words: "about 2 months, until around Feb 23, 2027"."""
     if outcome.lasts:
-        return {"lasts_beyond_months": planning_runway.HORIZON_MONTHS}
-    return {"months": str(outcome.months), "runs_out_around": outcome.runs_out.isoformat()}
+        return f"more than {planning_runway.HORIZON_MONTHS // 12} years"
+    months = f"{outcome.months:f}".removesuffix(".0")
+    noun = "month" if months == "1" else "months"
+    return f"about {months} {noun}, until around {words.day(outcome.runs_out, day)}"
+
+
+def _runway_answer(result, day):
+    """How long savings last with the planned income, then with none."""
+    planned = _outcome(result.with_income, day)
+    without = _outcome(result.no_income, day)
+    if planned == without:
+        return f"Your savings last {planned}, with no planned income to add in that time."
+    return f"With your planned income, your savings last {planned}. With no income: {without}."
 
 
 def runway(user, day, months=planning_runway.DEFAULT_TRAILING, include_one_offs=False):
     """How long liquid savings last at the average spending of the last `months` full months
-    (planning.runway, one-offs left out unless `include_one_offs`, with the amount): totals
-    only (no account names), the months averaged, how long it lasts with planned income, with
-    none, and counting TFSA and non-registered investments, and the first months of the
-    projection."""
+    (planning.runway, one-offs left out unless `include_one_offs`, with the amount): the answer
+    in words (with planned income, then with none), the same counting TFSA and non-registered
+    investments, totals only (no account names), the months averaged and the first months of
+    the projection."""
     result = planning_runway.runway(user, day, months, include_one_offs)
     funds = result.funds
     data = {
-        "today": day.isoformat(),
         "cash_accounts_cad": _money(funds.cash_total),
         "credit_cards_owed_cad": _money(funds.cards_owed),
         "liquid_savings_cad": _money(funds.liquid),
@@ -340,13 +648,13 @@ def runway(user, day, months=planning_runway.DEFAULT_TRAILING, include_one_offs=
         )
         return data
     return {
-        # The answer first, under its own name: live runs quoted the alternatives instead.
-        "runway_with_planned_income": {
-            **_outcome(result.with_income),
-            "counts": "liquid savings, average monthly spending and the planned income",
-        },
-        "runway_if_no_income_at_all": _outcome(result.no_income),
-        "runway_if_tfsa_and_non_registered_were_spent_too": _outcome(result.with_investments),
+        # The answer first, in words: live runs quoted the alternatives instead.
+        "answer": _runway_answer(result, day),
+        **(
+            {"if_asked_with_tfsa_and_non_registered_too": _outcome(result.with_investments, day)}
+            if result.with_investments
+            else {}
+        ),
         "planned_income_covers_spending": result.income_covers_spending,
         **data,
         "months": [
@@ -573,41 +881,60 @@ def trips(user, day):
     }
 
 
-def _fund(status):
-    """One goal or fund: its kind and `ref` first (update_goal takes it), then
-    the numbers. Never its name or its linked account's name."""
-    fund = status.fund
-    data = {"kind": "goal" if fund.is_goal else "sinking_fund", "ref": refs.ref(fund)}
-    data.update(
-        {
-            "target_cad": _money(status.target),
-            "needed_by": status.due.isoformat(),
-            "saved_cad": _money(status.saved),
-            "progress_percent": str(status.progress),
-            "status": status.state,
-            "per_month_cad": None if status.overdue else _money(status.per_month),
-            "per_week_cad": None if status.overdue else _money(status.per_week),
-            "still_needed_this_month_cad": _money(status.this_month),
-            "left_to_save_cad": _money(status.remaining),
-            "should_have_saved_by_today_cad": _money(status.expected),
-            "saving_from": status.cycle_start.isoformat(),
-            "saved_from": "linked account balance" if fund.account_id else "own tally",
-        }
+def _fund_line(status):
+    """A goal or fund in words, ready to quote."""
+    state = status.state_label.lower()
+    if status.state == budget_funds.State.BEHIND:
+        state += f" by {words.money(status.behind_by)}"
+    if status.state == budget_funds.State.NOT_STARTED:
+        state = f"starts {words.day(status.fund.start_date, status.today)}"
+    line = (
+        f"{refs.stand_in(status.fund)}: {state}. {words.money(status.saved)} of "
+        f"{words.money(status.target)} saved, due {words.day(status.due, status.today)}."
     )
-    if not fund.is_goal:
-        data["repeats"] = fund.frequency
+    if status.this_month:
+        line += f" It needs {words.money(status.this_month)} more this month."
     if status.unknown:
-        data["note"] = "Its linked account has no balance yet, so it counts $0 saved."
+        line += " Its linked account has no balance yet, so it counts $0 saved."
     if status.overdue:
-        data["note"] = "Past its date and short: it no longer counts in the plan."
-    return data
+        line += " Past its date and short, so it no longer counts in the plan."
+    return line
+
+
+def _fund(status):
+    """One goal or fund: its line in words, its kind and `ref` (update_goal takes it), then the
+    numbers. Never its name (the line has its stand-in) or its linked account's name."""
+    fund = status.fund
+    return {
+        "line": _fund_line(status),
+        "kind": "goal" if fund.is_goal else "sinking fund",
+        "ref": refs.ref(fund),
+        "target_cad": _money(status.target),
+        "needed_by": status.due.isoformat(),
+        "saved_cad": _money(status.saved),
+        "status": status.state,
+        "per_month_cad": None if status.overdue else _money(status.per_month),
+        "per_week_cad": None if status.overdue else _money(status.per_week),
+        "left_to_save_cad": _money(status.remaining),
+        **({} if fund.is_goal else {"repeats": fund.frequency}),
+    }
+
+
+def _funds_answer(book):
+    """How the goals and funds are doing, in one sentence each way: "On track: … Behind: …"."""
+    by_state = {}
+    for status in book.active:
+        by_state.setdefault(status.state_label, []).append(refs.stand_in(status.fund))
+    said = [f"{label}: {words.listed(names)}." for label, names in by_state.items()]
+    if book.this_month:
+        said.append(f"They need {words.money(book.this_month)} more this month in all.")
+    return " ".join(said)
 
 
 def goals_and_funds(user, day):
-    """Active savings goals and sinking funds (budgets.funds): the month's totals first, then
-    each item's kind and ref, target, date, saved so far, required per
-    month and per week, progress and status, soonest first. Never a goal's or fund's name or
-    its linked account's name: items are told apart by kind, target and date."""
+    """Active savings goals and sinking funds (budgets.funds): how they're doing in words, the
+    month's totals, then each item, soonest first. Never a goal's or fund's name (a stand-in,
+    `refs.stand_in`) or its linked account's name."""
     book = budget_funds.Book(user, day)
     if not book.active:
         return {
@@ -618,21 +945,15 @@ def goals_and_funds(user, day):
         }
     month = Span.containing(Period.MONTHLY, day)
     return {
+        "answer": _funds_answer(book),
         "to_put_by_this_month_cad": _money(book.month_total(month)),
         "still_needed_this_month_cad": _money(book.this_month),
         "to_put_by_this_week_cad": _money(
             sum((s.per_week for s in book.active if s.counts and s.started), Decimal("0.00"))
         ),
         "items": [_fund(status) for status in book.active],
-        "note": (
-            "Goals and sinking funds share the same maths. Per month and per week are (target "
-            "- saved when the month or week began) over the months or weeks left, this one "
-            "included, rounded up. The plan counts each per-month amount, and safe to spend "
-            "today takes off what's still needed this month. Status: reached, due, "
-            "not_started, on_track or behind (saved_cad against an even path from "
-            "saving_from: should_have_saved_by_today_cad). Name a goal or fund to update_goal by "
-            "its ref only."
-        ),
+        "note": "Behind means less saved than an even path to the date. The plan counts each "
+        "per-month amount, and safe to spend takes off what's still needed this month.",
     }
 
 
@@ -734,18 +1055,47 @@ def _charge_merchant(charge):
     return _processor(charge.transaction) or charge.transaction.merchant_name
 
 
-def _price_change(change):
-    if change is None:
-        return None
-    return {"was": _money(change.was), "now": _money(change.now), "currency": change.currency}
+def _charge_line(name, amount, frequency, next_on, day, change=None):
+    """A repeating charge in words, ready to quote: "Spotify: $11.99 a month, next on Jan 8."."""
+    line = f"{name}: {words.per(amount, frequency)}"
+    line += f", next on {words.day(next_on, day)}." if next_on else "."
+    if change is not None:
+        code = "" if change.currency == "CAD" else f" {change.currency}"
+        way = "up" if change.now > change.was else "down"
+        line += (
+            f" It went {way} from {words.money(change.was)}{code} to "
+            f"{words.money(change.now)}{code}."
+        )
+    return line
+
+
+def _subscription(item, day):
+    """One confirmed subscription. Its merchant is the latest matching charge's; with none, the
+    line has a stand-in for the label the user typed."""
+    expense = item.expense
+    merchant = _charge_merchant(item.last_charge)
+    line = _charge_line(
+        merchant or refs.stand_in(expense),
+        expense.amount,
+        expense.frequency,
+        item.next_date,
+        day,
+        item.price_change,
+    )
+    return {
+        "line": line + (" No charge lately." if item.quiet else ""),
+        "merchant": merchant,
+        "category": expense.category.name if expense.category_id else None,
+        "monthly_cad": _money(item.monthly),
+        "last_charge": item.last_charge.date.isoformat() if item.last_charge else None,
+    }
 
 
 def subscriptions(user, day):
-    """The subscription audit (planning.recurring): confirmed subscriptions active today, their
-    count and monthly and yearly totals first, then each one's merchant (from its latest
-    matching charge), amount, frequency, monthly equivalent, dates, price change and "no charge
-    lately"; then the recurring charges detected and not yet confirmed, each with the `ref`
-    add_detected_expense takes. Never a recurring expense's label or typed merchant."""
+    """The subscription audit (planning.recurring): how many confirmed subscriptions are active
+    today and what they cost, in words, then each one (`_subscription`); then the recurring
+    charges detected and not yet confirmed, each with the `ref` add_detected_expense takes.
+    Never a recurring expense's label or typed merchant."""
     result = planning_recurring.audit(user, day)
     if not result.subscriptions and not result.candidates:
         return {
@@ -753,48 +1103,36 @@ def subscriptions(user, day):
                 "No subscriptions yet and no recurring charges detected in the last 13 months."
             )
         }
+    count = len(result.subscriptions)
     return {
-        "subscriptions_count": len(result.subscriptions),
+        "answer": f"{count} subscription{'' if count == 1 else 's'}, "
+        f"{words.money(result.monthly_total)} a month ({words.money(result.yearly_total)} a year)."
+        if count
+        else "No subscriptions yet.",
         "monthly_total_cad": _money(result.monthly_total),
         "yearly_total_cad": _money(result.yearly_total),
-        "subscriptions": [
-            {
-                "merchant": _charge_merchant(item.last_charge),
-                "category": item.expense.category.name if item.expense.category_id else None,
-                "amount_cad": _money(item.expense.amount),
-                "frequency": item.expense.frequency,
-                "monthly_cad": _money(item.monthly),
-                "last_charge": item.last_charge.date.isoformat() if item.last_charge else None,
-                "next_payment": item.next_date.isoformat() if item.next_date else None,
-                "price_change": _price_change(item.price_change),
-                "no_charge_lately": item.quiet,
-            }
-            for item in result.subscriptions
-        ],
-        "detected_subscriptions_not_confirmed": len(result.detected_subscriptions),
+        "subscriptions": [_subscription(item, day) for item in result.subscriptions],
         "detected_not_confirmed": [
             {
+                "line": _charge_line(
+                    _charge_merchant(candidate.latest),
+                    candidate.amount,
+                    candidate.frequency,
+                    candidate.next_date,
+                    day,
+                    candidate.price_change,
+                )
+                + f" {len(candidate.charges)} charges so far.",
                 "ref": refs.detected_ref(user, candidate.merchant_key),
                 "merchant": _charge_merchant(candidate.latest),
                 "category": candidate.category.name if candidate.category else None,
-                "amount_cad": _money(candidate.amount),
-                "frequency": candidate.frequency,
-                "monthly_cad": _money(candidate.monthly),
-                "charges": len(candidate.charges),
                 "last_charge": candidate.last_date.isoformat(),
-                "next_expected": candidate.next_date.isoformat(),
-                "price_change": _price_change(candidate.price_change),
                 "likely_subscription": candidate.is_subscription,
             }
             for candidate in result.candidates
         ],
-        "note": (
-            "Monthly amounts are averages for comparing (weekly x 52/12, every 3 months / 3, "
-            "yearly / 12); the plan counts real payment dates. Detected charges aren't in the "
-            "plan until the user confirms them (add_detected_expense proposes one by its ref). "
-            "merchant is null when no charge matches. Price changes are in the charge's own "
-            "currency."
-        ),
+        "note": "Detected charges aren't in the plan until the user confirms them "
+        "(add_detected_expense proposes one by its ref). monthly_cad is an average.",
     }
 
 
@@ -986,14 +1324,22 @@ def _found(row):
 
 
 def transaction_search(
-    user, start, end, category=None, merchant=None, kind=None, limit=25, account=None
+    user,
+    start,
+    end,
+    category=None,
+    merchant=None,
+    kind=None,
+    limit=25,
+    account=None,
+    largest_first=False,
 ):
     """Saved transactions from `start` to `end` (dates, both included), optionally only one
     category (and its subcategories), a merchant name containing some text, one kind, or the
     accounts the user's own words for one could mean (matched here: no name is sent back):
-    the newest `limit` (at most MAX_TRANSACTIONS) through `transaction`, plus the count and
-    per-currency totals of every match. An unknown category answers with the category names
-    instead."""
+    the newest `limit` (at most MAX_TRANSACTIONS), or with `largest_first` the largest, through
+    `transaction`, plus the count and per-currency totals of every match. An unknown category
+    answers with the category names instead."""
     rows = Transaction.objects.for_user(user).filter(date__gte=start, date__lte=end)
     if category:
         ids = _categories_named(user, category)
@@ -1017,7 +1363,9 @@ def transaction_search(
     for amount, currency in rows.values_list("amount", "currency"):
         totals[currency] = totals.get(currency, Decimal(0)) + amount
     limit = max(1, min(int(limit), MAX_TRANSACTIONS))
-    shown = list(rows.select_related("category").order_by("-date", "-created_at")[:limit])
+    order = [Abs("amount").desc()] if largest_first else []
+    order += ["-date", "-created_at"]
+    shown = list(rows.select_related("category").order_by(*order)[:limit])
     count = rows.count()
     return {
         "start": start.isoformat(),
@@ -1048,16 +1396,16 @@ def financial_profile(user, day):
         "net_worth": {
             key: overview[key] for key in ("net_worth_cad", "assets_cad", "debt_cad", "groups")
         },
-        "accounts": [
-            {key: line[key] for key in ("type", "currency", "balance", "balance_cad")}
-            for line in overview["accounts"]
-        ],
+        "accounts": [row["line"] for row in overview["accounts"]],
         "this_month": {
             "month": this_month["month"],
             "income_so_far_cad": this_month["income_cad"],
             "spent_so_far_cad": this_month["expenses_cad"],
             "net_so_far_cad": this_month["net_cad"],
-            "top_categories": month_spending["categories"][:PROFILE_TOP_CATEGORIES],
+            "most_went_to": [
+                f"{row['category']}: {words.money(row['spent_cad'])} ({row['share_percent']}%)"
+                for row in month_spending["categories"][:PROFILE_TOP_CATEGORIES]
+            ],
         },
         f"last_{PROFILE_MONTHS}_full_months": {
             "from": history["months"][0]["month"],
@@ -1065,15 +1413,31 @@ def financial_profile(user, day):
             "average_income_cad": history["average_income_cad"],
             "average_expenses_cad": history["average_expenses_cad"],
             "average_net_cad": history["average_net_cad"],
-            **{k: v for k, v in history.items() if k.startswith("one_off_spending_")},
+            **{
+                key: value
+                for key, value in history.items()
+                if key.startswith(("one_off_spending_", "transactions_start", "months_averaged"))
+            },
         },
-        "budgets_this_month": {
-            "count": len(month_budgets["budgets"]),
-            "over": [row["category"] for row in month_budgets["budgets"] if row["over"]],
-            "total_budgeted_cad": month_budgets["total_budgeted_cad"],
-            "total_spent_cad": month_budgets["total_spent_cad"],
-        },
+        # Every budget with its own figures: given only the names of those over, the AI put
+        # others beside them ("Rent is over budget too").
+        "budgets_this_month": [row["line"] for row in month_budgets["budgets"]],
     }
+
+
+def _budget_set(figures):
+    """A kept budget's figures (`insights.cards.budget_figures`) with the amount the user set,
+    and what was carried in as words beside it: with an overspend taken off already, a $55.00
+    budget was sent as "$0.00"."""
+    if "budget_set" not in figures:
+        return figures
+    sent = {key: value for key, value in figures.items() if key != "budget_set"}
+    note = figures["budget_note"].replace("incl.", "plus")
+    return {**sent, "budget": figures["budget_set"], "budget_note": note}
+
+
+def _budgets_kept(budgets):
+    return {**budgets, "rows": [_budget_set(row) for row in budgets["rows"]]}
 
 
 def checkin(numbers):
@@ -1082,7 +1446,8 @@ def checkin(numbers):
     goal and fund totals, this month's projection and each insight card's kind and figures,
     all as text. Never a card's title or text: they name merchants, goals, funds and banks."""
     sent = {key: value for key, value in numbers.items() if key not in ("cards", "unconverted")}
-    sent["insight_cards"] = [card["figures"] for card in numbers.get("cards", [])]
+    sent["budgets"] = _budgets_kept(numbers["budgets"])
+    sent["insight_cards"] = [_budget_set(card["figures"]) for card in numbers.get("cards", [])]
     return sent
 
 
@@ -1092,6 +1457,7 @@ def monthly_summary(numbers):
     budgets by category, no-spend days, goal and fund totals, recurring charges and room
     warnings, all as text. Never the name of a goal, fund, recurring expense or merchant."""
     sent = {key: value for key, value in numbers.items() if key not in ("unconverted",)}
+    sent["budgets"] = _budgets_kept(numbers["budgets"])
     goals = numbers["goals"]
     sent["goals"] = {
         **{key: value for key, value in goals.items() if key != "behind"},

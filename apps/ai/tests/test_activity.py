@@ -6,7 +6,14 @@ from django.core.management import CommandError, call_command
 from django.urls import reverse
 
 from apps.ai import gateway, keycheck, routing
-from apps.ai.models import AISettings, AIUsage, CallStatus, LLMCallLog
+from apps.ai.models import (
+    AISettings,
+    AIUsage,
+    CallStatus,
+    ChatMessage,
+    Conversation,
+    LLMCallLog,
+)
 
 from .conftest import GROQ_KEY, make_key, make_settings
 
@@ -34,6 +41,29 @@ def test_activity_lists_the_users_own_calls(client, alice, bob):
     assert "Looked like: card number, email address" in page
     assert "Check-ins and monthly summaries" not in page
     assert "Pizza Nova" not in page
+
+
+def asked(user, question, tools):
+    chat = Conversation.objects.create(user=user, title="A chat")
+    ChatMessage.objects.create(user=user, conversation=chat, role="user", content=question)
+    ChatMessage.objects.create(
+        user=user, conversation=chat, role="assistant", content="ok", tools_used=tools
+    )
+
+
+def test_activity_says_what_each_question_looked_at(client, alice, bob):
+    """A row a call showed nothing of what was sent, though the page promised it (ISSUE-414)."""
+    asked(alice, "How much on dining?", ["Spending, December 2026", {"label": "Your budgets"}])
+    asked(alice, "Set it to 200", ["Proposed a change"])
+    asked(bob, "Bob's own question", ["Goals"])
+    client.force_login(alice)
+    page = text(client.get(reverse("ai_activity")))
+    assert "How much on dining?</a>" in page
+    assert "Looked at: Spending, December 2026; Your budgets." in page
+    assert "Looked at: nothing else." in page
+    assert "Bob's own question" not in page
+    only_suggestions = text(client.get(reverse("ai_activity") + "?task=suggestions"))
+    assert "How much on dining?" not in only_suggestions
 
 
 def test_activity_empty(client, alice):

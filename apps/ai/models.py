@@ -291,6 +291,13 @@ class ChatMessage(OwnedModel):
         return f"{self.role} message"
 
     @property
+    def shown(self):
+        """The text as the user reads it: the names the AI wasn't told put in."""
+        from . import refs
+
+        return refs.with_names(self.user, self.content)
+
+    @property
     def by_app(self):
         """The app answered this itself, with no AI call (`ai.apphelp`)."""
         return any(isinstance(used, dict) and used.get("instant") for used in self.tools_used)
@@ -400,7 +407,8 @@ class AIProposal(OwnedModel):
     summary = EncryptedTextField()
     # JSON: the model fields it sets ({"amount": "795.00", "category": "<uuid>", ...}).
     args = EncryptedTextField()
-    # JSON: {"rows": [[label, text]], "months": [[month, payments, total]], "notes": [text]}.
+    # JSON: {"rows": [[label, text]], "months": [[month, payments, total]], "notes": [text]}, and
+    # what a kind adds ("warnings": shown while it waits, "private_rows": never for the AI).
     preview = EncryptedTextField()
     status = models.CharField(
         max_length=10, choices=ProposalStatus.choices, default=ProposalStatus.PENDING

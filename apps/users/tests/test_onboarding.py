@@ -130,6 +130,25 @@ def test_checklist_starts_empty_and_follows_the_users_own_data(alice, bob):
     assert not any(steps(bob).values())
 
 
+def test_a_new_home_leads_with_a_statement_and_then_with_the_next_step(client, alice):
+    client.force_login(alice)
+    page = html(client.get(reverse("home")))
+    assert "Welcome." in page and "$0.00 so far this month" not in page
+    lead = page.split('class="card checklist"', 1)[1].split("<details>", 1)[0]
+    assert f'class="button primary" href="{reverse("import_upload")}"' in lead
+    assert "Plaid" not in lead and lead.count('class="button') == 1
+
+    account = Account.objects.create(user=alice, name="Chequing", type="chequing")
+    Transaction.objects.create(
+        user=alice, account=account, date="2026-10-01", amount="-12.50", kind="expense"
+    )
+    page = html(client.get(reverse("home")))
+    assert "Welcome." not in page and "2 of 7 done" in page
+    lead = page.split('class="card checklist"', 1)[1].split("<details>", 1)[0]
+    assert f'class="button primary" href="{reverse("income_create")}"' in lead
+    assert reverse("import_upload") not in lead
+
+
 def test_two_factor_step(alice):
     from allauth.mfa.models import Authenticator
 

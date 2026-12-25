@@ -1,0 +1,37 @@
+{% extends "allauth/layouts/base.html" %}
+
+{% block head_title %}Two-factor authentication{% endblock %}
+
+{% block content %}
+  <h1>Two-factor authentication</h1>
+  <p>Signing in asks for a code from an app on your phone as well as your password, so a stolen password isn't enough.</p>
+  <section class="card" aria-labelledby="authenticator">
+    <h2 id="authenticator">Authenticator app</h2>
+    {% if authenticators.totp %}
+      <p><span class="badge success">On</span> Signing in asks for a code from your authenticator app.</p>
+      <p class="form-actions"><a class="button danger" href="{% url 'mfa_deactivate_totp' %}">Turn off</a></p>
+    {% else %}
+      <p><span class="badge">Off</span> You'll need an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password.</p>
+      <p class="form-actions"><a class="button primary" href="{% url 'mfa_activate_totp' %}">Set it up</a></p>
+    {% endif %}
+  </section>
+  <section class="card" aria-labelledby="recovery-codes">
+    <h2 id="recovery-codes">Recovery codes</h2>
+    {% if authenticators.recovery_codes %}
+      {% with total=authenticators.recovery_codes.generate_codes|length unused=authenticators.recovery_codes.get_unused_codes|length %}
+        <p>For signing in without your phone. Each works once, and {{ unused }} of {{ total }} are left.</p>
+        <p class="form-actions">
+          {% if unused %}
+            <a class="button" href="{% url 'mfa_view_recovery_codes' %}">See the codes</a>
+          {% endif %}
+          <a class="button" href="{% url 'mfa_generate_recovery_codes' %}">Make new codes</a>
+        </p>
+      {% endwith %}
+    {% elif is_mfa_enabled %}
+      <p>For signing in without your phone. You have none yet.</p>
+      <p class="form-actions"><a class="button" href="{% url 'mfa_generate_recovery_codes' %}">Make recovery codes</a></p>
+    {% else %}
+      <p class="muted">For signing in without your phone. You'll get them once the authenticator app is set up.</p>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -1,12 +1,12 @@
 {% extends "account/email/base_message.html" %}
 {% load account %}
-{% block preheader %}Confirm your email address to finish setting up {{ app_name }}.{% endblock %}
+{% block preheader %}Confirm your email address for {{ app_name }}.{% endblock %}
 {% block heading %}Confirm your email address{% endblock %}
 {% block content %}
 {% user_display user as user_display %}
-<p style="margin:0 0 12px;">Welcome to {{ app_name }}! Please confirm that <strong>{{ user_display }}</strong> is your email address to finish setting up your account.</p>
+<p style="margin:0 0 12px;">Welcome to {{ app_name }}! Please confirm that <strong>{{ user_display }}</strong> is your email address.</p>
 {% if code %}<p style="margin:0;">Enter this code in your open browser window:</p>{% include "account/email/_code.html" %}
-{% else %}<p style="margin:0;">It takes one click.</p>{% endif %}
+{% else %}<p style="margin:0;">It takes one click.{% if user.is_pending_approval %} After that, the person who runs {{ app_name }} approves your account by hand, and we'll email you when it's open.{% endif %}</p>{% endif %}
 {% endblock %}
 {% block action %}{% if not code %}{% include "account/email/_button.html" with url=activate_url label="Confirm email address" %}{% endif %}{% endblock %}
 {% block footer %}If you didn't create a {{ app_name }} account, you can safely ignore this email.{% endblock %}

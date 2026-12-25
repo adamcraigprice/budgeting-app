@@ -18,7 +18,7 @@ def test_overview_shows_my_budgets_and_progress(client, alice, bob, dining, spen
     client.force_login(alice)
 
     page = client.get(reverse("budget_list") + "?view=weekly&date=2026-10-21").content.decode()
-    assert "19 – 25 Oct 2026" in page
+    assert "Oct 19 – 25, 2026" in page
     assert "$180.00 of $250.00" in page and "$70.00 left" in page
     assert (
         '<meter min="0" max="250.00" low="200.00" high="249.99" optimum="0" value="180.00">' in page
@@ -96,7 +96,9 @@ def test_create_duplicate_shows_an_error(client, alice, dining):
         reverse("budget_create"),
         {"category": dining.pk, "amount": "2", "period": "daily", "start_date": "2026-10-01"},
     )
-    assert "already has a budget" in response.content.decode()
+    page = response.content.decode()
+    assert "already has a budget" in page
+    assert reverse("budget_update", args=[Budget.objects.get().pk]) in page
     assert Budget.objects.count() == 1
 
 
@@ -122,4 +124,13 @@ def test_delete_confirms_then_deletes(client, alice, dining):
     url = reverse("budget_delete", args=[budget.pk])
     assert "Delete the Dining budget?" in client.get(url).content.decode()
     assert client.post(url).status_code == 302
+    assert not Budget.objects.exists()
+
+
+def test_a_budget_starting_decades_away_is_refused(client, alice):
+    client.force_login(alice)
+    dining = Category.objects.get(user=alice, name="Dining")
+    data = {"category": dining.pk, "amount": "250", "period": "weekly", "start_date": "2090-01-01"}
+    page = client.post(reverse("budget_create"), data).content.decode()
+    assert "years from now. Check the year." in page
     assert not Budget.objects.exists()

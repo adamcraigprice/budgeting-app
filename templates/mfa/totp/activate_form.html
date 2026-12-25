@@ -1,0 +1,23 @@
+{% extends "allauth/layouts/base.html" %}
+
+{% block head_title %}Set up your authenticator app{% endblock %}
+
+{% block content %}
+  <h1>Set up your authenticator app</h1>
+  <form class="card" method="post" action="{% url 'mfa_activate_totp' %}">
+    {% csrf_token %}
+    <p>1. In your authenticator app, add an account by scanning this code.</p>
+    <p><img class="qr" src="{{ totp_svg_data_uri }}" alt="A QR code for your authenticator app. The key below does the same."></p>
+    <details>
+      <summary>Can't scan it?</summary>
+      <p>Setting this up on the phone you're holding, say: type this key into the app instead.</p>
+      <p><code>{{ form.secret }}</code></p>
+    </details>
+    <p>2. Enter the 6 digits the app shows.</p>
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Turn it on</button>
+      <a href="{% url 'mfa_index' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

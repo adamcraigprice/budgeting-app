@@ -193,6 +193,24 @@ def test_a_delete_is_never_confirmed_from_the_panel(client, ai_user):
     assert not RecurringExpense.objects.filter(pk=expense.pk).exists()
 
 
+def test_a_second_press_of_confirm_isnt_an_error(client, ai_user):
+    bundle, saved = panel_bundle(client, ai_user, ("add_recurring_expense", RENT))
+    for name, pk in (("bundle", bundle.pk), ("proposal", saved[0].pk)):
+        for _ in range(2):
+            panel = client.post(
+                reverse(f"ai_panel_{name}", kwargs={"pk": pk}), {"decision": "confirm"}, **HTMX
+            )
+        assert "You&#x27;ve already confirmed this." in panel.content.decode()
+        assert "message error" not in panel.content.decode()
+        page = client.post(
+            reverse("ai_proposal" if name == "proposal" else "ai_proposal_bundle", args=[pk]),
+            {"decision": "confirm"},
+            follow=True,
+        ).content.decode()
+        assert "You&#x27;ve already confirmed this." in page and "message error" not in page
+    assert RecurringExpense.objects.count() == 1
+
+
 def test_a_decided_or_expired_proposal_shows_why_in_the_panel(client, ai_user):
     bundle, saved = panel_bundle(client, ai_user, ("add_recurring_expense", RENT))
     proposals.reject(ai_user, saved[0])
@@ -209,7 +227,7 @@ def test_a_decided_or_expired_proposal_shows_why_in_the_panel(client, ai_user):
         reverse("ai_panel_bundle", kwargs={"pk": bundle.pk}), {"decision": "confirm"}, **HTMX
     )
     assert "HX-Refresh" not in response
-    assert "Nothing in this bundle is waiting for you." in text(response)
+    assert "This waited more than 7 days, so it has expired." in text(response)
     assert not Budget.objects.exists() and not RecurringExpense.objects.exists()
 
 

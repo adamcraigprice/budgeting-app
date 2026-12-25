@@ -79,11 +79,15 @@ class FakeLLM:
         return answer
 
 
-def reply(text="", tool_calls=(), tokens_in=10, tokens_out=5):
+def reply(text="", tool_calls=(), tokens_in=10, tokens_out=5, finish_reason=""):
     from apps.ai.providers import ProviderReply
 
     return ProviderReply(
-        text=text, tool_calls=list(tool_calls), tokens_in=tokens_in, tokens_out=tokens_out
+        text=text,
+        tool_calls=list(tool_calls),
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        finish_reason=finish_reason,
     )
 
 

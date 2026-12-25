@@ -68,7 +68,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.core.middleware.SignedOutHtmxMiddleware",
     # Every view needs a login unless marked @login_not_required (allauth marks its own).
-    "django.contrib.auth.middleware.LoginRequiredMiddleware",
+    "apps.core.middleware.SignInRequiredMiddleware",
     # A 2FA code this session before recovery codes, 2FA, email or password pages (staff skip
     # the code at sign-in, so a password alone mustn't reach them).
     "apps.users.mfa.StepUpMiddleware",
@@ -76,6 +76,8 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
+    # After messages and the user: a form sent again as it was goes where the first one went.
+    "apps.core.middleware.SentTwiceMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     # Last, so it sees the response of a locked-out login.
     "axes.middleware.AxesMiddleware",
@@ -120,6 +122,7 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "en-ca"
+FORMAT_MODULE_PATH = "config.formats"  # one way to write a date
 TIME_ZONE = "America/Toronto"
 USE_I18N = True
 USE_TZ = True
@@ -139,6 +142,11 @@ ACCOUNT_ADAPTER = "apps.users.adapters.ApprovalAccountAdapter"
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
+ACCOUNT_FORMS = {
+    "signup": "apps.users.forms.SignupForm",
+    "change_password": "apps.users.forms.ChangePasswordForm",
+    "reset_password_from_key": "apps.users.forms.ResetPasswordKeyForm",
+}
 ACCOUNT_UNIQUE_EMAIL = True
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True

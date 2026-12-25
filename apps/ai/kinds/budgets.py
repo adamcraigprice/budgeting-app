@@ -46,6 +46,8 @@ class SetCategoryBudget(Kind):
     required = ("category", "amount", "period")
     fields = {"category": "category", "amount": "money", "period": "text", "start_date": "date"}
     writes = (Budget,)
+    key_rows = ("Now", "Saves")
+    about = ("category",)
 
     def parse(self, user, arguments):
         values = {
@@ -151,7 +153,7 @@ def savings_preview(obj, found):
         rows.append(["Saves", "Nothing: the budget matches recent spending"])
     else:
         rows.append(
-            ["Saves", f"Nothing: the budget is {cad(-saved)} a month above recent spending"]
+            ["Saves", f"Nothing: it's {cad(-saved)} a month more than you've been spending"]
         )
     notes = []
     if obj.period != Period.MONTHLY:

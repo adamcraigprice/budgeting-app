@@ -15,14 +15,17 @@ from dataclasses import dataclass, field
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
-from apps.banking.lookup import accounts_called
-from apps.banking.models import INVESTMENT_GROUPS, Account
+from apps.banking import services as banking_services
+from apps.banking.lookup import accounts_called, says
+from apps.banking.models import INVESTMENT_GROUPS, Account, AccountType
 from apps.banking.models import Source as AccountSource
+from apps.core.money import Currency
 from apps.imports.cleaning import p2p_processor
 from apps.transactions import labels, transfers
 from apps.transactions import services as transaction_services
 from apps.transactions.models import (
     Category,
+    CategoryKind,
     CategorySource,
     MerchantLabel,
     MerchantRule,
@@ -33,7 +36,7 @@ from apps.transactions.models import (
 )
 
 from .. import refs
-from .banking import find_account
+from .banking import ACCOUNT_SAID, find_account
 from .base import (
     DATE,
     LABEL,
@@ -45,10 +48,10 @@ from .base import (
     day_text,
     draft_day,
     errors_text,
+    money_in,
     optional,
     parse_date,
     parse_money,
-    ref_property,
     typed_name,
 )
 
@@ -78,23 +81,69 @@ def _merchant(row):
 
 
 def _row_text(row):
-    return f"{day_text(row.date)} · {_merchant(row)} · {cad(row.amount)} {row.currency}"
+    return f"{day_text(row.date)} · {_merchant(row)} · {money_in(row.amount, row.currency)}"
+
+
+IF_CASH = (
+    'If they paid or got cash, call this again now with "cash" as the account: one proposal adds '
+    "it with a Cash account."
+)
 
 
 def usual_account(user):
     """The account a hand-added transaction goes in when the user didn't say: the one their
-    last hand-added transaction is in, else the only one kept by hand. None when neither says."""
+    last hand-added transaction is in, else the only one kept by hand."""
     accounts = Account.objects.for_user(user).filter(source=AccountSource.MANUAL, archived=False)
-    choices = {a.pk: a for a in accounts if a.group not in INVESTMENT_GROUPS}
-    last = (
-        Transaction.objects.for_user(user)
-        .filter(source=TransactionSource.MANUAL, account__in=choices)
-        .order_by("-created_at")
-        .first()
+    choices = [a for a in accounts if a.group not in INVESTMENT_GROUPS]
+    if not choices:
+        raise ProposalError(
+            "The user has no account kept by hand, and a linked account's transactions come from "
+            f"the bank. {IF_CASH} Otherwise it isn't theirs to add: it comes with the bank's."
+        )
+    account = transaction_services.usual_account(user, choices)
+    if account is None:
+        raise ProposalError(
+            f"The user has no one obvious account for it. {IF_CASH} Otherwise ask which it was "
+            "paid from, by the name the app shows, then call this again with their words as the "
+            "account."
+        )
+    return account
+
+
+def account_paid_from(user, said):
+    """The account the user named, or the usual one when they named none. "Cash" alone is how
+    they paid, unless an account is called just that: it goes in the usual account, and None (a
+    new Cash account, made with the transaction) when there isn't one or it's a card or a loan,
+    which cash never comes out of."""
+    said = (said or "").strip()
+    if said and says(said, "cash"):
+        accounts = Account.objects.for_user(user).filter(archived=False)
+        if not any(says(said, account.name) for account in accounts):
+            try:
+                usual = usual_account(user)
+            except ProposalError:
+                return None
+            return None if usual.is_debt else usual
+    if not said:
+        return usual_account(user)
+    return find_account(user, said, among=lambda a: a.group not in INVESTMENT_GROUPS)
+
+
+def cash_account(user):
+    """The user's account called just "Cash", if they have one they can add to."""
+    accounts = Account.objects.for_user(user).filter(source=AccountSource.MANUAL, archived=False)
+    open_ones = (a for a in accounts if a.group not in INVESTMENT_GROUPS)
+    return next((a for a in open_ones if says(a.name, "cash")), None)
+
+
+def new_cash_account(user):
+    return Account(
+        user=user,
+        source=AccountSource.MANUAL,
+        name="Cash",
+        type=AccountType.OTHER,
+        currency=Currency.CAD,
     )
-    if last:
-        return choices[last.account_id]
-    return next(iter(choices.values())) if len(choices) == 1 else None
 
 
 class AddTransaction(Kind):
@@ -115,9 +164,11 @@ class AddTransaction(Kind):
             "description": "Optional. One of the user's category names, exactly.",
         },
         "date": {**DATE, "description": "Optional, default today."},
-        "account_ref": {
-            **ref_property("get_accounts"),
-            "description": "Optional. A ref from get_accounts, when they say which account.",
+        "account": {
+            **ACCOUNT_SAID,
+            "description": "The account, in the user's own words, whenever they name one or its "
+            'bank ("from my BMO chequing"), or "cash" for cash. Leave it out when they don\'t say. '
+            "You aren't told accounts' names, so don't look for it: the app finds it.",
         },
     }
     required = ("direction", "amount", "merchant")
@@ -128,18 +179,26 @@ class AddTransaction(Kind):
         "category": "category",
         "date": "date",
         "account": "manual_account",
+        "cash": "bool",  # "cash" was all they said of the account
     }
-    writes = (Transaction, MerchantRule)
+    writes = (Transaction, MerchantRule, Account)
+    key_rows = ("Category", "New account", "Paid in cash")
+
+    corrected_same_day = True
+
+    def likeness(self, args, earlier):
+        """The same amount or the same place is the same purchase, corrected; its own date doesn't
+        count, as one left out becomes today. A correction usually changes one of the two, and
+        two purchases in a row usually differ in both."""
+        place = merchant_key(args["merchant"]) == merchant_key(earlier["merchant"])
+        amount = parse_money(args["amount"]) == parse_money(earlier["amount"])
+        day = args["date"] == earlier["date"]
+        if args["direction"] != earlier["direction"]:  # a refund, unless that's all that changed
+            return int(place and amount and day)
+        return 4 * place + 2 * amount + day if place or amount else 0
 
     def parse(self, user, arguments):
-        ref = arguments.get("account_ref")
-        account = find_account(user, ref) if ref else usual_account(user)
-        if account is None:
-            raise ProposalError(
-                "The user has no one obvious account for it. Call get_accounts and ask which "
-                "of the accounts with a ref it was paid from (a linked account's transactions "
-                "come from the bank); with none, offer to add an account of type other for cash."
-            )
+        account = account_paid_from(user, arguments.get("account"))
         category = arguments.get("category")
         return {
             "direction": arguments["direction"],
@@ -148,6 +207,7 @@ class AddTransaction(Kind):
             "category": any_category(user, category) if category else None,
             "date": optional(arguments, "date", parse_date, "date") or draft_day(),
             "account": account,
+            "cash": says(arguments.get("account") or "", "cash"),
         }
 
     def check_values(self, values, today):
@@ -158,7 +218,9 @@ class AddTransaction(Kind):
             )
 
     def build(self, user, values):
-        if values["account"].group in INVESTMENT_GROUPS:
+        # One proposed cash purchase may have added the Cash account another still waits for.
+        account = values["account"] or cash_account(user) or new_cash_account(user)
+        if account.group in INVESTMENT_GROUPS:
             raise ProposalError(
                 "That's an investment account, and purchases aren't recorded in one. Use the "
                 "everyday account it was paid from."
@@ -170,8 +232,8 @@ class AddTransaction(Kind):
         )
         row = Transaction(
             user=user,
-            account=values["account"],
-            currency=values["account"].currency,
+            account=account,
+            currency=account.currency,
             date=values["date"],
             merchant_name=values["merchant"],
             amount=amount,
@@ -180,25 +242,37 @@ class AddTransaction(Kind):
             source=TransactionSource.MANUAL,
         )
         row.chosen_category = values.get("category")
+        row.paid_cash = values.get("cash", False)
+        return row
+
+    def check(self, user, values):
+        row = self.build(user, values)
+        try:
+            # A Cash account that comes with it isn't saved yet, so it can't be looked up.
+            row.full_clean(exclude=["account"] if row.account._state.adding else None)
+        except ValidationError as error:
+            raise ProposalError(errors_text(error)) from None
         return row
 
     def check_draft(self, obj, earlier, today):
-        fields = ("account_id", "date", "amount", "merchant_key")
-        if any(
-            isinstance(draft.obj, Transaction)
-            and all(getattr(draft.obj, name) == getattr(obj, name) for name in fields)
-            for draft in earlier
-        ):
+        def same(row):
+            account = None if row.account._state.adding else row.account_id
+            # The row's own merchant_key is only filled in when it's saved.
+            return account, row.date, row.amount, merchant_key(row.merchant_name)
+
+        if any(isinstance(d.obj, Transaction) and same(d.obj) == same(obj) for d in earlier):
             raise ProposalError(
                 "You already proposed this transaction in this answer. Propose each one once; "
                 "for two alike, propose their total."
             )
 
     def summary(self, obj):
+        if obj.account._state.adding:
+            return self._said(obj, " to a new Cash account")
         return self._said(obj, f" to {obj.account.name}")
 
     def model_summary(self, obj):
-        return self._said(obj)
+        return self._said(obj, " to a new Cash account" if obj.account._state.adding else "")
 
     def _said(self, obj, account=""):
         way = "spent" if obj.amount < 0 else "received"
@@ -208,25 +282,51 @@ class AddTransaction(Kind):
     def preview(self, obj):
         rows = [
             ["Merchant", obj.merchant_name],
-            ["Spent" if obj.amount < 0 else "Received", f"{cad(abs(obj.amount))} {obj.currency}"],
+            ["Spent" if obj.amount < 0 else "Received", money_in(abs(obj.amount), obj.currency)],
             ["Date", day_text(obj.date)],
             ["Category", obj.category.name if obj.category else "Uncategorized"],
             ["Account type", obj.account.get_type_display()],  # the summary names it
         ]
-        notes = []
-        same = Transaction.objects.for_user(obj.user).filter(
-            account=obj.account, date=obj.date, amount=obj.amount
-        )
-        if same.exists():
-            notes.append(
+        notes = ["The account's balance stays as it is: record a new one if it changed."]
+        if obj.paid_cash and obj.account.type in (AccountType.CHEQUING, AccountType.SAVINGS):
+            if cash_account(obj.user) is None:
+                rows.append(["Paid in cash", "You have no Cash account; Tweak can add one"])
+        if obj.account._state.adding:
+            rows[-1] = ["New account", "Cash, kept by hand"]
+            notes = [
+                "The Cash account starts without a balance. Record how much cash you have on its "
+                "page, if you want it counted."
+            ]
+        warnings = []
+        that_day = Transaction.objects.for_user(obj.user).filter(account=obj.account, date=obj.date)
+        key = merchant_key(obj.merchant_name)
+        there = that_day.filter(merchant_key=key).first() if key else None
+        if that_day.filter(amount=obj.amount).exists():
+            warnings.append(
                 "That account already has a transaction for this amount on this day. Reject "
                 "this if it's the same one."
             )
-        notes.append("The account's balance stays as it is: record a new one if it changed.")
-        return {"rows": rows, "months": [], "notes": notes}
+        elif there:
+            warnings.append(
+                f"That account already has {there.merchant_name} for "
+                f"{money_in(abs(there.amount), there.currency)} on this day. Confirming adds a "
+                "second one."
+            )
+        return {"rows": rows, "months": [], "notes": notes, "warnings": warnings}
 
     def apply(self, actor, user, values):
         row = self.check(user, values)
+        written = []
+        if row.account._state.adding:
+            row.account = banking_services.create_account(
+                actor,
+                user=user,
+                source=row.account.source,
+                name=row.account.name,
+                type=row.account.type,
+                currency=row.account.currency,
+            )
+            written = [("create", row.account)]
         saved = transaction_services.create_transaction(
             actor,
             account=row.account,
@@ -235,18 +335,19 @@ class AddTransaction(Kind):
             category=row.chosen_category,
             date=row.date,
         )
-        return [("create", saved)]
+        return [*written, ("create", saved)]
 
     def form(self, user, obj, data=None):
         from ..forms import TransactionProposalForm
 
         initial = {
-            "account": obj.account,
+            "account": None if obj.account._state.adding else obj.account,
             "date": obj.date,
             "merchant": obj.merchant_name,
             "direction": "spent" if obj.amount < 0 else "received",
             "amount": abs(obj.amount),
             "category": obj.chosen_category,
+            "cash": obj.paid_cash and cash_account(user) is None,
         }
         return TransactionProposalForm(data, user=user, initial=initial)
 
@@ -284,10 +385,9 @@ class SetTransactionCategory(Kind):
     name = "set_transaction_category"
     label = "Recategorize transactions"
     description = (
-        "Propose putting transactions found by find_transactions (by their refs) in one of the "
-        "user's categories, by name; with include_similar, the same merchants' other "
-        'transactions too ("all my Uber Eats"). Later ones from those merchants follow. Only '
-        "the category changes. It's only a proposal: the user confirms it in the app."
+        "Propose a category for transactions from find_transactions (by their refs); "
+        'include_similar takes the same merchants\' other ones too ("all my Uber Eats"). Later '
+        "ones follow. It's only a proposal: the user confirms it."
     )
     properties = {
         "refs": {"type": "array", "minItems": 1, "maxItems": MAX_ROWS, "items": TRANSACTION_REF},
@@ -302,6 +402,8 @@ class SetTransactionCategory(Kind):
     required = ("refs", "category")
     fields = {"transactions": "transactions", "category": "category", "include_similar": "bool"}
     writes = (Transaction, MerchantRule)
+    said_rows = ("Category", "Transactions")
+    about = ("transactions",)
 
     def parse(self, user, arguments):
         wanted = list(dict.fromkeys(arguments["refs"]))
@@ -402,6 +504,17 @@ class SetTransactionCategory(Kind):
         )
 
 
+def _filed_as(pair):
+    """The categories a pair's halves are in now, less the transfer one."""
+    halves = [half for half in (pair.out, pair.into) if half.category_id]
+    return [h.category.name for h in halves if h.category.kind != CategoryKind.TRANSFER]
+
+
+def _now(pair):
+    filed = _filed_as(pair)
+    return f" (now {' and '.join(dict.fromkeys(filed))})" if filed else ""
+
+
 @dataclass
 class OwnTransfers:
     """The pairs a set_own_account_matches proposal marks (nothing unsaved to clean)."""
@@ -427,14 +540,51 @@ def _account_said(user, arguments, name):
     return {account.pk for account in found}
 
 
+def _no_transfers(found, elsewhere, one=False):
+    """Why none could be proposed (`transfers.Asked`), as the app knows it: never a guess."""
+    said = []
+    if found.marked:
+        said.append(
+            f"{found.marked} there {_is(found.marked)} marked as transfers already, so nothing "
+            "about them counts as spending or income."
+        )
+    if found.dismissed:
+        said.append(
+            f"{found.dismissed} there {_is(found.dismissed)} left out because the user once "
+            "said Not a transfer. To change that, they open the transaction and press Mark as a "
+            "transfer."
+        )
+    if found.unclear:
+        said.append(
+            f"{found.unclear} there could go with more than one amount, so the app can't tell "
+            "which belong together. The user opens the transaction, presses Mark as a transfer "
+            "and picks the other side."
+        )
+    if not said:
+        said.append(
+            "The same amount has to leave one account and reach the other within "
+            f"{transfers.TRANSFER_DAYS} days, and nothing there does: the other account's "
+            "transactions for those days aren't in the app, or the two amounts differ. Once "
+            "both sides are in, a transaction's own page has Mark as a transfer."
+        )
+    if elsewhere:
+        where = "for other amounts or days" if one else "between other accounts"
+        said.append(f"{elsewhere} {where} {_is(elsewhere)} waiting.")
+    return " ".join(["No matching amounts are waiting there.", *said, "Tell the user just that."])
+
+
+def _is(count):
+    return "is" if count == 1 else "are"
+
+
 class SetOwnAccountMatches(Kind):
     name = "set_own_account_matches"
     label = "Mark transfers between your accounts"
     description = (
         "Propose marking money the user moved between their own accounts (e-transfers from "
-        "their BMO to their CIBC) so neither side counts as spending or income. The app finds "
-        "the matching amounts itself, both sides at once: call it once, straight away, "
-        "without looking anything up. It's only a proposal: the user confirms it in the app."
+        'their BMO to their CIBC, "that wasn\'t pay, I moved it") so neither side counts as '
+        "spending or income. The app finds both sides itself: call it once, straight away, "
+        "without looking anything up. It's only a proposal: the user confirms it."
     )
     properties = {
         "from_account": {
@@ -447,32 +597,44 @@ class SetOwnAccountMatches(Kind):
             "maxLength": 60,
             "description": "Optional. Their words for where it arrived.",
         },
+        "amount": {**MONEY, "description": "Optional, if they name one."},
+        "date": {**DATE, "description": "Optional, YYYY-MM-DD."},
     }
     # `transactions` is each transfer's two halves one after the other, the money out first.
-    fields = {"from_account": "text", "to_account": "text", "transactions": "transactions"}
+    fields = {
+        "from_account": "text",
+        "to_account": "text",
+        "amount": "money",
+        "date": "date",
+        "transactions": "transactions",
+    }
     writes = (Transaction, TransferDismissal, Category)
+    about = ("transactions",)
 
     def parse(self, user, arguments):
         left = _account_said(user, arguments, "from_account")
         reached = _account_said(user, arguments, "to_account")
-        waiting = transfers.possible(user)
-        pairs = [
-            pair
-            for pair in waiting
-            if (left is None or pair.out.account_id in left)
-            and (reached is None or pair.into.account_id in reached)
-        ]
-        if not pairs:
-            others = f" {len(waiting)} between other accounts are." if waiting else ""
-            raise ProposalError(
-                "No matching amounts are waiting there: the same amount has to leave one "
-                f"account and reach the other within {transfers.TRANSFER_DAYS} days.{others} They "
-                "may be marked already, or the other account's transactions aren't in the app "
-                "yet. Tell the user so, and that a transaction's own page has Mark as a transfer."
+        amount = optional(arguments, "amount", parse_money)
+        day = optional(arguments, "date", parse_date, "date")
+
+        def fits(pair):
+            return (
+                (left is None or pair.out.account_id in left)
+                and (reached is None or pair.into.account_id in reached)
+                and (amount is None or pair.amount == amount)
+                and (day is None or day in (pair.out.date, pair.into.date))
             )
+
+        found = transfers.asked_for(user, fits, draft_day())
+        if not found.pairs:
+            elsewhere = len(transfers.possible(user, draft_day()))
+            raise ProposalError(_no_transfers(found, elsewhere, one=bool(amount or day)))
+        pairs = found.pairs
         return {
             "from_account": arguments.get("from_account") or None,
             "to_account": arguments.get("to_account") or None,
+            "amount": amount,
+            "date": day,
             "transactions": [row for pair in pairs for row in (pair.out, pair.into)],
         }
 
@@ -512,20 +674,28 @@ class SetOwnAccountMatches(Kind):
     def preview(self, obj):
         shown = obj.pairs[:PREVIEW_ROWS]
         more = len(obj.pairs) - len(shown)
+        count = str(len(obj.pairs))
+        if len({pair.into.currency for pair in obj.pairs}) == 1:
+            total = sum(pair.amount for pair in obj.pairs)
+            count += f", {money_in(total, obj.pairs[0].into.currency)} in all"
         said = [
-            f"{cad(pair.amount)} {pair.into.currency} on {day_text(pair.out.date)}"
+            f"{money_in(pair.amount, pair.into.currency)} on {day_text(pair.out.date)}"
             for pair in shown
         ]
+        filed = sorted({name for pair in obj.pairs for name in _filed_as(pair)})
+        notes = ["Both sides stop counting as spending and income. No money moves."]
+        if filed:
+            notes.append(f"They leave the category they're in now: {', '.join(filed)}.")
         return {
-            "rows": [["Transfers", str(len(obj.pairs))]],
+            "rows": [["Transfers", count]],
             # Only the user sees the accounts' names (`Draft.tool_result` leaves these out).
             "private_rows": [
-                [text, f"{pair.out.account} → {pair.into.account}"]
+                [text, f"{pair.out.account} → {pair.into.account}{_now(pair)}"]
                 for text, pair in zip(said, shown, strict=True)
             ]
             + ([["And", f"{more} more"]] if more else []),
             "months": [],
-            "notes": ["Both sides stop counting as spending and income. No money moves."],
+            "notes": notes,
         }
 
     def apply(self, actor, user, values):
@@ -554,10 +724,9 @@ class SetMerchantLabel(Kind):
     label = "Label an e-transfer person"
     description = (
         'Propose a label ("Rent", "Roommate") for the person on the other side of an '
-        "e-transfer or person-to-person transfer, named by one of their transactions' refs "
-        "from find_transactions (rows with person_transfer). Their transfers, past and "
-        "future, then show the label as the merchant. Never a person's name. It's only a "
-        "proposal: the user confirms it in the app."
+        "e-transfer, named by the ref of one of their transactions from find_transactions "
+        "(rows with person_transfer). All their transfers then show it as the merchant. Never a "
+        "person's name. It's only a proposal: the user confirms it."
     )
     properties = {
         "ref": TRANSACTION_REF,
@@ -566,6 +735,7 @@ class SetMerchantLabel(Kind):
     required = ("ref", "label")
     fields = {"transaction": "transaction", "label": "text"}
     writes = (MerchantLabel, Transaction, MerchantRule)
+    about = ("transaction",)
 
     def parse(self, user, arguments):
         row = refs.find(user, "transaction", arguments["ref"])

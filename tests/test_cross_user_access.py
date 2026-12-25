@@ -593,6 +593,10 @@ EXEMPT_ROUTES = {
         "public: allauth's sign-in page with the repeat-press guard (users/login.py); "
         "shows only the visitor's own tries left"
     ),
+    "account_email_verification_sent": (
+        "allauth's page: names only the address this browser itself signed up or in with"
+    ),
+    "account_confirm_email": "the signed link in the email is the permission, for its address only",
     "signup_pending": "public and static: the waiting page says the same to everyone",
     "signup_review": "public; the signed admin link is the permission, not an owned object "
     "(apps/users/tests/test_signup_review.py)",

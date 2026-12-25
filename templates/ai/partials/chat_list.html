@@ -1,0 +1,20 @@
+{# "Your chats". With `oob`, an answer swaps it in place, with the chat it started. #}
+<aside id="chat-list" class="card chat-list" aria-labelledby="chats-heading"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <h2 id="chats-heading">Your chats</h2>
+  {% if conversations %}
+    <ul>
+      {% for item in conversations %}
+        <li{% if item.pk == conversation.pk %} class="current"{% endif %}>
+          <a class="chat-title" href="{{ item.get_absolute_url }}"{% if item.pk == conversation.pk %} aria-current="page"{% endif %}>{{ item.title }}</a>
+          <span class="chat-meta">
+            <time datetime="{{ item.updated_at|date:'Y-m-d' }}">{{ item.updated_at|date:"M j" }}</time>
+            <a href="{% url 'ai_chat_delete' item.pk %}" aria-label="Delete the chat {{ item.title }}">Delete</a>
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">No chats yet. Your first question starts one.</p>
+  {% endif %}
+  <p class="note">Chats are kept, encrypted, until you delete them. Every request to the AI is listed under Activity.</p>
+</aside>

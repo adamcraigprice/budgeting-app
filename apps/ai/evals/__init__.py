@@ -19,11 +19,11 @@ cases pass when nothing is proposed (the right answer asks or explains).
 
 A case about something already saved ("my rent goes up", "my Visa balance is...") lists the
 `rows` it needs (an income, recurring expense, account, category, transaction, sinking fund,
-budget, contribution room entry or trip, each with a `model` and its fields; a field value of
-"@<name>" is a row made before it, or one of the user's categories); they're added for the user
-just for that case (`seeded`) and deleted after. An expected `ref` (or `parent_ref`) of
-"@<name>" means the ref of the row with that label, name or merchant (a budget's: its
-category's name), and "@<name>" in `refs` means every such row. A proposal's `ref` is
+budget, contribution room entry, trip or account balance, each with a `model` and its fields; a
+field value of "@<name>" is a row made before it, or one of the user's categories); they're
+added for the user just for that case (`seeded`) and deleted after. An expected `ref` (or
+`parent_ref`) of "@<name>" means the ref of the row with that label, name or merchant (a
+budget's: its category's name), and "@<name>" in `refs` means every such row. A proposal's `ref` is
 scored by the row its draft names, `refs` by the transactions it names (in any order) and
 `<field>_ref` by the row in that field.
 
@@ -38,6 +38,11 @@ as on their transfers) or `settings` (the user's settings, `term_mode` and the l
 for the case and put back after). "@det:<merchant>" in an expected `ref` is the detected
 recurring charge of that merchant's seeded transactions (get_subscriptions' ref).
 
+An `expect: "answer"` case is a question, not a change: it passes when nothing is proposed and
+the answer states each figure in `reads`. A read names a read tool, one right call's `arguments`
+and the paths (`quotes`: "asked_for.total_cad") of the amounts that answer it; they're worked out
+by running that tool for the user (`expected_quotes`), so they hold whatever else is saved.
+
 A case's `answer_quotes` names preview rows ("Saves") whose first amount the answer must state,
 as the app worked it out ("what does that save": the number comes from Python, never the
 model). The offline check only checks that the expected drafts' previews have those rows."""
@@ -51,7 +56,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from apps.banking.models import Account
+from apps.banking.models import Account, BalanceSnapshot
 from apps.budgets.models import Budget, SinkingFund
 from apps.planning.models import ContributionRoom, IncomePeriod, RecurringExpense, Term, Trip
 from apps.transactions import labels
@@ -65,6 +70,7 @@ ROW_MODELS = {
     "income": IncomePeriod,
     "expense": RecurringExpense,
     "account": Account,
+    "balance": BalanceSnapshot,
     "category": Category,
     "transaction": Transaction,
     "fund": SinkingFund,
@@ -121,7 +127,7 @@ def _expected_refs(user, by_name, arguments):
 
 
 CASES_FILE = Path(__file__).with_name("cases.json")
-EXPECTS = ("propose", "none")
+EXPECTS = ("propose", "none", "answer")
 # What one turn of a scripted case may be held to: "" anything, "none" no proposal.
 TURN_EXPECTS = ("", "none")
 ANSWER_PREVIEW = 160
@@ -167,6 +173,8 @@ class Case:
     # A setup case: its `ai.setup` topic key and every turn (the first is `message`).
     topic: str = ""
     turns: list = field(default_factory=list)
+    # A question's reads: [{"tool", "arguments", "quotes": [path, …]}].
+    reads: list = field(default_factory=list)
 
     @property
     def steps(self):
@@ -193,6 +201,7 @@ def load(path=CASES_FILE):
                 proposals=[Expected(**p) for p in c["proposals"]],
                 rows=c.get("rows", []),
                 answer_quotes=c.get("answer_quotes", []),
+                reads=c.get("reads", []),
                 topic=c.get("topic", ""),
                 turns=turns,
             )
@@ -259,8 +268,8 @@ def _change_settings(user, fields, made, put_back):
 
 
 def _normal(kind, name, value):
-    """A field's value made comparable: Decimal, date, casefolded category name ("" when
-    empty), or the value as is."""
+    """A field's value made comparable: Decimal, date, casefolded category ("" when empty) or
+    account name, or the value as is."""
     what = kind.fields.get(name)
     if isinstance(value, list):
         return sorted(str(item).lower() for item in value)
@@ -270,7 +279,7 @@ def _normal(kind, name, value):
         return Decimal(str(value).removeprefix("$").replace(",", "")).quantize(Decimal("0.01"))
     if what == "date":
         return value if isinstance(value, date) else date.fromisoformat(value)
-    if what == "category":
+    if what in ("category", "manual_account"):  # an expected account is named as the user would
         return (value.name if hasattr(value, "name") else str(value)).strip().casefold()
     return value
 
@@ -461,19 +470,43 @@ def _amount_forms(amount):
     return forms
 
 
+def _states(answer, amount):
+    normal = (answer or "").replace(",", "")
+    return any(
+        re.search(re.escape(form.replace(",", "")) + r"(?![\d.,]*\d)", normal)
+        for form in _amount_forms(amount)
+    )
+
+
+def expected_quotes(user, case, today):
+    """[(path, amount)] a question's answer must state: its `reads` run for `user`. Raises
+    LookupError for a path that holds no amount."""
+    from .. import chat
+
+    found = []
+    for read in case.reads:
+        data, _label = chat.run_tool(user, read["tool"], read["arguments"], today)
+        data = json.loads(chat.for_model(data))
+        for path in read["quotes"]:
+            value = data
+            for name in path.split("."):
+                value = value[int(name) if isinstance(value, list) else name]
+            # A row's reference: the answer writes it for the row's name.
+            amount = refs.STAND_IN.fullmatch(str(value)) or AMOUNT.search(str(value))
+            if amount is None:
+                raise LookupError(path)
+            found.append((path, amount.group()))
+    return found
+
+
 def _answer_problems(case, drafts, answer):
     problems = []
-    text = answer or ""
     for row_name in case.answer_quotes:
         amount = quoted_amount(drafts, row_name)
         if amount is None:
             problems.append(f"no preview row {row_name} to quote")
             continue
-        normal = text.replace(",", "")
-        if not any(
-            re.search(re.escape(form.replace(",", "")) + r"(?![\d.,]*\d)", normal)
-            for form in _amount_forms(amount)
-        ):
+        if not _states(answer, amount):
             problems.append(
                 f'answer doesn\'t quote {row_name} ({amount}): "{_answer_preview(answer)}"'
             )
@@ -491,19 +524,24 @@ def _turn_problems(case, turns):
     return problems
 
 
-def score(case, drafts, answer="", check_answer=True, turns=None):
+def score(case, drafts, answer="", check_answer=True, turns=None, quotes=()):
     """How a turn's drafts (and answer) compare with the case's expected proposals; with
     `check_answer`, the answer must also state the case's `answer_quotes`. A scripted case's
     `drafts` are every turn's, `answer` the last turn's, and `turns` each turn's drafts (for
-    the turns that must ask)."""
+    the turns that must ask). A question's answer must state its `quotes` (`expected_quotes`)."""
     drafts = list(drafts)
     result = Score(case=case, passed=False, proposed=len(drafts))
     turn_problems = _turn_problems(case, turns or [])
-    if case.expect == "none":
-        result.passed = not drafts
+    if case.expect in ("none", "answer"):
         if drafts:
             names = ", ".join(d.summary for d in drafts)
             result.problems.append(f"proposed when it should ask or explain: {names}")
+        result.problems += [
+            f'answer doesn\'t state {path} ({amount}): "{_answer_preview(answer)}"'
+            for path, amount in quotes
+            if not _states(answer, amount)
+        ]
+        result.passed = not result.problems
         return result
     if not drafts:
         for expected in case.proposals:
@@ -624,6 +662,29 @@ def _script_problems(user, case):
     return problems
 
 
+def _read_problems(user, case, today):
+    """What's wrong with a question's reads: each must be a read tool's valid call whose
+    result holds the amounts it quotes."""
+    from .. import chat
+    from ..schema import SchemaError, validate
+
+    for read in case.reads:
+        tool = chat.ALL_TOOLS.get(read["tool"])
+        if tool is None or read["tool"] in proposals.KINDS:
+            return [f"unknown read tool {read['tool']}"]
+        try:
+            validate(tool["parameters"], read["arguments"])
+        except SchemaError as error:
+            return [f"{read['tool']}: {error}"]
+    try:
+        expected_quotes(user, case, today)
+    except (LookupError, TypeError) as error:
+        return [f"reads: no amount at {error}"]
+    except chat.ToolInputError as error:
+        return [f"reads: {error}"]
+    return []
+
+
 def check_case(user, case, today):
     """Problems with a case's expected answers, as lines (empty when it's sound): each expected
     call must match its tool's schema and be a valid draft for `user` on `today`, and so must
@@ -634,8 +695,11 @@ def check_case(user, case, today):
     problems = []
     if case.expect not in EXPECTS:
         problems.append(f"expect must be one of {', '.join(EXPECTS)}")
-    if case.expect == "none" and case.proposals:
-        problems.append('an expect "none" case lists no proposals')
+    if case.expect in ("none", "answer") and case.proposals:
+        problems.append(f'an expect "{case.expect}" case lists no proposals')
+    if (case.expect == "answer") != bool(case.reads):
+        problems.append('an expect "answer" case, and only one, lists its reads')
+    problems += _read_problems(user, case, today)
     if case.expect == "propose" and not case.proposals:
         problems.append('an expect "propose" case lists its proposals')
     problems += _script_problems(user, case)

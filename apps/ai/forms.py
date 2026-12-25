@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django import forms
+from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.utils import timezone
 
@@ -8,6 +9,7 @@ from apps.banking.forms import AccountForm, BalanceForm, NewAccountForm
 from apps.banking.models import INVESTMENT_GROUPS, TYPE_GROUPS, Account
 from apps.banking.models import Source as AccountSource
 from apps.budgets.models import Budget, SinkingFund
+from apps.core import dates
 from apps.core.forms import OwnedModelForm
 from apps.plaid_sync.forms import KEY_ATTRS
 from apps.planning.forms import (
@@ -25,13 +27,22 @@ from apps.transactions.models import Category, CategoryKind, OneOff
 from . import routing
 from .models import Provider
 
-key_format = RegexValidator(
-    r"^[A-Za-z0-9_\-]{20,200}$",
+key_characters = RegexValidator(
+    r"^[A-Za-z0-9_\-]+$",
     "Paste the key exactly as the provider shows it: letters, digits, dashes and underscores.",
 )
+KEY_MIN_LENGTH = 20
 account_id_format = RegexValidator(
     r"^[0-9a-fA-F]{32}$", "A Cloudflare account ID is 32 letters and digits (0-9, a-f)."
 )
+
+
+def key_format(value):
+    """What's wrong is said as it is: a character no key has, or a key cut short (the field is
+    emptied after an error, so the person can't see which)."""
+    key_characters(value)
+    if len(value) < KEY_MIN_LENGTH:
+        raise ValidationError("That looks too short. Copy the whole key and paste it again.")
 
 
 class KeyForm(forms.Form):
@@ -84,8 +95,7 @@ class ConnectForm(forms.Form):
         max_length=200,
         validators=[key_format],
         widget=forms.PasswordInput(attrs={**KEY_ATTRS, "autocomplete": "new-password"}),
-        help_text="Cloudflare calls it an API token. Only its last 4 characters are shown after "
-        "it's saved.",
+        help_text="Only its last 4 characters are shown after it's saved.",
     )
     account_id = forms.CharField(
         label="Cloudflare account ID",
@@ -263,7 +273,7 @@ class OwnTransfersForm(ProposalForm):
         field.choices = [
             (
                 key,
-                f"{pair.out.date:%b} {pair.out.date.day} · {pair.amount:,} {pair.into.currency} · "
+                f"{dates.month_day(pair.out.date)} · {pair.amount:,} {pair.into.currency} · "
                 f"{pair.out.account} → {pair.into.account}",
             )
             for key, pair in self.pairs.items()
@@ -398,6 +408,9 @@ class TransactionProposalForm(ProposalForm):
         self.fields["category"].queryset = category_choices(self.user)
         investments = [each for each, group in TYPE_GROUPS.items() if group in INVESTMENT_GROUPS]
         self.fields["account"].queryset = _manual_accounts(self.user).exclude(type__in=investments)
+        if self.initial["account"] is None or self.initial["cash"]:  # a Cash account can come too
+            self.fields["account"].required = False
+            self.fields["account"].empty_label = "Cash (a new account)"
 
     def clean_date(self):
         day = self.cleaned_data["date"]

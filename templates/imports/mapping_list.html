@@ -23,7 +23,7 @@
               <td>{{ mapping.column_name_of_date }} ({{ mapping.get_date_format_display }})</td>
               <td>{{ mapping.column_name_of_description }}</td>
               <td>{{ mapping.amount_summary }}</td>
-              <td>{{ mapping.created_at|date:"Y-m-d" }}</td>
+              <td>{{ mapping.created_at|date }}</td>
               <td class="row-actions"><a href="{% url 'column_mapping_update' mapping.pk %}">Edit</a><a href="{% url 'column_mapping_delete' mapping.pk %}">Delete</a></td>
             </tr>
           {% endfor %}

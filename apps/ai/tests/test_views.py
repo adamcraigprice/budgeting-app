@@ -5,7 +5,8 @@ import pytest
 from django.urls import reverse
 
 from apps.ai import data_rules, keycheck
-from apps.ai.models import AISettings, LLMCredential
+from apps.ai.models import AISettings, LLMCredential, Provider
+from apps.core import navigation
 
 from .conftest import CF_ACCOUNT, CF_TOKEN, GROQ_KEY, NEW_GROQ_KEY, make_key, make_settings
 
@@ -187,6 +188,31 @@ def test_connect_page_offers_only_providers_without_a_key(signed_in, alice):
 def test_the_provider_url_opens_the_connect_page_with_it_picked(signed_in):
     text = page_text(signed_in.get(reverse("ai_key_create", args=["opencode_go"])))
     assert 'value="opencode_go" selected' in text
+
+
+def test_the_palette_opens_each_providers_form_with_it_picked(signed_in):
+    """Searching "opencode" used to open the form on Groq, so the key went to Groq."""
+    links = {c["label"]: c for c in navigation.commands() if "/ai/keys/new/" in c["url"]}
+    for provider in Provider:
+        name = provider.label.removesuffix(" Workers AI")
+        link = links.pop(f"Add your {name} key")
+        assert f'value="{provider.value}" selected' in page_text(signed_in.get(link["url"]))
+        for other in links.values():
+            assert name.lower() not in f"{other['label']} {other['words']}".lower()
+    assert list(links) == ["Add an AI key"]
+
+
+def test_a_key_cut_short_is_said_to_be_too_short(signed_in, alice, fake_keycheck):
+    url = reverse("ai_key_connect")
+    text = page_text(signed_in.post(url, {"provider": "groq", "api_key": "gsk_abc123"}))
+    assert "That looks too short. Copy the whole key and paste it again." in text
+    assert "letters, digits, dashes" not in text and "gsk_abc123" not in text
+    text = page_text(signed_in.post(url, {"provider": "groq", "api_key": "gsk abc"}))
+    assert "letters, digits, dashes" in text and "too short" not in text
+    assert fake_keycheck.calls == [] and not LLMCredential.objects.exists()
+    make_key(alice)
+    replace = reverse("ai_key_replace", args=[LLMCredential.objects.get(user=alice).pk])
+    assert "too short" in page_text(signed_in.post(replace, {"api_key": "gsk_abc123"}))
 
 
 def test_connect_opencode_go_key(signed_in, alice, fake_keycheck):

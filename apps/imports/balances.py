@@ -49,7 +49,9 @@ def offers(batches, rows):
     batches = [
         batch
         for batch in batches
-        if batch.kind == BatchKind.TRANSACTIONS and batch.account.group not in INVESTMENT_GROUPS
+        if batch.kind == BatchKind.TRANSACTIONS
+        and batch.last_date
+        and batch.account.group not in INVESTMENT_GROUPS
     ]
     latest = {}
     for batch in batches:
@@ -146,10 +148,23 @@ def save(actor, batch, amount=None):
     )
 
 
+def leave(actor, batch):
+    """Forgets the balance the file states when it wasn't saved, so that a confirmed batch with a
+    closing balance is one that added or replaced it (the result message and recap.py)."""
+    if batch.closing_date is None:
+        return batch
+    return services.update(actor, batch, closing_balance=None, closing_date=None)
+
+
+def added(batch):
+    """The balance this import added, unless it's been changed since; else None."""
+    snapshot = batch.balance_snapshot
+    return snapshot if snapshot and snapshot.balance == batch.closing_balance else None
+
+
 def take_back(actor, batch):
     """Undo's half: deletes the balance this import added, unless it's been changed since."""
-    snapshot = batch.balance_snapshot
-    if snapshot is not None and snapshot.balance == batch.closing_balance:
+    if snapshot := added(batch):
         banking.delete_balance(actor, snapshot)
         batch.refresh_from_db()
     return batch

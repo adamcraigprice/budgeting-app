@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {# The CSP allows only our own scripts: no eval in htmx, and Alpine is the CSP build. #}
   {# htmx never copies a style attribute when it settles a swap: the CSP refuses inline styles. #}
-  <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false, "attributesToSettle": ["class", "width", "height"]}'>
+  {# It never keeps copies of pages on the device either: Back to a chat asks the server. #}
+  <meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true, "allowEval": false, "includeIndicatorStyles": false, "attributesToSettle": ["class", "width", "height"]}'>
   <title>{% block title %}Copia{% endblock %}</title>
   <link rel="icon" href="{% static 'icons/icon.svg' %}" type="image/svg+xml">
   {# Installable as an app ("Add to Home Screen"); core/views.py, manifest. #}
@@ -18,10 +19,12 @@
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
   {# Alpine components register on alpine:init, so their scripts load before Alpine. #}
   <script src="{% static 'js/layout.js' %}" defer></script>
-  {% if user.is_authenticated %}<script src="{% static 'js/palette.js' %}" defer></script><script src="{% static 'js/drop.js' %}" defer></script>{% endif %}
+  {% if user.is_authenticated %}<script src="{% static 'js/back.js' %}" defer></script><script src="{% static 'js/palette.js' %}" defer></script><script src="{% static 'js/drop.js' %}" defer></script>{% endif %}
   {# The assistant panel (AI on; not on the chat pages, which hold the chat themselves). #}
   {% if dock %}<script src="{% static 'js/chat.js' %}" defer></script><script src="{% static 'js/dock.js' %}" defer></script>{% endif %}
   {% block alpine_components %}{% endblock %}
+  {# After every script that answers a form itself. #}
+  <script src="{% static 'js/forms.js' %}" defer></script>
   <script src="{% static 'vendor/alpine-csp.min.js' %}" defer></script>
   <script src="{% static 'vendor/chart.umd.min.js' %}" defer></script>
   {% block head %}{% endblock %}
@@ -105,7 +108,7 @@
                   {% if reason == "login_required" %}{{ item }} needs you to sign in again before it can sync.
                   {% elif reason == "revoked" %}Access to {{ item }} was revoked, so it can't sync.
                   {% elif reason == "expired" %}Your consent for {{ item }} has expired, so it can't sync.
-                  {% elif item.consent_expires_at %}Your consent for {{ item }} expires on {{ item.consent_expires_at|date:"N j" }}.
+                  {% elif item.consent_expires_at %}Your consent for {{ item }} expires on {{ item.consent_expires_at|date:"M j" }}.
                   {% else %}Your consent for {{ item }} expires soon.{% endif %}
                   <a href="{% url 'plaid_reconnect' item.pk %}">Reconnect</a>
                 </li>
@@ -120,10 +123,10 @@
           <ul class="messages">
             {% for item in not_updating_items %}
               <li class="message warning">
-                <strong>{{ item }} hasn't updated{% if item.plaid_updated_at %} since {{ item.plaid_updated_at|date:"N j" }}{% endif %}.</strong> <a href="{% url 'import_upload' %}">Import a statement</a> to catch up.
+                <strong>{{ item }} hasn't updated{% if item.behind_since %} since {{ item.behind_since|date:"MONTH_DAY_FORMAT" }}{% endif %}.</strong> <a href="{% url 'import_upload' %}">Import a statement</a> to catch up.
                 <details>
                   <summary>Why?</summary>
-                  <p>{% if item.institution_failing %}Plaid reports {% if item.institution_success_percent is not None %}that only {{ item.institution_success_percent }}% of its updates from this bank are succeeding{% else %}that its updates from this bank are {{ item.institution_update_status|default:item.institution_refresh_interval|lower }}{% endif %} for everyone (as of {{ item.institution_checked_at|date:"N j" }}), so it's on Plaid's or the bank's side, not your login: there's nothing to fix here. Follow it in{% else %}Plaid hasn't asked you to sign in again, so this is usually on Plaid's or the bank's side: check the bank in{% endif %} Plaid's <a href="https://dashboard.plaid.com/activity/debugger" rel="noopener noreferrer" target="_blank">Item Debugger</a>, and see <a href="{% url 'plaid_guide' %}#guide-stale">what to do meanwhile</a>.</p>
+                  <p>{% if item.institution_failing %}Plaid reports {% if item.institution_success_percent is not None %}that only {{ item.institution_success_percent }}% of its updates from this bank are succeeding{% else %}that its updates from this bank are {{ item.institution_update_status|default:item.institution_refresh_interval|lower }}{% endif %} for everyone (as of {{ item.institution_checked_at|date:"M j" }}), so it's on Plaid's or the bank's side, not your login: there's nothing to fix here. Follow it in{% else %}Plaid hasn't asked you to sign in again, so this is usually on Plaid's or the bank's side: check the bank in{% endif %} Plaid's <a href="https://dashboard.plaid.com/activity/debugger" rel="noopener noreferrer" target="_blank">Item Debugger</a>, and see <a href="{% url 'plaid_guide' %}#guide-stale">what to do meanwhile</a>.</p>
                 </details>
               </li>
             {% endfor %}

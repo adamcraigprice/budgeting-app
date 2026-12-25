@@ -96,7 +96,7 @@ def test_the_insights_page_lists_summaries_apart(signed_in, alice):
     html = signed_in.get(reverse("insights")).content.decode()
     summaries_at, checkins_at = html.index("Monthly summaries"), html.index("Weekly check-ins")
     assert summaries_at < html.index("October 2026 summary") < checkins_at
-    assert html.index("Week of 19–25 Oct 2026") > checkins_at
+    assert html.index("Week of Oct 19 – 25, 2026") > checkins_at
 
 
 def test_the_dashboard_shows_the_summary_first(signed_in, alice):

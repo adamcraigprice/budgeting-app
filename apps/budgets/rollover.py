@@ -196,6 +196,22 @@ def settlements(budget, today=None):
     return [settled for settled, _entry in _runs(budget, today, entries)[0]]
 
 
+def carried_into(budget, settled, span):
+    """What earlier periods bring into `span`, one of the budget's own periods: their leftover, or
+    their overspend as a negative amount. `settled` is `settlements(budget)`."""
+    closed = next((s for s in settled if s.span == span), None)
+    if closed is not None:
+        return closed.carried_in
+    if (
+        budget.rollover_mode == RolloverMode.CARRY_FORWARD
+        and settled
+        and settled[-1].run_start == budget.rollover_since
+        and settled[-1].span == span.previous()
+    ):
+        return settled[-1].carried_out
+    return ZERO
+
+
 def settle(actor, user, today=None):
     """Saves the settlements of the user's budgets that differ from what's stored (new closed
     periods, and periods whose transactions changed). Idempotent. Returns how many entries were
@@ -310,7 +326,7 @@ def today_for(user, today=None):
     active = [b for b in budgets if b.is_active_during(Span(b.period, today, today))]
     active_ids = {b.category_id for b in active}
     for budget in budgets:
-        settled = settlements(budget)
+        settled = settlements(budget, today)
         if settled and any(s.mode == RolloverMode.TO_SAVINGS for s in settled):
             saving = [s for s in settled if s.mode == RolloverMode.TO_SAVINGS]
             last = settled[-1] if settled[-1].mode == RolloverMode.TO_SAVINGS else None
@@ -320,21 +336,13 @@ def today_for(user, today=None):
         if budget not in active:
             continue
         span = Span.containing(budget.period, today)
-        carried_in = ZERO
-        if (
-            budget.rollover_mode == RolloverMode.CARRY_FORWARD
-            and settled
-            and settled[-1].run_start == budget.rollover_since
-            and settled[-1].span == span.previous()
-        ):
-            carried_in = settled[-1].carried_out
         spent, unconverted = spending(budget, span.start, span.end).get(span.start, (ZERO, 0))
         result.rows.append(
             SafeRow(
                 budget=budget,
                 span=span,
                 amount=budget.amount,
-                carried_in=carried_in,
+                carried_in=carried_into(budget, settled, span),
                 spent=max(spent, ZERO),
                 days_left=(span.end - today).days + 1,
                 # A subcategory's budget sits inside its parent's, so only the parent's counts.

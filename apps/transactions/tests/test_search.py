@@ -55,6 +55,10 @@ def labels(text):
         ("at least $1,000.50", ["at least $1,000.50"]),
         (">100 < 200", ["over $100", "under $200"]),
         ("up to 20", ["at most $20"]),
+        ("under 5 dollars", ["under $5"]),
+        ("$20 CAD", ["$20"]),
+        ("600 bucks", ["$600"]),
+        ("between 20 and 50 dollars", ["$20 to $50"]),
         ('"May\'s 50"', ["“May's 50”"]),
     ],
 )
@@ -149,12 +153,33 @@ def rows(alice, chequing):
         ("uncategorized", {"Employer"}),
         ("income", {"Employer"}),
         ("tim nova", set()),  # every word has to match
+        ("50", {"Pizza Nova"}),  # in nobody's name, so it's an amount
+        ("1,200", {"Employer"}),
+        ("dining 20", {"May's Diner"}),
     ],
 )
 def test_finds(alice, rows, text, expected):
     accounts = Account.objects.for_user(alice)
     found = search.parse(text, TODAY).filter(rows, accounts)
     assert {row.merchant_name for row in found} == expected
+
+
+def test_a_number_in_a_name_stays_a_word(alice, chequing, rows):
+    Transaction.objects.create(
+        user=alice,
+        account=chequing,
+        date=date(2026, 12, 5),
+        amount=Decimal("-3.00"),
+        currency="CAD",
+        merchant_name="Studio 54",
+        kind="expense",
+    )
+    amount, name = search.parse("50", TODAY), search.parse("54", TODAY)
+    assert [row.merchant_name for row in amount.filter(rows.all())] == ["Pizza Nova"]
+    assert ([part.label for part in amount.parts], amount.words) == (["$50"], [])
+    assert amount.without(amount.parts[0]) == ""
+    assert [row.merchant_name for row in name.filter(rows.all())] == ["Studio 54"]
+    assert (name.parts, name.words) == ([], ["54"])
 
 
 def test_exactly_finds_a_merchant_whose_name_reads_like_something_else(rows):

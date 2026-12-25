@@ -9,6 +9,7 @@ from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
 from apps.transactions.models import Category, Transaction
+from apps.transactions.signals import transactions_added
 
 from . import rollover
 
@@ -41,9 +42,19 @@ def transaction_saved(sender, instance, created, raw=False, **kwargs):
     rollover.mark_changed(instance.user_id, min(days))
 
 
+@receiver(transactions_added, dispatch_uid="rollover_transactions_added")
+def transactions_saved_together(sender, user_id, day, **kwargs):
+    rollover.mark_changed(user_id, day)
+
+
 @receiver(post_delete, sender=Transaction, dispatch_uid="rollover_transaction_deleted")
-def transaction_deleted(sender, instance, **kwargs):
-    rollover.mark_changed(instance.user_id, instance.date)
+def transaction_deleted(sender, instance, origin=None, **kwargs):
+    # Deleting many at once (an undone import, an account) marks a day only if it's earlier than
+    # the ones that delete has marked already.
+    marked = vars(origin).setdefault("_rollover_marked", {}) if origin is not None else {}
+    if instance.date < marked.get(instance.user_id, date.max):
+        rollover.mark_changed(instance.user_id, instance.date)
+        marked[instance.user_id] = instance.date
 
 
 @receiver(pre_save, sender=Category, dispatch_uid="rollover_category_moved")

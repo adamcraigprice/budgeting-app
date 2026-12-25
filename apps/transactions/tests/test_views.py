@@ -1,6 +1,7 @@
 import re
 from datetime import date
 from decimal import Decimal
+from urllib.parse import quote
 
 import pytest
 from django.urls import reverse
@@ -265,7 +266,7 @@ def test_imported_rows_get_the_short_form(signed_in, alice, chequing):
 def test_detail_and_delete(signed_in, alice, chequing):
     transaction = add(alice, chequing, notes="Team lunch")
     page = signed_in.get(transaction.get_absolute_url()).content.decode()
-    assert "Team lunch" in page and "-12.50 CAD" in page
+    assert "Team lunch" in page and "−$12.50" in page
     url = reverse("transaction_delete", args=[transaction.pk])
     assert signed_in.post(url).url == reverse("transaction_list")
     assert not Transaction.objects.exists()
@@ -288,8 +289,51 @@ def test_htmx_recategorize_returns_the_row_and_offers_the_others(signed_in, alic
     response = signed_in.post(
         reverse("transaction_apply_category", args=[first.pk]), {"next": "/transactions/?q=costco"}
     )
-    assert response.url == "/transactions/?q=costco"
+    # Back to the same row of the same list, not to its top.
+    assert response.url == f"/transactions/?q=costco#transaction-{first.pk}"
     assert set(Transaction.objects.values_list("category", flat=True)) == {groceries.pk}
+
+
+def test_the_row_keeps_its_ids_so_the_focus_comes_back(signed_in, alice, chequing):
+    """htmx puts the focus back on the same id after a swap; static/js/forms.js holds a choice
+    made with the keys on a picker that saves on change, and says when one didn't get through."""
+    row = add(alice, chequing, "Costco")
+    page = signed_in.get(reverse("transaction_list")).content.decode()
+    swapped = signed_in.post(
+        reverse("transaction_recategorize", kwargs={"pk": row.pk}),
+        {"category": ""},
+        headers={"HX-Request": "true"},
+    ).content.decode()
+    for html in (page, swapped):
+        assert f'<select name="category" id="category-{row.pk}"' in html
+        assert f'<a id="merchant-{row.pk}"' in html
+        assert 'hx-trigger="change"' in html and 'hx-sync="this:replace"' in html
+    assert "js/forms.js" in page
+
+
+def test_also_move_keeps_the_focus_when_its_row_is_saved_again(signed_in, alice, chequing):
+    """Tab out of a picker changed a second time lands on the button, and then the row is
+    swapped: the same id lets htmx put the focus back on it."""
+    row, _ = add(alice, chequing, "Costco"), add(alice, chequing, "Costco", day=2)
+    for name in ("Dining", "Groceries"):
+        swapped = signed_in.post(
+            reverse("transaction_recategorize", kwargs={"pk": row.pk}),
+            {"category": category(alice, name).pk},
+            headers={"HX-Request": "true"},
+        ).content.decode()
+        assert f'id="also-{row.pk}" class="small">Also move 1 other' in swapped
+
+
+def test_a_transaction_goes_back_to_the_list_it_was_opened_from(signed_in, alice, chequing):
+    row = add(alice, chequing, "Costco")
+    listed = signed_in.get(reverse("transaction_list") + "?q=costco&start=2026-01-01")
+    opened = f"{row.get_absolute_url()}?next=%2Ftransactions%2F%3Fq%3Dcostco%26start%3D2026-01-01"
+    assert f'href="{opened}"' in listed.content.decode()
+    back = f"/transactions/?q=costco&amp;start=2026-01-01#transaction-{row.pk}"
+    assert f'<a href="{back}">← Back to your list</a>' in signed_in.get(opened).content.decode()
+    plain = '<a href="/transactions/">← All transactions</a>'
+    for url in (row.get_absolute_url(), row.get_absolute_url() + "?next=https://evil.example/"):
+        assert plain in signed_in.get(url).content.decode()
 
 
 def test_recategorize_without_htmx(signed_in, alice, chequing):
@@ -334,6 +378,38 @@ def test_mark_and_unmark_transfer_pages(signed_in, alice, chequing, visa):
     signed_in.post(reverse("transaction_unmark_transfer", args=[payment.pk]))
     payment.refresh_from_db()
     assert (payment.kind, payment.transfer_pair) == ("expense", None)
+
+
+def test_marking_it_again_starts_from_its_other_half(signed_in, alice, chequing, visa):
+    payment = add(alice, chequing, "CIBC Visa", "-560.64", day=12)
+    received = add(alice, visa, "Payment Thank You", "560.64", day=12)
+    add(alice, visa, "Refund", "560.64", day=15)  # farther away
+    url = reverse("transaction_transfer", args=[payment.pk])
+    form = signed_in.get(url).context["form"]
+    assert form["pair"].value() == received.pk
+    page = signed_in.get(url).content.decode()
+    assert "the other half goes on counting as income" in page and "$560.64" in page
+    assert "None of these" in page
+    done = signed_in.post(url, {"pair": received.pk}, follow=True).content.decode()
+    assert "Marked as a transfer, and so is its other half in" in done
+    # "Change linked half" starts from the one it has.
+    assert signed_in.get(url).context["form"]["pair"].value() == received.pk
+    ask = signed_in.get(reverse("transaction_unmark_transfer", args=[payment.pk])).content.decode()
+    assert "counts as spending again." in ask and "counts as income again too." in ask
+
+    signed_in.post(reverse("transaction_unmark_transfer", args=[payment.pk]))
+    alone = signed_in.post(url, {"pair": ""}, follow=True).content.decode()
+    assert "Nothing was linked to it, so its other half still counts." in alone
+    received.refresh_from_db()
+    assert received.kind == "income"
+
+
+def test_two_equal_halves_are_left_to_pick(signed_in, alice, chequing, visa):
+    payment = add(alice, chequing, "Visa payment", "-50.00", day=10)
+    for name in ("Payment one", "Payment two"):
+        add(alice, visa, name, "50.00", day=11)
+    form = signed_in.get(reverse("transaction_transfer", args=[payment.pk])).context["form"]
+    assert form["pair"].value() is None
 
 
 def test_transfer_pair_must_be_a_candidate(signed_in, alice, bob, chequing):
@@ -456,3 +532,99 @@ def test_a_search_with_no_matches_offers_the_assistant_with_ai_on(signed_in, ali
     make_settings(alice, enabled=True)
     page = signed_in.get(url, {"q": "biggest splurge"}).content.decode()
     assert 'data-ask="biggest splurge"' in page
+
+
+def test_a_typed_in_entry_starts_from_the_last_account_used(signed_in, alice, bob, chequing, visa):
+    url = reverse("transaction_create")
+
+    def starts_from(query=""):
+        return signed_in.get(url + query).context["form"].initial["account"]
+
+    assert starts_from() is None  # two accounts, none used yet
+    add(alice, visa)
+    imported = add(alice, chequing)
+    Transaction.objects.filter(pk=imported.pk).update(source="import")
+    assert starts_from() == visa
+    assert starts_from(f"?account={chequing.pk}") == chequing
+    visa.archived = True
+    visa.save()
+    assert starts_from() == chequing  # the only one left
+    names = list(signed_in.get(url).context["form"].fields)
+    assert names[:5] == ["amount", "direction", "merchant_name", "account", "date"]
+
+
+def test_a_date_decades_away_is_refused(signed_in, chequing):
+    data = {
+        "account": chequing.pk,
+        "date": "2062-12-20",
+        "merchant_name": "Cafe",
+        "direction": "out",
+        "amount": "3.00",
+    }
+    page = signed_in.post(reverse("transaction_create"), data).content.decode()
+    assert "years from now. Check the year." in page
+    assert not Transaction.objects.exists()
+
+
+def test_a_transactions_pages_keep_the_list_it_was_opened_from(signed_in, alice, chequing):
+    """Edit, then Save or Cancel: its page still leads back to the search."""
+    row, other = add(alice, chequing, "Costco"), add(alice, chequing, "Costco", day=2)
+    Transaction.objects.filter(pk=other.pk).update(category=None, category_source="")
+    url = row.get_absolute_url()
+    page = f"{url}?next=%2Ftransactions%2F%3Fq%3Dcostco"
+    crumb = f'<a href="/transactions/?q=costco#transaction-{row.pk}">← Back to your list</a>'
+    html = signed_in.get(page).content.decode()
+    assert crumb in html
+    dining = category(alice, "Dining").pk
+    edited = {"account": chequing.pk, "date": "2026-10-01", "merchant_name": "Costco"}
+    edited |= {"direction": "out", "amount": "9.00"}
+    for name, data in (
+        ("update", edited),
+        ("one_off", {"one_off": "yes"}),
+        ("recategorize", {"category": dining}),
+        ("transfer", {}),
+        ("unmark_transfer", {}),
+    ):
+        path = reverse(f"transaction_{name}", args=[row.pk])
+        opened = f"{path}?next={quote(page, safe='')}"
+        if name != "unmark_transfer":  # not offered until it's a transfer
+            assert f'href="{opened}"' in html
+        assert f'href="{page}"' in signed_in.get(opened).content.decode()  # Cancel
+        response = signed_in.post(opened, data)
+        if name == "recategorize":  # asks about Costco's other row first
+            path = reverse("transaction_apply_category", args=[row.pk])
+            assert response.url == f"{path}?next={quote(page, safe='')}"
+            assert f'href="{page}"' in signed_in.get(response.url).content.decode()
+            response = signed_in.post(response.url)
+        assert response.url == page, name
+    # A deleted one has no page to come back to: straight to the list.
+    delete = f"{reverse('transaction_delete', args=[row.pk])}?next=%2Ftransactions%2F%3Fq%3Dcostco"
+    assert f'href="{delete}"' in html
+    assert f'href="{page}"' in signed_in.get(delete).content.decode()
+    assert signed_in.post(delete).url == "/transactions/?q=costco"
+
+
+def test_deleting_a_label_goes_back_to_where_it_was_asked(signed_in, alice, chequing):
+    """From an e-transfer's page to that page, search kept; from the Labels page to that."""
+    row = e_transfer(alice, chequing)
+    label, _ = services.set_label(Actor.for_user(alice), row, "Rent")
+    path = reverse("label_delete", args=[label.pk])
+    url = row.get_absolute_url()
+    for page in (url, f"{url}?next=%2Ftransactions%2F%3Fq%3Drent"):
+        opened = f"{path}?next={quote(page, safe='')}"
+        assert f'href="{opened}"' in signed_in.get(page).content.decode()
+        assert f'<a href="{page}">Cancel</a>' in signed_in.get(opened).content.decode()
+    assert signed_in.post(opened).url == page
+    label, _ = services.set_label(Actor.for_user(alice), row, "Rent")
+    path = reverse("label_delete", args=[label.pk])
+    for asked in (path, f"{path}?next=https://evil.example/"):
+        assert '<a href="/labels/">Cancel</a>' in signed_in.get(asked).content.decode()
+    assert signed_in.post(asked).url == "/labels/"
+
+
+def test_a_transactions_pages_ignore_a_next_on_another_site(signed_in, alice, chequing):
+    row = add(alice, chequing, "Costco")
+    for name in ("update", "one_off", "transfer", "recategorize"):
+        url = reverse(f"transaction_{name}", args=[row.pk]) + "?next=https://evil.example/"
+        page = signed_in.get(url).content.decode()
+        assert f'href="{row.get_absolute_url()}"' in page and "evil.example" not in page

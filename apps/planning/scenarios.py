@@ -34,7 +34,7 @@ from django.urls import reverse
 
 from apps.budgets.models import Budget
 from apps.budgets.periods import Period, Span, convert
-from apps.core import fx
+from apps.core import dates, fx
 from apps.core.money import Currency
 from apps.transactions.models import Category, Transaction, TransactionKind
 
@@ -340,10 +340,6 @@ def _money(amount):
     return f"${amount:,.2f}"
 
 
-def _when(day):
-    return f"{day:%b} {day.day}, {day.year}"
-
-
 def _copy(item, **changes):
     found = copy.copy(item)
     for name, value in changes.items():
@@ -486,9 +482,9 @@ class _Builder:
             )
         )
         frequency = dict(Frequency.choices)[lever.frequency].lower()
-        text = f"Add a {_money(lever.amount)} {frequency} expense from {_when(start)}"
+        text = f"Add a {_money(lever.amount)} {frequency} expense from {dates.full(start)}"
         if lever.end:
-            text += f" until {_when(lever.end)}"
+            text += f" until {dates.full(lever.end)}"
         if lever.category:
             text += f" ({lever.category.name})"
         return text, text
@@ -496,8 +492,8 @@ class _Builder:
     def _one_off(self, lever):
         if not self.first <= lever.start <= self.last:
             raise ScenarioError(
-                f"Pick a date for the one-off purchase from {_when(self.first)} to "
-                f"{_when(self.last)}."
+                f"Pick a date for the one-off purchase from {dates.full(self.first)} to "
+                f"{dates.full(self.last)}."
             )
         self.changes.append(
             RecurringExpense(
@@ -509,7 +505,7 @@ class _Builder:
                 category=lever.category,
             )
         )
-        text = f"A one-off {_money(lever.amount)} purchase on {_when(lever.start)}"
+        text = f"A one-off {_money(lever.amount)} purchase on {dates.full(lever.start)}"
         if lever.category:
             text += f" ({lever.category.name})"
         return text, text
@@ -518,8 +514,21 @@ class _Builder:
         start = max(lever.start or self.first, self.first)
         expense = lever.expense
         self.changes.append(_stop(expense, start))
+        if _first_payment(expense, start, self.last) is None:
+            # The notes go to the AI too, so they never name the user's own items.
+            ends = f" (it ends {dates.full(expense.end_date)})" if expense.end_date else ""
+            self.notes.append(
+                f"The expense you're cancelling has no payments from {dates.full(start)} to "
+                f"{dates.full(self.last)}{ends}, so cancelling it changes nothing."
+            )
+            averaged = self.spending.spans
+            if averaged and _first_payment(expense, averaged[0].start, averaged[-1].end):
+                self.notes.append(
+                    "Recent spending is an average of past months, so it still counts what you "
+                    "paid for that expense then."
+                )
         frequency = dict(Frequency.choices)[expense.frequency].lower()
-        tail = f"{_money(expense.amount)} {frequency}, from {_when(start)}"
+        tail = f"{_money(expense.amount)} {frequency}, from {dates.full(start)}"
         return f"Cancel {expense.label} ({tail})", f"Cancel a recurring expense ({tail})"
 
     def _add_income(self, lever):
@@ -538,9 +547,9 @@ class _Builder:
         )
         frequency = dict(Frequency.choices)[lever.frequency].lower()
         basis = "before tax" if lever.basis == Basis.GROSS else "take-home"
-        text = f"Add {_money(lever.amount)} {frequency} income ({basis}) from {_when(start)}"
+        text = f"Add {_money(lever.amount)} {frequency} income ({basis}) from {dates.full(start)}"
         if lever.end:
-            text += f" until {_when(lever.end)}"
+            text += f" until {dates.full(lever.end)}"
         return text, text
 
     def _change_income(self, lever):
@@ -554,12 +563,17 @@ class _Builder:
             raise ScenarioError("There's no income in the plan to change. Add income instead.")
         for item in items:
             self.changes.extend(_change_income(item, lever.amount, start, lever.end, self.last))
-        until = f" until {_when(lever.end)}" if lever.end else ""
+        if all(_first_payment(item, start, lever.end or self.last) is None for item in items):
+            self.notes.append(
+                f"The income you're changing has no payments from {dates.full(start)} to "
+                f"{dates.full(lever.end or self.last)}, so this changes nothing."
+            )
+        until = f" until {dates.full(lever.end)}" if lever.end else ""
         if lever.amount:
             what = f"paid {_money(lever.amount)} each payment"
         else:
             what = "stopped"
-        when = f"from {_when(start)}{until}"
+        when = f"from {dates.full(start)}{until}"
         if lever.income:
             return f"{lever.income.label}: {what} {when}", f"One income period {what} {when}"
         text = f"All income {what} {when}"

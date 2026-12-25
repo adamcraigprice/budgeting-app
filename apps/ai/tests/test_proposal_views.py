@@ -13,10 +13,12 @@ from django.utils import timezone
 from apps.ai import proposals
 from apps.ai.models import AIProposal, ProposalBundle, ProposalStatus
 from apps.ai.providers import RawToolCall
+from apps.budgets.models import Budget
 from apps.core.models import AuditEvent
 from apps.planning.models import RecurringExpense
 
 from .conftest import reply
+from .test_money_side_proposals import make_account
 from .test_proposals import RENT, propose
 
 pytestmark = pytest.mark.django_db
@@ -288,3 +290,190 @@ def test_bob_cannot_reach_alices_bundle(client, alice, bob):
     assert client.get(bundle.get_absolute_url()).status_code == 404
     assert client.post(bundle.get_absolute_url(), {"decision": "confirm"}).status_code == 404
     assert not RecurringExpense.objects.exists()
+
+
+# --- What a card shows, and what it folds ---
+
+
+def visible(page):
+    """The page without what's folded away in it."""
+    while (start := page.rfind("<details")) >= 0:
+        page = page[:start] + page[page.index("</details>", start) + len("</details>") :]
+    return page
+
+
+def test_a_card_shows_the_change_and_one_number_and_folds_the_rest(client, alice):
+    client.force_login(alice)
+    bundle = bundle_of(alice, ("add_recurring_expense", RENT))
+    whole = text(client.get(bundle.get_absolute_url()))
+    page = visible(whole)
+    assert "1 proposed change" not in whole  # its card says which
+    change, number, confirm = (
+        page.index(words)
+        for words in (
+            "Add the expense “Rent”: $795.00 monthly",
+            "less a month",
+            ">Confirm</button>",
+        )
+    )
+    assert change < number < confirm < page.index(">Tweak</a>") < page.index(">Reject</button>")
+    for folded in ("Projected savings by month", "Payments by month", "Projected savings is what"):
+        assert folded in whole and folded not in page
+
+
+def test_amounts_on_a_card_are_written_as_on_the_pages(client, alice):
+    client.force_login(alice)
+    bundle = bundle_of(alice, ("add_recurring_expense", RENT))
+    page = text(client.get(bundle.get_absolute_url()))
+    assert "−$" in page and "-$" not in page and " CAD<" not in page
+
+
+# --- Correcting a change ---
+
+
+BUDGET = {"category": "Dining", "amount": "250", "period": "monthly"}
+
+
+def corrected(user, *calls):
+    """A chat whose answers each proposed one of `calls`."""
+    from apps.ai.models import Conversation
+
+    chat = Conversation.objects.create(user=user, title="Budgets")
+    return [
+        proposals.save(user, chat, None, [proposals.draft(user, name, arguments)])[0]
+        for name, arguments in calls
+    ]
+
+
+def test_a_corrected_change_takes_the_place_of_the_first(client, alice):
+    client.force_login(alice)
+    old, new = corrected(
+        alice, ("set_category_budget", BUDGET), ("set_category_budget", {**BUDGET, "amount": "60"})
+    )
+    assert [p.pk for p in proposals.waiting(alice)] == [new.pk]
+    # From a tab opened before the correction, either way of confirming it changes nothing.
+    for url in (old.get_absolute_url(), old.bundle.get_absolute_url()):
+        page = text(client.post(url, {"decision": "confirm"}, follow=True))
+        assert "A later change in the chat took this one's place" in page
+    assert not Budget.objects.exists()
+    page = text(client.get(old.get_absolute_url()))
+    assert "Replaced by" in page and reverse("ai_proposal", args=[new.pk]) in page
+    assert ">Confirm</button>" not in page and ">Keep this one too</button>" in page
+
+
+def test_a_change_replaced_by_mistake_comes_back(client, alice, bob):
+    old, new = corrected(
+        alice, ("set_category_budget", BUDGET), ("set_category_budget", {**BUDGET, "amount": "60"})
+    )
+    client.force_login(alice)
+    said = "In place of: Set the Dining budget to $250.00 monthly"
+    page = text(client.get(new.get_absolute_url()))
+    assert said in page and ">Keep both</button>" in page
+    url = reverse("ai_proposal", args=[old.pk])
+    client.force_login(bob)
+    assert client.post(url, {"decision": "restore"}).status_code == 404
+    client.force_login(alice)
+    assert "Both changes are waiting for you." in text(
+        client.post(url, {"decision": "restore"}, follow=True)
+    )
+    assert {p.pk for p in proposals.waiting(alice)} == {old.pk, new.pk}
+    assert said not in text(client.get(new.get_absolute_url()))
+    proposals.reject(alice, new)  # one the user turned down themselves doesn't come back
+    client.post(reverse("ai_proposal", args=[new.pk]), {"decision": "restore"})
+    assert [p.pk for p in proposals.waiting(alice)] == [old.pk]
+
+
+def test_another_change_replaces_nothing(alice):
+    groceries = {**BUDGET, "category": "Groceries"}
+    saved = corrected(alice, ("set_category_budget", BUDGET), ("set_category_budget", groceries))
+    corrected(alice, ("set_category_budget", BUDGET))  # nor does one from another chat
+    assert proposals.waiting(alice).count() == len(saved) + 1
+
+
+LUNCH = {"direction": "spent", "amount": "17", "merchant": "Lunch", "date": "2026-10-24"}
+
+
+def purchases(user, *changes):
+    """The chat's purchases, each `LUNCH` with one of `changes`, and what still waits."""
+    make_account(user, name="Wallet", type="other")
+    calls = [("add_transaction", {**LUNCH, **change}) for change in changes]
+    return corrected(user, *calls)
+
+
+def waiting_like(user, *saved):
+    return {p.pk for p in proposals.waiting(user)} == {p.pk for p in saved}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"amount": "16"},
+        {"date": "2026-10-23"},
+        {"merchant": "Subway"},
+        {"merchant": "Subway", "date": "2026-10-23"},  # the model lost the corrected day
+        {"amount": "16", "date": "2026-10-23"},
+        {"direction": "received"},
+    ],
+)
+def test_a_corrected_purchase_leaves_one_card(alice, change):
+    old, new = purchases(alice, {}, change)
+    assert waiting_like(alice, new)
+    assert new.preview_data["replaces"]["id"] == str(old.pk)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"amount": "20", "merchant": "Walmart"},
+        {"direction": "received", "merchant": "Sam's share"},
+    ],
+)
+def test_another_purchase_replaces_nothing(alice, change):
+    assert waiting_like(alice, *purchases(alice, {}, change))
+
+
+@pytest.mark.parametrize(("minutes", "waiting"), [(-1, 2), (0, 1)])
+def test_only_a_purchase_asked_for_the_same_day_is_corrected(alice, minutes, waiting):
+    """Wednesday's coffee closed the card for Monday's (ISSUE-806). A day starts at midnight in
+    Toronto, not in UTC."""
+    [first] = purchases(alice, {})
+    midnight = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    AIProposal.objects.filter(pk=first.pk).update(created_at=midnight + timedelta(minutes=minutes))
+    draft = proposals.draft(alice, "add_transaction", {**LUNCH, "amount": "16"})
+    [later] = proposals.save(alice, first.conversation, None, [draft])
+    assert proposals.waiting(alice).count() == waiting
+    assert ("replaces" in later.preview_data) == (waiting == 1)
+
+
+def test_a_correction_goes_to_the_same_place_before_the_same_amount(alice):
+    lunch, parking, corrected_lunch = purchases(
+        alice, {}, {"amount": "16", "merchant": "Parking"}, {"amount": "16"}
+    )
+    assert waiting_like(alice, parking, corrected_lunch)
+
+
+def test_what_the_user_kept_is_never_replaced(client, alice):
+    """Correcting the second coffee took the first one away too (ISSUE-802)."""
+    first, second = purchases(alice, {"amount": "4"}, {"amount": "6"})
+    proposals.restore(alice, first)
+    draft = proposals.draft(alice, "add_transaction", {**LUNCH, "amount": "7"})
+    [third] = proposals.save(alice, first.conversation, None, [draft])
+    assert waiting_like(alice, first, third)
+    client.force_login(alice)
+    page = text(client.get(third.get_absolute_url()))
+    assert "In place of: Add “Lunch” to Wallet: $6.00" in page
+    assert "You also kept: Add “Lunch” to Wallet: $4.00" in page
+    # Tweaking one the user kept keeps it kept, and Keep both brings back the second.
+    form = proposals.tweak_form(
+        first, {**LUNCH, "amount": "5", "account": first.args_data["account"]}
+    )
+    assert form.is_valid(), form.errors
+    proposals.tweak(alice, first, form)
+    proposals.restore(alice, second)
+    [fourth] = proposals.save(alice, first.conversation, None, [draft])
+    assert waiting_like(alice, first, second, fourth)
+
+
+def test_every_kind_says_what_it_is_about_with_its_own_fields():
+    for kind in proposals.KINDS.values():
+        assert set(kind.about) <= set(kind.fields), kind.name

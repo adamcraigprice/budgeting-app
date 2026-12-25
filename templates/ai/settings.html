@@ -17,6 +17,7 @@
       <p class="message error" role="alert">Your {{ settings.get_provider_display }} key stopped working, so AI features can't answer. Replace it{% if overview.connected %}, or switch to another key{% endif %}.</p>
     {% elif settings.enabled %}
       <p>Answers come from <strong>{{ overview.model }}</strong> with your {{ overview.answers }} key.</p>
+      {% include "ai/partials/trouble.html" %}
     {% elif overview.rows %}
       <p>AI is off and nothing is sent to an AI provider. The app works fully without it.</p>
     {% else %}
@@ -30,7 +31,7 @@
             <div>
               <p class="item-title">{{ row.label }}{% if not row.working %} <span class="badge danger">Not working</span>{% elif row.in_use %} <span class="badge success">In use</span>{% endif %}</p>
               <p>{{ row.does }}</p>
-              <p class="note">Key <code>{{ row.credential.api_key_hint }}</code>{% if row.credential.account_id %}, account ID <code>{{ row.credential.account_id_hint }}</code>{% endif %}. Checked {{ row.credential.validated_at|date:"M j, Y" }}.</p>
+              <p class="note">Key <code>{{ row.credential.api_key_hint }}</code>{% if row.credential.account_id %}, account ID <code>{{ row.credential.account_id_hint }}</code>{% endif %}. Checked {{ row.credential.validated_at|date }}.</p>
             </div>
             <div class="form-actions">
               {% if row.can_use %}

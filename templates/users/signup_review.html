@@ -11,7 +11,7 @@
     <p>This account confirmed its email address and is waiting for approval.</p>
     <dl class="details">
       <dt>Email</dt><dd>{{ signup.email }}</dd>
-      <dt>Signed up</dt><dd>{{ signup.date_joined|date:"M j, Y, g:i a" }}</dd>
+      <dt>Signed up</dt><dd>{{ signup.date_joined|date:"DATETIME_FORMAT" }}</dd>
     </dl>
     <p class="muted">Approve opens the account and emails them a sign-in link. Decline deletes the account and its email address, and tells them it wasn't approved.</p>
     <form method="post" class="actions">

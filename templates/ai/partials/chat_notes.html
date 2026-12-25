@@ -1,0 +1,6 @@
+{# What to know before asking (chat_panel.html). The chat page says the first line itself. #}
+{% if dock %}<p>{{ investment_note }}</p>{% endif %}
+{% if not pending %}
+  <p id="chat-help">Don't type names, addresses, emails, phone or account numbers: a question that contains one is blocked and nothing is sent.</p>
+  {% if answering %}<p>Answers come from {{ answering }}. <a href="{% url 'ai_settings' %}">Change</a></p>{% endif %}
+{% endif %}

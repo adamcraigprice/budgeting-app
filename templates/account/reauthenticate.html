@@ -1,0 +1,15 @@
+{% extends "account/base_reauthenticate.html" %}
+
+{% block reauthenticate_content %}
+  <p>Enter your password to go on. The app asks again before anything about your account's security.</p>
+  <form method="post" action="{% url 'account_reauthenticate' %}">
+    {% csrf_token %}
+    {{ form.as_p }}
+    {{ redirect_field }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Go on</button>
+      <a href="{% url 'settings' %}">Cancel</a>
+    </div>
+  </form>
+  {% for alt in reauthentication_alternatives %}<p><a href="{{ alt.url }}">{{ alt.description }}</a></p>{% endfor %}
+{% endblock %}

@@ -168,7 +168,7 @@ def test_add_holdings_by_hand(client, alice, tfsa):
     page = client.get(tfsa.get_absolute_url()).content.decode()
     assert "entered by hand" in page and "Update holdings" in page
     # Balance 1,000.00 less 350.50 held.
-    assert "649.50 CAD" in page and "cash or holdings not listed" in page
+    assert "$649.50" in page and "cash or holdings not listed" in page
 
 
 def test_the_form_starts_from_the_newest_snapshot(client, alice, tfsa):

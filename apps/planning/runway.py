@@ -27,6 +27,7 @@ from apps.banking import networth
 from apps.banking.models import AccountGroup, AccountType
 from apps.budgets.periods import Period, Span
 from apps.insights import charts
+from apps.transactions.coverage import START_BY, covers
 from apps.transactions.models import Transaction
 from apps.transactions.oneoffs import LeftOut, OneOffs
 
@@ -39,7 +40,9 @@ TENTH = Decimal("0.1")
 TRAILING_MONTHS = (3, 6, 12)
 DEFAULT_TRAILING = 3
 HORIZON_MONTHS = 60
-COVER_DAYS = 7  # a month counts when transactions start by its 7th and reach its last 7 days
+# A month counts when the transactions cover its start (`transactions.coverage`) and reach
+# this many days from its end.
+COVER_DAYS = START_BY[Period.MONTHLY]
 DAYS_PER_MONTH = Decimal(365) / 12
 TABLE_MONTHS = 12
 INVESTMENT_TYPES = (AccountType.TFSA, AccountType.NON_REGISTERED)
@@ -72,6 +75,11 @@ class Funds:
         return self.cash_total - self.cards_owed
 
     @property
+    def cards_outweigh_cash(self):
+        """Whether cards are why nothing is left; not when the cash is overdrawn itself."""
+        return self.cash_total >= ZERO and self.cards_owed > self.cash_total
+
+    @property
     def investments_total(self):
         return sum((line.cad for line in self.investments), ZERO)
 
@@ -87,6 +95,7 @@ class Spending:
     asked: int  # months asked for
     spans: list = field(default_factory=list)
     amounts: list = field(default_factory=list)
+    income: list = field(default_factory=list)  # what came in, the same months
     unconverted: int = 0
     newest: object = None  # the newest transaction's date
     # The one-offs in the counted months: left out of the amounts, or counted with include.
@@ -98,9 +107,14 @@ class Spending:
 
     @property
     def average(self):
-        if not self.spans:
-            return None
-        return _cents(sum(self.amounts, ZERO) / len(self.spans))
+        return self._average(self.amounts)
+
+    @property
+    def average_income(self):
+        return self._average(self.income)
+
+    def _average(self, amounts):
+        return _cents(sum(amounts, ZERO) / len(amounts)) if amounts else None
 
 
 @dataclass
@@ -212,10 +226,11 @@ def spending(user, today, months=DEFAULT_TRAILING, include_one_offs=False):
     history = charts.income_vs_expenses(user, last_full, months, exclude=excluded)
     result.unconverted = history.unconverted
     cover = timedelta(days=COVER_DAYS - 1)
-    for span, amount in zip(history.spans, history.expenses, strict=True):
-        if first <= span.start + cover and result.newest >= span.end - cover:
+    for span, amount, income in zip(history.spans, history.expenses, history.income, strict=True):
+        if covers(first, span) and result.newest >= span.end - cover:
             result.spans.append(span)
             result.amounts.append(amount)
+            result.income.append(income)
     if result.spans:
         result.one_offs = found.left_out(
             result.spans[0].start, result.spans[-1].end, include_one_offs

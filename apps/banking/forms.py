@@ -5,9 +5,11 @@ from django.utils import timezone
 
 from apps.core.forms import OwnedModelForm
 from apps.core.money import Currency
-from apps.core.validators import no_account_numbers
+from apps.core.validators import no_account_numbers, not_in_the_future, plausible_date
 
 from .models import Account, SecurityType
+
+PAST_DATE = [not_in_the_future, plausible_date]
 
 
 class AccountForm(OwnedModelForm):
@@ -51,12 +53,15 @@ class NewAccountForm(AccountForm):
         initial=timezone.localdate,
         widget=forms.DateInput(attrs={"type": "date"}),
         help_text="The date of that balance. Defaults to today.",
+        validators=PAST_DATE,
     )
 
 
 class BalanceForm(forms.Form):
     date = forms.DateField(
-        initial=timezone.localdate, widget=forms.DateInput(attrs={"type": "date"})
+        initial=timezone.localdate,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        validators=PAST_DATE,
     )
     balance = forms.DecimalField(
         max_digits=14,
@@ -87,6 +92,7 @@ class HoldingsDateForm(forms.Form):
         initial=timezone.localdate,
         widget=forms.DateInput(attrs={"type": "date"}),
         help_text="Saving replaces whatever this account held on that date.",
+        validators=[plausible_date],
     )
 
     def clean_date(self):

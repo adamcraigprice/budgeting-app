@@ -119,7 +119,8 @@ apps/core/         built: crypto (MultiFernet, rotate, blind_index), fields (Enc
                    such as term_mode, theme cookie), the `layout` context
                    processor and the /theme/ view, fx (Bank of Canada USD/CAD rates from
                    Valet: ensure_rates on demand, RateTable, to_cad, the global `fx_rates`
-                   cron job), ExchangeRate.
+                   cron job), ExchangeRate, dates (one way to write a date), form_errors (plain
+                   words for every form's errors), SignInRequired and SentTwice (middleware).
 apps/users/        custom User, Invite + services, allauth adapters (approved signup, no 2FA step
                    at sign-in for staff, encrypted MFA, axes username/IP), create_invite
                    command, admin (2FA gate on every page), UserSettings
@@ -302,6 +303,8 @@ conftest.py        clears the cache around every test (allauth rate limits live 
 manage.py          defaults to config.settings.local
 pyproject.toml     pytest and ruff settings, Vercel's build hook (`[tool.vercel.scripts] build`)
 docs/              project memory
+.swarm/            the UX test loop: RUBRIC.md (the bar), WORKERS.md (how workers share the repo),
+                   issues/ (a ticket each, with steps, cause, fix and retest)
 vercel.json        region, production-branch-only deploys, the WSGI function (300s, tests and
                    docs excluded from the bundle), the daily cron
 ```
@@ -446,6 +449,8 @@ out. Every amount carries a currency code (CAD or USD).
   when this import saved it on the account, so undo can take it back), covers_to (the last day the
   file says it covers),
   kind transactions|activity (default transactions), mapping (nullable FK, set null),
+  opened_account (migration imports 0012: this upload opened its account, so the account goes when
+  the file is discarded or undone and nothing else is in it),
   closing_balance and closing_date (from the file, or as confirmed), balance_snapshot (the
   balance confirming it added, nullable, set null), file SHA-256, status parsed|committed|undone|discarded,
   row/skipped/committed counts, first and last date, committed_at, undone_at).
@@ -674,7 +679,9 @@ Planned patterns get an example file path once they're built.
     400/401/403 is FAIL.
   - Once `manage.py` exists: `manage.py check`, `makemigrations --check --dry-run`,
     `migrate --check`.
-- **Auth:** `LoginRequiredMiddleware` makes every view private; a public view needs
+- **Auth:** `SignInRequiredMiddleware` (`core/middleware.py`, a subclass of Django's
+  `LoginRequiredMiddleware`: a form sent after the session ended says so on the sign-in page and comes
+  back to its own page) makes every view private; a public view needs
   `@login_not_required` (allauth's own views have it; example: `apps/users/views.py`). Signup is
   open to anyone (`ApprovalAccountAdapter` in `apps/users/adapters.py`). `save_user` saves the
   account pending and inactive unless `request.session["invite_id"]` names an invite that
@@ -774,7 +781,9 @@ Planned patterns get an example file path once they're built.
   another period length is converted through its daily rate times the span's days (a month is
   12/365 of a year, so $300 a month is $69.04 a week and $5 a day is $155 in October) and shown
   with "≈". Totals count a subcategory's budget only when its parent has none, and each
-  transaction once; spending in no budgeted category is shown separately. Progress bars are
+  transaction once; spending in no budgeted category is shown separately. A row in the budget's own
+  period counts what was carried in (`rollover.carried_into`, `BudgetRow.available`); a converted one
+  doesn't. Progress bars are
   `<meter>` (amber from 80%, red once used up), so no inline styles.
 - **Rollover and safe to spend** (`apps/budgets/rollover.py`): a budget with rollover on settles
   each closed period of its current run (from `rollover_since`, or its start date if later, to
@@ -1041,7 +1050,8 @@ Planned patterns get an example file path once they're built.
   `due_months(user, today)`: the 12 months ending last month, from the first transaction's
   month, after `last_summary_date` (none without transactions, so a new user's first import
   is backfilled). `numbers(user, month, today)`: spent against last month and the average of
-  up to 3 months before (from the first transaction's month), income, saved and savings rate
+  up to 3 covered months before (see Covered periods), income, saved and savings rate, except in a
+  month that isn't covered,
   against last month (`trends.savings_rate`), net worth at both month ends
   (`networth.over_time`), the 3 categories that rose and fell most (a rise is `notable` past the
   insight card's 25%/$50 rule), `budgets.summary.overview` for the month, no-spend days from the
@@ -1092,7 +1102,11 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `PermissionDenied`, and the owner can never change. `update` takes its "before" values and owner
   from the stored row (locked), because a bound ModelForm has already changed the instance, and
   records nothing when nothing changed. `delete` takes an optional `action` and `changes` (a Plaid
-  item is "revoke"d, or deleted with Plaid's error code). Views pass `form.model_data()` to the
+  item is "revoke"d, or deleted with Plaid's error code). `create_many` and `delete_many` do the same
+  for an import's rows in a few queries, one event per row, but without `save()` or its signals: a
+  caller that adds transactions sends `transactions.signals.transactions_added` so budgets re-settle.
+  `OwnedModelForm` merges an edit by field over a newer one from another tab, and asks when both changed
+  the same field. Views pass `form.model_data()` to the
   service and never call
   `form.save()` (example: `NoteUpdate` in `tests/testapp/views.py`). Views, the AI apply step and
   the cron never save models directly. Fields a model lists in `UNAUDITED_FIELDS` (only
@@ -1130,7 +1144,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `ai/data_rules.py` word for word. It shows on the invite page before signup
   (`users/invite_welcome.html`), at the public `/privacy/` (`PrivacyNote`,
   `@login_not_required`; signed out it links nowhere private), and is linked from the signup
-  page (`templates/account/signup.html` extends allauth's), Settings, Your data, the checklist
+  page (`templates/account/signup.html`), Settings, Your data, the checklist
   and the Plaid guide. A change to what's encrypted, the admin, the hosts or the delete record
   must update the note. No consent is stored. The getting-started checklist
   (`users/onboarding.py`, `checklist(user)`) is computed per view from the user's own rows:
@@ -1180,6 +1194,12 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   list and history) and holdings totals show USD plus "≈ CAD" at their date's rate
   (`banking.views.add_cad`); totals are CAD. Registered contributions convert at the
   contribution-date rate (`planning.contributions`).
+- **Dates:** "Dec 24, 2026", or "Dec 24" when the year is plain: `config/formats/en_CA/formats.py` for
+  templates, `core/dates.py` for Python. Canadian amounts carry no currency code.
+- **Covered periods:** `transactions/coverage.py` says which months and weeks the transactions cover (a
+  month from its 7th day, a week from its 3rd). Every average and comparison uses it: runway, Trends,
+  check-ins, summaries, tighten and the AI's builders. The projection also needs 28 days
+  (`trends.PACE_MIN_DAYS`).
 - **CSP:** Django's built-in `ContentSecurityPolicyMiddleware` with `SECURE_CSP` in `base.py`, so
   dev and tests enforce it too: everything `'self'`, images also `data:` (allauth's TOTP QR code),
   `object-src`, `base-uri` and `frame-ancestors` `'none'`, no `unsafe-inline` or `unsafe-eval`.
@@ -1245,6 +1265,14 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   `allowEval: false` and no `style` in `attributesToSettle` (meta tag in `base.html`: settling
   would copy an inline style attribute, which the CSP refuses). The CSRF token rides on every htmx request through
   `hx-headers` on `<body>`. Charts fetch JSON from DRF endpoints in `apps/insights/` (see Charts).
+- **Forms:** `static/js/forms.js` (loaded last) sends a form once per press, shows it's on its way,
+  keeps it on the page when there's no connection, checks first when the page is over 10 minutes old,
+  and puts an htmx picker back to what's saved when a change didn't get through.
+  `SentTwiceMiddleware` sends an identical form from the same page (same CSRF token, so the same body)
+  to where the first one went; the session keeps hashes of the last 20. Dates that people type go
+  through `core.validators.plausible_date` or `not_in_the_future`. `core/form_errors.py` gives every form
+  field plain error words; `ACCOUNT_FORMS` and `users/confirm.py` do it for allauth's pages
+  (`confirm.py` imports `allauth.account.internal`, so check it when allauth is upgraded).
 - **Layout and styling:** `templates/base.html` draws a left sidebar (signed in) or a top bar
   (signed out) and `<main id="main">` with a skip link. The sidebar holds five sections from
   `core.navigation.NAV`, each a `Section` of `Tab`s: Home (one page, no row); Assistant (Chat,
@@ -1324,7 +1352,10 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   (or a last "Actions" column) its heading as `data-label`, the class `stacks` and ARIA table
   roles, again after each htmx swap; app.css then lays rows out as blocks. Wider tables scroll with
   their first column sticky. `.ledger` tables (transactions, imports, Home) have their own phone
-  layout. `.num` never wraps.
+  layout. `.num` never wraps. Under 900px `back.js` adds one history step while the assistant or the
+  search covers the page, so Back closes it. On touch screens app.css widens what can be pressed past
+  what's drawn, and `layout.js` opens a ledger row from anywhere on it. htmx keeps no page copies
+  (`historyCacheSize` 0).
 - **Palette:** `core/partials/palette.html` and `palette.js` on every signed-in page: Ctrl K, Cmd K,
   "/" or `[data-palette-open]`. Its rows are links from `navigation.commands()` (`ACTIONS`, each
   tab, Settings pages; a new tab appears by itself, `PAGE_WORDS` adds search words), plus "Find" (the
@@ -1383,7 +1414,8 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   since the handler drops a bigger body rather than spooling it). Built in `apps/imports/`: a bank
   layout is a `parsers.base.CSVLayout` (header, date/amount/description columns, date format,
   sign flip, optional type column with skipped types and currency column) or, for files with no
-  header (CIBC), a `DebitCreditLayout` recognised by the shape of the first line; each names its
+  header (CIBC), a `DebitCreditLayout` recognised by the shape of the first line; `parsers/pasted.py`
+  puts transactions copied from a bank's page back into columns; each names its
   bank and is registered in `parsers.LAYOUTS`. `services.create_batch` parses, refuses rows in
   another currency than the account, strips identifiers (`cleaning`), suggests categories from
   merchant rules and bulk-creates rows, into a new `ImportGroup` or an earlier one (at most 3,000
@@ -1966,7 +1998,7 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   totals first, then each active goal and fund (soonest first) with its kind first (a goal
   then its `ref`), target, date, saved, per month and week, status and the even-path
   amount (a fund's frequency last), never a goal's, fund's or account's name; `get_runway` sends `prompt_data.runway`'s totals,
-  never account names, with `runway_with_planned_income` as its first key, since live runs
+  never account names, with a ready `answer` in words as its first key, since live runs
   quoted the no-income figure instead, and the prompt says to lead with it; with term mode on,
   `tools_for(user)` adds `get_terms` and `update_term`: `prompt_data.terms`, each term's ref,
   kinds, dates and totals only, never a term's or item's name, the current or next school term
@@ -2025,6 +2057,13 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   names them (`preview.private_rows`), the AI gets a count. Tests:
   `apps/transactions/tests/test_transfers.py`, `apps/banking/tests/test_lookup.py`,
   `apps/ai/tests/test_own_transfers.py`.
+- **Names in answers:** `refs.stand_in(row)` gives the AI "{goal-kqmzrtwp}" for a goal, fund, account,
+  term, bill or pay, and `refs.with_names(user, text)` puts the name in when an answer is
+  shown (`ChatMessage.shown`); the stored text keeps the stand-in. `ai/words.py` writes
+  amounts, periods and lists for the `answer` a tool returns; `insights/afford.py` answers "can I afford
+  it" from Home's figures (`get_safe_to_spend`).
+- **AI trouble:** `ai/health.py` finds a refused key or a used-up monthly limit (a note from 80%) and the
+  button that fixes it, on every page with a question box, and says what the limit is worth in questions.
 - **Assistant panel:** with AI on, every signed-in page except the `/ai/chat/` pages (they
   hold the chat: one `#chat-panel` a page) and the Plaid Link pages (their own CSP) gets the
   chat docked on the right (`ai.context_processors.assistant` sets `dock`). base.html puts an
@@ -2171,7 +2210,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   Plaid-linked account; `usual_account` when none is named), `set_transaction_category`,
   `set_merchant_label` in `transactions.py`, `add_trip`, `update_trip`,
   `set_transaction_one_off` in `trips.py`; `base.py` has `Kind`, the schemas and parsers; strict schemas, money as text like "795.00", categories by the
-  user's own expense category name, rows by `ref`); `apps/ai/proposals.py` has the lifecycle. A
+  user's own expense category name, rows by `ref`); `apps/ai/proposals.py` has the lifecycle
+  (a later proposal about the same thing closes the earlier one and Keep both opens it again;
+  `what_became` tells the model where each one in the chat stands, never with a name). A
   kind's name starts with its verb (`VERBS`: add, set, update, end, delete; stored as
   `AIProposal.verb`), it lists the models its `apply` `writes`, and `_check_written` rolls a
   confirm back when anything else, or anything on `kinds.NEVER_AVAILABLE`, was written. Its
@@ -2542,7 +2583,9 @@ compute from `request.user` only and take no object ID. `tests/test_cross_user_a
   checked by listing models (`ai/keycheck.py`, standard library `urllib`, which also lists every
   model for `check_ai_models`). Calls: Groq `https://api.groq.com/openai/v1`, Cloudflare
   `https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1` (both chat completions), Anthropic
-  `https://api.anthropic.com` Messages API.
+  `https://api.anthropic.com` Messages API. OpenCode Go (`https://opencode.ai`, a paid monthly
+  plan; limits per 5 hours, week and month, and all three count every call): its page says the plan is
+  sized for "typical coding agent traffic", so a budgeting app isn't what it's sold for.
 - Bank of Canada Valet API: daily USD/CAD rate (series FXUSDCAD, business days, published
   around 16:30 Eastern, history from 2017-01-03), no key needed; read with the standard
   library's `urllib` from `core.fx`

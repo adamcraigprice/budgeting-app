@@ -10,6 +10,7 @@
     </div>
     {% if object %}<div class="actions"><a class="button" href="{% url 'budget_delete' object.pk %}">Delete this budget</a></div>{% endif %}
   </header>
+  {% if taken %}<p><a href="{% url 'budget_update' taken.pk %}">Edit the {{ taken.category }} budget instead</a></p>{% endif %}
   <form method="post" class="card">
     {% csrf_token %}
     {{ form.as_div }}

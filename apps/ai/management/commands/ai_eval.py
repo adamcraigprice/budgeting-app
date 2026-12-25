@@ -124,7 +124,10 @@ class Command(BaseCommand):
             # A case's own rows (an expense its message changes) exist only while it runs.
             with evals.seeded(user, item) as item:
                 turn = evals.run(user, item, today)
-                result = evals.score(item, turn.drafts, turn.answer, turns=turn.turns)
+                quotes = evals.expected_quotes(user, item, today)
+                result = evals.score(
+                    item, turn.drafts, turn.answer, turns=turn.turns, quotes=quotes
+                )
         except chat.LimitReached:
             raise
         except (chat.ChatError, ValidationError) as error:

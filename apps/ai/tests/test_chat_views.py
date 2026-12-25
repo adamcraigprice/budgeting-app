@@ -2,6 +2,8 @@
 the AI activity page's chat filter. The model is `fake_llm`."""
 
 import html
+import re
+from datetime import date
 
 import pytest
 from django.urls import reverse
@@ -28,6 +30,23 @@ def conversation_for(user, question="How much on dining?", answer="You spent $45
         user=user, conversation=conversation, role="assistant", content=answer
     )
     return conversation
+
+
+def test_the_page_around_a_new_chat_follows_its_first_answer(client, ai_user, fake_llm):
+    """It kept the heading "Chat" with no New chat button until a reload (ISSUE-420)."""
+    client.force_login(ai_user)
+    fake_llm.replies = [reply("You spent $45.67.")]
+    asked = {"message": "How much on dining?"}
+    page = text(client.post(reverse("ai_chat"), asked, **HTMX))
+    chat_url = Conversation.objects.get(user=ai_user).get_absolute_url()
+    for part in ("chat-head", "chat-list", "chat-foot", "assistant-waiting"):
+        assert re.search(rf'id="{part}"[^>]* hx-swap-oob="true"', page), part
+    assert "<h1>How much on dining?</h1>" in page and ">New chat</a>" in page
+    assert f'href="{chat_url}" aria-current="page">How much on dining?</a>' in page
+    # The page itself has each part once, and the panel on other pages has none of them.
+    assert "hx-swap-oob" not in text(client.get(chat_url))
+    dock = text(client.post(reverse("ai_panel"), asked, headers={"HX-Request": "true"}))
+    assert "You spent $45.67." in dock and 'id="chat-head"' not in dock
 
 
 def test_ai_off_points_to_settings(client, alice):
@@ -87,7 +106,7 @@ def test_an_open_chat_puts_its_messages_first(client, ai_user):
 def test_a_plain_post_starts_a_chat_and_redirects(client, ai_user, fake_llm):
     fake_llm.replies = [
         reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")]),
-        reply("**Net worth** is $0.00. A TFSA is an account type, and $5.55 is a guess."),
+        reply("**Net worth** is $0.00. An index fund is one way, and $5.55 is a guess."),
     ]
     client.force_login(ai_user)
     response = client.post(reverse("ai_chat"), {"message": "What's my net worth?"})
@@ -354,10 +373,27 @@ def test_an_answer_offers_what_to_ask_next(client, ai_user):
     client.force_login(ai_user)
     page = text(client.get(conversation.get_absolute_url()))
     assert "follow-ups" not in page  # it looked nothing up
-    used(conversation, "Spending", {"label": "Scenario", "url": "/planning/scenarios/"})
+    # Labels as `run_tool` saves them: the tool, then what it read.
+    used(conversation, "Spending, December 2026", "Budgets, December 2026")
     page = text(client.get(conversation.get_absolute_url()))
     assert 'data-ask="How does that compare with last month?"' in page
     assert page.count('class="small ask-chip"') == 3
+    scenario = {"label": "Scenario, 6 months", "url": "/planning/scenarios/"}
+    used(conversation, "Subscriptions", scenario)
+    page = text(client.get(conversation.get_absolute_url()))
+    assert 'data-ask="How long would my savings last with that?"' in page
+    assert page.count('class="small ask-chip"') == 1
+
+
+def test_a_yearly_total_is_offered_only_for_one_merchant_or_category(client, ai_user):
+    conversation = conversation_for(ai_user)
+    client.force_login(ai_user)
+    offered = 'data-ask="How much is that in total this year?"'
+    for arguments, fits in (({}, False), ({"merchant": "Cafe"}, True)):
+        _, label = chat.run_tool(ai_user, "find_transactions", arguments, date(2026, 12, 24))
+        used(conversation, label)
+        page = text(client.get(conversation.get_absolute_url()))
+        assert (offered in page) is fits
 
 
 def test_no_follow_ups_while_a_proposal_waits_or_with_ai_off(client, ai_user, fake_llm):

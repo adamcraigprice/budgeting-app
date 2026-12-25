@@ -17,13 +17,31 @@
 
   <section class="card" aria-labelledby="ai-usage">
     <h2 id="ai-usage">This month</h2>
-    <p>{% localize off %}<meter min="0" max="{{ cap }}" high="{{ cap }}" value="{{ used }}">{% endlocalize %}{{ used_display }} of {{ cap_display }} tokens</meter> {{ used_display }} of {{ cap_display }} tokens used.</p>
+    <p>{% localize off %}<meter min="0" max="{{ usage.cap }}" high="{{ usage.warn_at }}" value="{{ usage.used }}">{{ usage.percent }}%</meter>{% endlocalize %} {{ usage.said }}</p>
+    <p class="note">{{ usage.in_questions }}</p>
     <form method="post" action="{% url 'ai_token_cap' %}">
       {% csrf_token %}
       {{ cap_form.as_div }}
       <div class="form-actions"><button type="submit">Save limit</button></div>
     </form>
   </section>
+
+  {% if asked %}
+    <section class="card" aria-labelledby="ai-asked">
+      <h2 id="ai-asked">What your questions sent</h2>
+      <p class="muted">Each question goes with the chat's recent messages, a summary of your plan and what the answer looked up. <a href="{% url 'privacy' %}#privacy-ai">What the AI never sees</a></p>
+      <ul class="settings-links">
+        {% for item in asked %}
+          <li>
+            <div>
+              <p class="item-title"><a href="{{ item.answer.conversation.get_absolute_url }}">{{ item.question|truncatechars:120 }}</a></p>
+              <p class="note">{{ item.answer.created_at|date:"M j, H:i" }}. Looked at: {% for used in item.answer.looked_at %}{{ used.label }}{% if not forloop.last %}; {% endif %}{% empty %}nothing else{% endfor %}.</p>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
 
   <section class="card" aria-labelledby="ai-calls">
     <div class="card-header">

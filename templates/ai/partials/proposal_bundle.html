@@ -1,36 +1,33 @@
-{# One chat answer's proposals, decided together, with their effect on projected savings. In the assistant panel (`in_panel`) its forms post by htmx and the panel comes back in their place. #}
+{# One chat answer's proposals, decided together, with their effect on projected savings; a single one is just its own card. In the assistant panel (`in_panel`) its forms post by htmx and the panel comes back in their place. #}
+{% if bundle.only %}
+  {% include "ai/partials/proposal.html" with proposal=bundle.only sole=True %}
+{% else %}
+{% url 'ai_proposal_bundle' bundle.pk as to %}{% url 'ai_panel_bundle' bundle.pk as panel_to %}
 <article class="proposal proposal-bundle" aria-labelledby="bundle-{{ bundle.pk }}">
   <p class="proposal-head">
     {% if bundle.waiting %}<span class="badge warning">Waiting for you</span>{% endif %}
-    <strong id="bundle-{{ bundle.pk }}">{% with count=bundle.shown|length %}{% if count == 1 %}1 proposed change{% else %}{{ count }} proposed changes{% endif %}{% endwith %}</strong>
+    <strong id="bundle-{{ bundle.pk }}">{{ bundle.shown|length }} proposed changes</strong>
     {% if bundle.waiting and bundle.waiting < bundle.shown|length %}<small class="muted">({{ bundle.waiting }} still waiting)</small>{% endif %}
   </p>
-  {% include "ai/partials/proposal_effect.html" with effect=bundle.shown_effect live=bundle.effect_is_live %}
+  {% if bundle.effect_line %}<dl class="details proposal-preview"><dt>Left over in your plan</dt><dd>{{ bundle.effect_line }}{% if bundle.pending > 1 %}, all together{% endif %}</dd></dl>{% endif %}
   <ol class="bundle-items">
     {% for proposal in bundle.shown %}
-      <li>{% include "ai/partials/proposal.html" with in_bundle=True %}</li>
+      <li>{% include "ai/partials/proposal.html" with in_list=True %}</li>
     {% endfor %}
   </ol>
   {% if bundle.waiting %}
     {% if bundle.waiting > bundle.pending %}<p class="note">{% if bundle.pending %}Confirm all leaves out the deletes: confirm{% else %}Confirm{% endif %} each delete on its own, on its red card.</p>{% endif %}
     {% if bundle.problems %}<p class="message error" role="alert">{% if bundle.problems == 1 %}One change can't{% else %}{{ bundle.problems }} changes can't{% endif %} be applied as it is. Tweak it or leave it out, then confirm the rest.</p>{% endif %}
     <div class="proposal-actions">
-      {% if bundle.pending and not bundle.problems %}
-        <form method="post" action="{% url 'ai_proposal_bundle' bundle.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_bundle' bundle.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
-          {% csrf_token %}
-          <input type="hidden" name="decision" value="confirm">
-          {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-          {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
-          <button type="submit" class="primary small">{% if bundle.pending == 1 %}Confirm{% else %}Confirm all {{ bundle.pending }}{% endif %}</button>
-        </form>
-      {% endif %}
-      <form method="post" action="{% url 'ai_proposal_bundle' bundle.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_bundle' bundle.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
-        {% csrf_token %}
-        <input type="hidden" name="decision" value="reject">
-        {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-          {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
-        <button type="submit" class="small">{% if bundle.waiting == 1 %}Reject{% else %}Reject all{% endif %}</button>
-      </form>
+      {% if bundle.pending and not bundle.problems %}{% if bundle.pending == 1 %}{% include "ai/partials/decide.html" with decision="confirm" text="Confirm" look="primary" %}{% else %}{% with count=bundle.pending|stringformat:"d" %}{% include "ai/partials/decide.html" with decision="confirm" text="Confirm all "|add:count look="primary" %}{% endwith %}{% endif %}{% endif %}
+      {% if bundle.waiting == 1 %}{% include "ai/partials/decide.html" with decision="reject" text="Reject" %}{% else %}{% include "ai/partials/decide.html" with decision="reject" text="Reject all" %}{% endif %}
     </div>
   {% endif %}
+  {% if bundle.shown_effect %}
+    <details class="proposal-more">
+      <summary>Effect on projected savings</summary>
+      {% include "ai/partials/proposal_effect.html" with effect=bundle.shown_effect live=bundle.effect_is_live %}
+    </details>
+  {% endif %}
 </article>
+{% endif %}

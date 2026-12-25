@@ -51,7 +51,7 @@ def test_email_templates_exist():
     assert len(EMAIL_TEMPLATES) >= 10
 
 
-@pytest.mark.parametrize("asset", ["css/app.css", "js/layout.js"])
+@pytest.mark.parametrize("asset", ["css/app.css", "js/layout.js", "js/forms.js"])
 def test_layout_assets_exist(asset):
     path = finders.find(asset)
     assert path and Path(path).stat().st_size > 500
@@ -177,6 +177,48 @@ def test_stylesheet_keeps_surfaces_borderless():
         assert "border:" not in block and "box-shadow" not in block, selector
 
 
+def rule(selector):
+    """What the first rule for exactly this selector says."""
+    return re.search(rf"^ *{re.escape(selector)} \{{(.*?)^ *\}}", CSS.read_text(), re.M | re.S)[1]
+
+
+def test_a_key_number_fits_its_tile():
+    """$7,396.53 or $12,353,075.43, on a tablet, beside the assistant or with the text set large:
+    the figure takes its size from the tile's width, and never breaks before its last digits (the
+    page's own rule breaks a long word anywhere)."""
+    assert "container-type: inline-size" in rule(".stat")
+    size = re.search(r"font-size: clamp\(1rem, ([\d.]+)cqi, ", rule(".stat dd"))
+    # Measured: "$12,353,075.43" is 7.62 times its font size wide.
+    assert float(size[1]) * 7.62 < 100
+    assert "overflow-wrap: normal" in rule(".stat dd")
+    assert "overflow-wrap: break-word" in rule(".stat dd.stat-note")
+
+
+def test_a_finger_gets_bigger_press_areas_and_a_mouse_sees_no_change():
+    """Everything in the Fingers section is for a phone or a touch screen: 44px buttons and
+    fields, and areas that reach past what's drawn, without covering the button beside them."""
+    css = (ROOT / "static/css/app.css").read_text()
+    fingers = css.split("/* ---------- Fingers ---------- */")[1].split("/* ----------")[0]
+    outside = re.sub(r"/\*.*?\*/", "", fingers, flags=re.S)
+    media = "@media (max-width: 699px), (pointer: coarse) {"
+    assert [line for line in outside.splitlines() if line and line[0] not in " }"] == [media] * 2
+    assert "min-height: 2.75rem" in fingers
+    assert re.search(r"\n  summary::before \{\s+inset-inline: 0;", fingers)
+
+
+def test_the_spending_calendar_keeps_its_last_row_whole():
+    """A table's last row has no line under it; the calendar's days are squares with edges."""
+    css = (ROOT / "static/css/app.css").read_text()
+    assert ":where(table:not(.heatmap)) > tbody > tr:last-child > td" in css
+    assert not re.search(r"^tbody tr:last-child > td", css, flags=re.M)
+
+
+def test_charts_appear_at_once_with_reduced_motion():
+    script = (ROOT / "static/js/charts.js").read_text()
+    reduced = 'if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)'
+    assert f"{reduced} window.Chart.defaults.animation = false" in script
+
+
 def test_icon_sprite_holds_the_icons_in_use():
     """The navigation's, the palette's, and every {% icon "name" %} in the templates: nothing
     missing (it would draw as a blank) and nothing extra."""
@@ -197,3 +239,20 @@ def test_icon_sprite_holds_the_icons_in_use():
 def test_contrast_maths():
     assert contrast("#000000", "#ffffff") == pytest.approx(21)
     assert contrast("#777777", "#ffffff") == pytest.approx(4.48, abs=0.01)
+
+
+def test_a_phone_asks_before_a_typed_form_goes_and_a_computer_does_not():
+    """A signal that lets nothing through would end on the browser's error page, with what was
+    typed gone (tried in a browser: no answer, 3 and 7 seconds, offline and normal)."""
+    script = (ROOT / "static/js/forms.js").read_text()
+    assert 'window.matchMedia("(pointer: coarse)")' in script
+    assert "if (TOUCH.matches && " in script and "hasTypedText(form)) {" in script
+    assert 'method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(patience)' in script
+
+
+def test_a_phone_asks_before_the_import_review_goes_too():
+    """It has picks and ticks and no typed text, so a dead signal lost them all (ISSUE-705)."""
+    script = (ROOT / "static/js/forms.js").read_text()
+    assert 'if ("keepPicks" in form.dataset) return true;' in script
+    review = (ROOT / "templates/imports/import_group.html").read_text()
+    assert '<form method="post" class="review" data-keep-picks ' in review

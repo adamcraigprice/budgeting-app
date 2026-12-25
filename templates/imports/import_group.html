@@ -20,7 +20,7 @@
 
   {% if form %}
     {% if ai_queued %}<div hx-post="{% url 'ai_suggestion_run' %}" hx-trigger="load" hx-swap="outerHTML" hx-vals='{"group": "{{ group.pk }}"}'><p class="muted" role="status">Asking the AI to suggest categories for {{ ai_queued }} row{{ ai_queued|pluralize }}…</p></div>{% endif %}
-    <form method="post" class="review" x-data="importReview" x-on:change="count">
+    <form method="post" class="review" data-keep-picks x-data="importReview" x-on:change="changed">
       {% csrf_token %}
       {{ form.non_field_errors }}
       {% for file in files %}
@@ -29,7 +29,7 @@
           <header class="card-header">
             <div>
               <h2>{{ batch.account }}</h2>
-              <p class="muted">{{ batch.get_parser_display }} · {{ batch.first_date|date:"M j" }} to {{ batch.last_date|date:"M j, Y" }} · {{ batch.row_count }} {% if file.is_activity %}activity row{% else %}transaction{% endif %}{{ batch.row_count|pluralize }}{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}</p>
+              <p class="muted">{{ batch.get_parser_display }} · {{ batch.period }} · {{ batch.row_count }} {% if file.is_activity %}activity row{% else %}transaction{% endif %}{{ batch.row_count|pluralize }}{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}</p>
             </div>
             <a class="button small" href="{% url 'import_discard' batch.pk %}">Discard this file</a>
           </header>
@@ -41,10 +41,18 @@
               <p>You've uploaded this exact file before:</p>
               <ul>
                 {% for each in batch.earlier_imports %}
-                  <li><a href="{{ each.get_absolute_url }}">{{ each.created_at|date:"M j, Y H:i" }} into {{ each.account }}</a> ({{ each.get_status_display|lower }})</li>
+                  <li><a href="{{ each.get_absolute_url }}">{{ each.created_at|date:"DATETIME_FORMAT" }} into {{ each.account }}</a> ({{ each.get_status_display|lower }})</li>
                 {% endfor %}
               </ul>
-              <p>{% if file.is_activity %}Rows already in the ledger are skipped.{% else %}Rows that are already there start unticked.{% endif %}</p>
+              {% if batch.elsewhere %}
+                <p>It's already in {{ batch.elsewhere.account }}, and in both accounts the same money would count twice, so its rows start unticked. If {{ batch.elsewhere.account }} was the wrong account, <a href="{% url 'import_undo' batch.elsewhere.pk %}">undo that import</a>, then come back to this review.</p>
+              {% elif file.is_activity %}
+                <p>Rows already in the ledger are skipped.</p>
+              {% elif file.already %}
+                <p>Rows that are already there start unticked.</p>
+              {% else %}
+                <p>None of its rows are in {{ batch.account }} yet, so they start ticked. Import it into one account only.</p>
+              {% endif %}
             </div>
           {% endif %}
           {% if file.is_activity %}
@@ -59,7 +67,8 @@
             </ul>
             {% if file.offer %}
               <div class="review-balance">
-                <label>{{ file.save }} <span>{% if batch.account.is_debt %}Set what you owe{% else %}Set the balance{% endif %} on {{ file.offer.date|date:"M j" }} to</span></label>
+                {% if file.save %}<label>{{ file.save }} <span>{% if batch.account.is_debt %}Set what you owe{% else %}Set the balance{% endif %} on {{ file.offer.date|date:"MONTH_DAY_FORMAT" }} to</span></label>
+                {% else %}<label for="{{ file.balance.id_for_label }}">{% if batch.account.is_debt %}What you owed{% else %}Balance{% endif %} on {{ file.offer.date|date:"MONTH_DAY_FORMAT" }}</label>{% endif %}
                 <span class="money-input"><span aria-hidden="true">$</span>{{ file.balance }}</span>
                 {{ file.balance.errors }}
                 <small class="muted">{{ file.offer.note }}{% if file.offer.previous is not None %} It was {{ file.offer.previous|signed_money }}.{% endif %}</small>
@@ -68,10 +77,10 @@
             {% for key, title, help, rows, open in file.groups %}
               <details class="review-group" data-group="{{ key }}"{% if open %} open{% endif %}>
                 <summary>{{ title }} <span class="badge">{{ rows|length }}</span>{% if help %} <small class="muted">{{ help }}</small>{% endif %}</summary>
-                <table class="ledger">
+                <table class="ledger{% if batch.crosses_years %} has-years{% endif %}">
                   <thead><tr><th class="c-pick">Import</th><th class="c-date">Date</th><th class="c-what">Merchant</th><th class="c-category">Category</th><th class="c-amount num">Amount</th></tr></thead>
                   <tbody>
-                    {% for row, include, category, rename in rows %}{% include "imports/partials/review_row.html" with currency=batch.account.currency %}{% endfor %}
+                    {% for row, include, category, rename in rows %}{% include "imports/partials/review_row.html" with currency=batch.account.currency years=batch.crosses_years %}{% endfor %}
                   </tbody>
                 </table>
               </details>
@@ -84,11 +93,11 @@
       <div class="form-actions sticky-actions"><button type="submit" class="primary" x-text="buttonText">Import ticked rows</button></div>
     </form>
   {% elif recap %}
-    <dl class="stats">
+    {% if recap.count %}<dl class="stats">
       <div class="stat"><dt>Added</dt><dd>{{ recap.count }}</dd><dd class="stat-note">transaction{{ recap.count|pluralize }}{% if recap.transfers %}, {{ recap.transfers }} between your accounts{% endif %}</dd></div>
       <div class="stat"><dt>Spent</dt><dd>{{ recap.spent|signed_money }}</dd><dd class="stat-note">after refunds, in CAD</dd></div>
-      <div class="stat"><dt>Came in</dt><dd>{{ recap.received|signed_money }}</dd><dd class="stat-note">income, not transfers</dd></div>
-    </dl>
+      <div class="stat"><dt>Came in</dt><dd>{{ recap.received|signed_money }}</dd><dd class="stat-note">{% if recap.unsorted_in %}{% if recap.unsorted_in != recap.received %}{{ recap.unsorted_in|signed_money }} of it {% endif %}not sorted yet{% else %}income, not transfers{% endif %}</dd></div>
+    </dl>{% endif %}
     {% if recap.unconverted %}<p class="note">{{ recap.unconverted }} USD transaction{{ recap.unconverted|pluralize }} {{ recap.unconverted|pluralize:"has,have" }} no exchange rate yet and {{ recap.unconverted|pluralize:"isn't,aren't" }} in these totals.</p>{% endif %}
     <div class="grid">
       {% if recap.categories %}
@@ -105,7 +114,10 @@
         <h2>What changed</h2>
         <ul class="changes">
           {% for batch, newer in recap.balances %}
-            <li>{% icon "wallet" %}<span>{{ batch.account }}: <strong>{{ batch.closing_balance|signed_money }}</strong>{% if batch.account.is_debt %} owed{% endif %} on {{ batch.closing_date|date:"M j" }}{% if newer %}, added to its history. Your newer balance from {{ newer|date:"M j" }} still counts today{% else %}, in your <a href="{% url 'net_worth' %}">net worth</a>{% endif %}.</span></li>
+            <li>{% icon "wallet" %}<span>{{ batch.account }}: <strong>{{ batch.closing_balance|signed_money }}</strong>{% if batch.account.is_debt %} owed{% endif %} on {{ batch.closing_date|date:"MONTH_DAY_FORMAT" }}{% if newer %}, added to its history. Your newer balance from {{ newer|date:"MONTH_DAY_FORMAT" }} still counts today{% else %}, in your <a href="{% url 'net_worth' %}">net worth</a>{% endif %}.</span></li>
+          {% endfor %}
+          {% for account in recap.no_balance %}
+            <li>{% icon "wallet" %}<span>{{ account }} has no balance yet, so it isn't in your net worth. <a href="{% url 'balance_create' account.pk %}">Add its balance</a></span></li>
           {% endfor %}
           {% for row in recap.over %}
             <li class="error">{% icon "triangle-alert" %}<span><a href="{% url 'budget_list' %}">{{ row.budget.category }}</a> is {{ row.over_by|signed_money }} over its budget this month.</span></li>
@@ -115,7 +127,7 @@
           {% endfor %}
           {% if recap.possible_transfers %}<li>{% icon "arrow-right" %}<span>{{ recap.possible_transfers }} amount{{ recap.possible_transfers|pluralize }} look{{ recap.possible_transfers|pluralize:"s," }} moved between your own accounts. <a href="{% url 'transfer_list' %}">Review {{ recap.possible_transfers|pluralize:"it,them" }}</a></span></li>{% endif %}
           {% if recap.uncategorized %}<li>{% icon "receipt" %}<span>{{ recap.uncategorized }} transaction{{ recap.uncategorized|pluralize }} still {{ recap.uncategorized|pluralize:"needs,need" }} a category. <a href="{% url 'transaction_list' %}?category=none">Sort {{ recap.uncategorized|pluralize:"it,them" }}</a></span></li>{% endif %}
-          <li>{% icon "circle-check" %}<span>Changed your mind? <a href="#files">Undo a file</a> and its transactions go too.</span></li>
+          {% if recap.count %}<li>{% icon "circle-check" %}<span>Changed your mind? <a href="#files">Undo a file</a> and its transactions go too.</span></li>{% endif %}
         </ul>
         <p class="actions">{% ask "What stands out in my spending this month compared with last month?" %}</p>
       </section>
@@ -131,8 +143,8 @@
         {% for batch in batches %}
           <li>
             <a href="{{ batch.get_absolute_url }}">{{ batch.get_parser_display }} into {{ batch.account }}</a>
-            <span class="muted">{{ batch.first_date|date:"M j" }} to {{ batch.last_date|date:"M j, Y" }} · {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }}){% endif %}</span>
-            {% if batch.status == "committed" %}<a href="{% url 'import_undo' batch.pk %}">Undo</a>{% endif %}
+            <span class="muted">{{ batch.period }} · {{ batch.get_status_display|lower }}{% if batch.status == "committed" %} ({{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }}){% endif %}</span>
+            {% if batch.status == "committed" %}{% if not batch.committed_count and batch.kept_balance %}<a href="{% url 'balance_create' batch.account_id %}?date={{ batch.closing_date|date:'Y-m-d' }}">Change the balance</a>{% else %}<a href="{% url 'import_undo' batch.pk %}">Undo</a>{% endif %}{% endif %}
           </li>
         {% endfor %}
       </ul>

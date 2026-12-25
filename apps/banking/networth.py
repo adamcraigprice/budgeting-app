@@ -69,6 +69,11 @@ class GroupLine:
     total: Decimal  # CAD; for debt, the amount owed
     accounts: list
 
+    @property
+    def signed_total(self):
+        """What the group adds to net worth: a card paid past what was owed adds to it."""
+        return -self.total if self.group == AccountGroup.DEBT else self.total
+
 
 @dataclass
 class Summary:
@@ -84,6 +89,12 @@ class Summary:
     @property
     def has_data(self):
         return any(line.balance is not None for group in self.groups for line in group.accounts)
+
+    @property
+    def missing(self):
+        """The accounts the total leaves out because they have no balance yet."""
+        lines = (line for group in self.groups for line in group.accounts)
+        return [line.account for line in lines if line.balance is None]
 
 
 @dataclass

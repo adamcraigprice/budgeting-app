@@ -203,6 +203,9 @@ class PlaidItem(OwnedModel):
         }
     )
 
+    # For the "hasn't updated since" banner (imports/coverage.py, still_behind).
+    behind_since = None
+
     class Meta:
         ordering = ["institution_name", "created_at"]
 
@@ -234,16 +237,20 @@ class PlaidItem(OwnedModel):
     @property
     def is_not_updating(self):
         """The `not_updating()` filter's test, for one item already loaded."""
+        return any(self._is_stuck(*fields) for fields in UPDATE_FIELDS)
+
+    @property
+    def investments_not_updating(self):
+        return self._is_stuck("investments_updated_at", "investments_update_failed_at")
+
+    def _is_stuck(self, succeeded_field, failed_field):
+        succeeded, failed = getattr(self, succeeded_field), getattr(self, failed_field)
+        if failed is not None and (succeeded is None or failed > succeeded):
+            return True
         checked = self.update_status_checked_at
-        overdue = checked - UPDATE_OVERDUE if checked is not None else None
-        for succeeded_field, failed_field in UPDATE_FIELDS:
-            succeeded = getattr(self, succeeded_field)
-            failed = getattr(self, failed_field)
-            if failed is not None and (succeeded is None or failed > succeeded):
-                return True
-            if succeeded is not None and overdue is not None and succeeded < overdue:
-                return True
-        return False
+        if succeeded is None or checked is None:
+            return False
+        return succeeded < checked - UPDATE_OVERDUE
 
     @property
     def institution_failing(self):

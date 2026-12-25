@@ -15,23 +15,6 @@ document.addEventListener("alpine:init", () => {
   }));
 });
 
-// The sign-in form: one press sends it; the button stays disabled for a few seconds so a
-// double click doesn't send it twice (the server refuses a repeat anyway, apps/users/login.py).
-document.addEventListener("submit", (event) => {
-  const form = event.target;
-  if (!(form instanceof HTMLFormElement) || !form.action.endsWith("/accounts/login/")) return;
-  const buttons = form.querySelectorAll("button[type=submit], input[type=submit]");
-  buttons.forEach((button) => {
-    // After this submit has been sent, or the click wouldn't count as the submitter.
-    setTimeout(() => {
-      button.disabled = true;
-    }, 0);
-    setTimeout(() => {
-      button.disabled = false;
-    }, 3000);
-  });
-});
-
 // A tab row wider than the screen scrolls; the current tab starts in view.
 document.addEventListener("DOMContentLoaded", () => {
   const tab = document.querySelector(".section-tabs > ul [aria-current]");
@@ -71,4 +54,20 @@ document.addEventListener("DOMContentLoaded", () => {
   const all = () => document.querySelectorAll(".table-scroll > table").forEach(label);
   document.addEventListener("DOMContentLoaded", all);
   document.addEventListener("htmx:afterSettle", all);
+})();
+
+// With a finger, a row that leads somewhere (a transaction, a coming bill, a number on Home) is
+// pressed anywhere, not only on its name. What else is in it works by itself, and its text can
+// still be selected. The name is the link: keyboards and screen readers use that.
+(() => {
+  const FINGER = window.matchMedia("(max-width: 699px), (pointer: coarse)");
+  const ROWS = ".days tbody tr:not(.day), .events li, .key-numbers .stat";
+
+  document.addEventListener("click", (event) => {
+    if (!FINGER.matches || event.defaultPrevented) return;
+    const row = event.target.closest(ROWS);
+    if (!row || event.target.closest("a, button, select, input, label")) return;
+    if (!window.getSelection().isCollapsed) return;
+    row.querySelector("a")?.click();
+  });
 })();

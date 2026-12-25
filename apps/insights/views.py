@@ -18,6 +18,7 @@ from apps.core.views import OwnedObjectMixin
 from apps.plaid_sync.models import PlaidItem
 from apps.planning import contributions, recurring
 from apps.transactions import oneoffs
+from apps.transactions.models import Transaction
 from apps.transactions.views import safe_next
 from apps.users import onboarding
 
@@ -73,14 +74,17 @@ class Dashboard(TemplateView):
         safe = rollover.today_for(user, today)
         budgets = summary.overview(user, this_month)
         coming = today_page.coming_up(user, today, subscriptions)
+        recent = today_page.recent(user)
         headline, lines = today_page.brief(today, safe, budgets, coming)
+        if not recent and not budgets.rows:
+            headline = today_page.WELCOME
         context.update(
             date=today,
             headline=headline,
             brief=lines,
             questions=today_page.questions(budgets, coming),
             coming=coming,
-            recent=today_page.recent(user),
+            recent=recent,
             span=span,
             is_this_month=span == this_month,
             previous_url=f"{url}?month={span.previous().start:%Y-%m}",
@@ -157,7 +161,9 @@ class CheckInDetail(OwnedObjectMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["data"] = self.object.numbers_data
+        context["data"] = data = self.object.numbers_data
+        text = self.object.text
+        context["other_cards"] = [c for c in data.get("cards", []) if c["text"] not in text]
         return context
 
 
@@ -200,6 +206,9 @@ class Trends(TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
+        context["has_transactions"] = Transaction.objects.for_user(user).exists()
+        if not context["has_transactions"]:
+            return context
         today = timezone.localdate()
         this_month = charts.month_containing(today)
         span = parse_month(self.request.GET.get("month")) or this_month

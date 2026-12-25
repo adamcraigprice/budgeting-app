@@ -57,6 +57,22 @@ class TestMonthOverMonth:
         (row,) = trends.month_over_month(alice, OCT).rows
         assert (row.name, row.this_month, row.change_share) == ("Dining", Decimal("35.00"), None)
 
+    def test_a_refund_with_nothing_spent_counts_in_the_total(self, alice, category, buy):
+        """The page said "$228.97 so far" and "Spent $300.00" for one month (ISSUE-706)."""
+        for month in (9, 10):
+            buy("-300.00", category("Groceries"), date(2026, month, 3))
+        buy("71.03", category("Shopping"), date(2026, 10, 4))
+        result = trends.month_over_month(alice, OCT)
+        assert [r.name for r in result.rows] == ["Groceries"]  # nothing to draw for Shopping
+        assert (result.total.this_month, result.total.last_month) == (
+            Decimal("228.97"),
+            Decimal("300.00"),
+        )
+        assert [(r.name, r.this_month) for r in result.table] == [
+            ("Groceries", Decimal("300.00")),
+            ("Shopping", Decimal("-71.03")),
+        ]
+
     def test_the_rest_are_grouped(self, alice, buy):
         for i in range(10):
             category = Category.objects.create(user=alice, name=f"Cat {i}", kind="expense")
@@ -94,9 +110,15 @@ class TestWeekOverWeek:
         assert result.spans[0].start == date(2026, 7, 27)
         assert result.amounts[-2:] == [Decimal("10.00"), Decimal("10.00")]
         assert result.partial
-        assert result.labels[-1] == "12 Oct"
-        # 11 full weeks, $10 in them.
-        assert result.average == Decimal("0.91")
+        assert result.labels[-1] == "Oct 12"
+        # One full week since the first transaction on Monday the 5th.
+        assert result.average == Decimal("10.00")
+
+    def test_the_average_counts_every_full_week_covered(self, alice, category, buy, older):
+        buy("-10.00", category("Dining"), date(2026, 10, 12))  # this week, still going
+        buy("-22.00", category("Dining"), date(2026, 10, 5))
+        # 11 full weeks, $22 in them.
+        assert trends.week_over_week(alice, OCT, TODAY).average == Decimal("2.00")
 
     def test_a_past_month_ends_with_its_last_week(self, alice, category, buy):
         buy("-10.00", category("Dining"), date(2026, 9, 30))
@@ -104,7 +126,11 @@ class TestWeekOverWeek:
         assert result.spans[-1].start == date(2026, 9, 28)
         assert not result.partial
         assert result.amounts[-1] == Decimal("10.00")
-        assert result.average == Decimal("0.83")
+        assert result.average == Decimal("10.00")  # it began by the Wednesday: a full week
+
+    def test_no_average_before_a_full_week(self, alice, category, buy):
+        buy("-10.00", category("Dining"), date(2026, 10, 9))  # a Friday
+        assert trends.week_over_week(alice, OCT, TODAY).average is None
 
     def test_empty(self, alice):
         assert not trends.week_over_week(alice, OCT, TODAY).has_data
@@ -128,6 +154,16 @@ class TestSavingsRate:
         buy("-100.00", category("Rent"), date(2026, 10, 2))
         result = trends.savings_rate(alice, OCT)
         assert not result.has_data and result.overall is None
+
+    def test_a_month_covered_only_at_its_end_has_none(self, alice, category, buy):
+        buy("2.67", category("Pay"), date(2026, 9, 28))
+        buy("-25.04", category("Groceries"), date(2026, 9, 29))
+        result = trends.savings_rate(alice, OCT)
+        assert not result.has_data and result.overall is None
+        assert result.not_covered.start == date(2026, 9, 1)
+        assert result.income[-2] == Decimal("2.67")
+        buy("100.00", category("Pay"), date(2026, 10, 1))
+        assert trends.savings_rate(alice, OCT).overall == Decimal("100.0")
 
 
 class TestTopMerchants:
@@ -263,9 +299,29 @@ class TestProjection:
         assert trends.projection(alice, OCT, TODAY).bills == []
 
     def test_pace_starts_with_the_first_transaction(self, alice, category, buy):
-        buy("-100.00", category("Dining"), date(2026, 9, 21))  # 10 days of history
+        buy("-280.00", category("Dining"), date(2026, 9, 3))  # 28 days before the month
         result = trends.projection(alice, OCT, TODAY)
-        assert (result.pace, result.pace_days) == (Decimal("10.00"), 10)
+        assert (result.pace, result.pace_days) == (Decimal("10.00"), 28)
+        assert result.ready and result.pace_since is None
+
+    def test_a_short_history_counts_up_to_today(self, alice, category, buy):
+        buy("-90.00", category("Dining"), date(2026, 9, 10))
+        buy("-85.00", category("Groceries"), date(2026, 10, 5))
+        result = trends.projection(alice, OCT, TODAY)
+        # $175 over the 35 days to 14 October, not $90 over September's 21.
+        assert (result.pace, result.pace_days) == (Decimal("5.00"), 35)
+        assert result.pace_since == date(2026, 9, 10)
+        assert result.total == Decimal("85.00") + 17 * Decimal("5.00")
+
+    def test_a_few_days_of_history_project_nothing(self, alice, category, buy):
+        buy("-25.04", category("Groceries"), date(2026, 9, 28))
+        buy("-323.73", category("Groceries"), date(2026, 10, 10))
+        result = trends.projection(alice, OCT, TODAY)
+        assert not result.ready and result.pace_days == 0
+        assert result.spent == Decimal("323.73")
+        assert all(value is None for value in result.projected)
+        # On the month's last day there's nothing left to project.
+        assert trends.projection(alice, OCT, date(2026, 10, 31)).ready
 
     def test_no_history(self, alice):
         result = trends.projection(alice, OCT, TODAY)

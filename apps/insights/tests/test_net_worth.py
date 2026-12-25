@@ -204,19 +204,31 @@ class TestPage:
         html = signed_in.get(reverse("net_worth")).content.decode()
         assert "<dt>Net worth today</dt><dd>$1,000.00</dd>" in html
         assert '<td class="num">−$500.00</td>' in html  # debt in By type
-        assert "500.00 CAD owed" in html
+        assert "$500.00 owed" in html
         assert f'data-url="{reverse("chart_net_worth")}"' in html
         assert 'src="/static/js/charts.js"' in html
-        assert '<td>October 2026</td><td>24 Oct 2026</td><td class="num">$1,000.00</td>' in html
+        assert '<td>October 2026</td><td>Oct 24, 2026</td><td class="num">$1,000.00</td>' in html
 
     def test_negative_total(self, signed_in, account, today):
         balance(account("loan"), TODAY, "100.00")
         html = signed_in.get(reverse("net_worth")).content.decode()
-        assert '<dd class="over">−$100.00</dd>' in html
+        assert '<dd class="over nowrap">−$100.00</dd>' in html
 
     def test_empty(self, signed_in):
         html = signed_in.get(reverse("net_worth")).content.decode()
         assert "No balances to add up yet." in html
+
+    def test_says_which_accounts_have_no_balance_yet(self, signed_in, account, today):
+        silent = account(name="BMO chequing")
+        add = reverse("balance_create", kwargs={"pk": silent.pk})
+        # On its own there's no total yet, so the balance is what to add, not an account.
+        html = signed_in.get(reverse("net_worth")).content.decode()
+        assert "No balances to add up yet. Add one" in html and add in html
+        balance(account("savings"), date(2026, 10, 1), "793.30")
+        html = signed_in.get(reverse("net_worth")).content.decode()
+        assert "BMO chequing has no balance yet, so it isn't counted here." in html and add in html
+        html = signed_in.get(reverse("home")).content.decode()
+        assert "without BMO chequing, which has no balance yet." in html and add in html
 
     def test_in_the_sidebar(self, signed_in):
         html = signed_in.get(reverse("net_worth")).content.decode()

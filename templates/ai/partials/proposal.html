@@ -1,70 +1,58 @@
-<article class="proposal{% if proposal.is_delete %} delete{% endif %}" aria-labelledby="proposal-{{ proposal.pk }}">
+{# One proposed change: what it is, what matters about it, the buttons, and the rest folded (`proposals.present`). `sole`: the only change of its bundle, whose effect it shows. #}
+{% if sole and proposal.status == "pending" and not proposal.is_delete %}{% url 'ai_proposal_bundle' bundle.pk as to %}{% url 'ai_panel_bundle' bundle.pk as panel_to %}{% else %}{% url 'ai_proposal' proposal.pk as to %}{% url 'ai_panel_proposal' proposal.pk as panel_to %}{% endif %}
+<article class="proposal{% if proposal.is_delete %} delete{% endif %}{% if sole %} proposal-bundle{% endif %}" aria-labelledby="proposal-{{ proposal.pk }}">
   <p class="proposal-head">
     {% if proposal.is_delete %}<span class="badge danger">Delete</span>{% endif %}
-    {% if not in_bundle or proposal.status != "pending" %}<span class="badge{% if proposal.status == 'pending' %} warning{% elif proposal.status == 'confirmed' %} success{% endif %}">{% if proposal.status == "pending" %}Waiting for you{% else %}{{ proposal.get_status_display }}{% endif %}</span>{% endif %}
+    {% if proposal.replaced_by %}<span class="badge">Replaced</span>
+    {% elif not in_list or proposal.status != "pending" %}<span class="badge{% if proposal.status == 'pending' %} warning{% elif proposal.status == 'confirmed' %} success{% endif %}">{% if proposal.status == "pending" %}Waiting for you{% else %}{{ proposal.get_status_display }}{% endif %}</span>{% endif %}
     <strong id="proposal-{{ proposal.pk }}">{{ proposal.shown_summary }}</strong>
     {% if proposal.tweaked %}<small class="muted">(changed by you)</small>{% endif %}
   </p>
-  {% include "ai/partials/proposal_preview.html" with preview=proposal.shown_preview %}
+  {% if proposal.key_rows or sole and bundle.effect_line %}
+    <dl class="details proposal-preview">
+      {% for row in proposal.key_rows %}<dt>{{ row.0 }}</dt><dd>{{ row.1 }}</dd>{% endfor %}
+      {% if sole and bundle.effect_line %}<dt>Left over in your plan</dt><dd>{{ bundle.effect_line }}</dd>{% endif %}
+    </dl>
+  {% endif %}
+  {% if proposal.replaces %}
+    <div class="proposal-replaces">
+      <p>In place of: {{ proposal.replaces.summary }}</p>
+      {% url 'ai_proposal' proposal.replaces.id as to_old %}{% url 'ai_panel_proposal' proposal.replaces.id as panel_to_old %}
+      {% include "ai/partials/decide.html" with to=to_old panel_to=panel_to_old decision="restore" text="Keep both" %}
+    </div>
+  {% endif %}
+  {% for summary in proposal.also_kept %}<p class="note">You also kept: {{ summary }}</p>{% endfor %}
+  {% for warning in proposal.warnings %}<p class="message warning">{{ warning }}</p>{% endfor %}
   {% if proposal.problem %}<p class="message error" role="alert">This can't be applied as it is: {{ proposal.problem }}</p>{% endif %}
-  {% if proposal.status == "pending" and proposal.is_delete and in_panel %}
-    {# In the assistant panel a delete is never decided in place: its own page confirms it. #}
+  {% if proposal.status == "pending" %}
     <div class="proposal-actions">
-      <a class="button danger small" href="{% url 'ai_proposal' proposal.pk %}">Review the delete</a>
-    </div>
-  {% elif proposal.status == "pending" and proposal.is_delete %}
-    <div class="proposal-actions">
-      {% if not proposal.problem %}
-        <form method="post" action="{% url 'ai_proposal' proposal.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_proposal' proposal.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
-          {% csrf_token %}
-          <input type="hidden" name="decision" value="confirm">
-          {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-          {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
-          <button type="submit" class="danger small">Confirm delete</button>
-        </form>
-      {% endif %}
-      <form method="post" action="{% url 'ai_proposal' proposal.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_proposal' proposal.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
-        {% csrf_token %}
-        <input type="hidden" name="decision" value="reject">
-        {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-        {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
-        <button type="submit" class="small">Don't delete</button>
-      </form>
-    </div>
-  {% elif proposal.status == "pending" and in_bundle %}
-    <div class="proposal-actions">
-      <a class="button small" href="{% url 'ai_proposal_tweak' proposal.pk %}">Tweak</a>
-      {% if bundle.pending > 1 %}
-        <form method="post" action="{% url 'ai_proposal' proposal.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_proposal' proposal.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
-          {% csrf_token %}
-          <input type="hidden" name="decision" value="reject">
-          {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-          {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
-          <button type="submit" class="small">Leave out</button>
-        </form>
+      {% if proposal.is_delete and in_panel %}
+        {# In the assistant panel a delete is never decided in place: its own page confirms it. #}
+        <a class="button danger small" href="{{ to }}">Review the delete</a>
+      {% elif proposal.is_delete %}
+        {% if not proposal.problem %}{% include "ai/partials/decide.html" with decision="confirm" text="Confirm delete" look="danger" %}{% endif %}
+        {% include "ai/partials/decide.html" with decision="reject" text="Don't delete" %}
+      {% elif in_list %}
+        <a class="button small" href="{% url 'ai_proposal_tweak' proposal.pk %}">Tweak</a>
+        {% if bundle.pending > 1 %}{% include "ai/partials/decide.html" with decision="reject" text="Leave out" %}{% endif %}
+      {% else %}
+        {% if not proposal.problem %}{% include "ai/partials/decide.html" with decision="confirm" text="Confirm" look="primary" %}{% endif %}
+        <a class="button small" href="{% url 'ai_proposal_tweak' proposal.pk %}">Tweak</a>
+        {% include "ai/partials/decide.html" with decision="reject" text="Reject" %}
       {% endif %}
     </div>
-  {% elif proposal.status == "pending" %}
-    <div class="proposal-actions">
-      {% if not proposal.problem %}
-        <form method="post" action="{% url 'ai_proposal' proposal.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_proposal' proposal.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
-          {% csrf_token %}
-          <input type="hidden" name="decision" value="confirm">
-          {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-          {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
-          <button type="submit" class="primary small">Confirm</button>
-        </form>
-      {% endif %}
-      <a class="button small" href="{% url 'ai_proposal_tweak' proposal.pk %}">Tweak</a>
-      <form method="post" action="{% url 'ai_proposal' proposal.pk %}"{% if in_panel %} hx-post="{% url 'ai_panel_proposal' proposal.pk %}" hx-target="#chat-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
-        {% csrf_token %}
-        <input type="hidden" name="decision" value="reject">
-        {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-        {% if in_panel and page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
-        <button type="submit" class="small">Reject</button>
-      </form>
-    </div>
+  {% elif proposal.replaced_by %}
+    <p class="note">Replaced by {% if back == "chat" %}<a href="#proposal-{{ proposal.replaced_by }}">the change below</a>{% else %}<a href="{% url 'ai_proposal' proposal.replaced_by %}">a later change</a>{% endif %}.</p>
+    <div class="proposal-actions">{% include "ai/partials/decide.html" with decision="restore" text="Keep this one too" %}</div>
   {% elif proposal.decided_at %}
-    <p class="note">{{ proposal.get_status_display }} {{ proposal.decided_at|date:"M j, Y, g:i a" }}{% if proposal.status == "confirmed" %} · Recorded in your history as a change by the AI.{% endif %}</p>
+    <p class="note">{{ proposal.get_status_display }} {{ proposal.decided_at|date:"DATETIME_FORMAT" }}{% if proposal.status == "confirmed" %} · Recorded in your history as a change by the AI.{% endif %}</p>
+  {% endif %}
+  {% for note in proposal.notes %}<p class="note">{{ note }}</p>{% endfor %}
+  {% if proposal.has_more or sole and bundle.shown_effect %}
+    <details class="proposal-more">
+      <summary>Details</summary>
+      {% include "ai/partials/proposal_preview.html" %}
+      {% if sole %}{% include "ai/partials/proposal_effect.html" with effect=bundle.shown_effect live=bundle.effect_is_live %}{% endif %}
+    </details>
   {% endif %}
 </article>

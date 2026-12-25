@@ -8,7 +8,7 @@
     <div>
       <p class="crumb"><a href="{{ list_url }}">← All {{ list_title|lower }}</a></p>
       <h1>{{ fund.name }} {% include "budgets/partials/fund_badge.html" %}{% if fund.archived %} <span class="badge">Archived</span>{% endif %}</h1>
-      <p class="muted">${{ status.target|money }} by {{ status.due|date:"j M Y" }}{% if fund.repeats %}, {{ fund.get_frequency_display|lower }}{% elif is_goal %}, a savings goal{% else %}, one-off{% endif %}.</p>
+      <p class="muted">${{ status.target|money }} by {{ status.due|date }}{% if fund.repeats %}, {{ fund.get_frequency_display|lower }}{% elif is_goal %}, a savings goal{% else %}, one-off{% endif %}.</p>
     </div>
     <div class="actions">
       <a class="button" href="{{ fund.update_url }}">Edit{% if status.overdue %} or move the date{% endif %}</a>
@@ -29,16 +29,16 @@
       {% endif %}
     </dl>
     {% if status.state == "behind" %}
-      <p class="note">${{ status.behind_by|money }} behind an even path from {{ status.cycle_start|date:"j M Y" }} (${{ status.expected|money }} by today).</p>
+      <p class="note">${{ status.behind_by|money }} behind an even path from {{ status.cycle_start|date }} (${{ status.expected|money }} by today).</p>
     {% elif status.state == "on_track" %}
-      <p class="muted">On track: an even path from {{ status.cycle_start|date:"j M Y" }} needs ${{ status.expected|money }} by today.</p>
+      <p class="muted">On track: an even path from {{ status.cycle_start|date }} needs ${{ status.expected|money }} by today.</p>
     {% elif status.state == "not_started" %}
-      <p class="muted">Saving starts {{ fund.start_date|date:"j M Y" }}.</p>
+      <p class="muted">Saving starts {{ fund.start_date|date }}.</p>
     {% elif status.state == "due" %}
-      <p class="note">{% if status.overdue %}It was needed by {{ status.due|date:"j M Y" }} and is ${{ status.remaining|money }} short. It no longer counts in your plan or safe to spend: move its date or archive it.{% else %}It's needed today and is ${{ status.remaining|money }} short.{% endif %}</p>
+      <p class="note">{% if status.overdue %}It was needed by {{ status.due|date }} and is ${{ status.remaining|money }} short. It no longer counts in your plan or safe to spend: move its date or archive it.{% else %}It's needed today and is ${{ status.remaining|money }} short.{% endif %}</p>
     {% endif %}
-    {% if fund.repeats %}<p class="muted">This round runs {{ status.cycle_start|date:"j M Y" }} to {{ status.due|date:"j M Y" }}. The next one starts the day after{% if not fund.account %}, with anything saved over the target carried into it{% endif %}.</p>{% endif %}
-    {% if status.months_left %}<p class="muted">Per month and per week are worked out from what the {{ noun }} held when this month (or week) began, so they stay put while you save.</p>{% endif %}
+    {% if fund.repeats %}<p class="muted">This round runs {{ status.cycle_start|date }} to {{ status.due|date }}. The next one starts the day after{% if not fund.account %}, with anything saved over the target carried into it{% endif %}.</p>{% endif %}
+    {% if status.months_left %}<p class="muted">Per month and per week are worked out from what the {{ noun }} held when this month (or week) began, so they stay put while you save and go up when money is taken out.</p>{% endif %}
   </section>
 
   {% if fund.account %}
@@ -64,13 +64,13 @@
           <tbody>
             {% for adjustment in adjustments %}
               <tr>
-                <td>{{ adjustment.date|date:"j M Y" }}</td>
+                <td>{{ adjustment.date|date }}</td>
                 <td>{% if adjustment.amount > 0 %}Added{% else %}Taken out{% endif %}</td>
                 <td class="num">{% if adjustment.amount < 0 %}−{% endif %}${{ adjustment.amount|money|cut:"-" }}</td>
               </tr>
             {% endfor %}
             <tr>
-              <td>{{ fund.start_date|date:"j M Y" }}</td>
+              <td>{{ fund.start_date|date }}</td>
               <td>Already saved at the start</td>
               <td class="num">${{ fund.starting_amount|money }}</td>
             </tr>

@@ -1,9 +1,21 @@
-{% extends "account/login.html" %}
-{# allauth's sign-in page, plus how many tries are left before sign-in pauses (apps/users/login.py). #}
+{% extends "allauth/layouts/entrance.html" %}
+{# The sign-in page, with how many tries are left before sign-in pauses (apps/users/login.py). #}
+
+{% block head_title %}Sign in{% endblock %}
 
 {% block content %}
   {% if attempts_left is not None and attempts_left <= 2 and attempts_left > 0 %}
     <p class="message warning" role="alert">{% if attempts_left == 1 %}1 try left{% else %}{{ attempts_left }} tries left{% endif %} before sign-in for this email is paused for {{ lockout_minutes }} minutes from your network. If you've forgotten your password, <a href="{% url 'account_reset_password' %}">reset it</a> instead.</p>
   {% endif %}
-  {{ block.super }}
+  <h1>Sign in</h1>
+  <p>New here? <a href="{{ signup_url }}">Sign up</a>.</p>
+  {# as_p puts "Forgot your password?" after the password, not between its label and the box. #}
+  <form method="post" action="{% url 'account_login' %}">
+    {% csrf_token %}
+    {{ form.as_p }}
+    {{ redirect_field }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Sign in</button>
+    </div>
+  </form>
 {% endblock %}

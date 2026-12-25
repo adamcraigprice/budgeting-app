@@ -205,7 +205,7 @@ def test_page_shows_my_runway_only(client, saver, bob, monkeypatch):
     )
     client.force_login(saver)
     page = client.get(reverse("runway")).content.decode()
-    assert "12.0 months" in page and "until about 15 Oct 2027" in page
+    assert "12.0 months" in page and "until about Oct 15, 2027" in page
     assert "4.3 months" in page  # with no income
     assert "$6,500.00" in page and "$1,500.00 a month on average" in page
     assert "Rainy day <small>" in page and "Visa <small>owed" in page
@@ -222,6 +222,30 @@ def test_page_takes_other_averages_and_ignores_bad_ones(client, saver, monkeypat
     for bad in ("nope", "7"):
         page = client.get(reverse("runway") + f"?months={bad}").content.decode()
         assert 'aria-current="page">3 months' in page
+
+
+@pytest.mark.parametrize(
+    ("cash", "owed", "reason"),
+    [
+        ("100.00", "250.00", "Your credit card balances are more than your cash"),
+        ("-50.00", None, "Your cash accounts add up to less than nothing"),
+        ("-50.00", "-20.00", "Your cash accounts add up to less than nothing"),  # overpaid
+        ("-50.00", "30.00", "Your cash accounts add up to less than nothing"),
+        ("100.00", "100.00", "You have no cash left over"),
+    ],
+)
+def test_page_gives_the_reason_nothing_is_left(client, alice, monkeypatch, cash, owed, reason):
+    """It blamed credit cards whatever the reason, even with no card (ISSUE-707)."""
+    monkeypatch.setattr("apps.planning.views.timezone.localdate", lambda: TODAY)
+    everyday = account(alice, "Everyday", "chequing", cash)
+    if owed is not None:
+        account(alice, "Visa", "credit_card", owed)
+    for month in (7, 8, 9):
+        spend(alice, everyday, "-900.00", date(2026, month, 5))
+    client.force_login(alice)
+    page = client.get(reverse("runway")).content.decode()
+    assert f"{reason}, so there's nothing to run down." in page
+    assert page.count("nothing to run down") == 1
 
 
 def test_page_empty_states(client, alice):

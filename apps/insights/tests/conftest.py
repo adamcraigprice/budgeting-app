@@ -52,5 +52,20 @@ def txn(alice, chequing):
     return make
 
 
+@pytest.fixture
+def older(alice, chequing):
+    """A transfer in January, which counts in no total: the transactions cover every month and
+    week after it, so averages and comparisons have something to stand on."""
+    return Transaction.objects.create(
+        user=alice,
+        account=chequing,
+        date=date(2026, 1, 2),
+        amount=Decimal("500.00"),
+        currency="CAD",
+        merchant_name="Savings",
+        kind="transfer",
+    )
+
+
 # The AI app's fake provider and AI-on user, for the check-ins' AI prose.
 from apps.ai.tests.conftest import ai_user, fake_llm  # noqa: E402, F401

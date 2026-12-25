@@ -9,11 +9,11 @@
       <p class="crumb"><a href="{% url 'import_list' %}">← All imports</a> · <a href="{{ batch.group.get_absolute_url }}">Files uploaded with this one</a></p>
       <h1>{{ batch.get_parser_display }} into {{ batch.account }}</h1>
       <p class="muted">
-        {{ batch.first_date }} to {{ batch.last_date }} · {{ batch.row_count }} {% if batch.kind == "activity" %}activity row{{ batch.row_count|pluralize }}{% else %}transaction{{ batch.row_count|pluralize }}{% endif %} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
+        {{ batch.period }} · {{ batch.row_count }} {% if batch.kind == "activity" %}activity row{{ batch.row_count|pluralize }}{% else %}transaction{{ batch.row_count|pluralize }}{% endif %} found{% if batch.skipped_count %}, {{ batch.skipped_count }} other line{{ batch.skipped_count|pluralize }} skipped{% endif %}
         · {% include "imports/partials/status_badge.html" %}
       </p>
     </div>
-    {% if batch.status == "committed" %}<div class="actions"><a class="button" href="{% url 'import_undo' batch.pk %}">Undo this import</a></div>{% endif %}
+    {% if batch.status == "committed" %}<div class="actions">{% if not batch.committed_count and batch.kept_balance %}<a class="button" href="{% url 'balance_create' batch.account_id %}?date={{ batch.closing_date|date:'Y-m-d' }}">Change the balance</a>{% else %}<a class="button" href="{% url 'import_undo' batch.pk %}">Undo this import</a>{% endif %}</div>{% endif %}
   </header>
 
   {% if batch.mapping %}
@@ -25,14 +25,14 @@
       <p>You've uploaded this exact file before:</p>
       <ul>
         {% for earlier in earlier_imports %}
-          <li><a href="{{ earlier.get_absolute_url }}">{{ earlier.created_at|date:"Y-m-d H:i" }} into {{ earlier.account }}</a> ({{ earlier.get_status_display|lower }})</li>
+          <li><a href="{{ earlier.get_absolute_url }}">{{ earlier.created_at|date:"DATETIME_FORMAT" }} into {{ earlier.account }}</a> ({{ earlier.get_status_display|lower }})</li>
         {% endfor %}
       </ul>
     </div>
   {% endif %}
 
   {% if batch.status == "committed" %}
-    <p>{{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }} imported {{ batch.committed_at|date:"Y-m-d H:i" }}.</p>
+    <p>{{ batch.committed_count }} {% if batch.kind == "activity" %}investment {% endif %}transaction{{ batch.committed_count|pluralize }} imported {{ batch.committed_at|date }}.</p>
     {% if transactions %}
       <div class="table-scroll">
         <table>
@@ -44,7 +44,7 @@
               <tr>
                 <td>{{ transaction.date }}</td>
                 <td><a href="{{ transaction.get_absolute_url }}">{{ transaction.merchant_name }}</a></td>
-                <td class="num{% if transaction.amount > 0 %} positive{% endif %}">{{ transaction.amount|money }} {{ transaction.currency }}</td>
+                <td class="num{% if transaction.amount > 0 %} positive{% endif %}">{{ transaction.amount|in_currency:transaction.currency }}</td>
                 <td>{{ transaction.category|default:"Uncategorized" }}</td>
               </tr>
             {% endfor %}
@@ -67,7 +67,7 @@
                 <td>{{ row.security|default:"—" }}</td>
                 <td class="num">{% if row.quantity %}{{ row.quantity|quantity }}{% else %}—{% endif %}</td>
                 <td class="num">{% if row.price is not None %}{{ row.price|quantity }}{% else %}—{% endif %}</td>
-                <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ row.currency }}</td>
+                <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|in_currency:row.currency }}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -75,7 +75,7 @@
       </div>
     {% endif %}
   {% elif batch.status == "undone" %}
-    <div class="empty"><p>Undone {{ batch.undone_at|date:"Y-m-d H:i" }}: its transactions were removed.</p></div>
+    <div class="empty"><p>Undone {{ batch.undone_at|date }}: its transactions were removed.</p></div>
   {% else %}
     <div class="empty"><p>Discarded: nothing from this file was added.</p></div>
   {% endif %}

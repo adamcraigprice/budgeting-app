@@ -121,6 +121,7 @@ class Command:
     words: str = ""
     icon: str = "plus"
     hint: str = ""  # where it is
+    args: tuple = ()  # the URL's own arguments
 
 
 ACTIONS = (
@@ -135,19 +136,19 @@ ACTIONS = (
 )
 # Other names people type for a page.
 PAGE_WORDS = {
-    "transaction_list": "spending purchases history",
+    "transaction_list": "spending purchases history edit delete transaction",
     "budget_list": "limits caps left",
     "insights": "check-in alerts",
     "trends": "charts projection savings rate months",
     "plan": "income expenses month",
     "goal_list": "sinking funds savings",
-    "recurring": "subscriptions recurring",
+    "recurring": "subscriptions recurring rent phone internet insurance",
     "runway": "how long savings last",
     "scenarios": "what if",
     "contribution_room": "tfsa fhsa rrsp tuition",
     "account_list": "balances cards",
     "net_worth": "assets debt",
-    "import_list": "statements uploads",
+    "import_list": "statements uploads undo import",
     "plaid_connections": "plaid banks sync link",
     "investment_returns": "investments holdings",
 }
@@ -173,9 +174,38 @@ MORE_COMMANDS = (
     Command(
         "Add an AI key",
         "ai_key_connect",
-        "connect new api key provider groq cloudflare anthropic claude opencode go",
+        "connect new api key provider",
         "sparkles",
         "AI settings",
+    ),
+    # A key per provider, so searching its name opens the form with it picked (the Replace page
+    # when there's a key already).
+    Command(
+        "Add your Groq key", "ai_key_create", "connect ai api", "sparkles", "AI settings", ("groq",)
+    ),
+    Command(
+        "Add your Cloudflare key",
+        "ai_key_create",
+        "connect ai api token workers",
+        "sparkles",
+        "AI settings",
+        ("cloudflare",),
+    ),
+    Command(
+        "Add your Anthropic key",
+        "ai_key_create",
+        "connect ai api claude",
+        "sparkles",
+        "AI settings",
+        ("anthropic",),
+    ),
+    Command(
+        "Add your OpenCode Go key",
+        "ai_key_create",
+        "connect ai api opencodego",
+        "sparkles",
+        "AI settings",
+        ("opencode_go",),
     ),
     Command(
         "Choose AI models per task", "ai_models", "advanced best model", "settings", "AI settings"
@@ -189,6 +219,7 @@ MORE_COMMANDS = (
     ),
     Command("Your data", "your_data", "export download delete backup", "settings", "Settings"),
     Command("Plaid setup guide", "plaid_guide", "link bank keys help", "landmark", "Accounts"),
+    Command("Sign out", "account_logout", "log out logout sign off", "arrow-right"),
 )
 # Shown before anything is typed: the actions and the first pages of each section with money in
 # it (the Assistant is one press away on every page).
@@ -197,16 +228,19 @@ PAGES_FIRST = 2
 
 def commands(flags=frozenset()):
     """What the palette offers, as template-ready dicts: `label`, `url`, `words`, `icon`, `hint`
-    and `first` (shown before anything is typed). Tabs whose flag isn't on are left out."""
+    `first` (shown before anything is typed), `adds` (a form for something new) and `signs_out`.
+    Tabs whose flag isn't on are left out."""
 
     def row(command, first):
         return {
             "label": command.label,
-            "url": reverse(command.url_name),
+            "url": reverse(command.url_name, args=command.args),
             "words": command.words,
             "icon": command.icon,
             "hint": command.hint,
             "first": first,
+            "adds": command in ACTIONS,
+            "signs_out": command.url_name == "account_logout",
         }
 
     rows = [row(action, True) for action in ACTIONS]

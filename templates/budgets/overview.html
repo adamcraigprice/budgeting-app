@@ -30,15 +30,15 @@
 
   {% if overview.rows %}
     <dl class="stats">
-      <div class="stat"><dt>Budgeted</dt><dd>${{ overview.total_budgeted|money }}</dd></div>
-      <div class="stat"><dt>Spent</dt><dd>${{ overview.total_spent|money }}</dd></div>
+      <div class="stat"><dt>Budgeted</dt><dd>${{ overview.total_budgeted|money }}</dd>{% if overview.total_carried_in > 0 %}<dd class="stat-note">plus ${{ overview.total_carried_in|money }} carried in</dd>{% elif overview.total_carried_in < 0 %}<dd class="stat-note">less ${{ overview.total_overspend_carried|money }} overspend carried in</dd>{% endif %}</div>
+      <div class="stat"><dt>Spent</dt><dd class="nowrap">{{ overview.total_spent|signed_money }}</dd></div>
       {% if overview.total_remaining < 0 %}
         <div class="stat"><dt>Over by</dt><dd class="over">${{ overview.total_over|money }}</dd></div>
       {% else %}
         <div class="stat"><dt>Left</dt><dd>${{ overview.total_remaining|money }}</dd></div>
       {% endif %}
       {% if overview.unbudgeted_spent %}
-        <div class="stat"><dt>Outside your budgets</dt><dd>${{ overview.unbudgeted_spent|money }}</dd></div>
+        <div class="stat"><dt>Outside your budgets</dt><dd class="nowrap">{{ overview.unbudgeted_spent|signed_money }}</dd></div>
       {% endif %}
     </dl>
     <div class="table-scroll">
@@ -52,11 +52,12 @@
               <td>
                 <a href="{{ row.transactions_url }}">{{ row.budget.category }}</a>
                 {% if row.budget.category.archived %}<small>(archived)</small>{% endif %}
-                {% if row.approximate %}<small>{{ row.budget.amount|money }} {{ row.budget.get_period_display|lower }}</small>{% endif %}
+                {% if row.approximate %}<small>${{ row.budget.amount|money }} {{ row.budget.get_period_display|lower }}</small>{% endif %}
               </td>
               <td>
-                ${{ row.spent|money }} of {% if row.approximate %}≈{% endif %}${{ row.amount|money }}
-                {% localize off %}<meter min="0" max="{{ row.amount }}" low="{{ row.meter_low }}" high="{{ row.meter_high }}" optimum="0" value="{{ row.meter_value }}">{% endlocalize %}{{ row.spent|money }} of {{ row.amount|money }}</meter>
+                {{ row.spent|signed_money }} of {% if row.approximate %}≈{% endif %}${{ row.available|money }}
+                {% include "budgets/partials/carry.html" %}
+                {% localize off %}<meter min="0" max="{{ row.meter_max }}" low="{{ row.meter_low }}" high="{{ row.meter_high }}" optimum="0" value="{{ row.meter_value }}">{% endlocalize %}{{ row.spent|signed_money }} of ${{ row.available|money }}</meter>
               </td>
               <td class="num">{% if row.over %}<strong class="over">Over by ${{ row.over_by|money }}</strong>{% if span.relative_name == "this month" %} {% ask row.why "Why?" %}{% endif %}{% else %}${{ row.remaining|money }} left{% endif %}</td>
               <td class="row-actions"><a href="{% url 'budget_update' row.budget.pk %}">Edit</a></td>

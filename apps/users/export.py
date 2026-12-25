@@ -55,7 +55,7 @@ only a header row means the app holds nothing of that kind.
 Reading the files
 - Money: negative amounts are money out, positive are money in. Debt balances are the
   positive amount owed. Every amount has a currency column (CAD or USD).
-- Dates and times are ISO 8601; times are UTC.
+- Dates and times are ISO 8601; times in the files are UTC.
 - "id" columns identify a row. A column ending in "_id" points at the row with that id in
   another file; where that row has a name, a "_name" column next to it shows it.
 - Fields the app stores encrypted (descriptions, notes, names, chat messages) are decrypted
@@ -144,6 +144,11 @@ def _name_lookups(model, user):
     return lookups
 
 
+# Columns written as the page shows them: a chat answer is stored with stand-ins for the names
+# the AI isn't told (`ai.refs`).
+AS_SHOWN = {("ai.ChatMessage", "content"): "shown"}
+
+
 def model_rows(model, user):
     """The header row, then one row per object `user` owns."""
     fields = exported_fields(model)
@@ -155,9 +160,10 @@ def model_rows(model, user):
             header.append(f"{field.name}_name")
     yield header
     for obj in _pages(model.objects.filter(user=user)):
+        obj.user = user  # no query a row for it
         row = []
         for field in fields:
-            value = getattr(obj, field.attname)
+            value = getattr(obj, AS_SHOWN.get((model._meta.label, field.name), field.attname))
             row.append(cell(value))
             if field.name in lookups:
                 row.append(cell(lookups[field.name].get(value)))
@@ -230,7 +236,9 @@ def _zip_chunks(user, now):
     when = now or timezone.now()
     pipe = _Pipe()
     with zipfile.ZipFile(pipe, "w", zipfile.ZIP_DEFLATED) as archive:
-        readme = README.format(when=when.strftime("%Y-%m-%d %H:%M UTC"), email=user.email)
+        readme = README.format(
+            when=timezone.localtime(when).strftime("%Y-%m-%d %H:%M %Z"), email=user.email
+        )
         archive.writestr("README.txt", readme)
         for path, rows in files(user):
             with archive.open(path, "w") as entry:
@@ -245,7 +253,7 @@ def _zip_chunks(user, now):
 
 
 def zip_name(now=None):
-    return f"budget-export-{(now or timezone.now()).date().isoformat()}.zip"
+    return f"budget-export-{timezone.localdate(now).isoformat()}.zip"
 
 
 # A field named like a credential must be in SECRET_FIELDS (users/tests/test_export.py).

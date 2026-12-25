@@ -98,6 +98,15 @@ def test_words_pick_toolsets_earliest_mention_first():
     assert toolsets.from_words("My T2202 says $6,800") == ["registered"]
     assert toolsets.from_words("Turn on term mode") == ["terms"]
     assert toolsets.from_words("How long will my savings last?") == ["forecasts"]
+    for question in (
+        "Can I buy a $300 jacket?",
+        "What can I safely spend this week?",
+        "Do I have enough for concert tickets?",
+        "Can I cover my bills until my next pay?",
+        "How much do I have left to spend?",
+    ):
+        assert toolsets.from_words(question)[0] == "budgets", question
+    assert toolsets.from_words("Can I afford a $1,800 apartment?") == ["budgets", "forecasts"]
     assert toolsets.from_words("How much TFSA room do I have?") == ["registered"]
     assert toolsets.from_words("What's my return on my RRSP?")[:1] == ["accounts"]
     assert toolsets.from_words("How did my TFSA do this year?")[:1] == ["accounts"]
@@ -105,6 +114,73 @@ def test_words_pick_toolsets_earliest_mention_first():
     assert toolsets.from_words("My tuition is $6,800") == ["plan", "plan_items", "registered"]
     assert toolsets.from_words("Save $10k for a car") == ["goals"]
     assert toolsets.from_words("When did I last buy from Amazon?")[:1] == ["transactions"]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "i spent 14.50 on lunch",
+        "i spent 14.50 on lunch with my credit card",
+        "spent 20 at walmart",
+        "bought groceries for 45 on my visa",
+        "paid 12 for parking",
+        "coffee 4 on my credit card",
+        "lunch 14.50",
+        "gas 40 yesterday",
+        "add lunch 14.50",
+        "can you add lunch 14.50?",
+        "ok so I just spent 1,200 on a laptop",
+        "got 50 from tutoring",
+        "spent 8 bucks on coffee. how much is left for dining?",
+        "I paid $14.50 cash for lunch",
+    ],
+)
+def test_a_purchase_typed_fast_gets_the_tool_that_adds_it(said, alice):
+    """Without a "$" the model had to ask for the tool first, one more request (ISSUE-803)."""
+    assert toolsets.from_words(said)[0] == "entries"
+    _, context = chat._first_messages(alice, None, said, TODAY, "{}")
+    assert "entries" in context.toolsets
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "how much did i spend on 3 trips",
+        "how much have i spent on 2 weeks of groceries",
+        "tell me how much i spent on 3 trips",
+        "i spent 3 days in montreal",
+        "did i spend more than 500 on food",
+        "What did I buy for 20 dollars?",
+        "what if i spent 100 less a month on dining",
+        "would i be over if i spent 200 on a bike",
+        "I got a raise to 22 an hour",
+        "set my dining budget to 200",
+        "dining budget 200",
+        "budget 200 for dining",
+        "rent is 900 on the 1st",
+        "i have 2400 in chequing",
+        "december 18 to 27",
+        "add 200 to my car goal",
+        "add rent 900 every month",
+        "Save 500 for a bike",
+    ],
+)
+def test_a_number_in_a_question_or_a_plan_doesnt_add_a_purchase(asked):
+    assert "entries" not in toolsets.from_words(asked)
+
+
+def test_everyday_words_for_cancelling_and_looking_up():
+    for said in ("cancel netflix", "i cancelled spotify", "unsubscribe me from netflix"):
+        assert "end_plan_item" in toolsets.tool_names(toolsets.from_words(said)), said
+    assert "plan_items" not in toolsets.from_words("What if I cancelled the priciest one?")
+    for asked in (
+        "what did i buy on dec 18",
+        "how much did i spend on my dog",
+        "how much did i spend at walmart",
+        "what have i bought this week",
+    ):
+        assert toolsets.from_words(asked)[0] == "transactions", asked
+    assert toolsets.from_words("how much did i spend on groceries") == []
 
 
 def test_candidates_put_requested_then_page_then_words_then_earlier():
@@ -119,7 +195,8 @@ def test_candidates_put_requested_then_page_then_words_then_earlier():
 def test_each_eval_question_picks_the_toolsets_its_tools_need(case, alice):
     """The eval's questions alone (no page, no earlier chat) get the tools they should call; a
     setup case's every turn, in its topic."""
-    needed = {toolsets.of(p.tool) for p in case.proposals} - {None}
+    tools = [p.tool for p in case.proposals] + [read["tool"] for read in case.reads]
+    needed = {toolsets.of(name) for name in tools} - {None}
     script = chat.Script.setup(alice, case.setup_topic) if case.setup_topic else None
     picked = set()
     for step in case.steps:

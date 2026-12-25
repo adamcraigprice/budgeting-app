@@ -107,6 +107,9 @@ class AddIncomePeriod(DatedKind):
         "end_date": "date",
     }
     writes = (IncomePeriod,)
+    key_rows = ("First payment",)
+    leads_with_plan = True
+    about = ("label",)
 
     def parse(self, user, arguments):
         return {
@@ -184,6 +187,9 @@ class AddRecurringExpense(DatedKind):
         "is_subscription": "bool",
     }
     writes = (RecurringExpense,)
+    key_rows = ("First payment",)
+    leads_with_plan = True
+    about = ("label",)
 
     def parse(self, user, arguments):
         category = arguments.get("category", "").strip()
@@ -331,6 +337,9 @@ class UpdatePlanItem(DatedKind):
         "from_date": "date",
     }
     writes = (IncomePeriod, RecurringExpense)
+    key_rows = ()
+    leads_with_plan = True
+    about = ("income", "expense")
 
     def parse(self, user, arguments):
         values = _plan_item(user, arguments)
@@ -501,6 +510,8 @@ class EndPlanItem(Kind):
     required = ("ref", "end_date")
     fields = {"income": "income", "expense": "expense", "end_date": "date"}
     writes = (IncomePeriod, RecurringExpense)
+    key_rows = ("No longer planned",)
+    about = ("income", "expense")
 
     def parse(self, user, arguments):
         values = _plan_item(user, arguments)
@@ -538,8 +549,8 @@ class EndPlanItem(Kind):
             ["Each payment", f"{cad(obj.amount)} {obj.get_frequency_display().lower()}"],
         ]
         after = obj.end_date + timedelta(days=1)
-        window = after + timedelta(days=365)
-        dropped = dates_between(obj.frequency, obj.start_date, obj.current, after, window)
+        year = on_year(after, after.year + 1) - timedelta(days=1)  # its last day: 12 months, not 13
+        dropped = dates_between(obj.frequency, obj.start_date, obj.current, after, year)
         if dropped:
             plural = "s" * (len(dropped) != 1)
             rows.append(
@@ -591,6 +602,9 @@ class AddDetectedExpense(Kind):
     required = ("ref",)
     fields = {"merchant_key": "text", "is_subscription": "bool"}
     writes = (RecurringExpense,)
+    key_rows = ("From",)
+    leads_with_plan = True
+    about = ("merchant_key",)
 
     def parse(self, user, arguments):
         found = refs.find_detected(user, arguments.get("ref"), _candidates(user))

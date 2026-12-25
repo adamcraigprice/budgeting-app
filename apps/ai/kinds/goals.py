@@ -104,6 +104,8 @@ class AddGoal(GoalKind):
         "account": "account",
     }
     writes = (SinkingFund,)
+    key_rows = ("Per month",)
+    about = ("name",)
 
     def parse(self, user, arguments):
         return {
@@ -179,6 +181,8 @@ class UpdateGoal(GoalKind):
     required = ("ref",)
     fields = {"goal": "goal", "target_amount": "money", "target_date": "date"}
     writes = (SinkingFund,)
+    key_rows = ("Per month", "Now")
+    about = ("goal",)
 
     def parse(self, user, arguments):
         goal = refs.find(user, "goal", arguments["ref"]) or refs.find(

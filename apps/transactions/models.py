@@ -243,12 +243,16 @@ class Transaction(OwnedModel):
         return f"{self.date} {self.merchant_name} {self.amount} {self.currency}"
 
     def save(self, *args, **kwargs):
+        self.fill_in()
+        super().save(*args, **kwargs)
+
+    def fill_in(self):
+        """Sets the fields worked out from the others; rows saved in bulk need it too."""
         self.merchant_key = merchant_key(self.merchant_name)
         if self.account.type not in REGISTERED_TYPES:
             self.registered_flow_set_by_user = False
         if not self.registered_flow_set_by_user:
             self.registered_flow = auto_registered_flow(self)
-        super().save(*args, **kwargs)
 
     @property
     def is_registered(self):

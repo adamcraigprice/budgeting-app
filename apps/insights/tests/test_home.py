@@ -3,6 +3,7 @@
 import re
 from datetime import date, timedelta
 from decimal import Decimal
+from html import unescape
 
 import pytest
 from django.urls import reverse
@@ -196,31 +197,57 @@ class TestKeyNumbers:
     def test_safe_to_spend_and_spent_against_budgets(self, signed_in, alice, category, txn):
         budget(alice)
         txn("-30.00", category("Dining"), date(2026, 10, 2))
-        txn("-12.00", category("Groceries"), date(2026, 10, 3))  # no budget: not counted
+        txn("-12.00", category("Groceries"), date(2026, 10, 3))  # no budget
         html = page(signed_in)
         per_day = rollover.today_for(alice, TODAY).total_per_day
         assert per_day == Decimal("55.00")  # $220 left over 4 days
         assert stat(html, "Safe to spend today")[1] == f"${money(per_day)} across your budgets"
         assert stat(html, "Spent this month")[1] == (
-            "$30.00 of $250.00 budgeted, plus $12.00 outside your budgets"
+            "$42.00 $30.00 of $250.00 budgeted, $12.00 outside your budgets"
         )
+        assert "Spent $42.00 in October 2026." in html  # the table below says the same
 
     def test_spending_over_the_budgets_is_marked(self, signed_in, alice, category, txn):
         budget(alice)
         txn("-280.00", category("Dining"), date(2026, 10, 2))
         html = page(signed_in)
-        assert '<dd class="over">$280.00</dd>' in html
+        assert '<span class="over">$280.00 of $250.00 budgeted</span>' in html
         assert stat(html, "Safe to spend today")[1].startswith("$0.00")
 
     def test_spent_without_budgets_is_the_months_spending(self, signed_in, category, txn):
         txn("-30.00", category("Dining"), date(2026, 10, 2))
         assert stat(page(signed_in), "Spent this month")[1] == "$30.00 No budgets yet"
 
-    def test_projection(self, signed_in, category, txn):
+    def test_projection(self, signed_in, category, txn, older):
         txn("-30.00", category("Dining"), date(2026, 10, 2))
         link, text = stat(page(signed_in), "Month-end projection")
         assert link == reverse("trends")
         assert text == "$30.00 at your usual pace"
+
+    def test_a_plan_that_leaves_most_of_the_month_out(self, signed_in, alice, category, txn, older):
+        """The number, the card and Trends all say how much the plan covers, never "over"."""
+        Budget.objects.create(
+            user=alice, category=category("Dining"), amount="100.00", start_date=date(2026, 1, 1)
+        )
+        txn("-60.00", category("Dining"), date(2026, 10, 2))
+        txn("-150.00", category("Groceries"), date(2026, 10, 3))
+        html = page(signed_in)
+        assert stat(html, "Month-end projection")[1] == (
+            "$210.00 your plan covers $60.00 of the $210.00 spent so far"
+        )
+        assert "Most of this month isn't in your plan" in unescape(html)
+        assert "over your plan" not in html
+        trends = signed_in.get(reverse("trends")).content.decode()
+        assert "covers $60.00 of the $210.00 spent so far: only Dining has a budget." in trends
+        assert reverse("budget_create") in trends and "the $100.00 your" not in trends
+
+    def test_no_projection_before_a_month_of_transactions(self, signed_in, category, txn):
+        txn("-30.00", category("Dining"), date(2026, 10, 2))
+        html = page(signed_in)
+        assert stat(html, "Month-end projection")[1] == (
+            "– Needs a month of transactions. Import older statements to see it sooner"
+        )
+        assert "at your usual pace" not in html
 
     def test_net_worth(self, signed_in, alice):
         balance(alice, "1500.00")
@@ -231,7 +258,7 @@ class TestKeyNumbers:
     def test_net_worth_below_zero_shows_a_minus(self, signed_in, alice):
         balance(alice, "400.00", kind="credit_card", name="Visa")
         html = page(signed_in)
-        assert '<dd class="over">−$400.00</dd>' in html
+        assert '<dd class="over nowrap">−$400.00</dd>' in html
 
     def test_they_stay_todays_when_the_chart_shows_another_month(
         self, signed_in, alice, category, txn
@@ -241,7 +268,7 @@ class TestKeyNumbers:
         txn("-99.00", category("Dining"), date(2026, 9, 2))
         html = page(signed_in, month="2026-09")
         assert "Spent $99.00 in September 2026." in html  # the chart's month
-        assert stat(html, "Spent this month")[1] == "$30.00 of $250.00 budgeted"
+        assert stat(html, "Spent this month")[1] == "$30.00 $30.00 of $250.00 budgeted"
         assert "$99.00" not in stat(html, "Month-end projection")[1]
 
     def test_never_another_users_numbers(self, signed_in, bob):
@@ -284,6 +311,7 @@ class TestNeedsYou:
             "imports",
             "proposals",
             "suggestions",
+            "uncategorized",  # the TFSA deposit
             "checkin",
             "room",
             "subscriptions",
@@ -301,7 +329,7 @@ class TestNeedsYou:
         assert "1 category suggestion to accept or dismiss." in line
         assert f'href="{reverse("ai_suggestions")}">Review</a>' in line
         line = need(html, "checkin")
-        assert "Your weekly check-in is ready: Week of 19–25 Oct 2026." in line
+        assert "Your weekly check-in is ready: Week of Oct 19 – 25, 2026." in line
         assert f'href="{unread.get_absolute_url()}">Read it</a>' in line
         line = need(html, "room")
         assert "Over your TFSA room by $700.00" in line
@@ -311,7 +339,7 @@ class TestNeedsYou:
         assert "1 subscription detected, not yet confirmed." in line
         assert f'href="{reverse("recurring")}#detected">Review</a>' in line
         # One action a line.
-        assert html.count('<li class="need') == 7
+        assert html.count('<li class="need') == 8
         assert all(need(html, key).count("<a ") == 1 for key in need_keys(html))
 
     def test_never_another_users(self, signed_in, bob):
@@ -344,7 +372,19 @@ class TestNeedsYou:
         waiting_import(alice)
         assert need_keys(page(signed_in)) == ["imports", "proposals", "suggestions"]
         AISettings.objects.filter(user=alice).update(enabled=False)
-        assert need_keys(page(signed_in)) == ["imports"]
+        # The row the suggestion was for still needs a category, so the page says that instead.
+        assert need_keys(page(signed_in)) == ["imports", "uncategorized"]
+
+    def test_transactions_without_a_category(self, signed_in, category, txn):
+        txn("-30.00", None, date(2026, 10, 2))
+        line = need(page(signed_in), "uncategorized")
+        assert "1 transaction needs a category." in line and ">Sort it</a>" in line
+        txn("-12.00", None, date(2026, 10, 3))
+        txn("-9.00", category("Dining"), date(2026, 10, 3))
+        line = need(page(signed_in), "uncategorized")
+        assert "2 transactions need a category." in line
+        url = reverse("transaction_list") + "?category=none"
+        assert f'href="{url}">Sort them</a>' in line
 
     def test_decided_and_stale_proposals_dont_wait(self, signed_in, alice):
         ai_on(alice)

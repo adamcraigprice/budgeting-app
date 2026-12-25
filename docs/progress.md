@@ -2480,3 +2480,21 @@ transactions 0008 (a new column and a new table).
 Files: apps/ai/{apphelp,connections,routing,chat,suggestions,kinds}, apps/transactions/transfers.py,
 apps/banking/lookup.py, templates/{ai,transactions}/, docs/
 Next: /ship when you say so (production still runs v1.5), then your to-do in Milestone 18.
+
+## 2026-12-25: Used like a real person (Milestone 19)
+Changed: your swarm brief. Four testers used Copia as a newcomer, a power user, someone on a phone with a
+bad connection and someone who only talks to the assistant; fixers fixed what they found and each fix was
+tried again. 125 tickets in `.swarm/issues/` (15 serious), summed up in ISSUE-20: 114 fixed and
+confirmed, 8 fixed but waiting for a live AI answer, 3 waiting for your word. What you'll notice: Save works
+once and keeps your typing on a bad signal, numbers agree on every page, "no, 16" corrects the card, the
+assistant names your goals and accounts, Back closes it on a phone, and a big import takes about a second.
+Logged decisions refined, none reversed (dated 2026-12-25). Checks: 4,829 tests pass, 4,231 of them on
+Postgres too, preflight OK, ruff clean, no missing migrations, `check --deploy` clean (stand-in values), 129
+pages in Chromium on desktop and on a dark phone with no errors, and the upgrade from v1.5 rehearsed on
+Postgres (going back works). AI spend on your key: $2.75 of the $10. Not checked: Safari, a real phone,
+the assistant's wording since the fixes. Home takes 159 queries, up from 127 (0.2 s here), since budgets
+count what was carried in. Migration that runs in the build, besides Milestone 18's: imports 0012 (one new
+column).
+Files: apps/, static/, templates/, config/formats/, .swarm/, docs/
+Next: your five answers and the live check (Milestone 19), then /ship when you say so (production still
+runs v1.5).

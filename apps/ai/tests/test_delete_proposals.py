@@ -294,7 +294,7 @@ def test_deleting_a_manual_transaction_unlinks_its_transfer(alice):
     Transaction.objects.filter(pk=back.pk).update(transfer_pair=out)
     found = delete(alice, out)
     assert found.summary == "Delete the transaction “Transfer to savings -$200.00 on Oct 10, 2026”"
-    assert dict(found.preview["rows"])["Amount"] == "-$200.00 CAD"
+    assert dict(found.preview["rows"])["Amount"] == "-$200.00"
     assert any("other half stays" in note for note in found.preview["notes"])
     proposal = propose(alice, "delete_item", {"ref": refs.ref(out)})
     proposals.confirm(alice, proposal)

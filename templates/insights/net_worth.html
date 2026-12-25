@@ -14,11 +14,16 @@
   </header>
   {% ask_about %}
 
+  {% if summary.has_data and summary.missing %}
+    <ul class="messages">
+      {% for account in summary.missing %}<li class="message warning">{{ account }} has no balance yet, so it isn't counted here. <a href="{% url 'balance_create' account.pk %}">Add its balance</a></li>{% endfor %}
+    </ul>
+  {% endif %}
   {% if summary.has_data %}
     <dl class="stats">
-      <div class="stat"><dt>Net worth today</dt><dd{% if summary.total < 0 %} class="over"{% endif %}>{% if summary.total < 0 %}−${{ summary.total|money|slice:"1:" }}{% else %}${{ summary.total|money }}{% endif %}</dd></div>
-      <div class="stat"><dt>Assets</dt><dd>${{ summary.assets|money }}</dd></div>
-      <div class="stat"><dt>Debt</dt><dd>${{ summary.debt|money }}</dd></div>
+      <div class="stat"><dt>Net worth today</dt><dd{% if summary.total < 0 %} class="over nowrap"{% endif %}>{% if summary.total < 0 %}−${{ summary.total|money|slice:"1:" }}{% else %}${{ summary.total|money }}{% endif %}</dd></div>
+      <div class="stat"><dt>Assets</dt><dd class="nowrap">{{ summary.assets|signed_money }}</dd></div>
+      <div class="stat"><dt>Debt</dt><dd class="nowrap">{{ summary.debt|signed_money }}</dd></div>
     </dl>
 
     <section class="card" x-data="netWorthOverTime" data-url="{% url 'chart_net_worth' %}">
@@ -52,7 +57,7 @@
             <thead><tr><th>Type</th><th class="num">Total</th></tr></thead>
             <tbody>
               {% for group in summary.groups %}
-                <tr><td>{{ group.label }}</td><td class="num">{% if group.group == "debt" %}−{% endif %}${{ group.total|money }}</td></tr>
+                <tr><td>{{ group.label }}</td><td class="num">{{ group.signed_total|signed_money }}</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -98,8 +103,8 @@
                     {% if line.balance is None %}
                       <span class="muted">No balance yet</span>
                     {% else %}
-                      {{ line.balance|money }} {{ line.account.currency }}{% if line.account.is_debt %} owed{% endif %}
-                      {% if line.account.currency != "CAD" %}<small>{% if line.cad is None %}no rate yet{% else %}≈ {{ line.cad|money }} CAD{% endif %}</small>{% endif %}
+                      {{ line.balance|in_currency:line.account.currency }}{% if line.account.is_debt %} owed{% endif %}
+                      {% if line.account.currency != "CAD" %}<small>{% if line.cad is None %}no rate yet{% else %}≈ {{ line.cad|signed_money }}{% endif %}</small>{% endif %}
                     {% endif %}
                   </td>
                   <td>{{ line.balance_date|default:"" }}</td>
@@ -112,8 +117,13 @@
     {% endfor %}
   {% else %}
     <div class="empty">
-      <p>No balances to add up yet. Add an account with a balance, or link a bank.</p>
-      <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+      {% if summary.missing %}
+        <p>No balances to add up yet. Add one to see your net worth.</p>
+        <p>{% for account in summary.missing %}<a class="button{% if summary.missing|length == 1 %} primary{% endif %}" href="{% url 'balance_create' account.pk %}">Add the balance of {{ account }}</a> {% endfor %}</p>
+      {% else %}
+        <p>No balances to add up yet. Add an account with a balance, or link a bank.</p>
+        <a class="button primary" href="{% url 'account_create' %}">Add an account</a>
+      {% endif %}
     </div>
   {% endif %}
 {% endblock %}

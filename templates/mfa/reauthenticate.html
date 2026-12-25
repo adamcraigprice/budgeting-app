@@ -1,0 +1,15 @@
+{% extends "account/base_reauthenticate.html" %}
+{# No "use your password" here: with 2FA on, only a code opens these pages (apps/users/mfa.py). #}
+
+{% block reauthenticate_content %}
+  <p>Enter a code to go on: the 6 digits from your authenticator app, or a recovery code.</p>
+  <form method="post" action="{% url 'mfa_reauthenticate' %}">
+    {% csrf_token %}
+    {{ form.as_div }}
+    {{ redirect_field }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Go on</button>
+      <a href="{% url 'settings' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

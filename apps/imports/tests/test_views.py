@@ -109,6 +109,46 @@ def test_confirm_with_choices(client_alice, alice, batch):
     assert b"Undo this import" in page.content
 
 
+def test_rows_say_which_ones_share_a_pick(client_alice, alice, chequing):
+    """static/js/imports.js puts a picked category on the merchant's other rows."""
+    rows = [
+        "First Bank Card,Transaction Type,Date Posted, Transaction Amount,Description",
+        "'500000',DEBIT,20261207,-31.78,LAZEEZ SHAWARMA WATERLOO ON",
+        "'500000',DEBIT,20261223,-17.44,LAZEEZ SHAWARMA WATERLOO ON",
+        "'500000',DEBIT,20261224,-20.00,[CW]INTERAC E-TRANSFER SENT JANE EXAMPLE",
+    ]
+    data = "\r\n".join(rows).encode()
+    batch = services.create_batch(Actor.for_user(alice), chequing, data)
+    page = client_alice.get(batch.group.get_absolute_url()).content.decode()
+    assert page.count('data-merchant="lazeez shawarma"') == 2
+    # An e-transfer's merchant doesn't say who it was to, so it never takes another's pick.
+    assert page.count('data-merchant=""') == 1
+
+
+def test_every_tick_box_and_category_says_which_row_its_for(client_alice, batch):
+    page = client_alice.get(batch.group.get_absolute_url()).content.decode()
+    row = batch.rows.get(merchant_name="Pizza Nova")
+    day = f"{row.date:%b} {row.date.day}"
+    assert f'aria-label="Import Pizza Nova, −${abs(row.amount)}, {day}"' in page
+    assert 'aria-label="Category for Pizza Nova"' in page
+
+
+def test_a_file_across_two_years_says_so_everywhere(client_alice, alice, chequing):
+    actor = Actor.for_user(alice)
+    lines = [
+        "First Bank Card,Transaction Type,Date Posted, Transaction Amount,Description",
+        "'500000',DEBIT,20240102,-12.00,[PR]PIZZA NOVA",
+        "'500000',DEBIT,20251130,-13.00,[PR]PIZZA NOVA",
+    ]
+    batch = services.create_batch(actor, chequing, "\r\n".join(lines).encode())
+    span = "Jan 2, 2024 to Nov 30, 2025"
+    review = client_alice.get(batch.group.get_absolute_url()).content.decode()
+    assert span in review and '<td class="c-date">Jan 2, 2024</td>' in review
+    services.confirm_group(actor, batch.group)
+    for url in (batch.group.get_absolute_url(), batch.get_absolute_url()):
+        assert span in client_alice.get(url).content.decode()
+
+
 def test_confirm_rejects_another_users_category(client_alice, bob, batch):
     theirs = Category.objects.filter(user=bob).first() or Category.objects.create(
         user=bob, name="Theirs"
@@ -136,6 +176,33 @@ def test_same_file_warning(client_alice, alice, batch, chequing, bmo_bank_csv):
     response = client_alice.get(again.get_absolute_url(), follow=True)
     assert response.redirect_chain == [(again.group.get_absolute_url(), 302)]
     assert b"uploaded this exact file before" in response.content
+
+
+def test_a_file_already_in_another_account_starts_unticked(
+    client_alice, alice, batch, mastercard, bmo_bank_csv
+):
+    actor = Actor.for_user(alice)
+    services.confirm_group(actor, batch.group)
+    again = services.create_batch(actor, mastercard, bmo_bank_csv)
+    url = again.group.get_absolute_url()
+    response = client_alice.get(url)
+    ticks = [include.initial for _, include, _, _ in response.context["files"][0].rows]
+    assert ticks == [False] * again.row_count
+    page = response.content.decode()
+    assert "in both accounts the same money would count twice" in page
+    assert reverse("import_undo", kwargs={"pk": batch.pk}) in page
+    services.undo_batch(actor, batch)
+    page = client_alice.get(url)
+    assert all(include.initial for _, include, _, _ in page.context["files"][0].rows)
+    assert b"start unticked" not in page.content
+
+
+def test_a_file_waiting_for_another_account_says_its_rows_are_ticked(
+    client_alice, alice, batch, mastercard, bmo_bank_csv
+):
+    again = services.create_batch(Actor.for_user(alice), mastercard, bmo_bank_csv)
+    page = client_alice.get(again.group.get_absolute_url()).content.decode()
+    assert "so they start ticked. Import it into one account only." in page
 
 
 def test_discard(client_alice, batch):
@@ -169,6 +236,23 @@ def test_list_shows_only_own_batches(client, alice, bob, batch):
     assert list(client.get(reverse("import_list")).context["object_list"]) == []
     client.force_login(alice)
     assert list(client.get(reverse("import_list")).context["object_list"]) == [batch]
+
+
+def test_the_list_puts_waiting_files_first_and_folds_old_ones(client_alice, alice, batch, chequing):
+    actor = Actor.for_user(alice)
+    services.confirm_group(actor, batch.group)
+    for day in range(1, 11):
+        line = f"'500000',DEBIT,202609{day:02},-{day}.00,[PR]PIZZA NOVA"
+        header = "First Bank Card,Transaction Type,Date Posted, Transaction Amount,Description"
+        each = services.create_batch(actor, chequing, f"{header}\r\n{line}\r\n".encode())
+        if day > 1:
+            services.confirm_group(actor, each.group)
+    page = client_alice.get(reverse("import_list"))
+    assert [each.first_date.day for each in page.context["waiting"]] == [1]
+    assert (len(page.context["recent"]), len(page.context["older"])) == (8, 2)
+    html = page.content.decode()
+    assert "2 older imports" in html and "Oct 1 to Oct 6, 2026" in html
+    assert "2026-" not in html
 
 
 def test_imported_transaction_links_to_its_import(client_alice, alice, batch):

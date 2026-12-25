@@ -1,0 +1,9 @@
+{% extends "allauth/layouts/entrance.html" %}
+{# An account an admin has turned off (a sign-up waiting for approval gets users/signup_pending.html). #}
+
+{% block head_title %}Account turned off{% endblock %}
+
+{% block content %}
+  <h1>This account is turned off</h1>
+  <p>You can't sign in to it. Only the person who runs this app can turn it back on, so ask them.</p>
+{% endblock %}

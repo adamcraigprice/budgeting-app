@@ -615,10 +615,21 @@ BUILDER_CASES = {
     "transaction": transaction_payloads,
     "account": account_payloads,
     "accounts_overview": lambda user: [
-        prompt_data.accounts_overview(user, day) for day in transaction_days(user)[-1:]
+        prompt_data.accounts_overview(user, day, called)
+        for day in transaction_days(user)[-1:]
+        for called in ("", "BMO", "CIBC", "chequing", "savings", "Zenith")
     ],
     "app_help": lambda user: [prompt_data.app_help(topic) for topic in apphelp.TOPICS.values()],
-    "spending": lambda user: [prompt_data.spending(user, span) for span in every_span(user)],
+    "spending": lambda user: [
+        prompt_data.spending(with_budgets(user), span, names, span.start)
+        for span in every_span(user)
+        for names in ((), ("Dining", "Groceries", "Nope"))
+    ],
+    "safe_to_spend": lambda user: [
+        prompt_data.safe_to_spend(with_funds(with_plan(with_budgets(user))), day, price)
+        for day in transaction_days(user)[::7] + transaction_days(user)[-1:]
+        for price in (None, Decimal("5"), Decimal("100000"))
+    ],
     "budgets": lambda user: [
         prompt_data.budgets(with_budgets(user), span) for span in every_span(user)
     ],
@@ -713,7 +724,8 @@ def every_tool_call(user):
     """One round of chat tool calls that, together, read everything the tools can show for
     the planted user."""
     days = transaction_days(user)
-    calls = [("get_accounts", {}), ("get_holdings", {}), ("get_investment_returns", {})]
+    calls = [("get_accounts", {"account": said}) for said in ("BMO", "chequing", "Zenith")]
+    calls += [("get_accounts", {}), ("get_holdings", {}), ("get_investment_returns", {})]
     calls += [("get_app_help", {"topic": key}) for key in apphelp.TOPICS]
     for span in every_span(user):
         for name in ("get_spending", "get_budgets"):
@@ -723,6 +735,14 @@ def every_tool_call(user):
         (
             "get_income_expenses",
             {"months": 6, "end_month": days[-1].strftime("%Y-%m"), "include_one_offs": True},
+        )
+    )
+    calls.append(("get_safe_to_spend", {}))
+    calls.append(("get_safe_to_spend", {"price": "$300"}))
+    calls.append(
+        (
+            "get_spending",
+            {"period": "monthly", "since": days[0].isoformat(), "categories": ["Dining"]},
         )
     )
     calls.append(("get_week_tightening", {}))
@@ -838,11 +858,11 @@ def every_tool_call(user):
     manual = Account.objects.for_user(user).filter(source="manual", archived=False)
     for account in manual:
         ref = refs.ref(account)
-        calls.append(("update_account", {"ref": ref, "name": "Renamed", "type": "savings"}))
-        calls.append(("end_account", {"ref": ref}))
-        calls.append(("set_account_balance", {"ref": ref, "balance": "10.00"}))
-    calls.append(("update_account", {"ref": "acct-nope", "include_in_net_worth": False}))
-    calls.append(("set_account_balance", {"ref": "acct-nope", "balance": "x"}))
+        calls.append(("update_account", {"account": ref, "name": "Renamed", "type": "savings"}))
+        calls.append(("end_account", {"account": ref}))
+        calls.append(("set_account_balance", {"account": ref, "balance": "10.00"}))
+    calls.append(("update_account", {"account": "acct-nope", "include_in_net_worth": False}))
+    calls.append(("set_account_balance", {"account": "acct-nope", "balance": "x"}))
     calls.append(("add_category", {"name": "Coffee"}))
     calls.append(("add_category", {"name": "Dining"}))
     for found in Category.objects.for_user(user).filter(archived=False)[:3]:
@@ -851,7 +871,10 @@ def every_tool_call(user):
     calls.append(("end_category", {"ref": "cat-nope"}))
     for account in manual:
         cash = {"direction": "spent", "amount": "12.50", "merchant": "Lunch"}
-        calls.append(("add_transaction", {**cash, "account_ref": refs.ref(account)}))
+        # By ref, and by the user's words that fit one, several or none: no name comes back.
+        for said in (refs.ref(account), account.get_type_display(), "BMO", "Zenith", "cash"):
+            calls.append(("add_transaction", {**cash, "account": said}))
+            calls.append(("set_account_balance", {"account": said, "balance": "10.00"}))
     calls.append(("add_transaction", {"direction": "spent", "amount": "4", "merchant": "Coffee"}))
     calls.append(("add_transaction", {"direction": "spent", "amount": "x", "merchant": "Coffee"}))
     rows = list(Transaction.objects.for_user(user).order_by("date"))
@@ -873,6 +896,7 @@ def every_tool_call(user):
     calls.append(("set_own_account_matches", {"from_account": "chequing"}))
     calls.append(("set_own_account_matches", {}))
     calls.append(("set_own_account_matches", {"to_account": "Nope"}))
+    calls.append(("set_own_account_matches", {"amount": "0.37", "date": days[0].isoformat()}))
     calls.append(("find_transactions", {"start": days[0].isoformat(), "account": "chequing"}))
     calls.append(("find_transactions", {"account": "Nope"}))
     for row in rows:
@@ -945,7 +969,7 @@ def chat_with_every_tool(user, wire):
     wire.script = [load_all, every_tool_call(user), "You spent $80.00 on dining."]
     # Every good propose call becomes a draft (not "at most 10"), so its preview is checked.
     with mock.patch.object(proposals, "MAX_PER_TURN", 1000):
-        chat.ask(
+        first = chat.ask(
             user,
             None,
             "How am I doing this month?",
@@ -955,7 +979,7 @@ def chat_with_every_tool(user, wire):
         wire.script = [load_all, every_delete_call(user), "Confirm each delete on its card."]
         chat.ask(
             user,
-            None,
+            first.conversation,
             "Delete what I no longer need.",
             TimeBudget(200),
             today=transaction_days(user)[-1],
@@ -1250,6 +1274,8 @@ def test_a_chat_turn_with_every_tool_is_prompt_safe_on_each_provider(planted, wi
     assert "get_spending" in last and "net_worth_cad" in last
     deletes = json.dumps(wire.bodies[5], ensure_ascii=False)
     assert "Delete the goal goal-" in deletes and "Projected savings a month" in deletes
+    # What became of the first turn's changes goes with the second question.
+    assert "still waiting for the user to confirm" in deletes
     assert not LLMCallLog.objects.filter(user=planted, status=CallStatus.BLOCKED).exists()
 
 

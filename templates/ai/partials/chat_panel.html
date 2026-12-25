@@ -1,4 +1,4 @@
-{% load chat_text %}
+{% load chat_text ui %}
 <div id="chat-panel" class="chat-panel">
   {% if dock %}
     {# The assistant panel on another page: this chat is kept for the session, not in the URL. #}
@@ -17,7 +17,10 @@
     <div class="empty">
       <p>AI is off. Turn it on with your own key in <a href="{% url 'ai_settings' %}">AI settings</a> to ask questions.</p>
     </div>
-  {% elif chat_messages or pending %}
+  {% else %}
+  {# In the panel this part scrolls, with the question box under it. #}
+  <div class="chat-scroll">
+  {% if chat_messages or pending %}
     <ol class="chat-log">
       {% for message in chat_messages %}
         <li class="chat-message {{ message.role }}">
@@ -25,7 +28,7 @@
           {% if message.role == "user" %}
             <div class="chat-body">{{ message.content|linebreaks }}</div>
           {% else %}
-            <div class="chat-body">{{ message.content|chat_text }}</div>
+            <div class="chat-body">{{ message.shown|chat_text }}</div>
             {% if message.unverified_numbers %}
               <p class="chat-check" role="note">Check these in the app: {{ message.unverified_numbers|join:", " }} didn't come from the app's numbers.</p>
             {% endif %}
@@ -35,18 +38,14 @@
             {% for bundle in message.shown_bundles %}
               {% include "ai/partials/proposal_bundle.html" with back="chat" in_panel=dock %}
             {% endfor %}
-            {% for used in message.tools_used %}
-              {% if used.links %}
-                {# App help: the pages it's about, picked by the app. #}
-                <p class="chat-links">{% for link in used.links %}<a class="button small" href="{{ link.url }}">{{ link.label }}</a>{% endfor %}</p>
-              {% endif %}
-            {% endfor %}
+            {# App help: the pages it's about, picked by the app. #}
+            {% if message.help_links %}<p class="chat-links">{% for link in message.help_links %}<a class="button small" href="{{ link.url }}">{{ link.label }}</a>{% endfor %}</p>{% endif %}
             {% if message.by_app %}
               <p class="note">Answered by the app. Nothing was sent to the AI.</p>
-            {% elif message.tools_used %}
-              {# A label is text, or {label, url} for a tool whose numbers have a page (a scenario): the app built the url, never the AI. #}
-              <p class="note">Looked at: {% for used in message.tools_used %}{% if used.url %}<a href="{{ used.url }}">{{ used.label }}</a>{% else %}{{ used }}{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
-              {% for used in message.tools_used %}{% if used.url %}<p><a class="button small" href="{{ used.url }}">Open this scenario</a></p>{% endif %}{% endfor %}
+            {% elif message.looked_at %}
+              {# `url`: a tool whose numbers have a page (a scenario). The app built it, never the AI. #}
+              <p class="note">Looked at: {% for used in message.looked_at %}{% if used.url %}<a href="{{ used.url }}">{{ used.label }}</a>{% else %}{{ used.label }}{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+              {% for used in message.looked_at %}{% if used.url %}<p><a class="button small" href="{{ used.url }}">Open this scenario</a></p>{% endif %}{% endfor %}
             {% endif %}
           {% endif %}
         </li>
@@ -69,6 +68,8 @@
       </form>
     {% endif %}
     {% if follow_ups %}{% include "ai/partials/follow_ups.html" with questions=follow_ups %}{% endif %}
+  {% elif trouble.stops %}
+    <p class="muted">Questions about how the app works still get an answer.</p>
   {% elif dock %}
     {# A starter fills the question box (static/js/dock.js); it is sent only by pressing Ask. #}
     <div class="chat-examples">
@@ -97,8 +98,11 @@
       </ul>
     </div>
   {% endif %}
+  </div>
+  {% endif %}
 
-  {% if error %}<ul class="messages" role="alert"><li class="message error">{{ error }}{% if key_pasted %} <a href="{% url 'ai_settings' %}">Open AI settings</a>{% endif %}</li></ul>{% endif %}
+  {% if error %}<ul class="messages" role="alert"><li class="message error{% if fix %} ai-trouble{% endif %}"><span>{{ error }}</span>{% if fix %} <a class="button small" href="{{ fix.url }}">{{ fix.label }}</a>{% endif %}</li></ul>
+  {% else %}{% include "ai/partials/trouble.html" %}{% endif %}
   {% if notice %}<ul class="messages" role="status"><li class="message success">{{ notice }}</li></ul>{% endif %}
 
   {# Why the AI is waiting and for about how long: a turn kept between requests (pending), or, #}
@@ -129,16 +133,28 @@
       {% csrf_token %}
       <input type="hidden" name="turn" value="{{ wait_key }}">
       {% if page %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
-      <label for="chat-message">Your question</label>
-      <textarea id="chat-message" name="message" rows="{% if dock %}2{% else %}3{% endif %}" maxlength="{{ max_question }}" required aria-describedby="chat-help">{{ text }}</textarea>
-      <p id="chat-help" class="helptext">Don't type names, addresses, emails, phone or account numbers: a question that contains one is blocked and nothing is sent.</p>
-      <div class="form-actions">
-        <button type="submit" class="primary">Ask</button>
-        <span id="chat-thinking" class="htmx-indicator muted" role="status">Thinking… this can take up to a minute.</span>
+      <label for="chat-message" class="visually-hidden">Your question</label>
+      <div class="chat-box">
+        <textarea id="chat-message" name="message" rows="1" maxlength="{{ max_question }}" required placeholder="Ask, or say what to change" aria-describedby="chat-help">{{ text }}</textarea>
+        <button type="submit" class="primary icon-only" aria-label="Ask">{% icon "arrow-right" %}</button>
       </div>
-      {% if answering %}<p class="note">Answers come from {{ answering }}. <a href="{% url 'ai_settings' %}">Change</a></p>{% endif %}
+      <p id="chat-thinking" class="htmx-indicator note" role="status">Thinking… this can take up to a minute.</p>
     </form>
   {% endif %}
-  {% if dock %}<p class="note">{{ investment_note }}</p>{% endif %}
+  {# In the panel the notes fold once there's a chat, so the answer has the room. #}
+  {% if dock and chat_messages %}
+    <details class="chat-notes note">
+      <summary>Education only, not financial advice</summary>
+      {% include "ai/partials/chat_notes.html" %}
+    </details>
+  {% else %}
+    <div class="chat-notes note">{% include "ai/partials/chat_notes.html" %}</div>
+  {% endif %}
 </div>
-{% if decided and assistant_waiting is not None %}{% include "ai/partials/waiting_count.html" with oob=True %}{% endif %}
+{% if around %}
+  {# The rest of the chat page, as a reload would show it. #}
+  {% include "ai/partials/chat_head.html" with oob=True %}
+  {% include "ai/partials/chat_list.html" with oob=True %}
+  {% include "ai/partials/chat_foot.html" with oob=True %}
+{% endif %}
+{% if new_count and assistant_waiting is not None %}{% include "ai/partials/waiting_count.html" with oob=True %}{% endif %}

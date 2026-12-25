@@ -24,7 +24,7 @@
     <dt>Currency</dt><dd>{{ account.currency }}</dd>
     {% if account.institution_name %}<dt>Institution</dt><dd>{{ account.institution_name }}</dd>{% endif %}
     {% if account.is_plaid %}<dt>Plaid</dt><dd>{% if account.plaid_item_id %}<span class="badge success">Linked</span>{% if account.plaid_item.is_not_updating %} <span class="badge warning">Not updating</span>{% endif %}{% else %}<span class="badge">Disconnected</span> Its history stays; new transactions no longer arrive.{% endif %} <a href="{% url 'plaid_connections' %}">Bank connections</a></dd>{% endif %}
-    {% if account.plaid_item.plaid_updated_at %}<dt>Plaid last updated</dt><dd><time datetime="{{ account.plaid_item.plaid_updated_at|date:'c' }}">{{ account.plaid_item.plaid_updated_at|date:"N j, Y, P" }}</time></dd>{% endif %}
+    {% if account.plaid_item.plaid_updated_at %}<dt>Plaid last updated</dt><dd><time datetime="{{ account.plaid_item.plaid_updated_at|date:'c' }}">{{ account.plaid_item.plaid_updated_at|date:"DATETIME_FORMAT" }}</time></dd>{% endif %}
     <dt>In net worth</dt><dd>{{ account.include_in_net_worth|yesno:"Yes,No" }}</dd>
     {% if account.notes %}<dt>Notes</dt><dd>{{ account.notes|linebreaksbr }}</dd>{% endif %}
   </dl>
@@ -69,7 +69,7 @@
               {% for snapshot in balances %}
                 <tr>
                   <td>{{ snapshot.date }}</td>
-                  <td class="num">{{ snapshot.balance|money }} {{ snapshot.currency }}{% if account.is_debt %} owed{% endif %}{% if snapshot.balance_cad is not None %} <small>≈ {{ snapshot.balance_cad|money }} CAD</small>{% endif %}</td>
+                  <td class="num">{{ snapshot.balance|in_currency:snapshot.currency }}{% if account.is_debt %} owed{% endif %}{% if snapshot.balance_cad is not None %} <small>≈ {{ snapshot.balance_cad|signed_money }}</small>{% endif %}</td>
                   <td>{% if snapshot.source == "plaid" %}<span class="badge">Plaid</span>{% else %}Manual{% endif %}</td>
                   <td class="row-actions"><a href="{% url 'balance_delete' snapshot.pk %}">Delete</a></td>
                 </tr>
@@ -110,22 +110,22 @@
                   <td>{{ holding.security.ticker|default:"—" }}</td>
                   <td class="num">{{ holding.quantity.normalize }}</td>
                   <td class="num">{% if holding.price is not None %}{{ holding.price.normalize }}{% else %}—{% endif %}</td>
-                  {% if holdings_book_cost %}<td class="num">{% if holding.book_cost is not None %}{{ holding.book_cost|money }} {{ holding.currency }}{% else %}—{% endif %}</td>{% endif %}
-                  <td class="num">{{ holding.value|money }} {{ holding.currency }}</td>
+                  {% if holdings_book_cost %}<td class="num">{% if holding.book_cost is not None %}{{ holding.book_cost|in_currency:holding.currency }}{% else %}—{% endif %}</td>{% endif %}
+                  <td class="num">{{ holding.value|in_currency:holding.currency }}</td>
                   {% if holdings_gain %}<td class="num">{% if holding.gain is not None %}<span{% if holding.gain < 0 %} class="over"{% endif %}>{{ holding.gain|signed_money }} {{ holding.currency }}</span>{% else %}—{% endif %}</td>{% endif %}
                 </tr>
               {% endfor %}
             </tbody>
             <tfoot>
               {% for currency, total, cad, book in holdings_footer %}
-                <tr><th scope="row" colspan="4">Total {{ currency }}</th>{% if holdings_book_cost %}<td class="num">{% if book is not None %}{{ book|money }} {{ currency }}{% else %}—{% endif %}</td>{% endif %}<td class="num">{{ total|money }} {{ currency }}{% if cad is not None %} <small>≈ {{ cad|money }} CAD</small>{% endif %}</td>{% if holdings_gain %}<td></td>{% endif %}</tr>
+                <tr><th scope="row" colspan="4">Total {{ currency }}</th>{% if holdings_book_cost %}<td class="num">{% if book is not None %}{{ book|in_currency:currency }}{% else %}—{% endif %}</td>{% endif %}<td class="num">{{ total|in_currency:currency }}{% if cad is not None %} <small>≈ {{ cad|signed_money }}</small>{% endif %}</td>{% if holdings_gain %}<td></td>{% endif %}</tr>
               {% endfor %}
             </tfoot>
           </table>
         </div>
         {% if unallocated %}
-          <p>Balance on {{ unallocated.balance.date }}: <strong>{{ unallocated.balance.balance|money }} {{ account.currency }}</strong>; holdings: {{ unallocated.held|money }} {{ account.currency }}.
-            {% if unallocated.difference %}The difference, <strong>{{ unallocated.difference|money }} {{ account.currency }}</strong>, is cash or holdings not listed{% if unallocated.balance.date != holdings_date %} (the balance and holdings are from different dates){% endif %}.{% else %}They match.{% endif %}
+          <p>Balance on {{ unallocated.balance.date }}: <strong>{{ unallocated.balance.balance|in_currency:account.currency }}</strong>; holdings: {{ unallocated.held|in_currency:account.currency }}.
+            {% if unallocated.difference %}The difference, <strong>{{ unallocated.difference|in_currency:account.currency }}</strong>, is cash or holdings not listed{% if unallocated.balance.date != holdings_date %} (the balance and holdings are from different dates){% endif %}.{% else %}They match.{% endif %}
           </p>
         {% endif %}
       {% else %}
@@ -137,7 +137,7 @@
       <h2>Investment activity</h2>
       {% if account.group == "registered" and investment_transactions %}
         <p>Contributions in this account's investment activity in {{ contribution_year }}:
-          {% for currency, total in contributions %}{% if not forloop.first %}, {% endif %}<strong>{{ total|money }} {{ currency }}</strong>{% empty %}<strong>none yet</strong>{% endfor %}.
+          {% for currency, total in contributions %}{% if not forloop.first %}, {% endif %}<strong>{{ total|in_currency:currency }}</strong>{% empty %}<strong>none yet</strong>{% endfor %}.
         </p>
       {% endif %}
       {% if investment_transactions %}
@@ -152,7 +152,7 @@
                   <td>{{ row.security|default:"—" }}</td>
                   <td>{{ row.description }}</td>
                   <td class="num">{% if row.moves_units and row.quantity %}{{ row.quantity.normalize }}{% else %}—{% endif %}</td>
-                  <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|money }} {{ row.currency }}</td>
+                  <td class="num{% if row.amount > 0 %} positive{% endif %}">{{ row.amount|in_currency:row.currency }}</td>
                 </tr>
               {% endfor %}
             </tbody>

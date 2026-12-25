@@ -1,0 +1,20 @@
+{% extends "allauth/layouts/base.html" %}
+
+{% block head_title %}Recovery codes{% endblock %}
+
+{% block content %}
+  <h1>Recovery codes</h1>
+  <p>Without your phone, each of these signs you in once. Keep them somewhere safe that isn't your phone, such as a password manager or on paper. {{ unused_codes|length }} of {{ total_count }} are left.</p>
+  <section class="card">
+    {% if can_view_codes and unused_codes %}
+      <p><label for="recovery_codes">Codes you haven't used</label></p>
+      <p><textarea id="recovery_codes" rows="{{ unused_codes|length }}" readonly>{% for code in unused_codes %}{{ code }}{% if not forloop.last %}
+{% endif %}{% endfor %}</textarea></p>
+    {% endif %}
+    <p class="form-actions">
+      {% if can_download_codes and unused_codes %}<a class="button primary" href="{% url 'mfa_download_recovery_codes' %}">Download them</a>{% endif %}
+      {% if can_generate_codes %}<a class="button" href="{% url 'mfa_generate_recovery_codes' %}">Make new codes</a>{% endif %}
+      <a href="{% url 'mfa_index' %}">Done</a>
+    </p>
+  </section>
+{% endblock %}

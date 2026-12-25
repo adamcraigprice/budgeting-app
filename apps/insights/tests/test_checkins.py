@@ -1,9 +1,12 @@
 import json
+import re
 from datetime import date
+from html import unescape
 
 import pytest
 from django.db import connection
 
+from apps.ai import prompt_data
 from apps.ai.models import CallStatus, LLMCallLog
 from apps.ai.providers import ProviderError, RateLimited
 from apps.ai.tests.conftest import reply
@@ -117,6 +120,7 @@ class TestNumbers:
         assert rows["over"] == 1 and rows["under"] == 0
         assert rows["rows"][0] == {
             "category": "Dining",
+            "period": "This week",
             "budget": "150.00",
             "approximate": False,
             "spent": "180.00",
@@ -124,11 +128,69 @@ class TestNumbers:
             "difference": "30.00",
         }
 
+    def test_a_months_budget_counts_the_month_so_far(self, spending, category):
+        # The week's $180.00 is over a week's share of it ($115.07), and the month is fine.
+        Budget.objects.create(
+            user=spending,
+            category=category("Dining"),
+            period="monthly",
+            amount="500.00",
+            start_date=date(2026, 1, 1),
+        )
+        budgets = checkins.numbers(spending, WEEK, MONDAY)["budgets"]
+        (row,) = budgets["rows"]
+        assert (row["period"], row["over"]) == ("October so far", False)
+        assert (row["spent"], row["budget"], row["difference"]) == ("380.00", "500.00", "120.00")
+        assert not row["approximate"] and (budgets["under"], budgets["over"]) == (1, 0)
+
+    def test_a_budget_says_what_was_carried_in(self, spending, category):
+        Budget.objects.create(
+            user=spending,
+            category=category("Dining"),
+            period="weekly",
+            amount="150.00",
+            start_date=date(2026, 1, 1),
+            rollover_mode="carry_forward",
+            rollover_since=date(2026, 10, 12),
+        )
+        data = checkins.numbers(spending, WEEK, MONDAY)
+        (row,) = data["budgets"]["rows"]
+        assert (row["budget"], row["over"], row["difference"]) == ("200.00", False, "20.00")
+        assert row["budget_note"] == "incl. $50.00 carried in"
+        # The AI gets the amount the user set, and the carry beside it.
+        sent = prompt_data.checkin(data)
+        (row,) = sent["budgets"]["rows"]
+        assert (row["budget"], row["budget_note"]) == ("150.00", "plus $50.00 carried in")
+        assert "budget_set" not in json.dumps(sent)
+        assert "Budgets: 1 on track, 0 over." in checkins.template_text(data)
+
     def test_a_first_week_has_no_average(self, alice, category, txn):
         txn("-20.00", category("Dining"), date(2026, 10, 21))
         data = checkins.numbers(alice, WEEK, MONDAY)
         assert data["weeks_averaged"] == 0 and "average_week" not in data
         assert "no earlier week" in checkins.template_text(data)
+        assert data["projection"] is None  # five days of history say nothing about the month
+
+    def test_a_plan_that_leaves_most_of_the_month_out(self, alice, category, txn, older):
+        Budget.objects.create(
+            user=alice, category=category("Dining"), amount="50.00", start_date=date(2026, 1, 1)
+        )
+        txn("-150.00", category("Groceries"), WEEK.start)
+        txn("-20.00", category("Dining"), WEEK.start)
+        data = checkins.numbers(alice, WEEK, MONDAY)
+        assert data["projection"]["mostly_outside_plan"] is True
+        # What's spent inside the plan, not the budget's $50: the page and the AI get the same.
+        assert data["projection"]["plan_covers"] == "20.00"
+        assert "planned" not in data["projection"]
+        assert "direction" not in data["projection"] and "difference" not in data["projection"]
+        text = checkins.template_text(data)
+        assert "only Dining has a budget" in text and "over your plan" not in text
+        assert "Your plan covers $20.00 of the " in text and "$50.00" not in text
+
+    def test_a_week_begun_near_its_end_isnt_averaged(self, alice, category, txn):
+        txn("-5.00", category("Dining"), date(2026, 10, 17))  # the Saturday before
+        txn("-20.00", category("Dining"), date(2026, 10, 21))
+        assert checkins.numbers(alice, WEEK, MONDAY)["weeks_averaged"] == 0
 
 
 class TestTemplate:
@@ -137,8 +199,25 @@ class TestTemplate:
         assert text.startswith(
             "**You spent $232.00 this week**, $82.00 more than your average week ($150.00)."
         )
-        assert "- Dining: $180.00, $80.00 more than usual ($100.00)" in text
-        assert "No-spend days: 5 of 7." in text
+
+    def test_it_doesnt_say_what_the_page_lists_below(self, client, spending, category):
+        for name, amount in (("Dining", "20.00"), ("Groceries", "10.00"), ("Shopping", "500.00")):
+            Budget.objects.create(
+                user=spending,
+                category=category(name),
+                period="monthly",
+                amount=amount,
+                start_date=date(2026, 1, 1),
+            )
+        checkin = checkins.generate(spending, MONDAY, budget())
+        cards = [card["text"] for card in checkin.numbers_data["cards"]]
+        assert len(cards) > checkins.TOP_CARDS
+        assert "Budgets: 1 on track, 2 over (Dining and Groceries)." in checkin.text
+        assert "No-spend days" not in checkin.text and "Top categories" not in checkin.text
+        client.force_login(spending)
+        html = unescape(client.get(checkin.get_absolute_url()).content.decode())
+        assert "No-spend days" in html and "Top categories" in html
+        assert [html.count(text) for text in cards] == [1] * len(cards)
 
 
 class TestAI:
@@ -164,14 +243,26 @@ class TestAI:
         request = call[3]
         assert request.max_tokens == checkins.AI_MAX_TOKENS
         sent = json.loads(request.messages[1]["content"])
-        assert sent["spent"] == "232.00" and "cards" not in sent and "insight_cards" in sent
+        assert sent["spent"] == "$232.00" and "cards" not in sent and "insight_cards" in sent
         assert LLMCallLog.objects.get(user=ai_user).task == "summaries"
+
+    def test_its_figures_and_dates_read_as_the_app_writes_them(self, ai_user, spending, fake_llm):
+        # It said "projected at $2260.96" and "2026-10-31": the data's own way of writing them.
+        fake_llm.replies = [reply("You spent $232.00 in the week to 2026-10-25.")]
+        assert self.generate(ai_user).text == "You spent $232.00 in the week to Oct 25."
+        sent = fake_llm.calls[0][3].messages[1]["content"]
+        amounts = re.findall(r"-?\$?[\d,]+\.\d\d\b", sent)
+        assert amounts and all("$" in amount for amount in amounts)
 
     def test_an_unverified_number_falls_back(self, ai_user, spending, fake_llm):
         fake_llm.replies = [reply("You spent about $230 this week.")]
         checkin = self.generate(ai_user)
         assert checkin.written_by == WrittenBy.TEMPLATE
         assert checkin.text.startswith("**You spent $232.00")
+
+    def test_prose_cut_off_falls_back(self, ai_user, spending, fake_llm):
+        fake_llm.replies = [reply("Spending was lower this week, and", finish_reason="length")]
+        assert self.generate(ai_user).written_by == WrittenBy.TEMPLATE
 
     def test_a_rate_limit_falls_back_without_a_retry(self, ai_user, spending, fake_llm):
         fake_llm.replies = [RateLimited(retry_after=2)]
@@ -212,7 +303,7 @@ class TestStorage:
 
     def test_label(self, spending):
         checkin = checkins.generate(spending, MONDAY, budget())
-        assert checkin.label == "Week of 19–25 Oct 2026"
+        assert checkin.label == "Week of Oct 19 – 25, 2026"
 
 
 class TestCron:

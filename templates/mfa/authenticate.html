@@ -1,0 +1,21 @@
+{% extends "allauth/layouts/entrance.html" %}
+{# The second step of signing in, with 2FA on. #}
+
+{% block head_title %}Enter your code{% endblock %}
+
+{% block content %}
+  <h1>Enter your code</h1>
+  <p>Open your authenticator app and enter the 6 digits it shows for Copia. No phone? Use one of your recovery codes.</p>
+  <form method="post" action="{% url 'mfa_authenticate' %}">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <div class="form-actions">
+      <button type="submit" class="primary">Sign in</button>
+      <button type="submit" class="link" form="logout-from-stage">Cancel</button>
+    </div>
+  </form>
+  <form id="logout-from-stage" method="post" action="{% url 'account_logout' %}">
+    <input type="hidden" name="next" value="{% url 'account_login' %}">
+    {% csrf_token %}
+  </form>
+{% endblock %}

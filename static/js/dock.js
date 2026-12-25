@@ -7,6 +7,7 @@
 //   puts focus back on what opened it. Beside the page it is a plain region, so Tab moves
 //   between the page and the panel; as a sheet it covers the page, so it is a modal dialog
 //   and the page behind is inert.
+// - On a phone Back closes the sheet and leaves the page as it was (back.js).
 // - Whether it is open is remembered in localStorage, so it is still open after a
 //   navigation (not as a sheet, which would hide the page just opened). Storage that is
 //   blocked or full changes nothing else.
@@ -44,6 +45,7 @@ document.addEventListener("alpine:init", () => {
     init() {
       this.panel = this.$root.querySelector("#assistant-dock");
       this.ask = this.$root.querySelector("[data-dock-ask]");
+      this.shut = () => this.close();
       // With this script the link is a toggle button (Space presses it too).
       this.ask.setAttribute("role", "button");
       this.ask.addEventListener("keydown", (event) => {
@@ -59,10 +61,12 @@ document.addEventListener("alpine:init", () => {
         this.sheet = this.media.matches;
         this.cover();
       });
+      const view = window.visualViewport;
+      if (view) ["resize", "scroll"].forEach((name) => view.addEventListener(name, () => this.fit()));
       if (!this.sheet && recall()) this.open = true;
 
-      // Requests from inside the panel: keep focus in it when its content is replaced, show
-      // the newest message, and say so when the chat can't be loaded.
+      // Requests from inside the panel: keep focus in it when its content is replaced, and say
+      // so when the chat can't be loaded. (chat.js shows the newest message.)
       document.body.addEventListener("htmx:beforeRequest", (event) => {
         if (this.inPanel(event.target)) this.refocus = this.inPanel(document.activeElement);
       });
@@ -145,6 +149,19 @@ document.addEventListener("alpine:init", () => {
       for (const element of this.$root.children) {
         if (element !== this.panel) element.inert = behind;
       }
+      if (behind) window.copiaCover(this.shut);
+      else window.copiaUncover(this.shut);
+      this.fit();
+    },
+
+    // A phone's keyboard lies over the bottom of the screen: the sheet is as tall as what's
+    // left, so the question box and its button stay above the keyboard. (Not while zoomed in,
+    // when what's visible is only a part of the sheet.)
+    fit() {
+      const view = window.visualViewport;
+      const fits = view && this.open && this.sheet && view.scale < 1.05;
+      this.panel.style.top = fits ? `${view.offsetTop}px` : "";
+      this.panel.style.height = fits ? `${view.height}px` : "";
     },
 
     // The question box when it's there (not on phones, where that would open the keyboard
@@ -162,8 +179,6 @@ document.addEventListener("alpine:init", () => {
 
     settled() {
       this.send();
-      const log = this.panel.querySelector(".chat-log");
-      if (log) log.scrollTop = log.scrollHeight;
       if (this.open && this.refocus) this.focusInside();
       this.refocus = false;
     },
@@ -181,6 +196,7 @@ document.addEventListener("alpine:init", () => {
       const box = this.panel.querySelector("#chat-message");
       if (!starter || !box) return;
       box.value = starter.dataset.starter;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
       box.focus();
       box.setSelectionRange(box.value.length, box.value.length);
     },

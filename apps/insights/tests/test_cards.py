@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.budgets.models import Budget, FundAdjustment, FundKind, SinkingFund
@@ -68,7 +69,7 @@ class TestBudgets:
 
 
 class TestCategoryUp:
-    def test_up_25_percent_and_50_dollars(self, alice, category, txn):
+    def test_up_25_percent_and_50_dollars(self, alice, category, txn, older):
         txn("-100.00", category("Groceries"), date(2026, 9, 10))
         txn("-160.00", category("Groceries"), date(2026, 10, 10))  # +60, +60%
         txn("-100.00", category("Dining"), date(2026, 9, 10))
@@ -78,6 +79,11 @@ class TestCategoryUp:
         (card,) = cards.category_cards(alice, TODAY)
         assert card.title == "Groceries is up on last month"
         assert "$60.00 (60.0%) more than all of September ($100.00)" in card.text
+
+    def test_a_month_the_transactions_only_end_with_is_no_comparison(self, alice, category, txn):
+        txn("-25.04", category("Groceries"), date(2026, 9, 28))
+        txn("-323.73", category("Groceries"), date(2026, 10, 10))
+        assert cards.category_cards(alice, TODAY) == []
 
 
 class TestProjection:
@@ -89,10 +95,50 @@ class TestProjection:
             amount="100.00",
             start_date=date(2026, 1, 1),
         )
-        txn("-150.00", category("Groceries"), date(2026, 10, 5))
+        txn("-150.00", category("Dining"), date(2026, 10, 5))
         (card,) = cards.projection_cards(alice, TODAY)
         assert card.kind == CardKind.PROJECTION
         assert card.figures["planned"] == "100.00"
+
+    def test_with_no_pace_yet_it_says_what_is_already_spent(self, alice, category, txn):
+        Budget.objects.create(
+            user=alice, category=category("Dining"), amount="100.00", start_date=date(2026, 1, 1)
+        )
+        txn("-150.00", category("Dining"), date(2026, 10, 5))
+        (card,) = cards.projection_cards(alice, TODAY)
+        assert card.severity == cards.WARNING
+        assert card.text == "You've spent $150.00 this month, $50.00 over your plan's $100.00."
+        RecurringExpense.objects.create(
+            user=alice, label="Phone", amount="45.00", start_date=date(2026, 10, 30)
+        )
+        (card,) = cards.projection_cards(alice, TODAY)
+        assert card.text.startswith(
+            "Your spending and the bills still due come to $195.00 this month, $50.00 over"
+        )
+
+    def test_a_plan_that_leaves_most_of_the_month_out(self, alice, category, txn):
+        Budget.objects.create(
+            user=alice, category=category("Dining"), amount="100.00", start_date=date(2026, 1, 1)
+        )
+        txn("-60.00", category("Dining"), date(2026, 10, 4))
+        txn("-150.00", category("Groceries"), date(2026, 10, 5))
+        (card,) = cards.projection_cards(alice, TODAY)
+        assert card.severity == cards.NOTE and card.url == reverse("budget_create")
+        assert card.title == "Most of this month isn't in your plan"
+        assert card.text == (
+            "Your plan covers $60.00 of the $210.00 spent so far this month: "
+            "only Dining has a budget."
+        )
+        assert card.figures["plan_covers"] == "60.00" and "planned" not in card.figures
+        assert card.figures["spent_or_due_so_far"] == "210.00"
+        assert card.figures["spent_with_no_budget_or_planned_bill"] == "150.00"
+        assert "over_by" not in card.figures and "no budget" in card.question
+        # A planned bill counts as planned, by its merchant.
+        RecurringExpense.objects.create(
+            user=alice, label="Shop", amount="20.00", start_date=date(2026, 10, 30)
+        )
+        (card,) = cards.projection_cards(alice, TODAY)
+        assert card.severity == cards.WARNING and "over your plan" in card.text
 
     def test_no_plan_no_card(self, alice, category, txn):
         txn("-150.00", category("Groceries"), date(2026, 10, 5))
@@ -110,13 +156,14 @@ class TestRecurring:
     def test_a_new_recurring_charge(self, alice, category, txn):
         self.charges(txn, category, ["-9.99"] * 3)
         (card,) = cards.recurring_cards(alice, TODAY)
-        assert card.title == "New recurring charge"
-        assert card.text.startswith("Streamly: $9.99, monthly.")
+        assert card.title == "Looks like a regular charge"  # a guess until it's confirmed
+        assert card.text.startswith("Streamly: about $9.99 a month.")
         assert card.figures == {
             "change": "new",
             "amount": "9.99",
             "frequency": "monthly",
             "subscription": True,
+            "confirmed": False,
         }
         assert "streamly" not in card.key.casefold()
 
@@ -138,6 +185,16 @@ class TestRecurring:
         assert (card.title, card.severity) == ("A price went up", cards.WARNING)
         assert card.text == "Streaming went up from $9.99 to $10.99."
         assert card.figures["was"] == "9.99" and card.figures["now"] == "10.99"
+        assert card.figures["confirmed"] is True
+
+    def test_a_price_increase_on_a_guess_reads_as_one(self, alice, category, txn):
+        self.charges(txn, category, ["-9.99", "-9.99", "-9.99", "-10.99"])
+        card = next(c for c in cards.recurring_cards(alice, TODAY) if "went up" in c.text)
+        assert card.title == "A price may have gone up"
+        assert card.text == (
+            "Streamly, which looks like a regular charge, went up from $9.99 to $10.99."
+        )
+        assert card.figures["confirmed"] is False
 
 
 class TestFunds:
@@ -199,13 +256,20 @@ class TestGoodNews:
         txn("-10.00", category("Dining"), date(2026, 10, 26))  # 26 and 27 Oct: 1 day
         assert cards.good_news_cards(alice, TODAY) == []
 
-    def test_savings_rate_up(self, alice, category, txn):
+    def test_savings_rate_up(self, alice, category, txn, older):
         for month, spent in ((8, "-900.00"), (9, "-700.00")):
             txn("1000.00", category("Pay"), date(2026, month, 15))
             txn(spent, category("Groceries"), date(2026, month, 16))
         txn("-5.00", category("Groceries"), TODAY - timedelta(days=1))  # no streak
         (card,) = cards.good_news_cards(alice, TODAY)
         assert card.text == "You saved 30.0% of your income in September, up from 10.0% in August."
+
+    def test_a_month_that_only_began_near_its_end_is_no_comparison(self, alice, category, txn):
+        for day, spent in ((date(2026, 8, 28), "-900.00"), (date(2026, 9, 15), "-700.00")):
+            txn("1000.00", category("Pay"), day)
+            txn(spent, category("Groceries"), day)
+        txn("-5.00", category("Groceries"), TODAY - timedelta(days=1))  # no streak
+        assert cards.good_news_cards(alice, TODAY) == []
 
     def test_no_good_news_while_spending_more_than_came_in(self, alice, category, txn):
         for month, spent in ((8, "-1300.00"), (9, "-1100.00")):

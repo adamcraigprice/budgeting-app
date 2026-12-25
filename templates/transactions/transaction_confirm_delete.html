@@ -6,17 +6,17 @@
 {% block content %}
   <section class="card confirm">
     <h1>Delete {{ transaction.merchant_name }}?</h1>
-    <p>{{ transaction.date }} · {{ transaction.account }} · {{ transaction.amount|money }} {{ transaction.currency }}</p>
+    <p>{{ transaction.date }} · {{ transaction.account }} · {{ transaction.amount|in_currency:transaction.currency }}</p>
     {% if transaction.is_editable_in_full %}
       {% if transaction.transfer_pair_id %}<p>Its other half stays, but is no longer linked.</p>{% endif %}
       <form method="post" class="form-actions">
         {% csrf_token %}
         <button type="submit" class="danger">Delete</button>
-        <a href="{{ transaction.get_absolute_url }}">Cancel</a>
+        <a href="{{ transaction_url }}">Cancel</a>
       </form>
     {% else %}
       <p>Imported and synced transactions are removed by undoing their import.</p>
-      <p><a href="{{ transaction.get_absolute_url }}">Cancel</a></p>
+      <p><a href="{{ transaction_url }}">Cancel</a></p>
     {% endif %}
   </section>
 {% endblock %}

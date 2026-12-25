@@ -231,7 +231,7 @@ class TestPages:
         client.force_login(alice)
         html = client.get(reverse("one_off_list")).content.decode()
         assert "In trip: Montreal" in html
-        assert "Manage trips" in html and "30.00 CAD" in html
+        assert "Manage trips" in html and "$30.00" in html
         listing = client.get(reverse("transaction_list")).content.decode()
         assert "One-off · trip" in listing
 

@@ -22,6 +22,7 @@ from apps.imports.intelligence import TRANSFER_DAYS, is_settled
 
 from . import services
 from .models import CategorySource, Transaction, TransactionKind, TransferDismissal
+from .rules import BANK_NAMES
 
 # How far back pairs are looked for.
 LOOKBACK_DAYS = 2 * 365
@@ -29,9 +30,8 @@ LOOKBACK_DAYS = 2 * 365
 # What banks call money moved, as opposed to money spent or earned.
 MOVED = re.compile(
     r"\b(?:e[\s-]?transfer|transfer|tfr|trf|virement|eft|electronic funds|deposit|withdrawal|"
-    r"payment|online banking|internet banking|wire|funds|bmo|bank of montreal|cibc|rbc|"
-    r"royal bank|td|scotiabank|tangerine|national bank|desjardins|simplii|eq bank|"
-    r"wealthsimple|questrade|savings|chequing|tfsa|rrsp|fhsa|visa|mastercard|amex)\b",
+    rf"payment|online banking|internet banking|wire|funds|{BANK_NAMES}|savings|chequing|tfsa|"
+    r"rrsp|fhsa|visa|mastercard|amex)\b",
     re.IGNORECASE,
 )
 # Money that came from or went to someone else, whatever else the text says.
@@ -89,16 +89,17 @@ def _end(row):
     return row.account_id, row.merchant_key
 
 
-def _look(row):
+def _look(row, asked=False):
     """MOVE when the row reads as money moved, OTHER when it's known to be something else (a
-    category, or words like payroll), PLAIN when nothing says either."""
+    category, or words like payroll), PLAIN when nothing says either. When the user `asked` for
+    these to be marked, a category they were given before says nothing against it."""
     if row.kind == TransactionKind.TRANSFER or row.counterparty_hash:
         return MOVE
     if NOT_MOVED.search(row.merchant_name):
         return OTHER
     if MOVED.search(row.merchant_name):
         return MOVE
-    return PLAIN if row.category_id is None else OTHER
+    return PLAIN if asked or row.category_id is None else OTHER
 
 
 def _decided(row):
@@ -111,11 +112,11 @@ def _decided(row):
     return is_settled(row)
 
 
-def _evidence(out, into):
+def _evidence(out, into, asked=False):
     """How much says these opposite amounts are one transfer: 3 when both name the same person
     (the user), 2 when both read as moved money, 1 when one does or neither says anything but
     it's the same day. 0 isn't a pair."""
-    looks = {_look(out), _look(into)}
+    looks = {_look(out, asked), _look(into, asked)}
     if OTHER in looks:
         return 0
     if out.counterparty_hash and out.counterparty_hash == into.counterparty_hash:
@@ -125,19 +126,20 @@ def _evidence(out, into):
     return 1 if MOVE in looks or out.date == into.date else 0
 
 
-def _score(out, into):
+def _score(out, into, asked=False):
     """How well two halves fit, best first: (evidence, days apart). None when they aren't a
     pair. Money that arrives on or after the day it left beats money that arrived before."""
     gap = (into.date - out.date).days
-    evidence = _evidence(out, into)
+    evidence = _evidence(out, into, asked)
     if out.account_id == into.account_id or abs(gap) > TRANSFER_DAYS or not evidence:
         return None
     return -evidence, gap * 2 if gap >= 0 else -gap * 2 + 1
 
 
-def _unpaired(user, today):
+def _unpaired(user, today, asked=False):
     """The user's unpaired rows whose exact amount also went the other way, without the bank
-    text (it's encrypted, and not needed)."""
+    text (it's encrypted, and not needed). Rows whose category the user picked are left out,
+    unless they `asked`."""
     rows = Transaction.objects.for_user(user).filter(
         transfer_pair__isnull=True, date__gte=today - timedelta(days=LOOKBACK_DAYS)
     )
@@ -151,7 +153,7 @@ def _unpaired(user, today):
         .select_related("category", "account")
         .defer("raw_description", "notes")
         .order_by("date", "created_at", "pk")
-        if not _decided(row)
+        if asked or not _decided(row)
     ]
 
 
@@ -171,10 +173,11 @@ def _one_day_one_account(rows):
     return len({(row.account_id, row.date) for row in rows}) == 1
 
 
-def _matches(rows, dismissed):
+def _matches(rows, dismissed, asked=False, unclear=None):
     """Every pair among `rows`, best fit first, each row used once. When several fit equally
-    well there's no telling which half is whose, so none is offered, except the same amount
-    sent more than once in a day between the same two accounts: any way round is right."""
+    well there's no telling which half is whose, so none is offered (they're added to
+    `unclear`), except the same amount sent more than once in a day between the same two
+    accounts: any way round is right."""
     by_amount = defaultdict(lambda: ([], []))
     for row in rows:
         by_amount[abs(row.amount), row.currency][row.amount > 0].append(row)
@@ -182,7 +185,7 @@ def _matches(rows, dismissed):
     for outs, ins in by_amount.values():
         by_score = defaultdict(list)
         for out, into in product(outs, ins):
-            score = _score(out, into)
+            score = _score(out, into, asked)
             if score is not None and (out.pk, into.pk) not in dismissed:
                 by_score[score].append((out, into))
         used = set()
@@ -199,6 +202,8 @@ def _matches(rows, dismissed):
                 )
                 if clear:
                     found += pairs
+                elif unclear is not None:
+                    unclear += [Pair(out, into) for out, into in edges if out in left]
     return sorted(found, key=lambda pair: (pair.into.date, str(pair.out.pk)), reverse=True)
 
 
@@ -215,6 +220,61 @@ def possible(user, today=None):
     """The pairs waiting for the user to say whether they're transfers, newest first. Two halves
     that are both transfers already change nothing, so they aren't asked about."""
     return [pair for pair in _found(user, today) if not pair.already_transfers]
+
+
+@dataclass
+class Asked:
+    """What a user's own words for some transfers come to: the pairs to mark, or why there are
+    none."""
+
+    pairs: list
+    unclear: int = 0  # money out that fits more than one arrival, or the other way round
+    dismissed: int = 0  # the user said these aren't one transfer
+    marked: int = 0  # marked as transfers already
+
+
+def asked_for(user, fits, today=None):
+    """The transfers the user asks to have marked, in words: every pair `fits` accepts, newest
+    first. `possible` leaves out what the user filed by hand; here their new word beats the old
+    one, so "that wasn't pay, I moved it" finds it (the caller shows what it was filed under)."""
+    today = today or timezone.localdate()
+    said_no = dismissed_pairs(user)
+    waiting = possible(user, today)
+    taken = {pk for pair in waiting for pk in pair.ids}
+    rows = [row for row in _unpaired(user, today, asked=True) if row.pk not in taken]
+    unclear = []
+    pairs = waiting + _matches(rows, said_no, asked=True, unclear=unclear)
+    pairs = [pair for pair in pairs if fits(pair)]
+    new = [pair for pair in pairs if not pair.already_transfers]
+    new.sort(key=lambda pair: (pair.into.date, str(pair.out.pk)), reverse=True)
+    if new:
+        return Asked(new)
+    linked = (
+        Transaction.objects.for_user(user)
+        .filter(amount__lt=0, transfer_pair__isnull=False)
+        .filter(date__gte=today - timedelta(days=LOOKBACK_DAYS))
+        .select_related("transfer_pair")
+        .defer("raw_description", "notes", "transfer_pair__raw_description", "transfer_pair__notes")
+    )
+    nos = TransferDismissal.objects.for_user(user).select_related("money_out", "money_in")
+    return Asked(
+        [],
+        unclear=len({pair.out.pk for pair in unclear if fits(pair)}),
+        dismissed=sum(fits(Pair(no.money_out, no.money_in)) for no in nos),
+        marked=len(pairs) + sum(fits(Pair(out, out.transfer_pair)) for out in linked),
+    )
+
+
+def likely_half(transaction, candidates):
+    """The one of `candidates` (`models.transfer_candidates`) to start from when the user marks
+    `transaction` as a transfer: the nearest in days that isn't known to be something else.
+    None when there's none, or when two are as near."""
+    near = defaultdict(list)
+    for each in candidates:
+        if _look(each) != OTHER:
+            near[abs((each.date - transaction.date).days)].append(each)
+    closest = near[min(near)] if near else []
+    return closest[0] if len(closest) == 1 else None
 
 
 def undecided_ids(user):

@@ -36,6 +36,11 @@ class Checklist:
         return sum(step.done for step in self.steps)
 
     @property
+    def next(self):
+        """The first step still to do that isn't optional: the one the card is about."""
+        return next((step for step in self.steps if not step.done and not step.optional), None)
+
+    @property
     def complete(self):
         """Every step that isn't optional is done."""
         return all(step.done for step in self.steps if not step.optional)
@@ -49,41 +54,45 @@ def checklist(user):
     """The steps for `user`, each marked done from their own rows only."""
     settings = services.settings_for(user)
     steps = (
+        # First, because it does the next step too: the quickest way to a Home with numbers.
+        Step(
+            "transactions",
+            "Bring in a statement from your bank",
+            "Download one from your bank's website, then choose it here or drop it anywhere on "
+            "this page. It adds the account and its transactions in one go.",
+            (("Choose a statement", reverse("import_upload")),),
+            Transaction.objects.for_user(user).exists(),
+        ),
         Step(
             "accounts",
             "Add your accounts",
-            "Link a bank with your own Plaid keys, or add accounts by hand. Plaid is optional.",
+            "A statement adds its own account. Add cash and anything else by hand, or link a "
+            "bank through Plaid so it updates by itself (that takes a Plaid account of your own).",
             (
-                ("Plaid setup guide", reverse("plaid_guide")),
                 ("Add an account by hand", reverse("account_create")),
+                ("Plaid setup guide", reverse("plaid_guide")),
             ),
             Account.objects.for_user(user).exists(),
         ),
         Step(
-            "transactions",
-            "Bring in your transactions",
-            "Linked banks sync on their own. For the rest, import CSV or PDF statements.",
-            (("Import statements", reverse("import_upload")),),
-            Transaction.objects.for_user(user).exists(),
-        ),
-        Step(
             "income",
             "Add your income",
-            "Pay as dated periods, so a co-op term, a school term or a salary all fit.",
-            (("Monthly plan", reverse("plan")),),
+            "What you're paid and how often, so your plan knows what's coming in.",
+            (("Add income", reverse("income_create")),),
             IncomePeriod.objects.for_user(user).exists(),
         ),
         Step(
             "budget",
             "Set your first budget",
-            "A daily, weekly or monthly amount for a category, with what's safe to spend today.",
-            (("Budgets", reverse("budget_list")),),
+            "An amount for a category, such as groceries. Home then says what's safe to spend "
+            "today.",
+            (("Set a budget", reverse("budget_create")),),
             Budget.objects.for_user(user).exists(),
         ),
         Step(
             "two_factor",
             "Turn on two-factor sign-in",
-            "An authenticator app code at sign-in, with recovery codes in case you lose it.",
+            "Signing in then asks for a code from an app on your phone as well as your password.",
             (("Two-factor authentication", reverse("mfa_index")),),
             Authenticator.objects.filter(user=user).exists(),
             optional=True,

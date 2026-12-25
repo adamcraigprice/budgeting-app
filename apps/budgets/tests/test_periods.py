@@ -11,14 +11,14 @@ def test_week_runs_monday_to_sunday():
     assert (span.start, span.end) == (date(2026, 10, 19), date(2026, 10, 25))
     assert Span.containing(Period.WEEKLY, date(2026, 10, 19)) == span
     assert Span.containing(Period.WEEKLY, date(2026, 10, 25)) == span
-    assert span.label == "19 – 25 Oct 2026"
+    assert span.label == "Oct 19 – 25, 2026"
 
 
 def test_week_across_months_and_years():
-    assert Span.containing(Period.WEEKLY, date(2026, 11, 1)).label == "26 Oct – 1 Nov 2026"
+    assert Span.containing(Period.WEEKLY, date(2026, 11, 1)).label == "Oct 26 – Nov 1, 2026"
     span = Span.containing(Period.WEEKLY, date(2027, 1, 1))
     assert (span.start, span.end) == (date(2026, 12, 28), date(2027, 1, 3))
-    assert span.label == "28 Dec 2026 – 3 Jan 2027"
+    assert span.label == "Dec 28, 2026 – Jan 3, 2027"
 
 
 def test_month_ends_and_leap_years():
@@ -33,7 +33,7 @@ def test_month_ends_and_leap_years():
 def test_day_navigation_and_label():
     span = Span.containing(Period.DAILY, date(2026, 3, 1))
     assert span.previous().start == date(2026, 2, 28)
-    assert span.label == "Sun 1 Mar 2026"
+    assert span.label == "Sun, Mar 1, 2026"
     assert date(2026, 3, 1) in span and date(2026, 3, 2) not in span
 
 

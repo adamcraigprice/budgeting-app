@@ -23,10 +23,12 @@ from apps.transactions import transfers
 from apps.transactions.models import MerchantAlias
 
 from . import (
+    apphelp,
     chat,
     connections,
     data_rules,
     gateway,
+    health,
     proposals,
     routing,
     scanner,
@@ -39,6 +41,7 @@ from .forms import ConnectForm, KeyForm, TaskModelsForm, TokenCapForm
 from .models import (
     AIProposal,
     CallStatus,
+    ChatMessage,
     ChatRole,
     Conversation,
     ConversationKind,
@@ -77,6 +80,7 @@ class AISettingsPage(TemplateView):
             never=data_rules.NEVER,
             no_training=data_rules.NO_TRAINING,
             fallback=_fallback_context(user, found.settings, found.connected),
+            trouble=health.trouble(user, found.settings),
         )
         return context
 
@@ -341,11 +345,28 @@ class KeyDelete(OwnedObjectMixin, DeleteView):
 
 ACTIVITY_ROWS = 50
 # The activity page's filters: key -> (label, tasks).
+ASKED_ROWS = 10  # questions listed there with what their answers looked at
 ACTIVITY_FILTERS = {
     "": ("All", ()),
     "chat": ("Chat", ("chat",)),
     "suggestions": ("Suggestions", ("categorize", "merchant_names")),
 }
+
+
+def _asked(user):
+    """The user's last questions the AI answered, each with what its answer looked at, so the
+    page says what kinds of things were sent (the call log keeps no text on purpose)."""
+    latest = ChatMessage.objects.for_user(user).select_related("conversation")
+    found, answers = [], {}  # answers: per chat, the one whose question comes next
+    for message in latest.order_by("-created_at")[: ASKED_ROWS * 4]:
+        if message.role == ChatRole.ASSISTANT:
+            answers[message.conversation_id] = message
+            continue
+        answer = answers.pop(message.conversation_id, None)
+        if answer is not None and not answer.by_app:
+            _present_sources(answer, message.content)
+            found.append({"question": message.content, "answer": answer})
+    return found[:ASKED_ROWS]
 
 
 class AIActivity(TemplateView):
@@ -366,7 +387,7 @@ class AIActivity(TemplateView):
         else:
             task = ""
         logs = logs[:ACTIVITY_ROWS]
-        used = gateway.tokens_this_month(user)
+        asked = _asked(user) if task in ("", "chat") else []
         base = reverse("ai_activity")
         context.update(
             task=task,
@@ -375,10 +396,8 @@ class AIActivity(TemplateView):
                 for key, (label, _tasks) in ACTIVITY_FILTERS.items()
             ],
             settings=current,
-            used=used,
-            used_display=f"{used:,}",
-            cap=current.monthly_token_cap,
-            cap_display=f"{current.monthly_token_cap:,}",
+            asked=asked,
+            usage=health.usage(user, current),
             cap_form=kwargs.get("cap_form")
             or TokenCapForm(initial={"monthly_token_cap": current.monthly_token_cap}),
             calls=[
@@ -630,10 +649,17 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
     chat_messages = []
     if conversation:
         chat_messages = list(conversation.messages.prefetch_related("bundles__proposals"))
+        question = ""
         for message in chat_messages:
             message.shown_bundles = [proposals.present_bundle(b) for b in message.bundles.all()]
+            if message.role == ChatRole.USER:
+                question = message.content
+            else:
+                _present_sources(message, question)
     pending = chat.pending_for(user, conversation) if current.enabled else None
-    can_ask = current.enabled and not pending
+    trouble = health.trouble(user, current)
+    stopped = trouble is not None and trouble.stops
+    can_ask = current.enabled and not pending and not stopped
     return {
         "conversation": conversation,
         "chat_messages": chat_messages,
@@ -648,6 +674,7 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
         "action": action,
         "text": text,
         "error": error,
+        "trouble": trouble,
         "ai_enabled": current.enabled,
         "answering": connections.answering(user, current),
         "max_question": chat.MAX_QUESTION,
@@ -665,6 +692,30 @@ def _chat_context(request, conversation, text="", error="", busy=False, dock=Fal
     }
 
 
+def _explained(user, error):
+    """What to say about a turn with no answer (a `ChatError`) and the button that puts it
+    right, if the user can."""
+    trouble = health.trouble(user) if error.fixable else None
+    return (trouble.text if trouble and trouble.stops else error.message), trouble
+
+
+def _present_sources(answer, question):
+    """What the page says an answer is from: `looked_at` ({"label", "url"}; its proposals show
+    as cards instead) and `help_links`, the buttons for the app pages it's about."""
+    named = [used if isinstance(used, dict) else {"label": used} for used in answer.tools_used]
+    topics = [used for used in named if "links" in used]
+    answer.looked_at = [
+        used for used in named if used not in topics and used["label"] != chat.PROPOSAL_LABEL
+    ]
+    if topics:
+        label = topics[0]["label"] if len(topics) == 1 else chat.TOOL_LABELS["get_app_help"]
+        answer.looked_at.append({"label": label})
+    if answer.by_app:
+        answer.help_links = [link for topic in topics for link in topic["links"]]
+    else:
+        answer.help_links = apphelp.buttons(topics, question, answer.content)
+
+
 def _follow_ups(conversation, chat_messages):
     """What to ask after the chat's last answer. Nothing while one of its proposals waits (the
     decision comes first), or in the setup chat, whose topics say what's next."""
@@ -673,10 +724,12 @@ def _follow_ups(conversation, chat_messages):
     last = chat_messages[-1]
     if last.role != ChatRole.ASSISTANT or any(bundle.waiting for bundle in last.shown_bundles):
         return ()
+    # A saved label is the tool's, then what it read ("Spending, December 2026").
     names = {label: name for name, label in chat.TOOL_LABELS.items()}
     used = [label["label"] if isinstance(label, dict) else label for label in last.tools_used]
+    tools = [names.get(label.partition(", ")[0]) for label in used if label != chat.ANY_ROWS]
     asked = [message.content for message in chat_messages if message.role == ChatRole.USER]
-    return toolsets.follow_ups([names.get(label) for label in used], asked)
+    return toolsets.follow_ups(tools, asked)
 
 
 def _wait_key(request):
@@ -710,12 +763,17 @@ def _full_page(request, context):
 
 def _chat_response(request, before, context):
     """The chat panel for htmx (pushing the chat's URL when this request started it on the
-    chat page; the docked panel leaves the page's URL alone), else the whole page."""
+    chat page; the docked panel leaves the page's URL alone), with the page's title and list of
+    chats swapped in too, else the whole page."""
     if not request.htmx:
         return _full_page(request, context)
+    conversation = context["conversation"]
+    if conversation is not None:
+        context["new_count"] = True  # an answer may have proposed something
+        context["around"] = not context["dock"] and conversation.kind == ConversationKind.CHAT
     response = render(request, "ai/partials/chat_panel.html", context)
-    if before is None and context["conversation"] is not None and not context["dock"]:
-        response["HX-Push-Url"] = context["conversation"].get_absolute_url()
+    if before is None and conversation is not None and not context["dock"]:
+        response["HX-Push-Url"] = conversation.get_absolute_url()
     return response
 
 
@@ -749,7 +807,7 @@ class _ChatView(View):
         conversation = self.get_conversation()
         text = request.POST.get("message", "")
         user = request.user
-        pasted = False
+        fix = None
         on_wait = chat.wait_notifier(user, _wait_key(request))
         try:
             found = chat.ask(
@@ -763,16 +821,17 @@ class _ChatView(View):
                 instant=request.POST.get("ai") != "1",
             )
         except chat.KeyPasted as error:
-            message, text, pasted = " ".join(error.messages), "", True  # never shown again
+            message, text = " ".join(error.messages), ""  # never shown again
+            fix = {"label": "Open AI settings", "url": reverse("ai_settings")}
         except ValidationError as error:
             message = " ".join(error.messages)
         except chat.ChatError as error:
-            message = error.message
+            message, fix = _explained(user, error)
         else:
             self.keep(found.conversation)
             return _after_turn(request, conversation, found, self.dock)
         context = _chat_context(request, conversation, text, message, dock=self.dock)
-        context["key_pasted"] = pasted
+        context["fix"] = fix
         return _chat_response(request, conversation, context)
 
 
@@ -870,7 +929,9 @@ class ChatTurn(OwnedObjectMixin, SingleObjectMixin, View):
         try:
             found = chat.resume(request.user, pending, TimeBudget(chat.TURN_SECONDS), on_wait)
         except chat.ChatError as error:
-            context = _chat_context(request, before, error.question, error.message, dock=self.dock)
+            message, fix = _explained(request.user, error)
+            context = _chat_context(request, before, error.question, message, dock=self.dock)
+            context["fix"] = fix
             return _chat_response(request, before, context)
         self.keep(found.conversation)
         return _after_turn(request, before, found, self.dock)
@@ -985,6 +1046,8 @@ class ChatDelete(OwnedObjectMixin, DetailView):
 
 # Decided proposals listed under the pending ones.
 DECIDED_LIST = 50
+# Said when a change a later one replaced is put back (`proposals.restore`).
+KEPT = "Both changes are waiting for you."
 
 
 def _after_decision(request, proposal):
@@ -1050,6 +1113,8 @@ class ProposalBundleDetail(OwnedObjectMixin, DetailView):
                 messages.success(request, "Rejected. Nothing changed.")
             else:
                 messages.error(request, "Choose Confirm or Reject.")
+        except proposals.AlreadyDone as done:
+            messages.info(request, done.message)
         except ValidationError as error:
             messages.error(request, " ".join(error.messages))
         if request.POST.get("back") == "chat" and bundle.conversation_id:
@@ -1082,8 +1147,13 @@ class ProposalDetail(OwnedObjectMixin, DetailView):
             elif decision == "reject":
                 proposals.reject(request.user, proposal)
                 messages.success(request, "Rejected the proposal. Nothing changed.")
+            elif decision == "restore":
+                proposals.restore(request.user, proposal)
+                messages.success(request, KEPT)
             else:
                 messages.error(request, "Choose Confirm or Reject.")
+        except proposals.AlreadyDone as done:
+            messages.info(request, done.message)
         except ValidationError as error:
             messages.error(request, " ".join(error.messages))
         return _after_decision(request, proposal)
@@ -1099,7 +1169,7 @@ def _panel_decided(request, notice="", error=""):
     request.user's own) with what happened, and the Assistant item's count swapped in place."""
     context = _chat_context(request, _panel_chat(request), error=error, dock=True)
     context["notice"] = notice
-    context["decided"] = True
+    context["new_count"] = True
     return render(request, "ai/partials/chat_panel.html", context)
 
 
@@ -1133,7 +1203,12 @@ class ChatDockProposal(ProposalDetail):
             if decision == "reject":
                 proposals.reject(request.user, proposal)
                 return _panel_decided(request, notice="Left out. Nothing changed.")
+            if decision == "restore":
+                proposals.restore(request.user, proposal)
+                return _panel_decided(request, notice=KEPT)
             return _panel_decided(request, error="Choose Confirm or Reject.")
+        except proposals.AlreadyDone as done:
+            return _panel_decided(request, notice=done.message)
         except ValidationError as error:
             return _panel_decided(request, error=" ".join(error.messages))
 
@@ -1161,6 +1236,8 @@ class ChatDockBundle(ProposalBundleDetail):
                 proposals.reject_bundle(request.user, bundle)
                 return _panel_decided(request, notice="Rejected. Nothing changed.")
             return _panel_decided(request, error="Choose Confirm or Reject.")
+        except proposals.AlreadyDone as done:
+            return _panel_decided(request, notice=done.message)
         except ValidationError as error:
             return _panel_decided(request, error=" ".join(error.messages))
 

@@ -148,6 +148,7 @@ class ProjectionSerializer(serializers.Serializer):
     total = amount()
     planned = amount()
     is_current = serializers.BooleanField()
+    ready = serializers.BooleanField()  # false: too little history for the projected line
     unconverted = serializers.IntegerField()
 
     def get_month(self, obj):

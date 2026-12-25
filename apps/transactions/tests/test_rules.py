@@ -96,6 +96,28 @@ def test_built_in_rules_need_whole_words_and_the_right_direction(alice, merchant
     assert suggest(alice, merchant, amount) is None
 
 
+@pytest.mark.parametrize(
+    "merchant, amount",
+    [
+        ("Wealthsimple Cash Transfer", "600.00"),
+        ("Tangerine Transfer", "-50.00"),
+        ("Transfer out to chequing", "-600.00"),
+        ("Online Transfer from Savings", "20.00"),
+    ],
+)
+def test_a_banks_own_transfer_isnt_income_or_spending(alice, merchant, amount):
+    assert str(Categorizer(alice).suggest(merchant, Decimal(amount)).category) == "Transfer"
+
+
+@pytest.mark.parametrize(
+    "merchant",
+    ["BMO Wire Transfer Fee", "E-transfer (received)", "Transfer (sent)", "Tangerine", "Transfer"],
+)
+def test_fees_people_and_bare_names_arent_your_own_transfers(alice, merchant):
+    found = Categorizer(alice).suggest(merchant, Decimal("-15.00"))
+    assert found is None or str(found.category) != "Transfer"
+
+
 def test_learned_rules_beat_built_in_ones(alice):
     services.learn_rule(Actor.for_user(alice), alice, "Loblaws", category(alice, "Shopping"))
     assert suggest(alice, "Loblaws").category == category(alice, "Shopping")

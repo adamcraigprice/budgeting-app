@@ -17,7 +17,7 @@ from apps.core.audit import Actor
 from apps.core.models import AuditEvent
 from apps.core.timebudget import TimeBudget
 from apps.transactions import services, transfers
-from apps.transactions.models import CategorySource, Transaction
+from apps.transactions.models import Category, CategorySource, Transaction
 
 from .conftest import reply
 
@@ -102,9 +102,9 @@ def test_plain_ways_to_say_it_bring_the_tool(text):
 
 def test_the_preview_shows_the_user_the_accounts_and_the_model_a_count(ai_user, moved):
     found = proposals.draft(ai_user, TOOL, {})
-    assert found.preview["rows"] == [["Transfers", "3"]]
+    assert found.preview["rows"] == [["Transfers", "3, $605.00 in all"]]
     text, ends = found.preview["private_rows"][0]
-    assert text.startswith("$80.00 CAD on ") and ends == "BMO Zebra → CIBC Zebra"
+    assert text.startswith("$80.00 on ") and ends == "BMO Zebra → CIBC Zebra"
     assert found.summary == found.model_summary == "Mark 3 transfers between your own accounts"
     assert "Zebra" not in json.dumps(found.tool_result())
 
@@ -121,6 +121,63 @@ def test_errors_say_what_to_do_and_name_no_account(ai_user, moved, arguments, me
     with pytest.raises(proposals.ProposalError, match=message) as error:
         proposals.draft(ai_user, TOOL, arguments)
     assert "Zebra" not in error.value.message
+
+
+@pytest.fixture
+def filed_as_pay(ai_user, moved):
+    """The CIBC side of the first two, which the user once put in Pay themselves."""
+    pay = Category.objects.get(user=ai_user, name="Pay")
+    for _, into in moved[:2]:
+        services.recategorize(Actor.for_user(ai_user), into, pay)
+    return moved
+
+
+def test_their_new_word_beats_the_category_they_once_picked(ai_user, filed_as_pay):
+    assert len(transfers.possible(ai_user)) == 1  # the app alone still leaves those be
+    found = proposals.draft(ai_user, TOOL, {"from_account": "BMO", "to_account": "CIBC"})
+    assert found.preview["rows"] == [["Transfers", "2, $580.00 in all"]]
+    assert found.preview["private_rows"][0][1] == "BMO Zebra → CIBC Zebra (now Pay)"
+    assert "They leave the category they're in now: Pay." in found.preview["notes"]
+    assert "Zebra" not in json.dumps(found.tool_result())
+    (proposal,) = proposals.save(ai_user, None, None, [found])
+    out, into = filed_as_pay[0]
+    into.refresh_from_db()
+    assert into.category.name == "Pay"  # nothing changes before Confirm
+    proposals.confirm(ai_user, proposal)
+    into.refresh_from_db()
+    assert (into.kind, into.transfer_pair) == ("transfer", out)
+
+
+def test_one_transfer_is_found_by_its_amount_and_day(ai_user, filed_as_pay):
+    out, into = filed_as_pay[0]
+    found = proposals.draft(ai_user, TOOL, {"amount": "500.00", "date": out.date.isoformat()})
+    assert [row.pk for row in found.values["transactions"]] == [out.pk, into.pk]
+    with pytest.raises(proposals.ProposalError, match="1 for other amounts or days is waiting"):
+        proposals.draft(ai_user, TOOL, {"amount": "12.00"})
+
+
+def test_pay_is_never_taken_for_a_transfer(ai_user, accounts):
+    bmo, cibc, _ = accounts
+    row(bmo, "-900.00", 3, "E-transfer (sent)")
+    row(cibc, "900.00", 3, "Payroll Acme")
+    with pytest.raises(proposals.ProposalError, match="nothing there does"):
+        proposals.draft(ai_user, TOOL, {"from_account": "BMO"})
+
+
+def test_the_error_gives_the_real_reason(ai_user, accounts, moved):
+    actor, asked = Actor.for_user(ai_user), {"from_account": "BMO", "to_account": "CIBC"}
+    services.mark_transfer(actor, *moved[0])
+    services.dismiss_transfer(actor, *moved[1])
+    with pytest.raises(proposals.ProposalError) as error:
+        proposals.draft(ai_user, TOOL, asked)
+    said = error.value.message
+    assert "1 there is marked as transfers already" in said
+    assert "1 there is left out because the user once said Not a transfer" in said
+    assert "aren't in the app" not in said
+    bmo, cibc, _ = accounts
+    row(bmo, "-60.00", 5), row(cibc, "60.00", 5), row(cibc, "60.00", 5)
+    with pytest.raises(proposals.ProposalError, match="could go with more than one amount"):
+        proposals.draft(ai_user, TOOL, {**asked, "amount": "60.00"})
 
 
 def test_the_same_transfers_arent_proposed_twice(ai_user, moved):

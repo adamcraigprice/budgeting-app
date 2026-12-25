@@ -12,6 +12,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from django.template.loader import render_to_string
 
 from apps.ai import chat, prompt_data
 from apps.ai.schema import validate
@@ -55,7 +56,8 @@ def test_the_checkin_average_leaves_one_offs_out_and_this_week_stays_actual(
     assert data["projection"]["pace_leaves_out_one_offs"] == "3040.00"
     text = checkins.template_text(data)
     assert "Your average week leaves out $2,140.00 of one-off spending (" + BOTH + ")." in text
-    assert "(the pace leaves out $3,040.00 of one-off spending)" in text
+    numbers = render_to_string("insights/partials/checkin_numbers.html", {"data": data})
+    assert "leaving out $3,040.00 of one-off spending" in numbers
     sent = json.dumps(prompt_data.checkin(data))
     assert "2140.00" in sent and "montreal" not in sent.casefold()
     assert "montreal" not in json.dumps(data).casefold()
@@ -139,7 +141,7 @@ def test_income_expenses_months_are_actual_and_averages_leave_one_offs_out(alice
     span = Span.containing(Period.MONTHLY, date(2026, 9, 1))
     data = prompt_data.income_expenses(alice, span, 3)
     assert [m["expenses_cad"] for m in data["months"]] == ["200.00", "1700.00", "840.00"]
-    assert list(data)[1:5] == [
+    assert list(data)[2:6] == [
         "average_income_cad",
         "average_expenses_cad",
         "average_net_cad",

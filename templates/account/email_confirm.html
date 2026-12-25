@@ -1,0 +1,40 @@
+{% extends "allauth/layouts/entrance.html" %}
+{# The link in the confirmation email (apps/users/confirm.py). GET only asks, so a mail client's link preview confirms nothing. #}
+
+{% block head_title %}{% if already_confirmed %}Email confirmed{% else %}Confirm your email{% endif %}{% endblock %}
+
+{% block content %}
+  {% if confirmation and can_confirm %}
+    <h1>Confirm your email</h1>
+    <p>Is <strong>{{ email }}</strong> your email address?</p>
+    <form method="post" action="{% url 'account_confirm_email' confirmation.key %}">
+      {% csrf_token %}
+      {{ redirect_field }}
+      <div class="form-actions">
+        <button type="submit" class="primary">Yes, confirm it</button>
+      </div>
+    </form>
+  {% elif confirmation %}
+    <h1>This address is taken</h1>
+    <p><strong>{{ email }}</strong> is already confirmed for another account, so it can't be used here.</p>
+    <p><a class="button primary" href="{% url 'home' %}">{% if user.is_authenticated %}Back to Home{% else %}Sign in{% endif %}</a></p>
+  {% elif already_confirmed %}
+    <h1>Your email is already confirmed</h1>
+    {% if waiting %}
+      <p>There's nothing more to do here. The person who runs this app approves each new account by hand, and you'll get an email once yours is open.</p>
+      <p><a class="button" href="{% url 'privacy' %}">Read the privacy note</a></p>
+    {% else %}
+      <p>This link has done its job.</p>
+      <p><a class="button primary" href="{% url 'home' %}">{% if user.is_authenticated %}Back to Home{% else %}Sign in{% endif %}</a></p>
+    {% endif %}
+  {% else %}
+    <h1>{% if expired %}This link has expired{% else %}This link doesn't work{% endif %}</h1>
+    {% if user.is_authenticated %}
+      <p>{% if expired %}Confirmation links work for {{ link_days }} days.{% else %}It may have been cut short: copy the whole link from the email.{% endif %} You can send a new one from your email addresses.</p>
+      <p><a class="button primary" href="{% url 'account_email' %}">Email addresses</a></p>
+    {% else %}
+      <p>{% if expired %}Confirmation links work for {{ link_days }} days.{% else %}It may have been cut short: copy the whole link from the email.{% endif %} Or sign in with your email and password, and we'll send you a new one.</p>
+      <p><a class="button primary" href="{% url 'account_login' %}">Sign in</a></p>
+    {% endif %}
+  {% endif %}
+{% endblock %}

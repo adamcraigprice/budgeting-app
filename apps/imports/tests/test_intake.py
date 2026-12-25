@@ -15,7 +15,7 @@ from apps.banking.models import Account
 from apps.core.audit import Actor
 from apps.imports import intake, parsers, services
 from apps.imports.models import ColumnMapping, ImportBatch
-from apps.imports.parsers import details, pdf
+from apps.imports.parsers import details, pasted, pdf
 from apps.imports.parsers.base import parse_amount
 from apps.transactions import services as transactions
 
@@ -323,8 +323,67 @@ def test_cheque_and_account_numbers_arent_amounts(alice):
 
 @pytest.mark.django_db
 def test_a_file_with_nothing_in_it_is_refused(alice):
-    with pytest.raises(ValidationError, match="no transactions we can find"):
+    with pytest.raises(ValidationError, match="recognise any transactions"):
         intake.inspect(alice, b"hello there, nothing to see\r\nat all, in here\r\n")
+
+
+@pytest.mark.django_db
+def test_columns_arent_asked_for_when_none_can_be_a_date(alice):
+    with pytest.raises(ValidationError, match="a date with its year"):
+        intake.inspect(alice, b"Day,What,Amount\r\nTuesday,LCBO,22.40\r\n")
+
+
+ONE_CELL_A_LINE = "\n".join(
+    ["Dec 23, 2026", "LCBO WATERLOO", "$22.40"]
+    + ["Dec 24, 2026", "INDIGO", "$34.99"]
+    + ["Dec 24, 2026", "HYDRO", "$8.00", ""]
+)
+PASTED = {
+    "one cell a line": ONE_CELL_A_LINE,
+    "with the page's headings": "Transactions\nDate\nDetails\nAmount\n" + ONE_CELL_A_LINE,
+    "with blank lines": ONE_CELL_A_LINE.replace("\n", "\r\n\r\n"),
+    "spaces between columns": "Dec 23, 2026   LCBO WATERLOO   $ 22.40\n"
+    "Dec 24, 2026   INDIGO   $ 34.99\nDec 24, 2026   HYDRO   $ 8.00",
+    "one space": "Date Details Amount\n2026-12-23 LCBO WATERLOO 22.40\n2026-12-24 INDIGO 34.99\n"
+    "2026-12-24 HYDRO 8.00",
+}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("text", PASTED.values(), ids=PASTED)
+def test_rows_copied_from_a_web_page_are_read(alice, text):
+    found = intake.inspect(alice, text.encode())
+    assert [(row.date, row.description, row.amount) for row in found.rows] == [
+        (date(2026, 12, 23), "LCBO WATERLOO", Decimal("-22.40")),
+        (date(2026, 12, 24), "INDIGO", Decimal("-34.99")),
+        (date(2026, 12, 24), "HYDRO", Decimal("-8.00")),
+    ]
+
+
+@pytest.mark.django_db
+def test_a_date_over_several_pasted_rows_counts_for_each(alice):
+    text = "Dec 23, 2026\nLCBO\n-$22.40\n$977.60\nREFUND\n$5.00\n$982.60\n"
+    text += "Dec 24, 2026\nINDIGO\n− $34.99\n$947.61\n"
+    found = intake.inspect(alice, text.encode())
+    assert [(row.date.day, row.amount) for row in found.rows] == [
+        (23, Decimal("-22.40")),
+        (23, Decimal("5.00")),
+        (24, Decimal("-34.99")),
+    ]
+    assert found.proven
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Dec 23\nLCBO WATERLOO\n$22.40\n",  # no year
+        "2026-12-23 LCBO 22.40\nPending\n2026-12-24 INDIGO 34.99\n",  # a row we'd lose
+        "Dec 23, 2026\nLCBO\n$22.40\nDec 24, 2026\nINDIGO\n$34.99\n$900.00\n",  # uneven
+    ],
+)
+def test_pasted_rows_that_cant_be_told_apart_are_refused(alice, text):
+    assert pasted.rows(text) is None
 
 
 # --- Matching -----------------------------------------------------------------------------------
@@ -343,7 +402,19 @@ def test_an_account_with_another_number_is_never_matched(alice):
     make_account(alice, "Old Visa", "credit_card", last4="9999", institution_name="CIBC")
     found = intake.inspect(alice, fixture_bytes("cibc_visa.qfx"))
     assert found.match.account is None
-    assert found.match.reason == "None of your accounts fits. The file says CIBC CAD credit card"
+    # It could be the same card with a new number, so it asks.
+    assert not found.match.new and "ends in 1234, and none of yours does" in found.match.reason
+
+
+@pytest.mark.django_db
+def test_a_file_none_of_the_accounts_fits_opens_a_new_one(alice):
+    assert intake.inspect(alice, fixture_bytes("cibc_visa.qfx")).match.new
+    make_account(alice, "Chequing", institution_name="BMO")
+    found = intake.inspect(alice, fixture_bytes("cibc_visa.qfx"))
+    assert (found.match.account, found.match.new) == (None, True)
+    assert found.match.reason == (
+        "None of your accounts fits this CIBC credit card file, so it opens a new one"
+    )
     new = found.new_account
     assert (new.name, new.type, new.institution_name) == ("CIBC credit card", "credit_card", "CIBC")
 
@@ -380,7 +451,7 @@ def test_transactions_already_there_say_which_account(alice, actor, bmo_bank_csv
         )
     found = intake.inspect(alice, bmo_bank_csv)
     assert found.match.account == bills and found.already == 3
-    assert found.match.reason == "3 of these transactions are already there"
+    assert found.match.reason == "It matches transactions in this account"
 
 
 @pytest.mark.django_db
@@ -553,6 +624,7 @@ def test_upload_with_no_account_goes_where_it_plainly_belongs(client_alice, alic
 def test_upload_with_no_account_asks_when_it_could_be_two(client_alice, alice, bmo_bank_csv):
     make_account(alice, "Chequing", institution_name="BMO")
     make_account(alice, "Bills", institution_name="BMO")
+    assert not post(client_alice, "import_check", bmo_bank_csv).json()["opens_new"]
     response = post(client_alice, "import_upload_file", bmo_bank_csv)
     assert response.status_code == 400
     assert response.json()["errors"] == ["Pick the account this statement is for."]
@@ -570,6 +642,60 @@ def test_upload_can_open_a_new_account(client_alice, alice):
     batch = ImportBatch.objects.get()
     assert (batch.closing_balance, batch.closing_date) == (Decimal("844.67"), date(2026, 10, 15))
     assert (batch.last4, batch.covers_to) == ("1234", date(2026, 10, 15))
+
+
+def open_new(client, data=None, name="Everyday Visa"):
+    data = data or fixture_bytes("cibc_visa.qfx")
+    post(client, "import_upload_file", data, **{**NEW, "new_name": name})
+    return ImportBatch.objects.first()
+
+
+def test_discarding_a_file_takes_back_the_account_opened_for_it(client_alice):
+    batch = open_new(client_alice)
+    url = reverse("import_discard", kwargs={"pk": batch.pk})
+    assert "Everyday Visa was opened for this file" in client_alice.get(url).content.decode()
+    page = client_alice.post(url, follow=True)
+    assert "Everyday Visa went too." in page.content.decode()
+    assert not Account.objects.exists() and not ImportBatch.objects.exists()
+
+
+def test_undoing_an_import_takes_back_the_account_opened_for_it(client_alice, alice):
+    batch = open_new(client_alice)
+    services.confirm_group(
+        Actor.for_user(alice), batch.group, closing={batch.pk: Decimal("844.67")}
+    )
+    url = reverse("import_undo", kwargs={"pk": batch.pk})
+    assert (
+        "Everyday Visa ····1234 was opened for this import"
+        in client_alice.get(url).content.decode()
+    )
+    client_alice.post(url)
+    assert not Account.objects.exists()
+
+
+def test_an_account_with_anything_else_in_it_stays(client_alice, alice):
+    from apps.banking import services as banking
+
+    actor = Actor.for_user(alice)
+    first = open_new(client_alice)
+    second = services.create_batch(actor, first.account, fixture_bytes("cibc_credit_card.csv"))
+    services.discard_batch(actor, first)
+    assert Account.objects.exists()  # another file is waiting in it
+    banking.record_balance(actor, first.account, date(2026, 1, 1), Decimal("5.00"))
+    url = reverse("import_discard", kwargs={"pk": second.pk})
+    assert "was opened for" not in client_alice.get(url).content.decode()
+    client_alice.post(url)
+    assert Account.objects.exists()  # and now a balance the user typed
+
+
+def test_an_account_made_by_hand_outlives_its_files(client_alice, alice):
+    batch = services.create_batch(
+        Actor.for_user(alice),
+        make_account(alice, "Visa", "credit_card"),
+        fixture_bytes("cibc_visa.qfx"),
+    )
+    client_alice.post(reverse("import_discard", kwargs={"pk": batch.pk}))
+    assert Account.objects.exists() and ImportBatch.objects.exists()
 
 
 def test_a_file_that_cant_be_read_opens_no_account(client_alice):
@@ -598,3 +724,24 @@ def test_the_form_alone_for_a_file_dropped_on_another_page(client_alice, alice, 
     assert 'class="intake"' in page and "<html" not in page and "csrfmiddlewaretoken" in page
     assert "My chequing" in page and "Bob" not in page
     assert client_alice.post(reverse("import_intake")).status_code == 405
+
+
+# --- Files that aren't statements ---------------------------------------------------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("name", "data", "words"),
+    [
+        ("empty.csv", b"", "This file is empty. Download it from your bank again."),
+        ("IMG_1.png", b"\x89PNG\r\n\x1a\n" + b"\0" * 40, "This is a picture"),
+        ("IMG_1.HEIC", b"\0\0\0\x18ftypheic" + b"\0" * 40, "This is a picture"),
+        ("note.txt", b"hello this is a note about lunch\nnothing here\n", "any transactions"),
+    ],
+)
+@pytest.mark.parametrize("url", ["import_check", "import_upload_file"])
+def test_a_file_that_isnt_a_statement_says_what_to_do(client, alice, url, name, data, words):
+    client.force_login(alice)
+    response = client.post(reverse(url), {"file": SimpleUploadedFile(name, data)})
+    assert response.status_code == 400
+    assert words in response.json()["errors"][0] and "ownload" in response.json()["errors"][0]

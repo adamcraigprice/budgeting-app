@@ -60,6 +60,7 @@ class AddCategory(Kind):
     required = ("name",)
     fields = {"name": "text", "kind": "text", "parent": "category"}
     writes = (Category,)
+    about = ("name",)
 
     def parse(self, user, arguments):
         parent = None
@@ -123,6 +124,7 @@ class UpdateCategory(Kind):
     required = ("ref", "name")
     fields = {"category": "named_category", "name": "text"}
     writes = (Category,)
+    about = ("category",)
 
     def parse(self, user, arguments):
         category = find_category(user, arguments["ref"])
@@ -175,6 +177,7 @@ class EndCategory(Kind):
     required = ("ref",)
     fields = {"category": "named_category"}
     writes = (Category,)
+    about = ("category",)
 
     def parse(self, user, arguments):
         return {"category": find_category(user, arguments["ref"])}

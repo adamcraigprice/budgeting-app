@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from django import template
 from django.urls import reverse
 
-from apps.ai import toolsets
+from apps.ai import health, toolsets
 from apps.ai.chat import MAX_QUESTION
 
 register = template.Library()
@@ -50,7 +50,12 @@ def ask_about(context):
 
 @register.inclusion_tag("ai/partials/ask_box.html", takes_context=True)
 def ask_box(context, questions=()):
+    """It says so when the AI can't answer (`health.trouble`), and leaves the questions out."""
+    trouble = health.trouble(context["request"].user) if context.get("dock") else None
+    if trouble and trouble.stops:
+        questions = ()
     return {
+        "trouble": trouble,
         "dock": context.get("dock"),
         "nav": context.get("nav"),
         "page": _page(context),

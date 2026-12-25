@@ -2,9 +2,12 @@
 tab row and its More menu, the account menu, Settings and the trail on its pages, the
 signed-out header, and the theme cookie."""
 
+import json
 import re
+from pathlib import Path
 
 import pytest
+from django.contrib.staticfiles import finders
 from django.urls import reverse
 
 from apps.core import navigation
@@ -568,6 +571,21 @@ class TestPalette:
         assert terms not in [c["url"] for c in navigation.commands()]
         assert terms in [c["url"] for c in navigation.commands(frozenset({"term_mode"}))]
 
+    def test_finds_what_people_type(self):
+        """static/js/palette.js puts a page before a form that adds one ("rent" is Bills)."""
+        rows = {c["label"]: c for c in navigation.commands()}
+        assert "rent" in rows["Bills"]["words"] and not rows["Bills"]["adds"]
+        assert "rent" in rows["Add a recurring expense"]["words"]
+        assert rows["Add a recurring expense"]["adds"]
+        assert "undo import" in rows["Import"]["words"]
+        assert "delete transaction" in rows["Transactions"]["words"]
+
+    def test_sign_out_is_one_press(self, client, alice):
+        client.force_login(alice)
+        html = client.get(reverse("home")).content.decode()
+        assert f'<a href="{reverse("account_logout")}" data-palette-sign-out>' in html
+        assert html.count("data-palette-sign-out") == 1
+
     def test_words_name_real_pages(self):
         tabs = {tab.url_name for section in navigation.NAV for tab in section.tabs}
         assert set(navigation.PAGE_WORDS) <= tabs
@@ -586,3 +604,21 @@ class TestPalette:
     def test_not_for_signed_out_pages(self, client, db):
         html = client.get(reverse("account_login")).content.decode()
         assert "palette" not in html
+
+
+def test_back_closes_what_covers_the_page_on_a_phone(signed_in):
+    """The assistant and the search box fill a phone's screen: Back closes them (back.js), which
+    has to be there before the two scripts that call it."""
+    page = signed_in.get(reverse("home")).content.decode()
+    assert page.index("js/back.js") < page.index("js/palette.js")
+    for script in ("palette.js", "dock.js"):
+        code = Path(finders.find(f"js/{script}")).read_text()
+        assert "copiaCover(" in code and "copiaUncover(" in code
+
+
+def test_htmx_keeps_no_copy_of_a_page_on_the_device(signed_in):
+    """htmx puts the page in sessionStorage before it changes the URL (a chat's first answer)
+    unless it's told not to; pages are `no-store`."""
+    page = signed_in.get(reverse("home")).content.decode()
+    config = json.loads(re.search(r"name=\"htmx-config\" content='([^']+)'", page)[1])
+    assert config["historyCacheSize"] == 0 and config["refreshOnHistoryMiss"] is True

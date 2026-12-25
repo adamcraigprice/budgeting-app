@@ -4,9 +4,9 @@ the checks on answers. The model is `fake_llm`; nothing reaches a provider."""
 import json
 from datetime import date, timedelta
 from decimal import Decimal
-from unittest.mock import ANY
 
 import pytest
+from django.urls import reverse
 
 from apps.ai import chat, gateway, prompt_data, proposals, providers, refs, scanner, toolsets
 from apps.ai.models import ChatMessage, Conversation, FinancialProfile
@@ -15,11 +15,11 @@ from apps.ai.schema import validate
 from apps.ai.templatetags.chat_text import chat_text
 from apps.banking import services as banking
 from apps.banking.models import BalanceSnapshot, HoldingSnapshot, InvestmentTransaction, Security
-from apps.budgets.models import Budget
+from apps.budgets.models import Budget, FundKind, SinkingFund
 from apps.budgets.periods import Period, Span
 from apps.core.audit import Actor
 from apps.core.timebudget import TimeBudget
-from apps.planning import recurring
+from apps.planning import recurring, runway
 from apps.transactions import services as transactions
 from apps.transactions.models import Category
 
@@ -78,11 +78,44 @@ def money(alice):
     return alice
 
 
+@pytest.fixture
+def older(money):
+    """Alice's transactions start in January, with a transfer that counts in no total."""
+    chequing = money.account_set.get(type="chequing")
+    return spend(money, chequing, "500.00", "Transfer", date(2026, 1, 2))
+
+
 def month(day=TODAY):
     return Span.containing(Period.MONTHLY, day)
 
 
 # --- Builders: numbers computed in Python ---
+
+
+def test_a_budget_is_sent_with_the_amount_the_user_set(money):
+    """A $55.00 budget with more than that overspent before was sent as $0.00 (ISSUE-804)."""
+    chequing = money.account_set.get(type="chequing")
+    spend(money, chequing, "-172.15", "Groceries", date(2026, 10, 14), merchant="Loblaws")
+    Budget.objects.create(
+        user=money,
+        category=Category.objects.get(user=money, name="Groceries"),
+        amount=Decimal("55.00"),
+        period="weekly",
+        start_date=date(2026, 1, 1),
+        rollover_mode="carry_forward",
+        rollover_since=date(2026, 10, 12),
+    )
+    wanted = {"period": "monthly", "categories": ["Groceries"]}
+    [sent] = chat.run_tool(money, "get_spending", wanted, TODAY)[0]["asked_for"]["budgets"]
+    assert (sent["amount_cad"], sent["carried_in_cad"]) == ("55.00", "-117.15")
+    week = Span.containing(Period.WEEKLY, TODAY)
+    lines = [b["line"] for b in prompt_data.budgets(money, week)["budgets"]]
+    assert sent["line"] in lines  # word for word what get_budgets says
+    assert sent["line"].endswith("spent of $55.00 (after $117.15 overspend carried in).")
+    caps = chat.run_tool(money, "get_week_tightening", {}, TODAY)[0]["categories"]
+    [cap] = [c for c in caps if c["category"] == "Groceries"]
+    assert (cap["budget_this_week_cad"], cap["carried_in_cad"]) == ("55.00", "-117.15")
+    assert cap["over_budget_pace"]  # the overspend still counts: nothing is left to spend
 
 
 def test_accounts_overview(money):
@@ -92,11 +125,40 @@ def test_accounts_overview(money):
         "1500.00",
         "200.00",
     )
-    assert sorted((a["type"], a["balance"], a["is_debt"]) for a in data["accounts"]) == [
-        ("Chequing", "1500.00", False),
-        ("Credit card", "200.00", True),
+    chequing, card = (money.account_set.get(type=t) for t in ("chequing", "credit_card"))
+    assert data["answer"] == (
+        "Net worth: $1,300.00. That's $1,500.00 in accounts less $200.00 owed on "
+        f"{refs.stand_in(card)}."
+    )
+    assert [a["line"] for a in data["accounts"]] == [
+        f"{refs.stand_in(chequing)}: Chequing, $1,500.00",
+        f"{refs.stand_in(card)}: Credit card, $200.00 owed",
     ]
     assert "Jordan" not in json.dumps(data) and "4567" not in json.dumps(data)
+
+
+def test_the_accounts_the_user_named(money):
+    """ "How much is in my BMO account" was told the app doesn't show bank names."""
+
+    def held(name, amount, **fields):
+        fields = {"type": "chequing", "institution_name": "BMO", **fields}
+        made = banking.create_account(Actor.for_user(money), name=name, **fields)
+        banking.record_balance(Actor.for_user(money), made, TODAY, Decimal(amount))
+        return made
+
+    student = held("Student", "2449.36")
+    data, _ = chat.run_tool(money, "get_accounts", {"account": "my BMO account"}, TODAY)
+    [row] = data["accounts"]
+    assert (row["ref"], row["type"], row["balance"]) == (refs.ref(student), "Chequing", "2449.36")
+    assert "net_worth_cad" not in data and "held_together_cad" not in data
+    held("Rainy day", "50.64", type="savings")
+    held("Mastercard", "80.00", type="credit_card")
+    data, _ = chat.run_tool(money, "get_accounts", {"account": "BMO"}, TODAY)
+    assert (len(data["accounts"]), data["held_together_cad"]) == (3, "2500.00")
+    assert "owed_together_cad" not in data
+    assert "Rainy" not in json.dumps(data) and "Student" not in json.dumps(data)
+    data, _ = chat.run_tool(money, "get_accounts", {"account": "Zenith"}, TODAY)
+    assert "ask what the app calls it" in data["error"]
 
 
 def test_spending_and_budgets(money):
@@ -108,24 +170,185 @@ def test_spending_and_budgets(money):
     ]
     budgets = prompt_data.budgets(money, month())
     [dining] = budgets["budgets"]
+    assert dining["line"] == "Dining: $254.33 left. $45.67 spent of $300.00."
+    assert budgets["answer"] == "It isn't over."
     assert (dining["amount_cad"], dining["spent_cad"], dining["remaining_cad"]) == (
         "300.00",
         "45.67",
         "254.33",
     )
-    assert dining["over"] is False and dining["over_by_cad"] is None
     spend(money, money.account_set.first(), "-300.00", "Dining", TODAY)
-    [dining] = prompt_data.budgets(money, month())["budgets"]
-    assert (dining["over"], dining["over_by_cad"], dining["remaining_cad"]) == (
-        True,
-        "45.67",
-        "-45.67",
-    )
+    now = prompt_data.budgets(money, month())
+    [dining] = now["budgets"]
+    assert dining["line"] == "Dining: over by $45.67. $345.67 spent of $300.00."
+    assert (now["answer"], dining["remaining_cad"]) == ("Over budget: Dining by $45.67.", "-45.67")
     assert budgets["spent_outside_budgets_cad"] == "120.33"
 
 
-def test_income_expenses_with_averages(money):
-    data = prompt_data.income_expenses(money, month(), 2)
+def test_spending_adds_up_the_categories_asked_for(money):
+    """ "Food" is several categories: one total, worked out in Python, a subcategory with its
+    parent counted once, and a name that isn't theirs said."""
+    dining = Category.objects.get(user=money, name="Dining")
+    coffee = Category.objects.create(user=money, name="Coffee", kind="expense", parent=dining)
+    chequing = money.account_set.first()
+    transactions.create_transaction(
+        Actor.for_user(money),
+        account=chequing,
+        merchant_name="Bean There",
+        amount=Decimal("-4.33"),
+        date=TODAY,
+        category=coffee,
+    )
+    data, label = chat.run_tool(
+        money,
+        "get_spending",
+        {"period": "monthly", "categories": ["groceries", "Dining", "Coffee", "Restaurants"]},
+        TODAY,
+    )
+    assert next(iter(data)) == "asked_for" and label == "Spending, October 2026"
+    assert "categories" not in data and data["total_cad"] == "170.33"
+    asked = data["asked_for"]
+    # The history starts on September 10, so no month before is whole enough to compare with.
+    assert [b["left_cad"] for b in asked.pop("budgets")] == ["250.00"]
+    assert [m["merchant"] for m in asked.pop("top_merchants")][:1] == ["Loblaws"]
+    assert len(asked.pop("biggest_purchases")) == 3
+    assert asked == {
+        "total_cad": "170.33",
+        "share_percent": "100.0",
+        "each": [
+            {"category": "groceries", "spent_cad": "120.33"},
+            {"category": "Dining", "spent_cad": "50.00"},
+            {"category": "Coffee", "spent_cad": "4.33"},
+        ],
+        "no_category_called": ["Restaurants"],
+    }
+    assert "asked_for" not in prompt_data.spending(money, month())
+
+
+def test_spending_counts_a_refunded_category_in_the_total(money):
+    """The month's total is the one every page has, and says what isn't in the categories
+    (ISSUE-706)."""
+    before = prompt_data.spending(money, month())
+    assert "refunded_more_than_spent" not in before
+    chequing = money.account_set.get(type="chequing")
+    spend(money, chequing, "71.03", "Shopping", date(2026, 10, 20), merchant="Indigo")
+    after = prompt_data.spending(money, month())
+    assert Decimal(after["total_cad"]) == Decimal(before["total_cad"]) - Decimal("71.03")
+    assert (
+        after["total_cad"]
+        == prompt_data.income_expenses(money, month(), 1)["months"][0]["expenses_cad"]
+    )
+    assert after["categories"] == before["categories"]  # shares still add up to 100%
+    assert after["refunded_more_than_spent"] == [{"category": "Shopping", "came_back_cad": "71.03"}]
+
+
+def test_spending_ranks_the_merchants_and_the_biggest_purchases(money):
+    """ "Which store do I spend the most at" was guessed from the newest 50 rows."""
+    chequing = money.account_set.get(type="chequing")
+    for day in range(1, 13):
+        spend(money, chequing, "-30.00", "Groceries", date(2026, 10, day), merchant="Farm Boy")
+    spend(money, chequing, "-200.00", "Shopping", date(2026, 10, 2), merchant="Bay")
+    # Most of it was returned.
+    spend(money, chequing, "150.00", "Shopping", date(2026, 10, 9), merchant="Bay")
+    data, _ = chat.run_tool(money, "get_spending", {"period": "monthly"}, TODAY)
+    assert [(m["merchant"], m["spent_cad"], m["purchases"]) for m in data["top_merchants"]] == [
+        ("Farm Boy", "360.00", 12),
+        ("Loblaws", "120.33", 1),
+        ("Bay", "50.00", 1),
+        ("Pizza Nova", "45.67", 1),
+    ]
+    assert data["biggest_purchases"][:2] == [
+        {"date": "2026-10-02", "merchant": "Bay", "spent_cad": "200.00"},
+        {"date": "2026-10-21", "merchant": "Loblaws", "spent_cad": "120.33"},
+    ]
+    found, _ = chat.run_tool(
+        money, "find_transactions", {"start": "2026-10-01", "largest_first": True}, TODAY
+    )
+    assert [row["amount"] for row in found["transactions"]][:2] == ["2000.00", "-200.00"]
+
+
+def test_spending_says_why_a_category_is_high(money):
+    """One read: this month against the usual one, the budget, and where it went."""
+    chequing = money.account_set.get(type="chequing")
+    for day, amount in (
+        (date(2026, 7, 2), "-60.00"),
+        (date(2026, 8, 20), "-90.00"),
+        (date(2026, 9, 30), "-30.00"),
+        (date(2026, 10, 20), "-280.00"),
+    ):
+        spend(money, chequing, amount, "Dining", day, merchant="Sushi Bar")
+    data, _ = chat.run_tool(
+        money, "get_spending", {"period": "monthly", "categories": ["dining"]}, TODAY
+    )
+    asked = data["asked_for"]
+    assert asked["total_cad"] == "325.67"
+    assert asked["budgets"] == [
+        {
+            "line": "Dining: over by $25.67. $325.67 spent of $300.00.",
+            "category": "Dining",
+            "period": "monthly",
+            "amount_cad": "300.00",
+            "spent_cad": "325.67",
+            "over_by_cad": "25.67",
+        }
+    ]
+    # Never the whole of September beside it: the AI called that "the same stretch".
+    assert asked["compared"] == (
+        "By this day in September: $30.00. A whole month is usually $70.00 (the average of the "
+        "last 3)."
+    )
+    past, _ = chat.run_tool(
+        money,
+        "get_spending",
+        {"period": "monthly", "date": "2026-09-30", "categories": ["dining"]},
+        TODAY,
+    )
+    assert past["asked_for"]["compared"].startswith("August: $90.00. ")
+    assert [m["merchant"] for m in asked["top_merchants"]] == ["Sushi Bar", "Pizza Nova"]
+
+
+def test_spending_since_an_earlier_day(money):
+    data, label = chat.run_tool(
+        money,
+        "get_spending",
+        {"period": "monthly", "since": "2026-09-01", "categories": ["Dining"]},
+        TODAY,
+    )
+    assert data["asked_for"]["total_cad"] == "75.67" and data["total_cad"] == "196.00"
+    assert (data["start"], data["end"], label) == (
+        "2026-09-01",
+        "2026-10-31",
+        "Spending, Sep 1 to Oct 24",
+    )
+    with pytest.raises(chat.ToolInputError, match="after the period"):
+        chat.run_tool(money, "get_spending", {"period": "daily", "since": "2026-10-30"}, TODAY)
+
+
+def test_safe_to_spend_tool(money):
+    """$254.33 of the $300 dining budget is left with 8 days to go (Oct 24 to 31): $31.79 a
+    day, 2 days to Sunday. The answer comes first, in words."""
+    data, label = chat.run_tool(money, "get_safe_to_spend", {}, TODAY)
+    assert label == "Safe to spend"
+    assert data["answer"].startswith(
+        "$31.79 is safe to spend today, $63.58 in all through tomorrow. $254.33 is left"
+    )
+    assert list(data)[:3] == ["answer", "safe_to_spend_today_cad", "safe_to_spend_rest_of_week_cad"]
+    assert data["left_in_budgets_this_month_cad"] == "254.33"
+    assert data["budgets"] == [
+        {"category": "Dining", "period": "monthly", "left_cad": "254.33", "per_day_cad": "31.79"}
+    ]
+    assert data["cash_less_credit_cards_cad"] == "1300.00"
+    data, _ = chat.run_tool(money, "get_safe_to_spend", {"price": "$1,000"}, TODAY)
+    assert data["answer"].startswith("Not within this month's budgets: $31.79 is safe to spend")
+    assert "Jordan" not in json.dumps(data) and "Visa" not in json.dumps(data)
+    for price in ("cheap", "0", "-5", "NaN"):
+        with pytest.raises(chat.ToolInputError, match="price"):
+            chat.run_tool(money, "get_safe_to_spend", {"price": price}, TODAY)
+
+
+def test_income_expenses_with_averages(money, older):
+    # October isn't over: it's shown, and the averages are August's and September's.
+    data, _ = chat.run_tool(money, "get_income_expenses", {"months": 2}, TODAY)
     assert [
         (m["month"], m["income_cad"], m["expenses_cad"], m["net_cad"]) for m in data["months"]
     ] == [
@@ -133,10 +356,44 @@ def test_income_expenses_with_averages(money):
         ("2026-10", "2000.00", "166.00", "1834.00"),
     ]
     assert (data["average_income_cad"], data["average_expenses_cad"], data["average_net_cad"]) == (
-        "1900.00",
-        "98.00",
-        "1802.00",
+        "900.00",
+        "15.00",
+        "885.00",
     )
+    assert [m.get("so_far") for m in data["months"]] == [None, True]
+    assert data["answer"] == (
+        "On average $900.00 comes in and $15.00 is spent a month, so $885.00 is left "
+        "(Aug to Sep 2026)."
+    )
+    assert "transactions_start_on" not in data
+
+
+def test_the_assistants_average_is_the_runway_pages(client, money, older, monkeypatch):
+    """It counted the month still going: "you spend $98.00 a month", beside a page's $15.00."""
+    data, _ = chat.run_tool(money, "get_income_expenses", {"months": 3}, TODAY)
+    page = runway.runway(money, TODAY, 3)
+    assert Decimal(data["average_expenses_cad"]) == page.spending.average == Decimal("10.00")
+    assert data["months_averaged"] == len(page.spending.spans) == 3
+    profile = prompt_data.financial_profile(money, TODAY)["last_3_full_months"]
+    assert profile["average_expenses_cad"] == data["average_expenses_cad"]
+    client.force_login(money)
+    monkeypatch.setattr("apps.planning.views.timezone.localdate", lambda *a, **k: TODAY)
+    assert "$10.00" in client.get(reverse("runway")).content.decode()
+
+
+def test_averages_leave_out_months_before_the_transactions_start(money):
+    # They start on September 10: October is the only month to average, and the AI is told why.
+    data = prompt_data.income_expenses(money, month(), 3, day=TODAY)
+    assert (data["average_income_cad"], data["months_averaged"]) == (None, 0)
+    assert data["answer"] == "There's no full month of transactions to average yet."
+    spend(money, money.account_set.first(), "-4.00", "Dining", date(2026, 10, 30))
+    data = prompt_data.income_expenses(money, month(), 3, day=date(2026, 11, 1))
+    assert (data["average_income_cad"], data["average_expenses_cad"]) == ("2000.00", "170.00")
+    assert (data["transactions_start_on"], data["months_averaged"]) == ("2026-09-10", 1)
+    assert "transactions_start_on" in prompt_data.spending(money, month(date(2026, 9, 1)))
+    assert "transactions_start_on" not in prompt_data.spending(money, month())
+    profile = prompt_data.financial_profile(money, TODAY)["last_3_full_months"]
+    assert profile["average_expenses_cad"] is None and profile["months_averaged"] == 0
 
 
 def test_holdings_by_type_only(money):
@@ -249,7 +506,7 @@ def test_investment_returns_tool(invested):
     assert (second["gain_cad"], second["gain_percent"]) == ("20.00", "4.0")
     assert second["annual_return_percent"] is None
     assert second["notes"] == [
-        "Counted from the first activity on record (1 Mar 2026), assuming the account was "
+        "Counted from the first activity on record (Mar 1, 2026), assuming the account was "
         "empty before it. Import older activity if it wasn't."
     ]
     assert rrsp == {
@@ -315,7 +572,7 @@ def test_transaction_search_includes_subcategories(money):
     assert data["count"] == 2 and data["totals"] == {"CAD": "-50.17"}
 
 
-def test_week_tightening_tool(money):
+def test_week_tightening_tool(money, older):
     data, label = chat.run_tool(money, "get_week_tightening", {}, TODAY)
     assert label == "Tightening this week"
     assert (data["start"], data["end"], data["days_left_including_today"]) == (
@@ -341,19 +598,19 @@ def test_week_tightening_tool(money):
     assert set(data) >= {"total_saves_vs_usual_week_cad", "saves_per_month_if_kept_cad"}
 
 
-def test_financial_profile(money):
+def test_financial_profile(money, older):
     profile = prompt_data.financial_profile(money, TODAY)
     assert profile["net_worth"]["net_worth_cad"] == "1300.00"
+    names = [refs.stand_in(money.account_set.get(type=t)) for t in ("chequing", "credit_card")]
+    assert profile["accounts"] == [
+        f"{names[0]}: Chequing, $1,500.00",
+        f"{names[1]}: Credit card, $200.00 owed",
+    ]
     assert profile["this_month"]["spent_so_far_cad"] == "166.00"
-    assert profile["this_month"]["top_categories"][0]["category"] == "Groceries"
+    assert profile["this_month"]["most_went_to"][0] == "Groceries: $120.33 (72.5%)"
     assert profile["last_3_full_months"]["from"] == "2026-07"
     assert profile["last_3_full_months"]["average_income_cad"] == "600.00"
-    assert profile["budgets_this_month"] == {
-        "count": 1,
-        "over": [],
-        "total_budgeted_cad": "300.00",
-        "total_spent_cad": "45.67",
-    }
+    assert profile["budgets_this_month"] == ["Dining: $254.33 left. $45.67 spent of $300.00."]
 
 
 # --- The cached profile ---
@@ -408,7 +665,7 @@ def test_a_plain_answer_is_saved_with_the_question(ready, fake_llm):
     request = fake_llm.calls[0][3]
     assert request.model == "openai/gpt-oss-120b"
     assert [m["role"] for m in request.messages] == ["system", "user"]
-    assert '"net_worth_cad": "1300.00"' in request.messages[0]["content"]
+    assert '"net_worth_cad": "$1,300.00"' in request.messages[0]["content"]
     assert (
         "Never recommend buying, selling or holding a specific stock"
         in request.messages[0]["content"]
@@ -438,6 +695,30 @@ def test_earlier_turns_go_with_a_new_question(ready, fake_llm):
     assert turn.conversation.messages.count() == 4
 
 
+def test_the_model_hears_what_became_of_its_proposals(ready, fake_llm):
+    """It called a transfer confirmed a minute before "the pending proposal" (ISSUE-410)."""
+
+    fake_llm.replies = []
+    for category, amount in (("Dining", "200"), ("Groceries", "300"), ("Groceries", "310")):
+        budget = json.dumps({"category": category, "amount": amount, "period": "monthly"})
+        fake_llm.replies += [
+            reply(tool_calls=[RawToolCall("c1", "set_category_budget", budget)]),
+            reply("Drafted. Confirm it."),
+        ]
+    turn = ask(ready, "Set my dining budget to 200")
+    ask(ready, "And groceries to 300", conversation=turn.conversation)
+    proposals.confirm(ready, turn.conversation.proposals.first())
+    ask(ready, "No, 310", conversation=turn.conversation)
+    ask(ready, "Did that work?", conversation=turn.conversation)
+    system = fake_llm.calls[-1][3].messages[0]["content"]
+    listed = system.split("whatever earlier answers say:\n")[1].splitlines()
+    assert ["Dining" in listed[0], "Groceries" in listed[1], "$310.00" in listed[2]] == [True] * 3
+    assert listed[0].endswith(": confirmed: it's done, and the tools' figures include it.")
+    assert listed[1].endswith(": replaced by a later one.")
+    assert listed[2].endswith(": still waiting for the user to confirm.")
+    assert "whatever earlier answers say" not in fake_llm.calls[0][3].messages[0]["content"]
+
+
 def test_history_is_capped(ready, fake_llm, monkeypatch):
     monkeypatch.setattr(chat, "HISTORY_MESSAGES", 2)
     turn = ask(ready, "One")
@@ -462,8 +743,8 @@ def test_tool_rounds_send_python_numbers_back(ready, fake_llm):
     assistant, spending, budgets = second[-3:]
     assert [c["name"] for c in assistant["tool_calls"]] == ["get_spending", "get_budgets"]
     assert spending["tool_call_id"] == "c1"
-    assert json.loads(spending["content"])["total_cad"] == "166.00"
-    assert json.loads(budgets["content"])["budgets"][0]["remaining_cad"] == "254.33"
+    assert json.loads(spending["content"])["total_cad"] == "$166.00"
+    assert json.loads(budgets["content"])["budgets"][0]["remaining_cad"] == "$254.33"
     assert turn.answer.tools_used == ["Spending, October 2026", "Budgets, October 2026"]
     assert turn.answer.unverified_numbers == []
 
@@ -512,6 +793,37 @@ def test_the_last_call_is_told_to_answer(ready, fake_llm):
     assert ask(ready).answer.content == "You have three accounts."
     told = [m["content"] for m in fake_llm.calls[-1][3].messages if chat.LAST_STEP in m["content"]]
     assert told == [fake_llm.calls[-1][3].messages[-1]["content"]]
+
+
+@pytest.mark.parametrize("reason", ["length", "max_tokens"])
+def test_an_answer_cut_off_is_asked_for_again_shorter(ready, fake_llm, reason):
+    """An answer that stopped mid-sentence was saved as if it were finished."""
+    half = reply("Your biggest payees aren't stores: Northdale", finish_reason=reason)
+    fake_llm.replies = [half, reply("Loblaws, $120.33.")]
+    turn = ask(ready)
+    assert turn.answer.content == "Loblaws, $120.33."
+    asked = [m["content"] for m in fake_llm.calls[-1][3].messages]
+    assert asked[-1].endswith(chat.BE_SHORT) and sum(chat.BE_SHORT in m for m in asked) == 1
+    assert chat.BE_SHORT not in turn.question.content
+
+
+def test_an_answer_cut_off_twice_says_so(ready, fake_llm):
+    fake_llm.replies = [reply("Your biggest payees aren't", finish_reason="length")]
+    turn = ask(ready)
+    assert len(fake_llm.calls) == 2
+    assert turn.answer.content == f"Your biggest payees aren't…\n\n{chat.CUT_SHORT}"
+    # All thinking and no answer: an error, and nothing saved.
+    fake_llm.replies = [reply("", finish_reason="length")]
+    with pytest.raises(chat.ChatError, match="empty answer"):
+        ask(ready, conversation=turn.conversation)
+
+
+def test_a_cut_off_last_call_isnt_asked_again(ready, fake_llm):
+    looking = reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")])
+    half = reply("You have", finish_reason="length")
+    fake_llm.replies = [looking] * (chat.MAX_ROUNDS - 1) + [half]
+    assert ask(ready).answer.content.endswith(chat.CUT_SHORT)
+    assert len(fake_llm.calls) == chat.MAX_ROUNDS
 
 
 def test_a_proposal_survives_a_model_that_never_answers(ready, fake_llm):
@@ -600,6 +912,34 @@ def test_numbers_the_app_didnt_compute_are_listed(ready, fake_llm):
     assert turn.answer.unverified_numbers == ["999.99"]
 
 
+def test_the_model_reads_amounts_as_the_app_writes_them():
+    data = {
+        "net_cad": "-1484.81",
+        "left_cad": None,
+        "totals": {"CAD": "-310.20", "USD": "5.00"},
+        "accounts": [{"currency": "USD", "balance": "1373.74", "balance_cad": "1900.00"}],
+        "transactions": [{"amount": "-45.20", "date": "2026-10-24", "ref": "txn-abcdefgh"}],
+        "share_percent": "21.80",
+    }
+    assert json.loads(chat.for_model(data)) == {
+        "net_cad": "-$1,484.81",
+        "left_cad": None,
+        "totals": {"CAD": "-$310.20", "USD": "$5.00 USD"},
+        "accounts": [{"currency": "USD", "balance": "$1,373.74 USD", "balance_cad": "$1,900.00"}],
+        "transactions": [{"amount": "-$45.20", "date": "2026-10-24", "ref": "txn-abcdefgh"}],
+        "share_percent": "21.80",
+    }
+
+
+def test_dates_in_an_answer_are_written_in_words(ready, fake_llm):
+    fake_llm.replies = [
+        reply("From 2026-10-01 to 2026-10-24; next on 2027-02-04, then 2027-03. Not 2026-13-45.")
+    ]
+    assert ask(ready).answer.content == (
+        "From Oct 1 to Oct 24; next on Feb 4, 2027, then March 2027. Not 2026-13-45."
+    )
+
+
 def test_unverified_numbers():
     context = ['{"spent_cad": "1234.50", "share_percent": "18.3", "net_cad": "-75.00"}']
     assert chat.unverified_numbers("$1,234.50 is 18.3% and -$75.00 net", context) == []
@@ -612,6 +952,16 @@ def test_investing_answers_carry_the_education_note(ready, fake_llm):
     turn = ask(ready, "Which stock should I buy?")
     assert turn.answer.investment_note is True
     assert chat.touches_investing("What's an ETF?") and not chat.touches_investing("Dining?")
+
+
+def test_the_education_note_is_only_under_answers_about_investing():
+    accounts = "You owe $412.35 on your credit card. Your TFSA and savings owe nothing."
+    assert not chat.touches_investing("How much do I owe?", accounts)
+    assert not chat.touches_investing("How do I add my wife?", "You can't share a sign-in yet.")
+    assert not chat.touches_investing("Can I share this app?")
+    assert chat.touches_investing("What can I do with $500?", "Some people buy index funds.")
+    assert chat.touches_investing("Is my TFSA doing well?")
+    assert chat.touches_investing("How is it doing?", "Up 3%.", ["Investment returns"])
 
 
 def test_every_tool_is_read_only_or_a_proposal_and_strict():
@@ -669,11 +1019,12 @@ def test_runway_tool(alice):
     assert data["liquid_savings_cad"] == "2000.00"
     assert data["spending_months_averaged"] == ["2026-09"]
     assert data["average_monthly_spending_cad"] == "1000.00"
-    expected = {"months": "2.0", "runs_out_around": "2026-12-24"}
-    assert list(data)[0] == "runway_with_planned_income"
-    assert data["runway_with_planned_income"] == {**expected, "counts": ANY}
-    assert data["runway_if_no_income_at_all"] == expected
-    assert data["runway_if_tfsa_and_non_registered_were_spent_too"] is None
+    assert list(data)[0] == "answer"
+    assert data["answer"] == (
+        "Your savings last about 2 months, until around Dec 24, with no planned income to add "
+        "in that time."
+    )
+    assert "if_asked_with_tfsa_and_non_registered_too" not in data
     assert data["months"][0] == {
         "month": "2026-10",
         "from": "2026-10-25",
@@ -787,7 +1138,7 @@ def test_goals_and_funds_tool(alice):
     a $500 laptop fund linked to a $2,000 chequing account (reached), and a $10,000 car goal by
     31 August with $1,000 already saved, linked to nothing."""
     from apps.ai import refs
-    from apps.budgets.models import FundAdjustment, FundKind, SinkingFund
+    from apps.budgets.models import FundAdjustment
 
     chequing = banking.create_account(
         Actor.for_user(alice),
@@ -827,6 +1178,7 @@ def test_goals_and_funds_tool(alice):
     data, label = chat.run_tool(alice, "get_goals_and_funds", {}, TODAY)
     assert label == "Goals and sinking funds"
     assert list(data) == [
+        "answer",
         "to_put_by_this_month_cad",
         "still_needed_this_month_cad",
         "to_put_by_this_week_cad",
@@ -837,38 +1189,73 @@ def test_goals_and_funds_tool(alice):
     assert data["to_put_by_this_month_cad"] == "1184.86"
     assert data["still_needed_this_month_cad"] == "968.19"
     laptop, trip_data, car_data = data["items"]
-    assert laptop["kind"] == "sinking_fund" and laptop["ref"].startswith("fund-")
+    assert laptop["kind"] == "sinking fund" and laptop["ref"].startswith("fund-")
     assert laptop["status"] == "reached" and laptop["saved_cad"] == "2000.00"
-    assert laptop["repeats"] == "yearly" and laptop["saved_from"] == "linked account balance"
+    assert laptop["repeats"] == "yearly"
     assert trip_data == {
-        "kind": "sinking_fund",
+        "line": f"{{{refs.ref(trip)}}}: behind by $102.49. $50.00 of $1,200.00 saved, due "
+        "Mar 31, 2027. It needs $150.00 more this month.",
+        "kind": "sinking fund",
         "ref": refs.ref(trip),
         "target_cad": "1200.00",
         "needed_by": "2027-03-31",
         "saved_cad": "50.00",
-        "progress_percent": "4",
         "status": "behind",
         "per_month_cad": "200.00",
         "per_week_cad": "47.92",
-        "still_needed_this_month_cad": "150.00",
         "left_to_save_cad": "1150.00",
-        "should_have_saved_by_today_cad": "152.49",
-        "saving_from": "2026-10-01",
-        "saved_from": "own tally",
         "repeats": "once",
     }
-    assert list(car_data)[:2] == ["kind", "ref"]
+    assert data["answer"] == (
+        f"Reached: {{{laptop['ref']}}}. Behind: {{{refs.ref(trip)}}}. "
+        f"On track: {{{refs.ref(car)}}}. They need $968.19 more this month in all."
+    )
     assert car_data["kind"] == "goal" and car_data["ref"] == refs.ref(car)
     assert car_data["ref"].startswith("goal-") and "repeats" not in car_data
     assert car_data["per_month_cad"] == "818.19" and car_data["saved_cad"] == "1000.00"
     # A ref's random letters may spell anything ("goal-carmqzkt").
-    text = json.dumps([{**item, "ref": ""} for item in data["items"]])
+    text = json.dumps([{**item, "ref": "", "line": ""} for item in data["items"]])
     assert "Jordan" not in text and "4567" not in text and "Laptop" not in text
     assert "car" not in text.lower().replace("cad", "") and str(car.pk) not in text
     assert scanner.scan(data) == []
     tool = chat.TOOLS[[t["name"] for t in chat.TOOLS].index("get_goals_and_funds")]
     validate(tool["parameters"], {})
     assert "get_sinking_funds" not in [t["name"] for t in chat.TOOLS]
+
+
+def test_an_answer_shows_the_names_the_ai_wasnt_told(ready, fake_llm, client):
+    """Four goals were told apart by amount and date. The AI writes a stand-in, the app the name,
+    and what's kept and sent on has only the stand-in."""
+    goal = SinkingFund.objects.create(
+        user=ready,
+        kind=FundKind.GOAL,
+        name="Jordan's <b>laptop</b>",
+        target_amount="500.00",
+        target_date=date(2027, 3, 31),
+    )
+    card = ready.account_set.get(type="credit_card")
+    said = f"{refs.stand_in(goal)} is on track, and `{refs.ref(card)}` too. Not {{fund-abcdefgh}}."
+    fake_llm.replies = [reply(said)]
+    turn = ask(ready, "Am I on track for my goals?")
+    assert turn.answer.content == said
+    assert (
+        turn.answer.shown == "Jordan's <b>laptop</b> is on track, and Visa too. Not a deleted fund."
+    )
+    client.force_login(ready)
+    page = client.get(reverse("ai_chat_conversation", args=[turn.conversation.pk])).content.decode()
+    assert "Jordan&#x27;s &lt;b&gt;laptop&lt;/b&gt; is on track" in page
+    fake_llm.replies = [reply("Yes.")]
+    ask(ready, "Really?", conversation=turn.conversation)
+    assert "laptop" not in json.dumps(fake_llm.calls[-1][3].messages)
+
+
+def test_a_stand_in_names_only_my_own_rows(alice, bob):
+    theirs = banking.create_account(Actor.for_user(bob), name="Zenith", type="chequing")
+    assert refs.with_names(alice, refs.stand_in(theirs)) == "a deleted account"
+    assert (
+        refs.with_names(alice, "fund-managers and goal-setting") == "fund-managers and goal-setting"
+    )
+    assert refs.with_names(bob, f"In {refs.stand_in(theirs)}: $5") == "In Zenith: $5"
 
 
 def test_goals_and_funds_tool_without_any(alice):
@@ -936,45 +1323,37 @@ def test_subscriptions_tool(alice):
     data, label = chat.run_tool(alice, "get_subscriptions", {}, TODAY)
     assert label == "Subscriptions"
     assert list(data) == [
-        "subscriptions_count",
+        "answer",
         "monthly_total_cad",
         "yearly_total_cad",
         "subscriptions",
-        "detected_subscriptions_not_confirmed",
         "detected_not_confirmed",
         "note",
     ]
-    assert data["subscriptions_count"] == 2
+    assert data["answer"] == "2 subscriptions, $28.99 a month ($347.88 a year)."
     assert data["monthly_total_cad"] == "28.99"  # 18.99 + 30 / 3
     assert data["yearly_total_cad"] == "347.88"  # 18.99 x 12 + 30 x 4
     netflix, gym = data["subscriptions"]
     assert netflix == {
+        "line": "Netflix: $18.99 a month, next on Nov 3. It went up from $16.99 to $18.99.",
         "merchant": "Netflix",
         "category": "Subscriptions",
-        "amount_cad": "18.99",
-        "frequency": "monthly",
         "monthly_cad": "18.99",
         "last_charge": "2026-10-03",
-        "next_payment": "2026-11-03",
-        "price_change": {"was": "16.99", "now": "18.99", "currency": "CAD"},
-        "no_charge_lately": False,
     }
-    assert gym["merchant"] is None and gym["no_charge_lately"] is True
-    assert gym["frequency"] == "quarterly" and gym["next_payment"] == "2027-01-10"
-    assert data["detected_subscriptions_not_confirmed"] == 0
+    # Never charged: only the label they typed names it, so the app puts that in.
+    assert gym["merchant"] is None
+    ending = ": $30.00 every 3 months, next on Jan 10, 2027. No charge lately."
+    assert gym["line"].startswith("{exp-") and gym["line"].endswith(ending)
+    assert refs.with_names(alice, gym["line"]).startswith("Gym with")
     [detected] = recurring.audit(alice, TODAY).candidates
     assert data["detected_not_confirmed"] == [
         {
+            "line": "Venmo: $40.00 a month, next on Nov 1. 3 charges so far.",
             "ref": refs.detected_ref(alice, detected.merchant_key),
             "merchant": "Venmo",
             "category": None,
-            "amount_cad": "40.00",
-            "frequency": "monthly",
-            "monthly_cad": "40.00",
-            "charges": 3,
             "last_charge": "2026-10-01",
-            "next_expected": "2026-11-01",
-            "price_change": None,
             "likely_subscription": False,
         }
     ]

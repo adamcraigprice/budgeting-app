@@ -28,7 +28,7 @@ def test_list_shows_only_my_active_accounts(client, alice, bob, account):
     client.force_login(alice)
 
     page = client.get(reverse("account_list")).content.decode()
-    assert "Everyday chequing" in page and "1,200.00 CAD" in page
+    assert "Everyday chequing" in page and "$1,200.00" in page
     assert "Bob savings" not in page and "Old card" not in page
     assert "Show archived accounts (1)" in page
 
@@ -60,7 +60,7 @@ def test_create_with_opening_balance(client, alice):
     assert (account.name, account.last4, account.is_debt) == ("Visa", "4321", True)
     assert account.balances.get().balance == Decimal("450.00")
     page = client.get(account.get_absolute_url()).content.decode()
-    assert "450.00 CAD owed" in page
+    assert "$450.00 owed" in page
 
 
 def test_create_rejects_a_full_card_number(client, alice):
@@ -139,7 +139,7 @@ def test_update_balance(client, alice, account):
     balances = {b.date.day: b.balance for b in account.balances.all()}
     assert balances == {1: Decimal("1300.00"), 15: Decimal("-25.10")}
     page = client.get(account.get_absolute_url()).content.decode()
-    assert page.index("2026") < page.index("-25.10") < page.index("1,300.00")
+    assert page.index("2026") < page.index("−$25.10") < page.index("1,300.00")
 
 
 def test_delete_balance(client, alice, account):
@@ -204,8 +204,8 @@ def test_investment_account_shows_its_latest_holdings(client, alice, tfsa, usd_r
         ("USD", Decimal("20.00"), Decimal("27.51")),  # at the 1 October rate
     ]
     page = response.content.decode()
-    assert "150.15 CAD" in page and "2.5" in page and "10.125" in page
-    assert "≈ 27.51 CAD" in page
+    assert "$150.15" in page and "2.5" in page and "10.125" in page
+    assert "≈ $27.51" in page
     # The older snapshot isn't listed (the Returns card may use it as the opening value).
     assert "999" not in page.split("<h2>Holdings</h2>", 1)[1]
 
@@ -282,7 +282,7 @@ def test_usd_balances_show_a_cad_equivalent_at_their_date(client, alice, usd_rat
 
     page = client.get(reverse("account_list")).content.decode()
     assert page.count("≈") == 1  # the CAD account shows no equivalent
-    assert "260.00 CAD" in page  # the newest balance at Friday 2 October's rate
+    assert "$260.00" in page  # the newest balance at Friday 2 October's rate
 
     response = client.get(reverse("account_detail", args=[usd.pk]))
     assert [(s.balance, s.balance_cad) for s in response.context["balances"]] == [
@@ -296,7 +296,7 @@ def test_usd_balances_without_a_rate_show_only_usd(client, alice, valet_down):
     services.record_balance(Actor.system(), usd, date(2026, 10, 1), Decimal("100.00"))
     client.force_login(alice)
     page = client.get(reverse("account_list")).content.decode()
-    assert "100.00 USD" in page and "≈" not in page
+    assert "$100.00 USD" in page and "≈" not in page
     response = client.get(reverse("account_detail", args=[usd.pk]))
     assert response.context["balances"][0].balance_cad is None
 
@@ -352,3 +352,13 @@ def test_unavailable_status_hides_nothing_when_holdings_exist(client, alice, pla
     client.force_login(alice)
     page = client.get(plaid_tfsa.get_absolute_url()).content.decode()
     assert "XEQT.TO" in page and "doesn't share holdings" not in page
+
+
+@pytest.mark.parametrize("day", ["2099-01-01", "0026-12-20"])
+def test_a_balance_on_a_mistyped_date_is_refused(client, alice, day):
+    client.force_login(alice)
+    data = {"name": "Wallet", "type": "other", "currency": "CAD"}
+    data |= {"opening_balance": "20.00", "balance_date": day}
+    page = client.post(reverse("account_create"), data).content.decode()
+    assert "hasn&#x27;t come yet" in page or "Check the year." in page
+    assert not Account.objects.exists()

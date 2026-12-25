@@ -84,8 +84,9 @@ def test_a_task_can_cap_one_provider_lower():
     assert routing.max_tokens("chat", provider="groq") == routing.GROQ_CHAT_MAX_TOKENS == 1200
     assert routing.max_tokens("chat", 10**6, "groq") == 1200
     assert routing.max_tokens("chat", 500, "groq") == 500
-    for provider in ("cloudflare", "anthropic", None):
-        assert routing.max_tokens("chat", provider=provider) == 4000
+    assert routing.max_tokens("chat", provider="cloudflare") == 4000
+    for provider in ("anthropic", "opencode_go", None):
+        assert routing.max_tokens("chat", provider=provider) == routing.THINKING_MAX_TOKENS
     assert routing.max_tokens("proposals", provider="groq") == 4000
 
 
@@ -93,6 +94,7 @@ def test_models_that_think_unasked_get_the_tasks_whole_cap():
     """A batch sizes max_tokens to its answer; a model that thinks first would be cut off."""
     for provider in ("anthropic", "opencode_go"):
         assert routing.max_tokens("categorize", 700, provider) == 4000
+        assert routing.max_tokens("summaries", 1500, provider) == routing.THINKING_MAX_TOKENS
     for provider in ("groq", "cloudflare"):
         assert routing.max_tokens("categorize", 700, provider) == 700
     assert routing.max_tokens("categorize", provider="groq") == 2000

@@ -1,0 +1,17 @@
+{% extends "allauth/layouts/base.html" %}
+
+{% block head_title %}Sign out{% endblock %}
+
+{% block content %}
+  <section class="card confirm">
+    <h1>Sign out?</h1>
+    <form method="post" action="{% url 'account_logout' %}">
+      {% csrf_token %}
+      {{ redirect_field }}
+      <div class="form-actions">
+        <button type="submit" class="primary">Sign out</button>
+        <a href="{% url 'home' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

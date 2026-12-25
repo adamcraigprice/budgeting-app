@@ -14,6 +14,8 @@ from apps.banking.models import Account
 from apps.banking.models import Source as AccountSource
 from apps.budgets.models import SinkingFund
 from apps.budgets.periods import Period, Span
+from apps.core import dates
+from apps.core.money import Currency
 from apps.planning.models import (
     ContributionRoom,
     IncomePeriod,
@@ -190,13 +192,18 @@ def cad(amount):
     return f"-${-amount:,}" if amount < 0 else f"${amount:,}"
 
 
+def money_in(amount, currency):
+    """`cad`, with the currency after it when it isn't Canadian dollars, as the pages write it."""
+    return cad(amount) if currency == Currency.CAD else f"{cad(amount)} {currency}"
+
+
 def signed(amount):
     """+$1,234.50 or -$1,234.50; $0.00 for no change."""
     return f"+{cad(amount)}" if amount > 0 else cad(amount)
 
 
 def day_text(value):
-    return f"{value:%b} {value.day}, {value.year}"
+    return dates.full(value)
 
 
 def on_year(day, year):
@@ -222,11 +229,11 @@ def schedule(item):
     for span in _months_from(item.start_date, PREVIEW_MONTHS):
         if end is not None and span.start > end:
             break
-        dates = item.payment_dates(span.start, span.end)
-        if dates:
-            months.append([f"{span.start:%b %Y}", len(dates), cad(item.amount * len(dates))])
-            payments += len(dates)
-            total += item.amount * len(dates)
+        days = item.payment_dates(span.start, span.end)
+        if days:
+            months.append([f"{span.start:%b %Y}", len(days), cad(item.amount * len(days))])
+            payments += len(days)
+            total += item.amount * len(days)
     rows = [
         ["Each payment", cad(item.amount)],
         ["Paid", item.get_frequency_display()],
@@ -307,6 +314,13 @@ OBJECT_LISTS = {
 }
 
 
+def _compared(value):
+    """A stored argument, however it's written or ordered."""
+    if isinstance(value, list):
+        return frozenset(value)
+    return value.casefold() if isinstance(value, str) else value
+
+
 class Kind:
     """One propose tool. `parse` turns the model's arguments into model field values, `build`
     makes the (unsaved, or edited and unsaved) object they describe and `check` validates it,
@@ -326,6 +340,26 @@ class Kind:
     # (stored by its id) or of OBJECT_LISTS (stored by their ids).
     fields = {}
     writes = ()
+    # How its card is laid out (`proposals.present`). `key_rows`: labels of the preview rows it
+    # shows; the rest, with the months and notes, fold under "Details". None: the whole preview is
+    # what's being confirmed (the rows a delete takes), so only `said_rows`, which repeat the
+    # summary, are left out. `leads_with_plan`: the number that matters is what it does to the plan.
+    key_rows = None
+    said_rows = ()
+    leads_with_plan = False
+    # The fields that say what a proposal is about (a budget's category): one the chat proposes
+    # later about the same thing takes its place (`proposals.replace_earlier`). Empty: never.
+    about = ()
+    # Only one proposed the same day is corrected: another day's coffee is another purchase.
+    corrected_same_day = False
+
+    def likeness(self, args, earlier):
+        """How surely a proposal with these stored `args` corrects one with the `earlier` ones:
+        0 when it's another change. Of several alike, the likeliest is the one it replaces."""
+        return int(
+            bool(self.about)
+            and all(_compared(args.get(n)) == _compared(earlier.get(n)) for n in self.about)
+        )
 
     @property
     def verb(self):

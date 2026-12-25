@@ -13,7 +13,7 @@
     {% endif %}
     <li data-typed="find" hidden><a href="{% url 'transaction_list' %}" data-palette-find>{% icon "search" %}<span>Find “<span data-typed-text></span>” in transactions</span></a></li>
     {% for command in nav.commands %}
-      <li data-words="{{ command.words }}"{% if not command.first %} data-later{% endif %}><a href="{{ command.url }}">{% icon command.icon %}<span>{{ command.label }}</span><small class="muted">{{ command.hint }}</small></a></li>
+      <li data-words="{{ command.words }}"{% if not command.first %} data-later{% endif %}{% if command.adds %} data-adds{% endif %}><a href="{{ command.url }}"{% if command.signs_out %} data-palette-sign-out{% endif %}>{% icon command.icon %}<span>{{ command.label }}</span><small class="muted">{{ command.hint }}</small></a></li>
     {% endfor %}
   </ul>
 </dialog>

@@ -3,15 +3,18 @@ import json
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.banking.models import Account, BalanceSnapshot, InvestmentType, quantity_field
+from apps.core import dates
 from apps.core.fields import BlindIndexField, EncryptedTextField
 from apps.core.models import OwnedModel
 from apps.core.money import currency_field, money_field
 from apps.core.validators import no_account_numbers
-from apps.transactions.models import Category, CategorySource, Transaction
+from apps.transactions.models import Category, CategorySource, Transaction, merchant_key
 from apps.transactions.rules import LOW_CONFIDENCE
 
+from .cleaning import PERSON_TRANSFER_MERCHANTS
 from .parsers.mapped import DATE_FORMATS
 
 
@@ -172,7 +175,7 @@ class ImportGroup(OwnedModel):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return f"Import of {self.created_at:%Y-%m-%d %H:%M}"
+        return f"Import of {timezone.localtime(self.created_at):%Y-%m-%d %H:%M}"
 
     def get_absolute_url(self):
         return reverse("import_group", kwargs={"pk": self.pk})
@@ -226,15 +229,41 @@ class ImportBatch(OwnedModel):
     balance_snapshot = models.ForeignKey(
         BalanceSnapshot, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    # The account was opened for this file on the upload page, so it goes when nothing else is
+    # left in it (services.account_to_close).
+    opened_account = models.BooleanField(default=False, db_default=False)
     committed_at = models.DateTimeField(null=True, blank=True)
     undone_at = models.DateTimeField(null=True, blank=True)
+
+    # For the review: the import that put this file into another account (imported_elsewhere).
+    elsewhere = None
 
     class Meta:
         ordering = ["-created_at"]
         verbose_name_plural = "import batches"
 
     def __str__(self):
-        return f"{self.get_parser_display()} · {self.first_date} to {self.last_date}"
+        return f"{self.get_parser_display()} · {self.period}"
+
+    @property
+    def period(self):
+        """The dates its rows cover: "Dec 1 to Dec 22, 2026"."""
+        return dates.span(self.first_date, self.last_date) if self.last_date else "no dates"
+
+    @property
+    def kept_balance(self):
+        """The balance this import left on its closing day that undoing it doesn't take away: the
+        day already had one, which isn't kept anywhere (balances.save). None for any other."""
+        if self.closing_date is None or self.balance_snapshot_id:
+            return None
+        return BalanceSnapshot.objects.filter(
+            account=self.account_id, date=self.closing_date, balance=self.closing_balance
+        ).first()
+
+    @property
+    def crosses_years(self):
+        """Its rows need their year to be told apart."""
+        return bool(self.last_date) and self.first_date.year != self.last_date.year
 
     def clean(self):
         if self.account_id and self.account.user_id != self.user_id:
@@ -266,6 +295,14 @@ class ImportBatch(OwnedModel):
             .exclude(pk=self.pk)
             .select_related("account")
         )
+
+    def imported_elsewhere(self, earlier):
+        """The one of `earlier` (earlier_imports_of_same_file) that put this very file into
+        another account, or None: adding it here too would count the same money twice."""
+        for each in earlier:
+            if each.status == BatchStatus.COMMITTED and each.account_id != self.account_id:
+                return each
+        return None
 
 
 class ImportRow(OwnedModel):
@@ -330,6 +367,15 @@ class ImportRow(OwnedModel):
     @property
     def is_low_confidence(self):
         return self.confidence is not None and self.confidence < LOW_CONFIDENCE
+
+    @property
+    def follows(self):
+        """Rows that say the same here take the category picked for one of them on the review
+        (static/js/imports.js). Empty for a matched transfer, and for a transfer between people:
+        its merchant doesn't say who, so two of them can be anything."""
+        if self.has_transfer_match or self.merchant_name in PERSON_TRANSFER_MERCHANTS:
+            return ""
+        return merchant_key(self.merchant_name)
 
 
 class PendingInvestmentRow(OwnedModel):

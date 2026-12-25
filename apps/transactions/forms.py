@@ -3,8 +3,10 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.banking.models import Account
+from apps.core import dates
 from apps.core.forms import OwnedModelForm
-from apps.core.validators import no_account_numbers
+from apps.core.templatetags.money import in_currency
+from apps.core.validators import no_account_numbers, plausible_date
 
 from . import search
 from .models import (
@@ -87,12 +89,13 @@ class TransactionForm(OneOffChoiceMixin, OwnedModelForm):
         }
         help_texts = {"merchant_name": "Who you paid or who paid you.", "one_off": ONE_OFF_HELP}
 
+    # What someone knows first; the account and date are usually right as they start.
     field_order = [
+        "amount",
+        "direction",
+        "merchant_name",
         "account",
         "date",
-        "merchant_name",
-        "direction",
-        "amount",
         "category",
         "one_off",
         "notes",
@@ -108,7 +111,8 @@ class TransactionForm(OneOffChoiceMixin, OwnedModelForm):
         self.fields["category"].queryset = category_choices(self.user, instance.category)
         self.fields["category"].empty_label = "Uncategorized"
         self.fields["amount"].widget.attrs["min"] = "0.01"
-        self.fields["amount"].help_text = "Without a sign; pick spent or received above."
+        self.fields["amount"].help_text = "Without a sign; pick spent or received below."
+        self.fields["date"].validators.append(plausible_date)
         if not instance._state.adding:
             self.initial["amount"] = abs(instance.amount)
             self.initial["direction"] = "out" if instance.amount < 0 else "in"
@@ -186,6 +190,7 @@ class TransferForm(forms.Form):
     pair = forms.ModelChoiceField(
         queryset=Transaction.objects.none(),
         required=False,
+        blank=True,  # without it a radio list leaves "None of these" out
         widget=forms.RadioSelect,
         empty_label="None of these",
         label="Its other half",
@@ -195,7 +200,8 @@ class TransferForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["pair"].queryset = candidates
         self.fields["pair"].label_from_instance = lambda t: (
-            f"{t.date} · {t.account} · {t.merchant_name} · {t.amount:,} {t.currency}"
+            f"{dates.full(t.date)} · {t.account} · {t.merchant_name} · "
+            f"{in_currency(t.amount, t.currency)}"
         )
 
 
@@ -273,8 +279,8 @@ class TransactionFilterForm(forms.Form):
             "account": lambda value: value.name,
             "category": lambda value: dict(self.fields["category"].choices).get(value, value),
             "kind": lambda value: TransactionKind(value).label,
-            "start": lambda value: f"from {value:%b} {value.day}, {value.year}",
-            "end": lambda value: f"to {value:%b} {value.day}, {value.year}",
+            "start": lambda value: f"from {dates.full(value)}",
+            "end": lambda value: f"to {dates.full(value)}",
         }
         for name in self.FILTERS:
             if data[name]:

@@ -1,0 +1,1 @@
+{% load money %}{# What earlier periods carried in, after the amount it is counted in. Needs `row`. #}{% if row.carried_in > 0 %}<small>incl. ${{ row.carried_in|money }} carried in</small>{% elif row.carried_in < 0 %}<small>after ${{ row.overspend_carried|money }} overspend carried in</small>{% endif %}

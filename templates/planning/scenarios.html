@@ -23,13 +23,14 @@
     <ul>
       {% for item in result.described %}<li>{{ item.text }}</li>{% endfor %}
     </ul>
+    {% for note in result.notes %}<p>{{ note }}</p>{% endfor %}
 
     <dl class="stats">
       <div class="stat">
         <dt>Against your recent spending</dt>
         {% if result.actual_ready %}
           <dd{% if result.actual_change < 0 %} class="over"{% endif %}>{% include "planning/partials/change.html" with amount=result.actual_change %}</dd>
-          <dd class="stat-note">{% if result.actual_change < 0 %}less saved{% else %}more saved{% endif %}: {% include "planning/partials/signed.html" with amount=result.actual_after %} instead of {% include "planning/partials/signed.html" with amount=result.actual_before %}</dd>
+          <dd class="stat-note">{% if result.actual_change < 0 %}less saved{% else %}more saved{% endif %}: <span class="nowrap">{{ result.actual_after|signed_money }}</span> instead of <span class="nowrap">{{ result.actual_before|signed_money }}</span></dd>
         {% else %}
           <dd>—</dd>
           <dd class="stat-note">needs a full month of transactions</dd>
@@ -38,7 +39,7 @@
       <div class="stat">
         <dt>Against your monthly plan</dt>
         <dd{% if result.plan_change < 0 %} class="over"{% endif %}>{% include "planning/partials/change.html" with amount=result.plan_change %}</dd>
-        <dd class="stat-note">{% if result.plan_change < 0 %}less left over{% else %}more left over{% endif %}: {% include "planning/partials/signed.html" with amount=result.plan_after %} instead of {% include "planning/partials/signed.html" with amount=result.plan_before %}</dd>
+        <dd class="stat-note">{% if result.plan_change < 0 %}less left over{% else %}more left over{% endif %}: <span class="nowrap">{{ result.plan_after|signed_money }}</span> instead of <span class="nowrap">{{ result.plan_before|signed_money }}</span></dd>
       </div>
     </dl>
 
@@ -61,14 +62,14 @@
             <tr>
               <th scope="row">{{ row.span.label }}</th>
               {% if row.actual %}
-                <td class="num">{% include "planning/partials/signed.html" with amount=row.actual.before %}</td>
-                <td class="num">{% include "planning/partials/signed.html" with amount=row.actual.after %}</td>
+                <td class="num">{{ row.actual.before|signed_money }}</td>
+                <td class="num">{{ row.actual.after|signed_money }}</td>
                 <td class="num{% if row.actual.change < 0 %} over{% endif %}">{% include "planning/partials/change.html" with amount=row.actual.change %}</td>
               {% else %}
                 <td class="num muted" colspan="3">—</td>
               {% endif %}
-              <td class="num">{% include "planning/partials/signed.html" with amount=row.plan.before %}</td>
-              <td class="num">{% include "planning/partials/signed.html" with amount=row.plan.after %}</td>
+              <td class="num">{{ row.plan.before|signed_money }}</td>
+              <td class="num">{{ row.plan.after|signed_money }}</td>
               <td class="num{% if row.plan.change < 0 %} over{% endif %}">{% include "planning/partials/change.html" with amount=row.plan.change %}</td>
             </tr>
           {% endfor %}
@@ -77,20 +78,19 @@
           <tr>
             <th scope="row">Total</th>
             {% if result.actual_ready %}
-              <td class="num">{% include "planning/partials/signed.html" with amount=result.actual_before %}</td>
-              <td class="num">{% include "planning/partials/signed.html" with amount=result.actual_after %}</td>
+              <td class="num">{{ result.actual_before|signed_money }}</td>
+              <td class="num">{{ result.actual_after|signed_money }}</td>
               <td class="num{% if result.actual_change < 0 %} over{% endif %}">{% include "planning/partials/change.html" with amount=result.actual_change %}</td>
             {% else %}
               <td class="num muted" colspan="3">—</td>
             {% endif %}
-            <td class="num">{% include "planning/partials/signed.html" with amount=result.plan_before %}</td>
-            <td class="num">{% include "planning/partials/signed.html" with amount=result.plan_after %}</td>
+            <td class="num">{{ result.plan_before|signed_money }}</td>
+            <td class="num">{{ result.plan_after|signed_money }}</td>
             <td class="num{% if result.plan_change < 0 %} over{% endif %}">{% include "planning/partials/change.html" with amount=result.plan_change %}</td>
           </tr>
         </tfoot>
       </table>
     </div>
-    {% for note in result.notes %}<p class="note">{{ note }}</p>{% endfor %}
     <p class="note">Against recent spending: your planned <a href="{% url 'plan_items' %}">income</a> less what you spent on average over {% if result.spending.spans %}{{ result.spending.spans|length }} full month{{ result.spending.spans|length|pluralize }} ({{ result.averaged_label }}){% else %}the last 3 full months{% endif %}{% if result.average_spending is not None %}, ${{ result.average_spending|money }} a month{% endif %}; a category change replaces that category's own average. Against the plan: your <a href="{% url 'plan' %}">monthly plan</a>'s left over, with category changes as budgets. Pay entered before tax counts after its estimated tax, CPP and EI. An estimate.</p>
     {% include "transactions/partials/one_off_notice.html" with one_offs=result.spending.one_offs url=one_offs_url what="these averages" %}
   {% endif %}
@@ -102,7 +102,7 @@
       <select id="scenario-months" name="months">
         {% for n in horizons %}<option value="{{ n }}"{% if n == entry.months %} selected{% endif %}>{{ n }} months</option>{% endfor %}
       </select>
-      <p class="helptext">From {{ first.start|date:"j M Y" }} to {{ last.end|date:"j M Y" }}: full months, starting next month.</p>
+      <p class="helptext">From {{ first.start|date }} to {{ last.end|date }}: full months, starting next month.</p>
     </div>
     {% for form in entry.forms %}
       <fieldset x-data="scenarioLever" x-on:change="pick">

@@ -60,7 +60,7 @@ class TestInsightsPage:
         assert page.status_code == 200
         html = page.content.decode()
         assert "Dining is over budget" in html
-        assert html.index("Week of 19–25 Oct 2026") < html.index("Week of 12–18 Oct 2026")
+        assert html.index("Week of Oct 19 – 25, 2026") < html.index("Week of Oct 12 – 18, 2026")
         assert 'aria-current="page"' in html and ">Insights<" in html
 
     def test_only_my_own(self, signed_in, bob, txn):
@@ -133,7 +133,7 @@ class TestDashboard:
         assert 'id="insights-heading"' not in html
 
     def test_the_latest_unread_checkin(self, signed_in, alice):
-        checkin_for(alice, date(2026, 10, 12))
+        older = checkin_for(alice, date(2026, 10, 12))
         latest = checkin_for(alice, date(2026, 10, 19))
         html = signed_in.get(reverse("home")).content.decode()
         assert "Your weekly check-in is ready" in html
@@ -141,4 +141,6 @@ class TestDashboard:
         latest.read_at = latest.created_at
         latest.save()
         html = signed_in.get(reverse("home")).content.decode()
-        assert "Week of 12–18 Oct 2026" in html
+        # The week before it is history: it waits on the Insights page, not in "Needs you".
+        assert older.get_absolute_url() not in html
+        assert older.get_absolute_url() in signed_in.get(reverse("insights")).content.decode()

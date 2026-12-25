@@ -9,6 +9,7 @@
     <input id="ask-box-message" type="text" name="message" maxlength="{{ max_question }}" required autocomplete="off" placeholder="Ask about your money, or say what to change">
     <button type="submit" class="primary icon-only" aria-label="Ask">{% icon "arrow-right" %}</button>
   </form>
+  {% include "ai/partials/trouble.html" %}
   {% if questions %}<p class="actions">{% for question in questions %}{% ask question %}{% endfor %}</p>{% endif %}
 </section>
 {% endif %}

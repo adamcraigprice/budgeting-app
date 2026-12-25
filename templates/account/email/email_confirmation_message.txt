@@ -1,10 +1,12 @@
 {% extends "account/email/base_message.txt" %}
 {% load account %}
-{% block content %}{% autoescape off %}{% user_display user as user_display %}Welcome to {{ app_name }}! Please confirm that {{ user_display }} is your email address to finish setting up your account.
+{% block content %}{% autoescape off %}{% user_display user as user_display %}Welcome to {{ app_name }}! Please confirm that {{ user_display }} is your email address.
 
 {% if code %}Enter this code in your open browser window:
 
 {{ code }}{% else %}Confirm your email address:
-{{ activate_url }}{% endif %}
+{{ activate_url }}{% if user.is_pending_approval %}
+
+After that, the person who runs {{ app_name }} approves your account by hand, and we'll email you when it's open.{% endif %}{% endif %}
 
 If you didn't create a {{ app_name }} account, you can safely ignore this email.{% endautoescape %}{% endblock content %}

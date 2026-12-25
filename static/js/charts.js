@@ -44,6 +44,7 @@ document.addEventListener("alpine:init", () => {
     if (window.Chart) {
       window.Chart.defaults.color = text;
       window.Chart.defaults.borderColor = grid;
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) window.Chart.defaults.animation = false;
     }
     return {
       dark,
@@ -75,6 +76,22 @@ document.addEventListener("alpine:init", () => {
 
   const money = { callbacks: { label: (item) => `${item.dataset.label || item.label}: ${dollars(item.raw)}` } };
   const moneyAxis = { ticks: { callback: (value) => dollars(value) } };
+
+  // The names beside horizontal bars. Chart.js cuts the start off one that doesn't fit, so a long
+  // name is shortened at its end; pressing the bar still shows all of it.
+  const nameAxis = {
+    ticks: {
+      callback(value) {
+        const { ctx, width } = this.chart;
+        ctx.font = window.Chart.helpers.toFont(this.options.ticks.font).string;
+        const fits = (text) => ctx.measureText(text).width <= width * 0.4;
+        let name = this.getLabelForValue(value);
+        if (fits(name)) return name;
+        while (name && !fits(`${name}…`)) name = name.slice(0, -1).trimEnd();
+        return `${name}…`;
+      },
+    },
+  };
 
   // Shared fetch-then-draw: `extra.config(data, colour)` returns the Chart.js config. The chart
   // and its data stay outside Alpine's reactive state, whose proxies Chart.js doesn't work with.
@@ -303,7 +320,7 @@ document.addEventListener("alpine:init", () => {
         const datasets = [
           { label: "Spent to date", data: amounts(data.actual), borderColor: colour.expenses, backgroundColor: colour.expenses },
         ];
-        if (data.is_current) {
+        if (data.is_current && data.ready) {
           datasets.push({
             label: "Projected",
             data: amounts(data.projected),
@@ -355,7 +372,7 @@ document.addEventListener("alpine:init", () => {
             maintainAspectRatio: false,
             interaction: { mode: "index", intersect: false },
             plugins: { tooltip: money },
-            scales: { x: { ...moneyAxis, beginAtZero: true } },
+            scales: { x: { ...moneyAxis, beginAtZero: true }, y: nameAxis },
           },
         };
       },
@@ -379,7 +396,8 @@ document.addEventListener("alpine:init", () => {
                   data.partial && index === last ? PALETTE.red[colour.dark ? 2 : 3] : colour.expenses,
                 ),
               },
-              {
+              // No average until the transactions cover a full week.
+              ...(data.average === null ? [] : [{
                 label: "Average week",
                 type: "line",
                 data: data.amounts.map(() => Number(data.average)),
@@ -387,7 +405,7 @@ document.addEventListener("alpine:init", () => {
                 backgroundColor: colour.net,
                 borderDash: [4, 4],
                 pointRadius: 0,
-              },
+              }]),
             ],
           },
           options: {
@@ -453,7 +471,7 @@ document.addEventListener("alpine:init", () => {
                 },
               },
             },
-            scales: { x: { ...moneyAxis, beginAtZero: true } },
+            scales: { x: { ...moneyAxis, beginAtZero: true }, y: nameAxis },
           },
         };
       },

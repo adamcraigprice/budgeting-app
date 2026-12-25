@@ -22,6 +22,14 @@ def test_new_users_get_the_default_categories(alice):
     assert category(alice, "Transfer").kind == "transfer"
     events = AuditEvent.objects.for_user(alice).filter(object_type="transactions.category")
     assert {e.actor_type for e in events} == {"system"}
+    assert len(events) == len(names)
+
+
+def test_the_default_categories_are_saved_together(db, django_assert_max_num_queries):
+    """A query for each would make a sign-up slower for a new address than for a taken one."""
+    with django_assert_max_num_queries(10):
+        User.objects.create_user(email="new@example.com")
+    assert Category.objects.count() == len(services.DEFAULT_CATEGORIES)
 
 
 def test_seed_command_only_fills_users_without_categories(alice):

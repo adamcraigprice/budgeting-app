@@ -392,7 +392,7 @@ def test_account_page_shows_derived_holdings_book_cost_and_issues(
     response = client.get(reverse("account_detail", args=[tfsa.pk]))
     page = response.content.decode()
     assert "derived from imported activity" in page
-    assert "Book cost" in page and "244.00 CAD" in page
+    assert "Book cost" in page and "$244.00" in page
     assert response.context["holdings_source"] == HoldingSource.DERIVED
     assert "The imported history looks incomplete" in page
     assert "Cash in USD is below zero" in page

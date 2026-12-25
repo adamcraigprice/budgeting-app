@@ -35,7 +35,7 @@
                 <a href="{{ status.fund.get_absolute_url }}">{{ status.fund.name }}</a>
                 <small>{{ status.fund.get_frequency_display }}{% if status.fund.account %}, {{ status.fund.account.name }}{% endif %}</small>
               </td>
-              <td>{{ status.due|date:"j M Y" }}</td>
+              <td>{{ status.due|date }}</td>
               <td>{% include "budgets/partials/fund_progress.html" %}</td>
               <td class="num">{% if status.overdue %}–{% else %}${{ status.per_month|money }}{% endif %}</td>
               <td class="num">{% if status.overdue %}–{% else %}${{ status.per_week|money }}{% endif %}</td>
@@ -46,7 +46,7 @@
       </table>
     </div>
     {% for status in active %}
-      {% if status.overdue and not status.reached %}<p class="note">{{ status.fund.name }} was needed by {{ status.due|date:"j M Y" }} and is ${{ status.remaining|money }} short. It no longer counts in your plan: <a href="{{ status.fund.update_url }}">move its date</a> or <a href="{{ status.fund.archive_url }}">archive it</a>.</p>{% endif %}
+      {% if status.overdue and not status.reached %}<p class="note">{{ status.fund.name }} was needed by {{ status.due|date }} and is ${{ status.remaining|money }} short. It no longer counts in your plan: <a href="{{ status.fund.update_url }}">move its date</a> or <a href="{{ status.fund.archive_url }}">archive it</a>.</p>{% endif %}
     {% endfor %}
   {% else %}
     <div class="empty">
@@ -59,7 +59,7 @@
     <h2>Archived</h2>
     <ul>
       {% for status in archived %}
-        <li><a href="{{ status.fund.get_absolute_url }}">{{ status.fund.name }}</a> <small>${{ status.target|money }} by {{ status.due|date:"j M Y" }}</small></li>
+        <li><a href="{{ status.fund.get_absolute_url }}">{{ status.fund.name }}</a> <small>${{ status.target|money }} by {{ status.due|date }}</small></li>
       {% endfor %}
     </ul>
   {% endif %}

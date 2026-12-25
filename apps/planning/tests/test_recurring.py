@@ -310,7 +310,24 @@ def test_subscription_totals_count_active_subscriptions_as_monthly(alice):
     assert names == ["Gym", "Netflix", "Domain", "Storage"]  # most per month first
     assert result.monthly_total == Decimal("43.33") + Decimal("18.99") + 2 + 2
     assert result.yearly_total == Decimal("520.00") + Decimal("227.88") + 24 + 24
-    assert [i.expense.label for i in result.others] == ["Rent"]
+    assert [i.expense.label for i in result.bills] == ["Rent"]
+    assert [i.expense.label for i in result.upcoming_subscriptions] == ["Later"]
+
+
+def test_a_bill_typed_in_with_its_next_due_date_is_on_the_list(alice):
+    expense(alice, "Phone plan", "45.00", start=date(2026, 11, 3), is_subscription=False)
+    expense(alice, "Rent", "780.00", start=date(2026, 11, 1), is_subscription=False)
+    expense(alice, "Insurance", "1200.00", "yearly", date(2028, 2, 1), is_subscription=False)
+    expense(alice, "Old lease", "700.00", end_date=date(2026, 6, 1), is_subscription=False)
+    result = recurring.audit(alice, TODAY)
+    assert result.items == []
+    assert [(i.expense.label, i.next_date) for i in result.bills] == [
+        ("Rent", date(2026, 11, 1)),
+        ("Insurance", date(2028, 2, 1)),
+        ("Phone plan", date(2026, 11, 3)),
+    ]
+    assert result.bills_total == Decimal("925.00") and result.bills_starting_later == 3
+    assert result.next_bill.expense.label == "Rent"
 
 
 def test_an_item_shows_its_charges_next_payment_and_price_change(alice):
@@ -330,6 +347,20 @@ def test_matches_by_label_when_there_is_no_merchant(alice):
     expense(alice, "spotify", "11.99")
     [item] = recurring.audit(alice, TODAY).subscriptions
     assert len(item.charges) == 3
+
+
+def test_the_merchants_charges_come_before_the_labels(alice):
+    """An older place's charges are named "Rent"; the bill's own are its merchant's."""
+    chequing = account(alice, "Chequing", type="chequing")
+    monthly(alice, chequing, "Rent", ["1250.00"] * 3, last=date(2026, 8, 1))
+    monthly(alice, chequing, "Northdale Student Rentals", ["780.00"] * 2, last=date(2026, 10, 1))
+    rent = expense(
+        alice, "Rent", "780.00", merchant="Northdale Student Rentals", is_subscription=False
+    )
+    assert recurring.expense_keys(rent) == ("northdale student rentals", "rent")
+    [item] = recurring.audit(alice, TODAY).bills
+    assert (item.last_charge.date, item.last_charge.amount) == (date(2026, 10, 1), 780)
+    assert recurring.audit(alice, TODAY).candidates == []  # neither is offered again
 
 
 def test_no_charge_lately_flags_quiet_subscriptions(alice):
@@ -411,7 +442,7 @@ def test_confirm_from_the_page(client, alice, today):
     made = RecurringExpense.objects.get(user=alice)
     assert made.is_subscription and made.source == "detected"
     page = client.get(reverse("recurring")).content.decode()
-    assert "Added Netflix to your plan: $18.99 monthly from 3 Oct 2026." in page
+    assert "Added Netflix to your plan: $18.99 monthly from Oct 3, 2026." in page
     assert "1 totaling $18.99/mo" in page
 
 
@@ -448,7 +479,35 @@ def test_dismiss_and_restore_from_the_page(client, alice, today):
 def test_empty_page(client, alice, today):
     client.force_login(alice)
     page = client.get(reverse("recurring")).content.decode()
-    assert "No subscriptions yet" in page and "Nothing new detected" in page
+    assert "No regular bills yet" in page and "No subscriptions yet" in page
+    assert "Nothing new detected" in page and "totaling" not in page
+
+
+def test_adding_a_bill_from_the_page_comes_back_to_it(client, alice, today):
+    client.force_login(alice)
+    url = reverse("expense_create") + "?from=bills"
+    assert f'href="{url}"' in client.get(reverse("recurring")).content.decode()
+    form = client.get(url).content.decode()
+    assert f'<a href="{reverse("recurring")}">← Bills</a>' in form
+    data = {
+        "label": "Rent",
+        "amount": "780.00",
+        "frequency": "monthly",
+        "start_date": "2026-11-01",
+    }
+    response = client.post(url, data)
+    assert response.url == reverse("recurring")
+    page = client.get(response.url).content.decode()
+    assert "Saved Rent." in page and "1 totaling $780.00/mo" in page
+    assert "Rent, Nov 1, 2026" in page and "Starts then" in page
+    rent = RecurringExpense.objects.get(user=alice)
+    # A one-off isn't a bill that comes back, so it shows where it's listed. So does the plan's.
+    assert client.post(url, data | {"frequency": "once"}).url == reverse("plan_items")
+    assert client.post(reverse("expense_create"), data).url == reverse("plan_items")
+    edit = reverse("expense_update", kwargs={"pk": rent.pk}) + "?from=bills"
+    delete = reverse("expense_delete", kwargs={"pk": rent.pk}) + "?from=bills"
+    assert f'href="{edit}"' in page and f'href="{delete}"' in client.get(edit).content.decode()
+    assert client.post(delete).url == reverse("recurring")
 
 
 def test_home_lists_detected_subscriptions(client, alice, today):

@@ -3,20 +3,20 @@ from dataclasses import asdict
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
 from django.template.loader import render_to_string
 from django.urls import reverse_lazy
 from django.utils import timezone
-from django.utils.dateformat import format as date_format
 from django.views.generic import DeleteView, DetailView, FormView, ListView, View
 from django.views.generic.detail import SingleObjectMixin
 
 from apps.ai import suggestions
 from apps.banking import services as banking
 from apps.banking.models import AccountType
-from apps.core import ratelimit
+from apps.core import dates, ratelimit
 from apps.core.audit import Actor
 from apps.core.money import Currency
 from apps.core.templatetags.money import signed_money
@@ -34,6 +34,8 @@ from .models import (
     PendingInvestmentRow,
 )
 
+# Finished imports shown before the older ones fold away.
+RECENT_IMPORTS = 8
 TOO_MANY_UPLOADS = "That's a lot of files at once. Wait a minute, then upload the rest."
 
 
@@ -50,7 +52,15 @@ class ImportList(ListView):
         return ImportBatch.objects.for_user(self.request.user).select_related("account")
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**kwargs) | catch_up(self.request.user)
+        context = super().get_context_data(**kwargs)
+        batches = context["object_list"]
+        done = [batch for batch in batches if batch.status != BatchStatus.PARSED]
+        return context | {
+            "waiting": [batch for batch in batches if batch.status == BatchStatus.PARSED],
+            "recent": done[:RECENT_IMPORTS],
+            "older": done[RECENT_IMPORTS:],
+            **catch_up(self.request.user),
+        }
 
 
 class ImportUpload(FormView):
@@ -132,6 +142,7 @@ class ImportUpload(FormView):
                     data,
                     group=form.cleaned_data["group"],
                     mapping=mapping,
+                    opened_account=form.new_account() is not None,
                 )
         except parsers.UnknownLayout as unknown:
             return self.needs_mapping(form, self.mapping_form(unknown.preview))
@@ -211,12 +222,13 @@ def describe(found):
         "label": found.label,
         "activity": found.kind == BatchKind.INVESTMENT_ACTIVITY,
         "rows": len(found.rows),
-        "dates": date_span(found.first_date, found.last_date) if found.rows else "",
+        "dates": dates.span(found.first_date, found.last_date) if found.rows else "",
         "bank": details.bank,
         "last4": details.last4,
         "account": str(match.account.pk) if match.account else "",
         "reason": match.reason,
         "sure": match.sure,
+        "opens_new": match.new,
         "already": found.already,
         "needs_mapping": found.needs_mapping,
         "proven": found.proven,
@@ -232,21 +244,13 @@ def describe(found):
             signed_money(found.money_out),
         )
         answer["examples"] = [
-            {"date": date_format(day, "M j, Y"), "text": text, "amount": signed_money(amount)}
+            {"date": dates.full(day), "text": text, "amount": signed_money(amount)}
             for day, text, amount in found.examples()
         ]
     if details.balance is not None and details.balance_date:
-        answer["balance"] = (
-            f"{signed_money(details.balance)} on {date_format(details.balance_date, 'M j')}"
-        )
+        day = dates.month_day(details.balance_date)
+        answer["balance"] = f"{signed_money(details.balance)} on {day}"
     return answer
-
-
-def date_span(first, last):
-    if first == last:
-        return date_format(first, "M j, Y")
-    start = date_format(first, "M j" if first.year == last.year else "M j, Y")
-    return f"{start} to {date_format(last, 'M j, Y')}"
 
 
 class ImportIntake(ImportUpload):
@@ -307,8 +311,23 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
     context_object_name = "group"
     template_name = "imports/import_group.html"
 
-    def review_form(self, data=None):
-        rows = list(
+    def get(self, request, *args, **kwargs):
+        if "suggested" in request.GET:
+            return self.suggested()
+        return super().get(request, *args, **kwargs)
+
+    def suggested(self):
+        """The rows the AI has something for, printed as on the review. imports.js puts them in
+        place, so what was picked or unticked while the AI worked stays."""
+        self.object = self.get_object()
+        rows = self.waiting_rows().filter(Q(ai_category__isnull=False) | ~Q(ai_merchant_name=""))
+        form = ReviewForm(user=self.object.user, rows=list(rows))
+        return render(
+            self.request, "imports/partials/suggested_rows.html", {"files": form.review_files()}
+        )
+
+    def waiting_rows(self):
+        return (
             ImportRow.objects.filter(batch__in=self.object.pending_batches())
             .select_related(
                 "category",
@@ -321,6 +340,9 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             )
             .order_by("batch__created_at", "position")
         )
+
+    def review_form(self, data=None):
+        rows = list(self.waiting_rows())
         activity_rows = list(
             PendingInvestmentRow.objects.filter(batch__in=self.object.pending_batches())
             .select_related("batch__account")
@@ -331,6 +353,7 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             if row.batch_id not in earlier:
                 earlier[row.batch_id] = list(row.batch.earlier_imports_of_same_file())
             row.batch.earlier_imports = earlier[row.batch_id]
+            row.batch.elsewhere = row.batch.imported_elsewhere(earlier[row.batch_id])
         return ReviewForm(
             data,
             user=self.object.user,
@@ -376,13 +399,11 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             messages.error(request, " ".join(error.messages))
             return redirect(self.object)
         count = sum(batch.committed_count for batch in batches)
-        saved = sum(1 for batch in batches if batch.balance_snapshot_id)
-        text = f"Imported {count} transaction{pluralize(count)}."
-        if not count:
-            text = "Nothing new to import."
+        saved = sum(1 for batch in batches if batch.closing_date)  # added or replaced
+        done = [f"Imported {count} transaction{pluralize(count)}."] if count else []
         if saved:
-            text += f" Updated {saved} balance{pluralize(saved)}."
-        messages.success(request, text)
+            done.append(f"Updated {saved} balance{pluralize(saved)}.")
+        messages.success(request, " ".join(done) or "Nothing new to import.")
         return redirect(self.object)
 
 
@@ -428,6 +449,13 @@ class BatchActionView(OwnedObjectMixin, DetailView):
     def done_url(self, batch):
         return batch
 
+    def done_text(self, batch):
+        return self.done_message
+
+    def get_context_data(self, **kwargs):
+        closes = services.account_to_close(self.object)
+        return super().get_context_data(**kwargs, closes=closes)
+
     def post(self, request, *args, **kwargs):
         batch = self.get_object()
         try:
@@ -435,8 +463,13 @@ class BatchActionView(OwnedObjectMixin, DetailView):
         except ValidationError as error:
             messages.error(request, " ".join(error.messages))
             return redirect(batch)
-        messages.success(request, self.done_message)
-        return redirect(self.done_url(batch))
+        if ImportBatch.objects.filter(pk=batch.pk).exists():
+            messages.success(request, self.done_text(batch))
+            return redirect(self.done_url(batch))
+        # It went with the account opened for it.
+        messages.success(request, f"{self.done_text(batch)} {batch.account} went too.")
+        left = batch.group.batches.exists()
+        return redirect(batch.group if left else "import_list")
 
 
 class ImportDiscard(BatchActionView):
@@ -457,6 +490,18 @@ class ImportUndo(BatchActionView):
 
     def action(self, actor, batch):
         return services.undo_batch(actor, batch)
+
+    def done_text(self, batch):
+        text = self.done_message if batch.committed_count else "Undid the import."
+        if batch.kept_balance:
+            text += f" Your balance for {dates.month_day(batch.closing_date)} stays."
+        return text
+
+    def get_context_data(self, **kwargs):
+        batch = self.object
+        return super().get_context_data(
+            **kwargs, added_balance=balances.added(batch), kept_balance=batch.kept_balance
+        )
 
 
 class ColumnMappingList(ListView):

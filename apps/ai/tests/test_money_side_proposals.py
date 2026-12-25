@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.urls import reverse
 
 from apps.ai import chat, prompt_data, proposals, refs, toolsets
 from apps.ai.providers import RawToolCall
@@ -106,8 +107,19 @@ def test_manual_accounts_have_refs_and_plaid_ones_none(alice, bob):
     assert set(rows) == {refs.ref(manual), None}
     assert rows[refs.ref(manual)]["balance"] == "1200.00"
     assert data["not_in_net_worth"] == [
-        {"ref": refs.ref(hidden), "type": "Credit card", "currency": "CAD", "balance": None}
+        {
+            "line": f"{refs.stand_in(hidden)}: Credit card, no balance yet",
+            "ref": refs.ref(hidden),
+            "type": "Credit card",
+            "currency": "CAD",
+            "balance": None,
+        }
     ]
+    # A linked account has a stand-in for its name, and still no ref for the tools.
+    linked = next(a for a in data["accounts"] if "ref" not in a)
+    assert linked["line"].startswith(refs.stand_in(plaid))
+    assert refs.find(alice, "account", refs.stand_in(plaid)) is None
+    assert refs.find(alice, "account", refs.stand_in(manual)) == manual
     assert "Jordan" not in json.dumps(data)
     with pytest.raises(ValueError):
         refs.ref(plaid)
@@ -143,7 +155,7 @@ def test_funds_have_refs_in_get_goals_and_funds(alice):
         user=alice, name="Gifts", target_amount="500", target_date=date(2026, 12, 15)
     )
     [item] = prompt_data.goals_and_funds(alice, TODAY)["items"]
-    assert item["kind"] == "sinking_fund" and item["ref"] == refs.ref(fund)
+    assert item["kind"] == "sinking fund" and item["ref"] == refs.ref(fund)
 
 
 # --- Toolsets ---
@@ -193,7 +205,7 @@ def test_add_account_proposes_a_manual_account_with_a_balance(alice):
     found = proposals.draft(alice, "add_account", arguments)
     assert found.summary == "Add the savings account “Tangerine savings” (CAD)"
     assert found.model_summary == "Add a savings account (CAD)"
-    assert dict(found.preview["rows"])["Balance"] == "$2,000.00 CAD on Oct 20, 2026"
+    assert dict(found.preview["rows"])["Balance"] == "$2,000.00 on Oct 20, 2026"
     assert found.tool_result()["summary"] == "Add a savings account (CAD)"
     proposal = propose(alice, "add_account", arguments)
     proposals.confirm(alice, proposal)
@@ -259,7 +271,7 @@ def test_update_account_by_ref_never_tells_the_model_the_name(alice):
     account = make_account(alice)
     ref = refs.ref(account)
     found = proposals.draft(
-        alice, "update_account", {"ref": ref, "name": "Everyday", "include_in_net_worth": False}
+        alice, "update_account", {"account": ref, "name": "Everyday", "include_in_net_worth": False}
     )
     assert found.summary == (
         "Change the account “Jordan's Tangerine chequing”: rename it “Everyday” and left out "
@@ -267,7 +279,7 @@ def test_update_account_by_ref_never_tells_the_model_the_name(alice):
     )
     assert found.model_summary == f"Change account {ref}: a new name and left out of net worth"
     assert "Jordan" not in json.dumps(found.tool_result())
-    proposal = propose(alice, "update_account", {"ref": ref, "type": "savings"})
+    proposal = propose(alice, "update_account", {"account": ref, "type": "savings"})
     proposals.confirm(alice, proposal)
     account.refresh_from_db()
     assert (account.name, account.type) == ("Jordan's Tangerine chequing", "savings")
@@ -291,15 +303,15 @@ def test_account_tools_refuse_plaid_archived_and_other_users_accounts(alice, bob
             ("set_account_balance", {"balance": "5"}),
         ):
             with pytest.raises(proposals.ProposalError, match="no manual account with that ref"):
-                proposals.draft(alice, name, {"ref": ref, **extra})
+                proposals.draft(alice, name, {"account": ref, **extra})
     with pytest.raises(proposals.ProposalError, match="Give a new name"):
-        proposals.draft(alice, "update_account", {"ref": refs.ref(make_account(alice))})
+        proposals.draft(alice, "update_account", {"account": refs.ref(make_account(alice))})
 
 
 def test_end_account_archives_it_and_keeps_its_history(alice):
     account = make_account(alice)
     add_row(alice, account, "Tim Hortons", "-4.50")
-    proposal = propose(alice, "end_account", {"ref": refs.ref(account)})
+    proposal = propose(alice, "end_account", {"account": refs.ref(account)})
     assert proposal.summary == "Archive the account “Jordan's Tangerine chequing”"
     assert proposal.verb == "end"
     assert dict(proposal.preview_data["rows"])["Transactions"] == "1 (they stay)"
@@ -311,7 +323,7 @@ def test_end_account_archives_it_and_keeps_its_history(alice):
 
 def test_end_account_can_be_tweaked_to_another_account(alice):
     first, second = make_account(alice), make_account(alice, name="Second")
-    proposal = propose(alice, "end_account", {"ref": refs.ref(first)})
+    proposal = propose(alice, "end_account", {"account": refs.ref(first)})
     form = proposals.tweak_form(proposal, {"account": str(second.pk)})
     assert form.is_valid(), form.errors
     proposals.tweak(alice, proposal, form)
@@ -327,27 +339,27 @@ def test_set_account_balance_records_or_replaces_the_days_balance(alice):
     banking_services.record_balance(actor, account, date(2026, 10, 1), Decimal("300.00"))
     banking_services.record_balance(actor, account, TODAY, Decimal("500.00"))
     ref = refs.ref(account)
-    found = proposals.draft(alice, "set_account_balance", {"ref": ref, "balance": "640"})
+    found = proposals.draft(alice, "set_account_balance", {"account": ref, "balance": "640"})
     rows = dict(found.preview["rows"])
-    assert rows["Balance"] == "$640.00 CAD" and rows["Replaces"] == "$500.00 CAD"
-    assert rows["Before that"] == "$300.00 CAD on Oct 1, 2026"
-    assert found.model_summary == f"Record $640.00 CAD on Oct 24, 2026 as account {ref}'s balance"
+    assert rows["Balance"] == "$640.00" and rows["Replaces"] == "$500.00"
+    assert rows["Before that"] == "$300.00 on Oct 1, 2026"
+    assert found.model_summary == f"Record $640.00 on Oct 24, 2026 as account {ref}'s balance"
     assert "amount owed" in found.preview["notes"][0]
-    proposal = propose(alice, "set_account_balance", {"ref": ref, "balance": "640"})
+    proposal = propose(alice, "set_account_balance", {"account": ref, "balance": "640"})
     proposals.confirm(alice, proposal)
     assert account.balances.get(date=TODAY).balance == Decimal("640.00")
     assert account.balances.count() == 2
     audited("banking.balancesnapshot", proposal, "update")
-    first = proposals.draft(alice, "set_account_balance", {"ref": ref, "balance": "1"})
+    first = proposals.draft(alice, "set_account_balance", {"account": ref, "balance": "1"})
     with pytest.raises(proposals.ProposalError, match="already proposed this account's balance"):
-        proposals.draft(alice, "set_account_balance", {"ref": ref, "balance": "2"}, [first])
+        proposals.draft(alice, "set_account_balance", {"account": ref, "balance": "2"}, [first])
 
 
 def test_a_new_balance_and_an_overdraft(alice):
     account = make_account(alice)
     ref = refs.ref(account)
     proposal = propose(
-        alice, "set_account_balance", {"ref": ref, "balance": "-50.00", "date": "2026-10-20"}
+        alice, "set_account_balance", {"account": ref, "balance": "-50.00", "date": "2026-10-20"}
     )
     proposals.confirm(alice, proposal)
     snapshot = account.balances.get()
@@ -429,7 +441,7 @@ def test_recategorize_found_rows_and_learn_the_merchant(alice):
     found = proposals.draft(alice, "set_transaction_category", arguments)
     assert found.summary == "Put 2 transactions in Dining"
     preview = dict(found.preview["rows"])
-    assert preview["Oct 10, 2026 · Uber Eats · -$23.40 CAD"] == "now Groceries"
+    assert preview["Oct 10, 2026 · Uber Eats · -$23.40"] == "now Groceries"
     proposal = propose(alice, "set_transaction_category", arguments)
     proposals.confirm(alice, proposal)
     for row in rows:
@@ -644,7 +656,9 @@ def test_a_chat_turn_reads_account_refs_then_records_a_balance(ready, fake_llm):
         reply(tool_calls=[RawToolCall("c1", "get_accounts", "{}")]),
         reply(
             tool_calls=[
-                RawToolCall("c2", "set_account_balance", json.dumps({"ref": ref, "balance": "640"}))
+                RawToolCall(
+                    "c2", "set_account_balance", json.dumps({"account": ref, "balance": "640"})
+                )
             ]
         ),
         reply("Proposed."),
@@ -659,14 +673,14 @@ def test_a_chat_balance_without_a_date_is_on_the_turns_today(alice):
     ref = refs.ref(make_account(alice))
     turn_day = date(2026, 10, 20)
     first = proposals.draft(
-        alice, "set_account_balance", {"ref": ref, "balance": "5"}, today=turn_day
+        alice, "set_account_balance", {"account": ref, "balance": "5"}, today=turn_day
     )
     assert first.values["date"] == turn_day
     with pytest.raises(proposals.ProposalError, match="already proposed this account's balance"):
         proposals.draft(
             alice,
             "set_account_balance",
-            {"ref": ref, "balance": "6", "date": "2026-10-20"},
+            {"account": ref, "balance": "6", "date": "2026-10-20"},
             [first],
             today=turn_day,
         )
@@ -696,7 +710,7 @@ def test_adds_a_cash_purchase_to_the_only_account_kept_by_hand(alice):
     assert saved.summary == "Add “Pho Dau Bo” to Wallet: $14.50 spent on Oct 23, 2026"
     assert saved.preview_data["rows"] == [
         ["Merchant", "Pho Dau Bo"],
-        ["Spent", "$14.50 CAD"],
+        ["Spent", "$14.50"],
         ["Date", "Oct 23, 2026"],
         ["Category", "Dining"],
         ["Account type", "Other"],
@@ -730,7 +744,7 @@ def test_money_received_is_saved_as_income(alice):
     saved = propose(
         alice, "add_transaction", {"direction": "received", "amount": "$40", "merchant": "Tutoring"}
     )
-    assert dict(saved.preview_data["rows"])["Received"] == "$40.00 CAD"
+    assert dict(saved.preview_data["rows"])["Received"] == "$40.00"
     proposals.confirm(alice, saved)
     row = Transaction.objects.get()
     assert (row.amount, row.kind) == (Decimal("40.00"), "income")
@@ -740,12 +754,134 @@ def test_the_account_is_the_one_last_used_by_hand_or_the_one_named(alice):
     first, second = wallet(alice), wallet(alice, name="Jar")
     with pytest.raises(proposals.ProposalError, match="no one obvious account"):
         propose(alice, "add_transaction", LUNCH)
-    named = propose(alice, "add_transaction", {**LUNCH, "account_ref": refs.ref(first)})
+    named = propose(alice, "add_transaction", {**LUNCH, "account": refs.ref(first)})
     assert "to Wallet" in named.summary
     transaction_services.create_transaction(
         Actor.for_user(alice), account=second, merchant_name="Tip", amount=Decimal("-2"), date=TODAY
     )
     assert "to Jar" in propose(alice, "add_transaction", LUNCH).summary
+
+
+def test_cash_with_nowhere_to_go_brings_its_own_account(alice):
+    """Paying cash took three messages and an empty account first (ISSUE-416)."""
+    make_account(alice, name="Chequing"), make_account(alice, name="Savings", type="savings")
+    with pytest.raises(proposals.ProposalError, match='call this again now with "cash"'):
+        propose(alice, "add_transaction", LUNCH)
+    paid_cash = {**LUNCH, "account": "cash"}
+    first = propose(alice, "add_transaction", paid_cash)
+    second = propose(alice, "add_transaction", {**paid_cash, "merchant": "Bao Corner"})
+    assert first.summary == ("Add “Pho Dau Bo” to a new Cash account: $14.50 spent on Oct 23, 2026")
+    assert ["New account", "Cash, kept by hand"] in first.preview_data["rows"]
+    form = proposals.tweak_form(first)
+    assert ("", "Cash (a new account)") in list(form.fields["account"].choices)
+    assert Account.objects.count() == 2
+
+    proposals.confirm(alice, first)
+    account = Transaction.objects.get().account
+    assert (account.name, account.type, account.currency) == ("Cash", "other", "CAD")
+    assert (account.user, account.source) == (alice, "manual")
+    # The one still waiting goes in the account the first one made.
+    proposals.confirm(alice, second)
+    assert Transaction.objects.filter(account=account).count() == 2
+    assert Account.objects.count() == 3
+
+
+@pytest.mark.parametrize("debt", ["credit_card", "line_of_credit", "loan"])
+def test_cash_never_comes_out_of_a_card_or_a_loan(alice, debt):
+    """The last purchase added by hand was on the card, so a cash lunch went there too."""
+    make_account(alice, name="Chequing")
+    card = make_account(alice, name="Visa", type=debt)
+    transaction_services.create_transaction(
+        Actor.for_user(alice), account=card, merchant_name="Tip", amount=Decimal(-2), date=TODAY
+    )
+    saved = propose(alice, "add_transaction", {**LUNCH, "account": "cash"})
+    assert "to a new Cash account" in saved.summary
+    assert "to Visa" in propose(alice, "add_transaction", LUNCH).summary  # it doesn't say cash
+    cash = wallet(alice, name="Cash")
+    again = propose(alice, "add_transaction", {**LUNCH, "account": "cash"})
+    assert again.args_data["account"] == str(cash.pk)
+
+
+def test_cash_in_a_chequing_account_says_why_and_tweak_adds_a_cash_account(alice):
+    chequing = make_account(alice, name="Everyday")
+    why = ["Paid in cash", "You have no Cash account; Tweak can add one"]
+    assert why not in propose(alice, "add_transaction", LUNCH).preview_data["rows"]
+    saved = propose(alice, "add_transaction", {**LUNCH, "account": "cash"})
+    assert saved.args_data["account"] == str(chequing.pk)
+    assert why in saved.preview_data["rows"]
+    data = {
+        "merchant": "Pho Dau Bo",
+        "direction": "spent",
+        "amount": "14.50",
+        "date": "2026-10-23",
+        "category": "",
+        "account": "",
+    }
+    form = proposals.tweak_form(saved, data)
+    assert ("", "Cash (a new account)") in list(form.fields["account"].choices)
+    assert form.is_valid(), form.errors
+    saved = proposals.tweak(alice, saved, form)
+    assert "to a new Cash account" in saved.summary and why not in saved.preview_data["rows"]
+
+
+def test_a_new_cash_account_can_be_changed_for_another_before_confirming(alice):
+    savings = make_account(alice, name="Savings", type="savings")
+    make_account(alice, name="Chequing")
+    saved = propose(alice, "add_transaction", {**LUNCH, "account": "cash"})
+    data = {
+        "merchant": "Pho Tien",
+        "direction": "spent",
+        "amount": "16.00",
+        "date": "2026-10-22",
+        "category": "",
+        "account": "",
+    }
+    for account, said in (("", "a new Cash account"), (str(savings.pk), "Savings")):
+        form = proposals.tweak_form(saved, {**data, "account": account})
+        assert form.is_valid(), form.errors
+        saved = proposals.tweak(alice, saved, form)
+        assert saved.summary == f"Add “Pho Tien” to {said}: $16.00 spent on Oct 22, 2026"
+
+
+def test_the_account_is_found_by_the_users_own_words_and_never_guessed(alice, bob):
+    """ "From Wealthsimple Cash" was proposed on the chequing account it was last used with."""
+    chequing = make_account(alice, name="BMO Student Chequing")
+    cash = make_account(alice, name="Wealthsimple Cash", type="savings")
+    dollars = make_account(alice, name="BMO US Dollar", type="savings", currency="USD")
+    make_account(alice, name="Wealthsimple TFSA", type="tfsa")
+    make_account(alice, name="Old Tangerine", archived=True)
+    make_account(bob, name="Zenith")
+    transaction_services.create_transaction(
+        Actor.for_user(alice), account=chequing, merchant_name="Tip", amount=Decimal(-2), date=TODAY
+    )
+
+    def paid(said):
+        return proposals.draft(alice, "add_transaction", {**LUNCH, "account": said}, today=TODAY)
+
+    for said, account in (
+        ("Wealthsimple Cash", cash),
+        ("my wealthsimple cash account", cash),
+        ("Wealthsimple", cash),  # nothing is bought from a TFSA
+        ("bmo chequing", chequing),
+        ("BMO US dollar", dollars),
+        ("cash", chequing),  # how it was paid, not an account: the usual one
+        ("", chequing),
+    ):
+        assert paid(said).values["account"] == account, said
+    for said, message in (
+        ("Zenith", 'goes by "Zenith"'),
+        ("Tangerine", 'goes by "Tangerine"'),
+        ("BMO", '^2 of the user\'s accounts could be "BMO"'),
+        ("savings", "^2 of the user's accounts"),
+    ):
+        with pytest.raises(proposals.ProposalError, match=message) as error:
+            paid(said)
+        assert "Student" not in str(error.value) and "Dollar" not in str(error.value)
+    # An account called just that is the account.
+    wallet(alice, name="Cash")
+    assert paid("cash").values["account"].name == "Cash"
+    balance = {"account": "bmo chequing", "balance": "5"}
+    assert proposals.draft(alice, "set_account_balance", balance).values["account"] == chequing
 
 
 @pytest.mark.parametrize(
@@ -756,7 +892,7 @@ def test_the_account_is_the_one_last_used_by_hand_or_the_one_named(alice):
         ({"date": "2026-10-25"}, "hasn't happened yet"),
         ({"category": "Fun"}, "no category called"),
         ({"merchant": "me@example.com"}, "looks like it holds"),
-        ({"account_ref": "acct-nope"}, "no manual account"),
+        ({"account": "acct-nope"}, "no manual account"),
     ],
 )
 def test_a_transaction_that_cant_be_added_says_why(alice, changes, message):
@@ -767,17 +903,20 @@ def test_a_transaction_that_cant_be_added_says_why(alice, changes, message):
 
 def test_never_a_linked_account_or_anothers(alice, bob):
     plaid_account(alice)
-    with pytest.raises(proposals.ProposalError, match="no one obvious account"):
+    with pytest.raises(proposals.ProposalError, match="no account kept by hand"):
         propose(alice, "add_transaction", LUNCH)
+    for name, extra in (("add_transaction", LUNCH), ("set_account_balance", {"balance": "5"})):
+        with pytest.raises(proposals.ProposalError, match="linked to its bank"):
+            propose(alice, name, {**extra, "account": "my RBC account"})
     with pytest.raises(proposals.ProposalError, match="no manual account"):
-        propose(alice, "add_transaction", {**LUNCH, "account_ref": refs.ref(wallet(bob))})
+        propose(alice, "add_transaction", {**LUNCH, "account": refs.ref(wallet(bob))})
 
 
 def test_never_an_investment_account(alice):
     account = wallet(alice)
     tfsa = make_account(alice, name="My TFSA", type="tfsa")
     with pytest.raises(proposals.ProposalError, match="investment account"):
-        propose(alice, "add_transaction", {**LUNCH, "account_ref": refs.ref(tfsa)})
+        propose(alice, "add_transaction", {**LUNCH, "account": refs.ref(tfsa)})
     saved = propose(alice, "add_transaction", LUNCH)
     assert set(proposals.tweak_form(saved).fields["account"].queryset) == {account}
     # Turned into one before it's confirmed.
@@ -796,11 +935,46 @@ def test_a_transaction_is_proposed_once_an_answer(alice):
     proposals.draft(alice, "add_transaction", other, earlier=[first], today=TODAY)
 
 
+def test_two_things_at_the_same_price_are_two_purchases(alice):
+    """ "Tea 3 and bus 3" proposed only the tea: an unsaved row has no merchant_key yet
+    (ISSUE-807)."""
+    wallet(alice)
+    tea, bus = ({**LUNCH, "amount": "3.00", "merchant": name} for name in ("Tea", "Bus"))
+    first = proposals.draft(alice, "add_transaction", tea, today=TODAY)
+    second = proposals.draft(alice, "add_transaction", bus, earlier=[first], today=TODAY)
+    assert "“Bus”" in second.summary
+    again = {**tea, "merchant": " tea "}  # case and spacing don't make it another place
+    with pytest.raises(proposals.ProposalError, match="already proposed"):
+        proposals.draft(alice, "add_transaction", again, earlier=[first, second], today=TODAY)
+
+
 def test_a_transaction_you_already_have_is_pointed_out(alice):
     account = wallet(alice)
     add_row(alice, account, "Pho Dau Bo", "-14.50", date(2026, 10, 23))
-    notes = propose(alice, "add_transaction", LUNCH).preview_data["notes"]
-    assert "already has a transaction for this amount" in notes[0]
+    found = proposals.draft(alice, "add_transaction", LUNCH, today=TODAY)
+    said = found.tool_result()["preview"]["notes"]
+    assert "already has a transaction for this amount" in said[0]
+
+
+def test_a_second_one_from_the_same_place_that_day_says_so(alice):
+    account = wallet(alice)
+    add_row(alice, account, LUNCH["merchant"], "-9.00", date(2026, 10, 23))
+    found = proposals.draft(alice, "add_transaction", LUNCH, today=TODAY)
+    assert found.preview["warnings"] == [
+        f"That account already has {LUNCH['merchant']} for $9.00 on this day. Confirming adds a "
+        "second one."
+    ]
+
+
+def test_a_confirmed_transaction_isnt_a_duplicate_of_itself(client, alice):
+    account = wallet(alice)
+    saved = propose(alice, "add_transaction", LUNCH)
+    assert "warnings" not in saved.preview_data or not saved.preview_data["warnings"]
+    client.force_login(alice)
+    url = reverse("ai_proposal", kwargs={"pk": saved.pk})
+    client.post(url, {"decision": "confirm"})
+    assert Transaction.objects.filter(account=account, amount="-14.50").count() == 1
+    assert "already has a transaction" not in client.get(url).content.decode()
 
 
 def test_tweaking_a_transaction(client, alice):

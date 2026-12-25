@@ -29,8 +29,8 @@
                 <td>{{ account.get_type_display }}</td>
                 <td class="num">
                   {% if account.latest_balance is not None %}
-                    {{ account.latest_balance|money }} {{ account.currency }}{% if account.is_debt %} owed{% endif %}
-                    {% if account.latest_balance_cad is not None %}<small>≈ {{ account.latest_balance_cad|money }} CAD</small>{% endif %}
+                    {{ account.latest_balance|in_currency:account.currency }}{% if account.is_debt %} owed{% endif %}
+                    {% if account.latest_balance_cad is not None %}<small>≈ {{ account.latest_balance_cad|signed_money }}</small>{% endif %}
                   {% else %}
                     <span class="muted">No balance yet</span>
                   {% endif %}

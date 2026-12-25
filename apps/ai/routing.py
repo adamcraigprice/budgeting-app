@@ -53,6 +53,11 @@ class Model:
     size: str
 
 
+# Room for a chat answer or a summary from a model that thinks first (THINKS_UNASKED): 4,000 cut
+# answers off mid-sentence, and only the tokens used are charged. Much more than this wouldn't
+# arrive within the providers' timeout.
+THINKING_MAX_TOKENS = 6000
+WORKERS_AI_CHAT_MAX_TOKENS = 4000
 GROQ_CHAT_MAX_TOKENS = 1200
 # The quick jobs' cap: room to think for a big model that does (THINKS_UNASKED), and the size
 # their batches were measured at on Groq.
@@ -63,9 +68,9 @@ TASKS = (
     Task(
         "chat",
         "Chat answers",
-        4000,
+        THINKING_MAX_TOKENS,
         "Your questions, and the changes it suggests.",
-        ((GROQ, GROQ_CHAT_MAX_TOKENS),),
+        ((GROQ, GROQ_CHAT_MAX_TOKENS), (CLOUDFLARE, WORKERS_AI_CHAT_MAX_TOKENS)),
     ),
     Task(
         "categorize",
@@ -81,7 +86,12 @@ TASKS = (
         "A quick job. On the same model as categories, both are asked in one go.",
         ((GROQ, GROQ_QUICK_MAX_TOKENS),),
     ),
-    Task("summaries", "Check-ins and monthly summaries", 3000, "The words around the numbers."),
+    Task(
+        "summaries",
+        "Check-ins and monthly summaries",
+        THINKING_MAX_TOKENS,
+        "The words around the numbers.",
+    ),
     Task("proposals", "Proposals from chat", 4000),
     Task("scenarios", "Scenarios", 3000),
 )

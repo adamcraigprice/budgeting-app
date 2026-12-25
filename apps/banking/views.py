@@ -308,6 +308,11 @@ class BalanceCreate(OwnedObjectMixin, SingleObjectMixin, FormView):
         self.object = self.get_object()
         return super().dispatch(request, *args, **kwargs)
 
+    def get_initial(self):
+        """Today, or `?date=`: the day of an import's balance, from its page."""
+        asked = HoldingsDateForm(self.request.GET)
+        return {"date": asked.cleaned_data["date"]} if asked.is_valid() else {}
+
     def form_valid(self, form):
         services.record_balance(
             Actor.for_user(self.request.user),

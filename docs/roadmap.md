@@ -222,6 +222,18 @@ Goal: adding, switching and using an AI key needs no manual, the assistant can e
 - [x] The assistant helps with the app: short setup questions answered at once by the app with buttons to the page, longer ones by the AI from the same text; a key typed into the chat is refused and never kept
 - [ ] Yours: after the deploy, ask the e-transfer question again with your OpenCode Go key and check Transfers between your accounts (the new tools were only tried against fake answers here), or run `ai_eval --case own-transfers`
 
+## Milestone 19: Used like a real person
+Goal: every everyday flow works for someone who isn't technical, on a laptop and on a phone, with a bad connection or a wrong turn. Four testers with their own server and data, fixers, and retests (tickets and the bar they're held to: `.swarm/`; summary: ISSUE-20).
+- [x] Sign-up to the first check-in: plain words and a next step on every page, allauth's pages in the app's style, a checklist in the order that works
+- [x] Numbers that agree: averages count only covered months, budgets count what was carried in, one way to write dates and money, checked against the database
+- [x] Nothing is lost: a form is sent once, typed text survives a dropped connection or a sign-out, an edit from an old tab merges
+- [x] Imports: 2,000 rows in 526 queries, an unwanted import leaves nothing, statements pasted without a header row, bank transfers recognized
+- [x] The assistant: names in its answers, ready-made answers from Python, short cards that corrections replace, a refused key or used-up limit said with its button
+- [x] Phones: Back closes the assistant and the search, bigger press areas, the answer gets the screen
+- [ ] Live check of the assistant after the OpenCode Go allowance resets (Dec 26, 12:39 p.m. Toronto): the questions are in the tickets still marked READY_FOR_RETEST; `ai_eval` too
+- [ ] Yours, a word each: (1) the "over your plan" card stays quiet until the plan covers half of your spending (`.swarm` ISSUE-504, changes a logged decision); (2) no monthly summary for a first month that starts after the 7th (ISSUE-503, changes a logged decision); (3) a goal started late in the month asks only for a share of the first month (ISSUE-107); (4) "Cash" as a choice when adding a purchase, the account made on first use (ISSUE-323); (5) a default AI limit three times higher (ISSUE-411)
+- [ ] Yours: ten minutes on your real phone (Safari or the installed app wasn't tried): open the assistant, press Back, press a transaction, import a file
+
 ## Your to-dos
 Goal: things only you can do. /build skips these; tick them yourself or tell me when they're done.
 - [ ] Yours: read the privacy note at /privacy/ (`templates/users/partials/privacy_note.html`) and send any wording changes

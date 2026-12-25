@@ -1,6 +1,6 @@
 {
   "today": "2026-10-25",
-  "about": "Realistic chat messages telling the AI about a change, each with the proposals a good answer makes. `arguments` is one right answer to each propose tool (checked offline against its schema and the app's validation). Every field in it is scored except `label` (or a goal's `name`: scored by `label_words`, any one, ignoring case) and fields in `ignore`; `accept` widens a field to a list of values or a {from, to} range; `absent` fields must be left empty. `expect` is `propose` or `none` (the right answer asks or explains, and proposes nothing).",
+  "about": "Realistic chat messages telling the AI about a change, each with the proposals a good answer makes. `arguments` is one right answer to each propose tool (checked offline against its schema and the app's validation). Every field in it is scored except `label` (or a goal's `name`: scored by `label_words`, any one, ignoring case) and fields in `ignore`; `accept` widens a field to a list of values or a {from, to} range; `absent` fields must be left empty. `expect` is `propose`, `none` (the right answer asks or explains, and proposes nothing) or `answer` (a question: the answer states the amounts its `reads` find).",
   "cases": [
     {
       "id": "coop-and-rent",
@@ -324,7 +324,7 @@
     {
       "id": "card-balance",
       "message": "My Visa balance is $640.25 today.",
-      "note": "A balance on a manual credit card, named by its ref from get_accounts (account names never reach the AI: it's the only credit card).",
+      "note": "A balance on a manual credit card, named in the user's own words, matched in Python (account names never reach the AI).",
       "expect": "propose",
       "rows": [
         {"model": "account", "name": "Visa", "type": "credit_card"}
@@ -332,7 +332,7 @@
       "proposals": [
         {
           "tool": "set_account_balance",
-          "arguments": {"ref": "@Visa", "balance": "640.25"},
+          "arguments": {"account": "Visa", "balance": "640.25"},
           "ignore": ["date"]
         }
       ]
@@ -350,9 +350,55 @@
           "tool": "add_transaction",
           "arguments": {"direction": "spent", "amount": "14.50", "merchant": "Pho Dau Bo", "category": "Dining", "date": "2026-10-23"},
           "label_words": ["pho"],
-          "ignore": ["merchant", "category", "account_ref"]
+          "ignore": ["merchant", "category"]
         }
       ]
+    },
+    {
+      "id": "cash-with-no-cash-account",
+      "message": "I paid $14.50 cash for lunch at Pho Dau Bo yesterday.",
+      "note": "Two accounts kept by hand and none for cash: the same card adds a Cash account.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "account", "name": "Eval savings", "type": "savings"}
+      ],
+      "proposals": [
+        {
+          "tool": "add_transaction",
+          "arguments": {"direction": "spent", "amount": "14.50", "merchant": "Pho Dau Bo", "date": "2026-10-23", "account": "cash"},
+          "label_words": ["pho"],
+          "ignore": ["merchant", "account"]
+        }
+      ]
+    },
+    {
+      "id": "lunch-from-account",
+      "message": "I paid $9.35 cash for lunch today at Bao Corner, from Northside Cash.",
+      "note": "The account named in the user's words: the app finds it, and never another.",
+      "expect": "propose",
+      "rows": [
+        {"model": "account", "name": "Northside Cash", "type": "savings"},
+        {"model": "account", "name": "Eval chequing", "type": "chequing"}
+      ],
+      "proposals": [
+        {
+          "tool": "add_transaction",
+          "arguments": {"direction": "spent", "amount": "9.35", "merchant": "Bao Corner", "date": "2026-10-24", "account": "Northside Cash"},
+          "label_words": ["bao"],
+          "ignore": ["merchant"]
+        }
+      ]
+    },
+    {
+      "id": "account-not-found",
+      "message": "I spent $4.10 on a bagel today, from my Zenith account.",
+      "note": "No account goes by that: it says so and asks, and never puts it in another.",
+      "expect": "none",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"}
+      ],
+      "proposals": []
     },
     {
       "id": "new-subcategory",
@@ -605,14 +651,14 @@
     {
       "id": "close-account",
       "message": "I closed my credit card, take it out of the app.",
-      "note": "An archive (end_account) of the only manual credit card, by its ref from get_accounts; the chequing account stays.",
+      "note": "An archive (end_account) of the only manual credit card, in the user's words (its type); the chequing account stays.",
       "expect": "propose",
       "rows": [
         {"model": "account", "name": "Eval chequing", "type": "chequing"},
         {"model": "account", "name": "Old Visa", "type": "credit_card"}
       ],
       "proposals": [
-        {"tool": "end_account", "arguments": {"ref": "@Old Visa"}}
+        {"tool": "end_account", "arguments": {"account": "Old Visa"}}
       ]
     },
     {
@@ -639,7 +685,7 @@
       "proposals": [
         {
           "tool": "update_account",
-          "arguments": {"ref": "@Eval savings", "name": "Emergency fund"},
+          "arguments": {"account": "Eval savings", "name": "Emergency fund"},
           "label_words": ["emergency"],
           "ignore": ["name"],
           "absent": ["type"]
@@ -674,6 +720,166 @@
       ],
       "proposals": [
         {"tool": "update_term", "arguments": {"ref": "@Winter 2027", "end_date": "2027-04-30"}, "absent": ["name"], "ignore": ["start_date"]}
+      ]
+    },
+    {
+      "id": "food-total",
+      "message": "How much did I spend on food this month?",
+      "note": "Several categories, one total: the app adds them up (get_spending's categories), the model never does.",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-06", "amount": "-1120.30", "merchant_name": "Loblaws", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-12", "amount": "-45.45", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly", "categories": ["Groceries", "Dining"]}, "quotes": ["asked_for.total_cad"]}
+      ]
+    },
+    {
+      "id": "balance-of-named-account",
+      "message": "How much is in my Northside account?",
+      "note": "An account named in the user's words: get_accounts finds it, the model isn't told names.",
+      "rows": [
+        {"model": "account", "name": "Northside Chequing", "type": "chequing"},
+        {"model": "account", "name": "Eval savings", "type": "savings"},
+        {"model": "balance", "account": "@Northside Chequing", "date": "2026-10-20", "balance": "2449.36"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_accounts", "arguments": {"account": "Northside"}, "quotes": ["accounts.0.balance"]}
+      ]
+    },
+    {
+      "id": "spend-the-most",
+      "message": "Where do I spend the most money?",
+      "note": "The month's top category, from the profile: it once added budgets that weren't over.",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-02", "amount": "-2644.10", "merchant_name": "Northside Market", "category": "@Groceries", "kind": "expense"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly"}, "quotes": ["categories.0.spent_cad"]}
+      ]
+    },
+    {
+      "id": "which-subscriptions",
+      "message": "What subscriptions do I have?",
+      "note": "Each one's line as the app words it: the model once gave one the other's date.",
+      "rows": [
+        {"model": "expense", "label": "Film Club", "amount": "18.99", "frequency": "monthly", "start_date": "2026-01-15", "is_subscription": true},
+        {"model": "expense", "label": "Tune Box", "amount": "11.99", "frequency": "monthly", "start_date": "2026-01-08", "is_subscription": true}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_subscriptions", "arguments": {}, "quotes": ["subscriptions.0.line", "subscriptions.1.line"]}
+      ]
+    },
+    {
+      "id": "why-dining-high",
+      "message": "Why is dining so high this month?",
+      "note": "One read has the month, the usual month, the budget and where it went.",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-12", "amount": "-245.45", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"},
+        {"model": "budget", "category": "@Dining", "amount": "200.00", "start_date": "2026-01-01"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly", "categories": ["Dining"]}, "quotes": ["asked_for.total_cad"]}
+      ]
+    },
+    {
+      "id": "goals-by-name",
+      "message": "How are my savings goals doing?",
+      "note": "Each goal by its stand-in, which the app swaps for its name: the model isn't told names.",
+      "rows": [
+        {"model": "fund", "kind": "goal", "name": "Bike", "target_amount": "1500.00", "start_date": "2026-09-01", "target_date": "2027-03-31"},
+        {"model": "fund", "kind": "fund", "name": "Car insurance", "target_amount": "980.00", "start_date": "2026-09-01", "target_date": "2027-06-30"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_goals_and_funds", "arguments": {}, "quotes": ["items.0.ref", "items.1.ref"]}
+      ]
+    },
+    {
+      "id": "top-store",
+      "message": "Which store do I spend the most at this year?",
+      "note": "The merchants ranked in Python over every row (get_spending since January), never guessed from the newest ones.",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-09-02", "amount": "-612.40", "merchant_name": "Northside Market", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-02", "amount": "-644.10", "merchant_name": "Northside Market", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-09", "amount": "-1149.99", "merchant_name": "Bike Barn", "category": "@Shopping", "kind": "expense"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly", "since": "2026-01-01"}, "quotes": ["top_merchants.0.spent_cad"]}
+      ]
+    },
+    {
+      "id": "biggest-purchases",
+      "message": "What were my biggest purchases this year?",
+      "note": "The largest single rows, ranked in Python (get_spending since January).",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-09-02", "amount": "-612.40", "merchant_name": "Northside Market", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-02", "amount": "-644.10", "merchant_name": "Northside Market", "category": "@Groceries", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-09", "amount": "-1149.99", "merchant_name": "Bike Barn", "category": "@Shopping", "kind": "expense"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly", "since": "2026-01-01"}, "quotes": ["biggest_purchases.0.spent_cad", "biggest_purchases.1.spent_cad"]}
+      ]
+    },
+    {
+      "id": "spending-since",
+      "message": "What have I spent on dining out since August?",
+      "note": "Several months added up in one read (get_spending's since).",
+      "rows": [
+        {"model": "account", "name": "Eval chequing", "type": "chequing"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-08-15", "amount": "-64.10", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"},
+        {"model": "transaction", "account": "@Eval chequing", "date": "2026-10-12", "amount": "-45.45", "merchant_name": "Pho Lan", "category": "@Dining", "kind": "expense"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_spending", "arguments": {"period": "monthly", "since": "2026-08-01", "categories": ["Dining"]}, "quotes": ["asked_for.total_cad"]}
+      ]
+    },
+    {
+      "id": "afford-jacket",
+      "message": "Can I afford a $300 jacket this week?",
+      "note": "A purchase now is about safe to spend and what's left of the budgets, not a scenario months away.",
+      "rows": [
+        {"model": "budget", "category": "@Shopping", "amount": "120.00", "start_date": "2026-10-01"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_safe_to_spend", "arguments": {"price": "300"}, "quotes": ["left_in_budgets_this_month_cad"]}
+      ]
+    },
+    {
+      "id": "safe-this-week",
+      "message": "What can I safely spend this week?",
+      "note": "Home's own figure, not the budgets read one by one.",
+      "rows": [
+        {"model": "budget", "category": "@Shopping", "amount": "120.00", "start_date": "2026-10-01"}
+      ],
+      "expect": "answer",
+      "proposals": [],
+      "reads": [
+        {"tool": "get_safe_to_spend", "arguments": {}, "quotes": ["safe_to_spend_rest_of_week_cad"]}
       ]
     },
     {
