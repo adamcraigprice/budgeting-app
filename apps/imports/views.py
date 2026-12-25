@@ -348,18 +348,19 @@ class ImportGroupReview(OwnedObjectMixin, DetailView):
             .select_related("batch__account")
             .order_by("batch__created_at", "position")
         )
-        earlier = {}
+        batches = {batch.pk: batch for batch in self.object.pending_batches()}
+        for batch in batches.values():
+            batch.earlier_imports = list(batch.earlier_imports_of_same_file())
+            batch.elsewhere = batch.imported_elsewhere(batch.earlier_imports)
         for row in [*rows, *activity_rows]:
-            if row.batch_id not in earlier:
-                earlier[row.batch_id] = list(row.batch.earlier_imports_of_same_file())
-            row.batch.earlier_imports = earlier[row.batch_id]
-            row.batch.elsewhere = row.batch.imported_elsewhere(earlier[row.batch_id])
+            # One object per file, so its rows and its balance start from the same answer.
+            row.batch = batches.get(row.batch_id, row.batch)
         return ReviewForm(
             data,
             user=self.object.user,
             rows=rows,
             activity_rows=activity_rows,
-            offers=balances.offers(list(self.object.pending_batches()), rows),
+            offers=balances.offers(list(batches.values()), rows),
         )
 
     def get_context_data(self, **kwargs):

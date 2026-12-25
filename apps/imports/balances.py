@@ -45,7 +45,9 @@ def counted(account, day, extra=Decimal(0)):
 
 def offers(batches, rows):
     """{batch.pk: Offer} for the review's `batches`; `rows` are their pending rows, of which the
-    ones starting ticked count towards a counted balance."""
+    ones starting ticked count towards a counted balance. A file that's already in another account
+    (`batch.elsewhere`, set by the view) starts with its balance unticked, like its rows: saved in
+    both, the same money would count twice."""
     batches = [
         batch
         for batch in batches
@@ -54,9 +56,8 @@ def offers(batches, rows):
         and batch.account.group not in INVESTMENT_GROUPS
     ]
     latest = {}
-    for batch in batches:
-        if batch.account_id not in latest or batch.last_date > latest[batch.account_id].last_date:
-            latest[batch.account_id] = batch
+    for batch in sorted(batches, key=lambda each: (not each.elsewhere, each.last_date)):
+        latest[batch.account_id] = batch
     found = {}
     for batch in batches:
         saved = {snapshot.date: snapshot for snapshot in batch.account.balances.all()}
@@ -95,7 +96,7 @@ def _stated(batch, saved):
         date=batch.closing_date,
         amount=batch.closing_balance,
         counted=False,
-        ticked=there is None,
+        ticked=there is None and not batch.elsewhere,
         note=note,
         previous=there.balance if there else previous.balance if previous else None,
     )
@@ -114,6 +115,7 @@ def _counted(batch, saved, rows):
             for row in rows
             if row.batch.account_id == batch.account_id
             and not row.is_duplicate
+            and not row.batch.elsewhere
             and previous.date < row.date <= day
         ),
         Decimal(0),
@@ -123,7 +125,7 @@ def _counted(batch, saved, rows):
         date=day,
         amount=balance,
         counted=True,
-        ticked=True,
+        ticked=not batch.elsewhere,
         note=f"Counted from your balance on {since:%b} {since.day} and what moved since.",
         previous=previous.balance,
     )

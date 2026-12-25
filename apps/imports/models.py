@@ -181,7 +181,7 @@ class ImportGroup(OwnedModel):
         return reverse("import_group", kwargs={"pk": self.pk})
 
     def pending_batches(self):
-        return self.batches.filter(status=BatchStatus.PARSED).select_related("account")
+        return self.batches.filter(status=BatchStatus.PARSED).select_related("account", "mapping")
 
 
 class ImportBatch(OwnedModel):

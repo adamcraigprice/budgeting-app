@@ -252,24 +252,42 @@ def confirm_group(actor, group, excluded=(), categories=None, renames=(), closin
     confirm_batch for `excluded`, `categories` and `renames`; `excluded` holds pending
     activity row IDs too), then links the transfers whose rows kept a transfer category and
     saves the closing balances the review kept: `closing` maps batch IDs to the amount, or None
-    to count it from what was imported (balances.save). Returns the confirmed batches."""
+    to count it from what was imported (balances.save). A file that's in another account and of
+    which nothing was kept is discarded instead (left_elsewhere). Returns the confirmed batches."""
     services.check_can_write(actor, group.user)
     batches = list(group.pending_batches())
     if not batches:
         raise ValidationError("Nothing in this import is waiting for review.")
+    closing = closing or {}
+    left = [
+        batch for batch in batches if batch.pk not in closing and left_elsewhere(batch, excluded)
+    ]
     transfers = {}
     confirmed = [
-        confirm_batch(actor, batch, excluded, categories, transfers, renames) for batch in batches
+        confirm_batch(actor, batch, excluded, categories, transfers, renames)
+        for batch in batches
+        if batch not in left
     ]
     link_transfers(actor, transfers)
     own_transfers.link_sure(actor, group.user)
     # Only now: deleting one file's rows clears the other files' matches with them.
     ImportRow.objects.filter(batch__in=confirmed).delete()
-    closing = closing or {}
+    for batch in left:
+        _discard(actor, batch)
     # Oldest first, so a counted balance starts from one an earlier file states.
     keep = sorted((batch for batch in confirmed if batch.pk in closing), key=lambda b: b.last_date)
     saved = {batch.pk: balances.save(actor, batch, closing[batch.pk]) for batch in keep}
     return [saved.get(batch.pk) or balances.leave(actor, batch) for batch in confirmed]
+
+
+def left_elsewhere(batch, excluded=()):
+    """True for a file that's already in another account when every row was left out here: it
+    isn't this account's file. Confirmed, it would still give the account the file's last 4
+    digits, count as its latest statement (coverage.py) and pull the next file like it here."""
+    if not batch.imported_elsewhere(batch.earlier_imports_of_same_file()):
+        return False
+    kept = batch.rows if batch.kind == BatchKind.TRANSACTIONS else batch.investment_rows
+    return not kept.exclude(pk__in=excluded).exists()
 
 
 @db_transaction.atomic
@@ -426,15 +444,19 @@ def _close_account(actor, batch):
 def discard_batch(actor, batch):
     """Deletes the batch's rows; an account opened for the file goes too if it's empty, and then
     the batch with it."""
+    batch = _discard(actor, batch)
+    _close_account(actor, batch)
+    return batch
+
+
+def _discard(actor, batch):
     batch = _locked(
         actor, batch, BatchStatus.PARSED, "Only a batch waiting for review can be discarded."
     )
     intelligence.release_transfer_matches(batch)
     batch.rows.all().delete()
     batch.investment_rows.all().delete()
-    batch = services.update(actor, batch, status=BatchStatus.DISCARDED, last4=None)
-    _close_account(actor, batch)
-    return batch
+    return services.update(actor, batch, status=BatchStatus.DISCARDED, last4=None)
 
 
 @db_transaction.atomic

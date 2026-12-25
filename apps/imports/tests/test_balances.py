@@ -10,7 +10,8 @@ from apps.banking import services as banking
 from apps.banking.models import BalanceSnapshot, Source
 from apps.budgets import services as budgets
 from apps.core.audit import Actor
-from apps.imports import balances, recap, services
+from apps.imports import balances, intake, recap, services
+from apps.imports.coverage import coverage
 from apps.imports.models import BatchStatus, ImportBatch
 from apps.transactions.models import Category, Transaction, TransactionKind
 
@@ -64,6 +65,13 @@ def review(batch, **extra):
     if offer:
         data[f"balance_{batch.pk}"] = "" if offer.amount is None else str(offer.amount)
     return {**data, **extra}
+
+
+def untouched(client, group):
+    """What the review posts when nothing on it is changed."""
+    form = client.get(group.get_absolute_url()).context["form"]
+    starts = {name: form[name].initial for name in form.fields}
+    return {name: "on" if start is True else start for name, start in starts.items() if start}
 
 
 # --- What the review offers ---------------------------------------------------------------------
@@ -153,6 +161,62 @@ def test_unticked_balance_is_not_saved(client_alice, stated):
     del data[f"save_balance_{stated.pk}"]
     client_alice.post(stated.group.get_absolute_url(), data)
     assert not BalanceSnapshot.objects.exists()
+
+
+@pytest.fixture
+def other_card(actor, alice):
+    return banking.create_account(actor, user=alice, name="Two", type="credit_card")
+
+
+@pytest.fixture
+def elsewhere(actor, stated, other_card):
+    """The QFX again, for another card, after the first import of it."""
+    services.confirm_group(actor, stated.group, closing={stated.pk: stated.closing_balance})
+    return services.create_batch(actor, other_card, fixture_bytes("cibc_visa.qfx"))
+
+
+def test_a_file_already_in_another_account_changes_nothing_here(
+    client_alice, alice, elsewhere, other_card
+):
+    url = elsewhere.group.get_absolute_url()
+    assert b"so its rows and its balance start unticked" in client_alice.get(url).content
+    page = client_alice.post(url, untouched(client_alice, elsewhere.group), follow=True)
+    assert b"Nothing new to import." in page.content
+    other_card.refresh_from_db()
+    assert not other_card.balances.exists()
+    assert not other_card.transactions.exists()
+    assert other_card.last4 == ""
+    assert [each.account.name for each in coverage(alice, date(2026, 10, 20))] == ["Visa"]
+    # The next file like it still finds the first card.
+    assert intake.inspect(alice, fixture_bytes("cibc_visa.qfx")).match.account.name == "Visa"
+
+
+def test_what_is_ticked_in_a_file_from_another_account_still_comes_in(
+    client_alice, elsewhere, other_card
+):
+    data = {
+        **untouched(client_alice, elsewhere.group),
+        f"save_balance_{elsewhere.pk}": "on",
+        f"include_{elsewhere.rows.first().pk}": "on",
+    }
+    client_alice.post(elsewhere.group.get_absolute_url(), data)
+    assert other_card.transactions.count() == 1
+    assert other_card.balances.get().balance == Decimal("844.67")
+    elsewhere.refresh_from_db()
+    assert elsewhere.status == BatchStatus.COMMITTED
+
+
+def test_a_counted_balance_leaves_out_a_file_from_another_account(
+    client_alice, actor, alice, silent, bmo_bank_csv
+):
+    services.confirm_group(actor, silent.group)
+    two = banking.create_account(
+        actor, user=alice, name="Two", type="chequing", opening_balance=100, balance_date=OCT
+    )
+    again = services.create_batch(actor, two, bmo_bank_csv)
+    form = client_alice.get(again.group.get_absolute_url()).context["form"]
+    offer = form.offers[again.pk]
+    assert (offer.counted, offer.ticked, offer.amount) == (True, False, Decimal(100))
 
 
 def test_an_edited_balance_is_saved_as_typed(client_alice, stated):
