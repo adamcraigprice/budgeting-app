@@ -22,7 +22,7 @@
                 ${{ row.available|money }}
                 {% include "budgets/partials/carry.html" %}
               </td>
-              <td class="num">${{ row.spent|money }}</td>
+              <td class="num">{{ row.spent|signed_money }}</td>
               <td class="num">{{ row.days_left }}</td>
               <td class="num">${{ row.per_day|money }}</td>
             </tr>

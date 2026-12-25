@@ -22,8 +22,8 @@
   {% if summary.has_data %}
     <dl class="stats">
       <div class="stat"><dt>Net worth today</dt><dd{% if summary.total < 0 %} class="over nowrap"{% endif %}>{% if summary.total < 0 %}−${{ summary.total|money|slice:"1:" }}{% else %}${{ summary.total|money }}{% endif %}</dd></div>
-      <div class="stat"><dt>Assets</dt><dd>${{ summary.assets|money }}</dd></div>
-      <div class="stat"><dt>Debt</dt><dd>${{ summary.debt|money }}</dd></div>
+      <div class="stat"><dt>Assets</dt><dd class="nowrap">{{ summary.assets|signed_money }}</dd></div>
+      <div class="stat"><dt>Debt</dt><dd class="nowrap">{{ summary.debt|signed_money }}</dd></div>
     </dl>
 
     <section class="card" x-data="netWorthOverTime" data-url="{% url 'chart_net_worth' %}">
@@ -57,7 +57,7 @@
             <thead><tr><th>Type</th><th class="num">Total</th></tr></thead>
             <tbody>
               {% for group in summary.groups %}
-                <tr><td>{{ group.label }}</td><td class="num">{% if group.group == "debt" %}−{% endif %}${{ group.total|money }}</td></tr>
+                <tr><td>{{ group.label }}</td><td class="num">{{ group.signed_total|signed_money }}</td></tr>
               {% endfor %}
             </tbody>
           </table>

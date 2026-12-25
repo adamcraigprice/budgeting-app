@@ -34,7 +34,7 @@
     {% if projection.is_current %}
       {% include "insights/partials/projection_summary.html" %}
     {% elif projection.is_past %}
-      <p>Spent ${{ projection.spent|money }} in {{ span.label }}{% if projection.planned is not None %}, against ${{ projection.planned|money }} planned{% endif %}.</p>
+      <p>Spent {{ projection.spent|signed_money }} in {{ span.label }}{% if projection.planned is not None %}, against ${{ projection.planned|money }} planned{% endif %}.</p>
     {% else %}
       <div class="empty"><p>The projection covers this month; {{ span.label }} hasn't started.</p></div>
     {% endif %}
@@ -47,7 +47,7 @@
             <thead><tr><th>Day</th><th class="num">Spent to date</th>{% if projection.is_current and projection.ready %}<th class="num">Projected</th>{% endif %}</tr></thead>
             <tbody>
               {% for day, actual, projected in projection_rows %}
-                <tr><td>{{ day|date:"D, M j" }}</td><td class="num">{% if actual is not None %}${{ actual|money }}{% endif %}</td>{% if projection.is_current and projection.ready %}<td class="num">{% if projected is not None %}${{ projected|money }}{% endif %}</td>{% endif %}</tr>
+                <tr><td>{{ day|date:"D, M j" }}</td><td class="num">{% if actual is not None %}{{ actual|signed_money }}{% endif %}</td>{% if projection.is_current and projection.ready %}<td class="num">{% if projected is not None %}{{ projected|signed_money }}{% endif %}</td>{% endif %}</tr>
               {% endfor %}
             </tbody>
           </table>
@@ -70,9 +70,9 @@
       {% if changes.rows %}
         {% with total=changes.total %}
           {% if changes.comparable %}
-            <p>Spent ${{ total.this_month|money }} in {{ span.label }}, {% include "insights/partials/change.html" with change=total %} on {{ changes.previous.label }}.</p>
+            <p>Spent {{ total.this_month|signed_money }} in {{ span.label }}, {% include "insights/partials/change.html" with change=total %} on {{ changes.previous.label }}.</p>
           {% else %}
-            <p>Spent ${{ total.this_month|money }} in {{ span.label }}. Your transactions start on {{ changes.first|date }}, so there's no full {{ changes.previous.start|date:"F" }} to compare it with.</p>
+            <p>Spent {{ total.this_month|signed_money }} in {{ span.label }}. Your transactions start on {{ changes.first|date }}, so there's no full {{ changes.previous.start|date:"F" }} to compare it with.</p>
           {% endif %}
         {% endwith %}
         <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Spending by category in {{ span.label }} and {{ changes.previous.label }}"></canvas></div>
@@ -83,7 +83,7 @@
               <thead><tr><th>Category</th><th class="num">{{ changes.previous.start|date:"M Y" }}</th><th class="num">{{ span.start|date:"M Y" }}</th>{% if changes.comparable %}<th class="num">Change</th>{% endif %}</tr></thead>
               <tbody>
                 {% for row in changes.rows %}
-                  <tr><td>{{ row.name }}</td><td class="num">${{ row.last_month|money }}</td><td class="num">${{ row.this_month|money }}</td>{% if changes.comparable %}<td class="num">{% include "insights/partials/change.html" with change=row %}</td>{% endif %}</tr>
+                  <tr><td>{{ row.name }}</td><td class="num">{{ row.last_month|signed_money }}</td><td class="num">{{ row.this_month|signed_money }}</td>{% if changes.comparable %}<td class="num">{% include "insights/partials/change.html" with change=row %}</td>{% endif %}</tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -97,7 +97,7 @@
     <section class="card" x-data="weekOverWeek" data-url="{% url 'chart_week_over_week' %}{{ api_query }}" aria-labelledby="wow-heading">
       <h2 id="wow-heading">Week over week</h2>
       {% if weeks.has_data %}
-        <p>Weeks start on Monday.{% if weeks.average is not None %} Full weeks averaged ${{ weeks.average|money }}{% if weeks.partial %}; the last week is still going{% endif %}.{% endif %}</p>
+        <p>Weeks start on Monday.{% if weeks.average is not None %} Full weeks averaged {{ weeks.average|signed_money }}{% if weeks.partial %}; the last week is still going{% endif %}.{% endif %}</p>
         <div class="chart"><canvas x-ref="canvas" role="img" aria-label="Spending each week for the {{ weeks.spans|length }} weeks to {% with week=weeks.spans|last %}{{ week.end|date }}{% endwith %}"></canvas></div>
         <details>
           <summary>Show as table</summary>
@@ -105,7 +105,7 @@
             <table>
               <thead><tr><th>Week</th><th class="num">Spent</th></tr></thead>
               <tbody>
-                {% for week, amount in week_rows %}<tr><td>{{ week.label }}</td><td class="num">${{ amount|money }}</td></tr>{% endfor %}
+                {% for week, amount in week_rows %}<tr><td>{{ week.label }}</td><td class="num">{{ amount|signed_money }}</td></tr>{% endfor %}
               </tbody>
             </table>
           </div>
@@ -127,7 +127,7 @@
               <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Spent</th><th class="num">Saved</th><th class="num">Rate</th></tr></thead>
               <tbody>
                 {% for month, earned, spent, saved, rate in savings.rows %}
-                  <tr><td>{{ month.label }}</td><td class="num">${{ earned|money }}</td><td class="num">${{ spent|money }}</td><td class="num">{% if saved < 0 %}−${{ saved|money|slice:"1:" }}{% else %}${{ saved|money }}{% endif %}</td><td class="num">{{ rate|percent|default:"–" }}</td></tr>
+                  <tr><td>{{ month.label }}</td><td class="num">{{ earned|signed_money }}</td><td class="num">{{ spent|signed_money }}</td><td class="num">{% if saved < 0 %}−${{ saved|money|slice:"1:" }}{% else %}${{ saved|money }}{% endif %}</td><td class="num">{{ rate|percent|default:"–" }}</td></tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -184,7 +184,7 @@
               </thead>
               <tbody>
                 {% for month, amounts in over_time_rows %}
-                  <tr><td>{{ month.label }}</td>{% for amount in amounts %}<td class="num">${{ amount|money }}</td>{% endfor %}</tr>
+                  <tr><td>{{ month.label }}</td>{% for amount in amounts %}<td class="num">{{ amount|signed_money }}</td>{% endfor %}</tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -206,7 +206,7 @@
               <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Net</th></tr></thead>
               <tbody>
                 {% for month, earned, spent, net in income_rows %}
-                  <tr><td>{{ month.label }}</td><td class="num">${{ earned|money }}</td><td class="num">${{ spent|money }}</td><td class="num">{% if net < 0 %}−${{ net|money|slice:"1:" }}{% else %}${{ net|money }}{% endif %}</td></tr>
+                  <tr><td>{{ month.label }}</td><td class="num">{{ earned|signed_money }}</td><td class="num">{{ spent|signed_money }}</td><td class="num">{% if net < 0 %}−${{ net|money|slice:"1:" }}{% else %}${{ net|money }}{% endif %}</td></tr>
                 {% endfor %}
               </tbody>
             </table>

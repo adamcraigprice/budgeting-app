@@ -67,24 +67,24 @@
         <thead><tr><th>Account</th><th>Balance as of</th><th class="num">CAD</th></tr></thead>
         <tbody>
           {% for line in runway.funds.cash %}
-            <tr><td>{{ line.account.name }} <small>{{ line.account.get_type_display }}</small></td><td>{{ line.balance_date|date }}</td><td class="num">${{ line.cad|money }}</td></tr>
+            <tr><td>{{ line.account.name }} <small>{{ line.account.get_type_display }}</small></td><td>{{ line.balance_date|date }}</td><td class="num">{{ line.cad|signed_money }}</td></tr>
           {% endfor %}
           {% for line in runway.funds.cards %}
-            <tr><td>{{ line.account.name }} <small>owed</small></td><td>{{ line.balance_date|date }}</td><td class="num">−${{ line.cad|money }}</td></tr>
+            <tr><td>{{ line.account.name }} <small>owed</small></td><td>{{ line.balance_date|date }}</td><td class="num">{{ line.signed_cad|signed_money }}</td></tr>
           {% endfor %}
         </tbody>
         <tfoot><tr><th scope="row" colspan="2">Liquid savings</th><td class="num">{% if runway.funds.liquid < 0 %}−${{ runway.funds.liquid|money|slice:"1:" }}{% else %}${{ runway.funds.liquid|money }}{% endif %}</td></tr></tfoot>
       </table>
     </div>
     {% if runway.funds.investments %}
-      <p class="note">Not counted as liquid: ${{ runway.funds.investments_total|money }} in TFSA and non-registered investments. FHSA and RRSP accounts never count, since withdrawals are taxed or restricted.</p>
+      <p class="note">Not counted as liquid: {{ runway.funds.investments_total|signed_money }} in TFSA and non-registered investments. FHSA and RRSP accounts never count, since withdrawals are taxed or restricted.</p>
     {% endif %}
     {% if runway.funds.no_balance or runway.funds.unconverted %}
       <p class="note">{% if runway.funds.no_balance %}{{ runway.funds.no_balance }} account{{ runway.funds.no_balance|pluralize }} {{ runway.funds.no_balance|pluralize:"has,have" }} no balance yet. {% endif %}{% if runway.funds.unconverted %}{{ runway.funds.unconverted }} USD balance{{ runway.funds.unconverted|pluralize }} {{ runway.funds.unconverted|pluralize:"has,have" }} no exchange rate yet. {% endif %}{% if runway.funds.no_balance|add:runway.funds.unconverted == 1 %}It's{% else %}They're{% endif %} left out.</p>
     {% endif %}
 
     <h2>Current spending</h2>
-    <p>${{ runway.spending.average|money }} a month on average{% if runway.spending.spans|length < runway.spending.asked %}, over the {{ runway.spending.spans|length }} full month{{ runway.spending.spans|length|pluralize }} your transactions cover{% endif %}.</p>
+    <p>{{ runway.spending.average|signed_money }} a month on average{% if runway.spending.spans|length < runway.spending.asked %}, over the {{ runway.spending.spans|length }} full month{{ runway.spending.spans|length|pluralize }} your transactions cover{% endif %}.</p>
     {% include "transactions/partials/one_off_notice.html" with one_offs=runway.spending.one_offs url=one_offs_url what="this average" %}
     <div class="table-scroll">
       <table>
@@ -109,7 +109,7 @@
             <tr>
               <td>{{ month.segment.span.label }}{% if month.segment.first != month.segment.span.start %} <small>from {{ month.segment.first|date:"M j" }}</small>{% endif %}</td>
               <td class="num">${{ month.segment.income|money }}</td>
-              <td class="num">${{ month.segment.spending|money }}</td>
+              <td class="num">{{ month.segment.spending|signed_money }}</td>
               <td class="num{% if month.balance < 0 %} over{% endif %}">{% if month.balance < 0 %}−${{ month.balance|money|slice:"1:" }}{% else %}${{ month.balance|money }}{% endif %}</td>
             </tr>
           {% empty %}

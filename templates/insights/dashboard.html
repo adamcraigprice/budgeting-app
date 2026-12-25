@@ -35,9 +35,9 @@
       </div>
       <div class="stat">
         <dt><a href="{% url 'budget_list' %}">Spent this month</a></dt>
-        <dd>{{ budgets.total_out|signed_money }}</dd>
+        <dd class="nowrap">{{ budgets.total_out|signed_money }}</dd>
         {% if budgets.rows %}
-          <dd class="stat-note">{% if budgets.total_over > 0 %}<span class="over">{% endif %}${{ budgets.total_spent|money }} of ${{ budgets.total_available|money }} budgeted{% if budgets.total_over > 0 %}</span>{% endif %}{% if budgets.total_carried_in > 0 %} (${{ budgets.total_carried_in|money }} carried in){% elif budgets.total_carried_in < 0 %} (after ${{ budgets.total_overspend_carried|money }} overspend carried in){% endif %}{% if budgets.unbudgeted_spent > 0 %}, ${{ budgets.unbudgeted_spent|money }} outside your budgets{% endif %}</dd>
+          <dd class="stat-note">{% if budgets.total_over > 0 %}<span class="over">{% endif %}{{ budgets.total_spent|signed_money }} of ${{ budgets.total_available|money }} budgeted{% if budgets.total_over > 0 %}</span>{% endif %}{% if budgets.total_carried_in > 0 %} (${{ budgets.total_carried_in|money }} carried in){% elif budgets.total_carried_in < 0 %} (after ${{ budgets.total_overspend_carried|money }} overspend carried in){% endif %}{% if budgets.unbudgeted_spent > 0 %}, ${{ budgets.unbudgeted_spent|money }} outside your budgets{% endif %}</dd>
         {% else %}
           <dd class="stat-note">No budgets yet</dd>
         {% endif %}
@@ -48,7 +48,7 @@
           <dd>–</dd>
           <dd class="stat-note">Needs a month of transactions. <a href="{% url 'import_upload' %}">Import older statements</a> to see it sooner</dd>
         {% elif projection.has_data %}
-          <dd{% if projection.over_plan and not projection.mostly_unplanned %} class="over"{% endif %}>${{ projection.total|money }}</dd>
+          <dd class="nowrap{% if projection.over_plan and not projection.mostly_unplanned %} over{% endif %}">{{ projection.total|signed_money }}</dd>
           <dd class="stat-note">{% if projection.mostly_unplanned %}your plan covers {{ projection.covered_words }}{% elif projection.planned is not None %}${{ projection.plan_difference|money }} {% if projection.over_plan %}over{% else %}under{% endif %} your plan{% else %}at your usual pace{% endif %}</dd>
           {% if projection.one_offs %}<dd class="stat-note">leaving out ${{ projection.one_offs.amount|money }} of one-off spending</dd>{% endif %}
         {% else %}
@@ -60,7 +60,7 @@
         <dt><a href="{% url 'net_worth' %}">Net worth</a></dt>
         {% if net_worth.has_data %}
           <dd{% if net_worth.total < 0 %} class="over nowrap"{% endif %}>{{ net_worth.total|signed_money }}</dd>
-          <dd class="stat-note">${{ net_worth.assets|money }} in assets{% if net_worth.debt %}, ${{ net_worth.debt|money }} owed{% endif %}</dd>
+          <dd class="stat-note">{{ net_worth.assets|signed_money }} in assets{% if net_worth.debt %}, {{ net_worth.debt|signed_money }} owed{% endif %}</dd>
           {% with missing=net_worth.missing %}{% if missing|length == 1 %}<dd class="stat-note">without {{ missing.0 }}, which has no balance yet. <a href="{% url 'balance_create' missing.0.pk %}">Add it</a></dd>
           {% elif missing %}<dd class="stat-note">without {{ missing|length }} accounts that have no balance yet. <a href="{% url 'net_worth' %}">Add them</a></dd>{% endif %}{% endwith %}
         {% else %}

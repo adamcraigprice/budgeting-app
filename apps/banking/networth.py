@@ -69,6 +69,11 @@ class GroupLine:
     total: Decimal  # CAD; for debt, the amount owed
     accounts: list
 
+    @property
+    def signed_total(self):
+        """What the group adds to net worth: a card paid past what was owed adds to it."""
+        return -self.total if self.group == AccountGroup.DEBT else self.total
+
 
 @dataclass
 class Summary:
