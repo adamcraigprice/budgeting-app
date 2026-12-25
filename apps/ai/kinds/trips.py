@@ -144,7 +144,7 @@ class UpdateTrip(Kind):
     fields = {"trip": "trip", "name": "text", "start_date": "date", "end_date": "date"}
     writes = (Trip,)
     about = ("trip",)
-    CHANGES = ("name", "start_date", "end_date")
+    changes = ("name", "start_date", "end_date")
 
     def parse(self, user, arguments):
         trip = refs.find(user, "trip", arguments.get("ref"))
@@ -160,15 +160,15 @@ class UpdateTrip(Kind):
             "start_date": optional(arguments, "start_date", parse_date, "start_date"),
             "end_date": optional(arguments, "end_date", parse_date, "end_date"),
         }
-        if not any(values[n] for n in self.CHANGES):
+        if not any(values[n] for n in self.changes):
             raise ProposalError("Give a new name, start_date or end_date.")
         return values
 
     def build(self, user, values):
         trip = Trip.objects.get(pk=values["trip"].pk)
-        trip.current = {n: getattr(trip, n) for n in self.CHANGES}
+        trip.current = {n: getattr(trip, n) for n in self.changes}
         trip.current_left_out = _left_out(user, trip, _others(user, trip))
-        for name in self.CHANGES:
+        for name in self.changes:
             if values.get(name) is not None:
                 setattr(trip, name, values[name])
         return trip
@@ -213,7 +213,7 @@ class UpdateTrip(Kind):
 
     def apply(self, actor, user, values):
         trip = values["trip"]
-        changes = {n: values[n] for n in self.CHANGES if values.get(n) is not None}
+        changes = {n: values[n] for n in self.changes if values.get(n) is not None}
         return [("update", planning_services.update_trip(actor, trip, **changes))]
 
     def form(self, user, obj, data=None):

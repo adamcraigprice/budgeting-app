@@ -282,7 +282,7 @@ class UpdateTerm(Kind):
     fields = {"term": "term", "name": "text", "start_date": "date", "end_date": "date"}
     writes = (Term,)
     about = ("term",)
-    CHANGES = ("name", "start_date", "end_date")
+    changes = ("name", "start_date", "end_date")
 
     def parse(self, user, arguments):
         if not user_services.term_mode_on(user):
@@ -300,14 +300,14 @@ class UpdateTerm(Kind):
             "start_date": optional(arguments, "start_date", parse_date, "start_date"),
             "end_date": optional(arguments, "end_date", parse_date, "end_date"),
         }
-        if not any(values[n] for n in self.CHANGES):
+        if not any(values[n] for n in self.changes):
             raise ProposalError("Give a new name, start_date or end_date.")
         return values
 
     def build(self, user, values):
         term = values["term"]
-        term.current = {n: getattr(term, n) for n in self.CHANGES}
-        for name in self.CHANGES:
+        term.current = {n: getattr(term, n) for n in self.changes}
+        for name in self.changes:
             if values.get(name) is not None:
                 setattr(term, name, values[name])
         return term
@@ -348,7 +348,7 @@ class UpdateTerm(Kind):
 
     def apply(self, actor, user, values):
         term = values["term"]
-        changes = {n: values[n] for n in self.CHANGES if values.get(n) is not None}
+        changes = {n: values[n] for n in self.changes if values.get(n) is not None}
         return [("update", planning_services.update_term(actor, term, **changes))]
 
     def form(self, user, obj, data=None):

@@ -10,16 +10,22 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.ai import proposals
+from apps.ai import proposals, refs
 from apps.ai.models import AIProposal, ProposalBundle, ProposalStatus
 from apps.ai.providers import RawToolCall
 from apps.budgets.models import Budget
+from apps.core.audit import Actor
 from apps.core.models import AuditEvent
 from apps.planning.models import RecurringExpense
+from apps.planning.tests.test_term_views import make_term
+from apps.users.services import set_term_mode
 
 from .conftest import reply
+from .test_goal_proposals import make_goal
 from .test_money_side_proposals import make_account
 from .test_proposals import RENT, propose
+from .test_refs import make_expense
+from .test_trip_proposals import make_trip
 
 pytestmark = pytest.mark.django_db
 
@@ -474,6 +480,137 @@ def test_what_the_user_kept_is_never_replaced(client, alice):
     assert waiting_like(alice, first, second, fourth)
 
 
+RAISE = {"amount": "900", "from_date": "2099-01-01"}
+
+
+def changes_to(user, tool, *changes):
+    """The chat's changes to one saved thing, a `tool` proposal for each of `changes`."""
+    if tool == "set_account_balance":
+        make_account(user, name="Wallet", type="other")
+        named = {"account": "Wallet"}
+    elif tool == "update_account":
+        make_account(user, name="Old jar", type="other")
+        named = {"account": "Old jar"}
+    else:
+        thing = {
+            "update_plan_item": lambda: make_expense(user, start_date="2026-01-01"),
+            "update_goal": lambda: make_goal(user),
+            "update_term": lambda: make_term(user),
+            "update_trip": lambda: make_trip(user),
+        }[tool]()
+        named = {"ref": refs.ref(thing)}
+    if tool == "update_term":
+        set_term_mode(Actor.for_user(user), True)
+    return corrected(user, *[(tool, {**named, **change}) for change in changes])
+
+
+@pytest.mark.parametrize(
+    ("tool", "first", "second"),
+    [
+        ("update_plan_item", RAISE, {"amount": "950", "from_date": "2099-07-01"}),
+        ("update_plan_item", {"amount": "900"}, {"amount": "950", "from_date": "2099-07-01"}),
+        ("update_plan_item", RAISE, {"category": "Dining"}),
+        ("update_goal", {"target_amount": "9000"}, {"target_date": "2099-06-30"}),
+        ("update_account", {"name": "Jar"}, {"include_in_net_worth": False}),
+        (
+            "set_account_balance",
+            {"balance": "500", "date": "2026-10-01"},
+            {"balance": "700", "date": "2026-10-15"},
+        ),
+        ("update_term", {"name": "Winter"}, {"end_date": "2027-05-15"}),
+        ("update_trip", {"name": "Reading week"}, {"end_date": "2026-10-12"}),
+    ],
+)
+def test_a_second_change_to_the_same_thing_leaves_both(alice, tool, first, second):
+    """ "Rent is $900 from January", then "and $950 from July": the first was closed
+    (ISSUE-902)."""
+    assert waiting_like(alice, *changes_to(alice, tool, first, second))
+
+
+@pytest.mark.parametrize(
+    ("tool", "first", "second"),
+    [
+        ("update_plan_item", RAISE, {**RAISE, "amount": "950"}),
+        ("update_plan_item", RAISE, {"amount": "950"}),  # the model lost the date
+        ("update_plan_item", RAISE, {"amount": "900.00", "from_date": "2099-02-01"}),
+        ("update_plan_item", {"amount": "900"}, RAISE),  # "from January, I mean"
+        ("update_plan_item", RAISE, {**RAISE, "frequency": "biweekly"}),
+        ("update_goal", {"target_date": "2099-05-31"}, {"target_date": "2099-06-30"}),
+        ("update_goal", {"target_amount": "9000"}, {"target_amount": "9500"}),
+        ("update_account", {"name": "Jar"}, {"name": "Cookie jar"}),
+        ("set_account_balance", {"balance": "500"}, {"balance": "550"}),
+        (
+            "set_account_balance",
+            {"balance": "500", "date": "2026-10-01"},
+            {"balance": "500.00", "date": "2026-10-02"},
+        ),
+        ("update_term", {"end_date": "2027-05-15"}, {"end_date": "2027-05-20"}),
+        ("update_trip", {"end_date": "2026-10-12"}, {"end_date": "2026-10-13"}),
+    ],
+)
+def test_a_corrected_change_to_a_saved_thing_leaves_one_card(alice, tool, first, second):
+    old, new = changes_to(alice, tool, first, second)
+    assert waiting_like(alice, new)
+    assert new.preview_data["replaces"]["id"] == str(old.pk)
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_two_raises_can_be_confirmed_in_either_order(alice, order):
+    """The first splits the item in two; the second is about the part that goes on after."""
+    saved = changes_to(
+        alice, "update_plan_item", RAISE, {"amount": "950", "from_date": "2099-07-01"}
+    )
+    for n in order:
+        proposals.confirm(alice, saved[n])
+    parts = RecurringExpense.objects.filter(user=alice).order_by("start_date")
+    assert [(str(e.amount), str(e.start_date), str(e.end_date)) for e in parts] == [
+        ("795.00", "2026-01-01", "2098-12-31"),
+        ("900.00", "2099-01-01", "2099-06-30"),
+        ("950.00", "2099-07-01", "None"),
+    ]
+
+
+def test_a_change_without_a_date_goes_for_the_part_split_off_since(alice):
+    raise_, moved = changes_to(alice, "update_plan_item", RAISE, {"category": "Dining"})
+    proposals.confirm(alice, raise_)
+    assert "The part from Jan 1, 2099 changes too." in proposals.review(moved)[2]["notes"]
+    proposals.confirm(alice, moved)
+    parts = RecurringExpense.objects.filter(user=alice).order_by("start_date")
+    assert [(str(e.amount), e.category.name) for e in parts] == [
+        ("795.00", "Dining"),
+        ("900.00", "Dining"),
+    ]
+
+
+def test_adjusting_one_change_keeps_it_apart_from_the_next(alice):
+    """The form shows the account whole, but only its name was changed."""
+    [renamed] = changes_to(alice, "update_account", {"name": "Jar"})
+    form = proposals.tweak_form(
+        renamed, {"name": "Cookie jar", "type": "other", "include_in_net_worth": "on"}
+    )
+    assert form.is_valid(), form.errors
+    renamed = proposals.tweak(alice, renamed, form)
+    left_out = {"account": "Old jar", "include_in_net_worth": False}
+    draft = proposals.draft(alice, "update_account", left_out)
+    [second] = proposals.save(alice, renamed.conversation, None, [draft])
+    assert waiting_like(alice, renamed, second)
+    assert renamed.summary.count("Cookie jar") == 1
+
+
+def test_a_correction_goes_to_the_change_from_the_same_date(alice):
+    january, july, corrected_january = changes_to(
+        alice,
+        "update_plan_item",
+        RAISE,
+        {"amount": "950", "from_date": "2099-07-01"},
+        {"amount": "950", "from_date": "2099-01-01"},
+    )
+    assert waiting_like(alice, july, corrected_january)
+
+
 def test_every_kind_says_what_it_is_about_with_its_own_fields():
     for kind in proposals.KINDS.values():
-        assert set(kind.about) <= set(kind.fields), kind.name
+        assert {*kind.about, *kind.changes} <= set(kind.fields), kind.name
+        assert not kind.starts or kind.starts in kind.fields, kind.name
+        # A change to a saved thing says what it changes, or any later one would close it.
+        assert kind.changes or kind.verb != "update" or kind.name == "update_category", kind.name

@@ -501,7 +501,13 @@ def tweak(user, proposal, form):
     with transaction.atomic():
         locked = _decide(proposal, user)
         values = kind.load(user, locked.args_data)
-        values.update({k: v for k, v in form.model_data().items() if k in kind.fields})
+        typed = {k: v for k, v in form.model_data().items() if k in kind.fields}
+        # The form shows the saved thing whole: what neither the proposal nor the user changes
+        # stays out, or a later change to it would take this one's place.
+        for name in kind.changes:
+            if values.get(name) is None and name in form.fields and name not in form.changed_data:
+                typed.pop(name, None)
+        values.update(typed)
         obj = kind.check(user, values)
         return core_services.update(
             Actor.for_user(user),

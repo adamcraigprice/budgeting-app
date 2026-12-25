@@ -188,6 +188,7 @@ class UpdateGoal(GoalKind):
     writes = (SinkingFund,)
     key_rows = ("Per month", "Now")
     about = ("goal",)
+    changes = ("target_amount", "target_date")
 
     def parse(self, user, arguments):
         goal = refs.find(user, "goal", arguments["ref"]) or refs.find(
