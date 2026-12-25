@@ -16,6 +16,7 @@ from .models import ChatMessage, ChatRole, LLMCredential
 WARN_AT = 80  # percent of the month's limit
 RECENT_QUESTIONS = 20
 TYPICAL_QUESTION = 12_000  # tokens, until there are answers of the user's own to go by
+PLENTY = 100_000  # tokens left that are enough for any question
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class Usage:
     used: int
     cap: int
     question: int  # tokens a question takes
+    answer: int  # tokens the gateway sets aside for the longest answer before it asks
     resets: str
 
     @property
@@ -44,8 +46,12 @@ class Usage:
         return self.cap * WARN_AT // 100
 
     @property
+    def left(self):
+        return max(0, self.cap - self.used)
+
+    @property
     def questions_left(self):
-        return max(0, self.cap - self.used) // self.question
+        return self.left // self.question if self.left >= self.question + self.answer else 0
 
     @property
     def said(self):
@@ -73,6 +79,12 @@ def _questions(count, more=""):
     return f"{count:,} {more}question{'' if count == 1 else 's'}"
 
 
+def _answers(user, current):
+    """(the provider the chat would really ask, the working keys by provider)."""
+    connected = services.connected_models(user)
+    return routing.pick(current.provider, current.task_models, "chat", connected)[0], connected
+
+
 def usage(user, current):
     answers = ChatMessage.objects.for_user(user).filter(role=ChatRole.ASSISTANT, tokens_in__gt=0)
     recent = answers.order_by("-created_at").values("tokens_in", "tokens_out")[:RECENT_QUESTIONS]
@@ -81,19 +93,30 @@ def usage(user, current):
         used=gateway.tokens_this_month(user),
         cap=current.monthly_token_cap,
         question=max(1000, int(round(found or TYPICAL_QUESTION, -3))),
+        answer=routing.max_tokens("chat", provider=_answers(user, current)[0]),
         resets=_resets(),
     )
 
 
 def limit(user, current):
-    """The month's limit, once it's used up or nearly; None before."""
-    if gateway.tokens_this_month(user) * 100 < current.monthly_token_cap * WARN_AT:
+    """The month's limit, once it's used up or nearly, or what's left of a small one can't fit
+    another question; None before."""
+    used, cap = gateway.tokens_this_month(user), current.monthly_token_cap
+    nearly = used * 100 >= cap * WARN_AT
+    if not nearly and cap - used >= PLENTY:
         return None
     now = usage(user, current)
     url = reverse("ai_activity")
     if not now.questions_left:
-        text = f"This month's AI limit is used up. It starts over on {now.resets}."
-        return Trouble(text, "Raise the limit", url)
+        text = "This month's AI limit is used up."
+        if now.left >= 1000:
+            text = (
+                f"This month's AI limit has {now.left:,} tokens left, and a question needs about "
+                f"{now.question + now.answer:,}."
+            )
+        return Trouble(f"{text} It starts over on {now.resets}.", "Raise the limit", url)
+    if not nearly:
+        return None
     left = _questions(now.questions_left, "more ")
     text = f"You've used {now.percent}% of this month's AI limit: room for about {left}."
     return Trouble(text, "Raise the limit", url, stops=False)
@@ -104,8 +127,7 @@ def trouble(user, current=None):
     current = current or services.settings_for(user)
     if not current.enabled:
         return None
-    connected = services.connected_models(user)
-    provider, _ = routing.pick(current.provider, current.task_models, "chat", connected)
+    provider, connected = _answers(user, current)
     if provider in connected:
         return limit(user, current)
     refused = LLMCredential.objects.for_user(user).filter(provider=provider).first()
