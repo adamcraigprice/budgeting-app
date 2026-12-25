@@ -3,6 +3,7 @@ import json
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.banking.models import Account, BalanceSnapshot, InvestmentType, quantity_field
 from apps.core import dates
@@ -174,7 +175,7 @@ class ImportGroup(OwnedModel):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return f"Import of {self.created_at:%Y-%m-%d %H:%M}"
+        return f"Import of {timezone.localtime(self.created_at):%Y-%m-%d %H:%M}"
 
     def get_absolute_url(self):
         return reverse("import_group", kwargs={"pk": self.pk})

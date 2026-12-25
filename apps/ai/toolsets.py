@@ -72,9 +72,8 @@ TOLD = (
     + r"\W*(?!(?:set|make|change|raise|lower|increase|decrease|cut|cap|limit|budget|save|"
     r"saving|put|move|transfer|delete|remove|rename|goal|tighten|add|spend|only|plan|rent|tfsa|rrsp|"
     rf"fhsa|room|target|tuition|income|salary|pay|update|push|start|turn|trip|term|(?:{MONTHS})\w*)\b)"
-    r"(?!(?:\w+ ){0,2}(?:is|are|have|owe|earn|budget|goal|fund|limit|balance|room)\b)(?:[a-z][a-z'&-]* ){1,3}"
-    + AMOUNT
-    + "|"
+    r"(?!(?:\w+ ){0,2}(?:is|are|have|owe|earn|budget|goal|fund|limit|balance|room)\b)"
+    r"(?:[a-z][a-z'&-]* ){1,3}" + AMOUNT + "|"
     r"(?<!if i )\b(?:add|record|enter)\b(?![^?!]*\b(?:goals?|funds?|budgets?|income|categor\w*|"
     r"accounts?|bills?|expenses?|terms?|trips?|sav\w+|subscri\w*|every|monthly|weekly|month|year|room|"
     r"contribut\w*|to my)\b)[^.?!]{0,30}?" + AMOUNT

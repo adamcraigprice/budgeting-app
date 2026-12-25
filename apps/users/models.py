@@ -136,4 +136,4 @@ class AccountDeletion(models.Model):
         ordering = ["-deleted_at"]
 
     def __str__(self):
-        return f"Account deleted {self.deleted_at:%Y-%m-%d}"
+        return f"Account deleted {timezone.localdate(self.deleted_at):%Y-%m-%d}"

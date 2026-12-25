@@ -4,7 +4,7 @@ and never a credential."""
 import csv
 import io
 import zipfile
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from allauth.account.models import EmailAddress
@@ -18,6 +18,7 @@ from apps.banking.models import Account
 from apps.budgets.models import FundKind, SinkingFund
 from apps.core.fields import BlindIndexField
 from apps.core.models import AuditEvent
+from apps.imports.models import ImportGroup
 from apps.plaid_sync.tests.conftest import CLIENT_ID, SECRET, make_credentials, make_item
 from apps.transactions.models import Category, Transaction
 from apps.users import export
@@ -281,3 +282,12 @@ def test_a_client_hanging_up_is_not_logged(alice, caplog, monkeypatch):
     with caplog.at_level("ERROR", logger="apps.users.export"):
         chunks.close()
     assert caplog.records == []
+
+
+def test_a_download_made_in_the_evening_has_that_days_date(alice):
+    """After 7 p.m. in Toronto it's already tomorrow in UTC (ISSUE-805)."""
+    evening = datetime(2026, 12, 25, 3, 30, tzinfo=UTC)
+    assert export.zip_name(evening) == "budget-export-2026-12-24.zip"
+    assert "Exported 2026-12-24 22:30 EST" in unzip(export.stream(alice, now=evening))["README.txt"]
+    batch = ImportGroup(user=alice, created_at=evening)
+    assert str(batch) == "Import of 2026-12-24 22:30"
