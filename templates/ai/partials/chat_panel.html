@@ -151,4 +151,10 @@
     <div class="chat-notes note">{% include "ai/partials/chat_notes.html" %}</div>
   {% endif %}
 </div>
-{% if decided and assistant_waiting is not None %}{% include "ai/partials/waiting_count.html" with oob=True %}{% endif %}
+{% if around %}
+  {# The rest of the chat page, as a reload would show it. #}
+  {% include "ai/partials/chat_head.html" with oob=True %}
+  {% include "ai/partials/chat_list.html" with oob=True %}
+  {% include "ai/partials/chat_foot.html" with oob=True %}
+{% endif %}
+{% if new_count and assistant_waiting is not None %}{% include "ai/partials/waiting_count.html" with oob=True %}{% endif %}

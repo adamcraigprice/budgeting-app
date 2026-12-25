@@ -1,0 +1,17 @@
+{# The top of the chat page. With `oob`, an answer swaps it in place: the chat it started has a title. #}
+<div id="chat-head"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <header class="page-header">
+    <div>
+      <h1>{% if conversation %}{{ conversation.title }}{% else %}Chat{% endif %}</h1>
+      {% if not conversation %}<p class="muted">Ask about your money or how the app works, or tell it about a change like new pay, rent or a budget. It proposes and you confirm, deletes one at a time, and it can never move money.</p>{% endif %}
+    </div>
+    {% if conversation or pending_proposals %}
+      <div class="actions">
+        {% if conversation %}<a class="button primary" href="{% url 'ai_chat' %}">New chat</a>{% endif %}
+        {% if pending_proposals %}<a href="{% url 'ai_proposals' %}">{{ pending_proposals }} proposal{{ pending_proposals|pluralize }} waiting</a>{% endif %}
+      </div>
+    {% endif %}
+  </header>
+
+  {% if not conversation %}<p class="callout" role="note">{{ investment_note }}</p>{% endif %}
+</div>

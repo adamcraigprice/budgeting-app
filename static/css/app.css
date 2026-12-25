@@ -1863,7 +1863,7 @@ form.card.wide > .table-scroll {
   margin: 0;
 }
 
-.chat-layout + .callout {
+#chat-foot .callout {
   margin-top: var(--space-5);
 }
 

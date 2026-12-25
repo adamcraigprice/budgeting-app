@@ -2,6 +2,7 @@
 the AI activity page's chat filter. The model is `fake_llm`."""
 
 import html
+import re
 from datetime import date
 
 import pytest
@@ -29,6 +30,23 @@ def conversation_for(user, question="How much on dining?", answer="You spent $45
         user=user, conversation=conversation, role="assistant", content=answer
     )
     return conversation
+
+
+def test_the_page_around_a_new_chat_follows_its_first_answer(client, ai_user, fake_llm):
+    """It kept the heading "Chat" with no New chat button until a reload (ISSUE-420)."""
+    client.force_login(ai_user)
+    fake_llm.replies = [reply("You spent $45.67.")]
+    asked = {"message": "How much on dining?"}
+    page = text(client.post(reverse("ai_chat"), asked, **HTMX))
+    chat_url = Conversation.objects.get(user=ai_user).get_absolute_url()
+    for part in ("chat-head", "chat-list", "chat-foot", "assistant-waiting"):
+        assert re.search(rf'id="{part}"[^>]* hx-swap-oob="true"', page), part
+    assert "<h1>How much on dining?</h1>" in page and ">New chat</a>" in page
+    assert f'href="{chat_url}" aria-current="page">How much on dining?</a>' in page
+    # The page itself has each part once, and the panel on other pages has none of them.
+    assert "hx-swap-oob" not in text(client.get(chat_url))
+    dock = text(client.post(reverse("ai_panel"), asked, headers={"HX-Request": "true"}))
+    assert "You spent $45.67." in dock and 'id="chat-head"' not in dock
 
 
 def test_ai_off_points_to_settings(client, alice):

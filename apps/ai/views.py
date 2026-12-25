@@ -763,12 +763,17 @@ def _full_page(request, context):
 
 def _chat_response(request, before, context):
     """The chat panel for htmx (pushing the chat's URL when this request started it on the
-    chat page; the docked panel leaves the page's URL alone), else the whole page."""
+    chat page; the docked panel leaves the page's URL alone), with the page's title and list of
+    chats swapped in too, else the whole page."""
     if not request.htmx:
         return _full_page(request, context)
+    conversation = context["conversation"]
+    if conversation is not None:
+        context["new_count"] = True  # an answer may have proposed something
+        context["around"] = not context["dock"] and conversation.kind == ConversationKind.CHAT
     response = render(request, "ai/partials/chat_panel.html", context)
-    if before is None and context["conversation"] is not None and not context["dock"]:
-        response["HX-Push-Url"] = context["conversation"].get_absolute_url()
+    if before is None and conversation is not None and not context["dock"]:
+        response["HX-Push-Url"] = conversation.get_absolute_url()
     return response
 
 
@@ -1164,7 +1169,7 @@ def _panel_decided(request, notice="", error=""):
     request.user's own) with what happened, and the Assistant item's count swapped in place."""
     context = _chat_context(request, _panel_chat(request), error=error, dock=True)
     context["notice"] = notice
-    context["decided"] = True
+    context["new_count"] = True
     return render(request, "ai/partials/chat_panel.html", context)
 
 
