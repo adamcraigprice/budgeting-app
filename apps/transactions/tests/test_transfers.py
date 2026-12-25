@@ -1,3 +1,6 @@
+import itertools
+import random
+import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -160,6 +163,62 @@ def test_weekly_transfers_pair_forward_in_time(alice, bmo, cibc):
         (first, arrived),
         (second, later),
     ]
+
+
+def test_only_rows_close_enough_are_read(monkeypatch, alice, bmo, cibc):
+    for week in range(12):
+        left = TODAY - timedelta(weeks=week + 1)
+        bank_row(bmo, "-50.00", 0, "INTERNET TRANSFER", when=left)
+        bank_row(cibc, "50.00", 0, "INTERNET TRANSFER", when=left + timedelta(days=1))
+    read = []
+    look = transfers._look
+    monkeypatch.setattr(transfers, "_look", lambda row, asked=False: read.append(row) or look(row))
+    assert len(found(alice)) == 12
+    assert len(read) == 2 * 12  # not 2 * 12 * 12
+
+
+@pytest.mark.parametrize("asked", [False, True])
+@pytest.mark.parametrize("seed", range(6))
+def test_looking_nearby_first_finds_the_same_pairs(monkeypatch, seed, asked):
+    """Against reading every two rows with one amount, whatever their dates."""
+    rows = random_rows(random.Random(seed))
+    dismissed = {(rows[i].pk, rows[i + 1].pk) for i in range(0, len(rows) - 1, 5)}
+
+    def pairs():
+        unclear = []
+        found = transfers._matches(rows, dismissed, asked=asked, unclear=unclear)
+        return [pair.ids for pair in found], [pair.ids for pair in unclear]
+
+    def score(out, into, asked=False):
+        evidence = transfers._evidence(out, into, asked)
+        gap = (into.date - out.date).days
+        if out.account_id == into.account_id or abs(gap) > transfers.TRANSFER_DAYS or not evidence:
+            return None
+        return -evidence, gap * 2 if gap >= 0 else -gap * 2 + 1
+
+    quick = pairs()
+    monkeypatch.setattr(transfers, "_near", itertools.product)
+    monkeypatch.setattr(transfers, "_score", score)
+    assert quick == pairs()
+    assert quick[0] and quick[1]
+
+
+def random_rows(rng):
+    """300 unsaved rows of three amounts in three accounts over two months, oldest first."""
+    names = ["Transfer to savings", "Tim Hortons", "Payroll", "E-transfer (sent)"]
+    accounts, categories = [uuid.uuid4() for _ in range(3)], [None, None, uuid.uuid4()]
+    rows = [
+        Transaction(
+            account_id=rng.choice(accounts),
+            date=date(2026, 9, 1) + timedelta(days=rng.randrange(60)),
+            amount=Decimal(rng.choice([20, 50, 100]) * rng.choice([1, -1])),
+            merchant_name=rng.choice(names),
+            category_id=rng.choice(categories),
+            counterparty_hash=rng.choice(["", "", "", "sam"]),
+        )
+        for _ in range(300)
+    ]
+    return sorted(rows, key=lambda row: row.date)
 
 
 def test_two_halves_already_marked_arent_asked_about(alice, bmo, cibc):
