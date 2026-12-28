@@ -719,6 +719,70 @@ def test_the_model_hears_what_became_of_its_proposals(ready, fake_llm):
     assert "whatever earlier answers say" not in fake_llm.calls[0][3].messages[0]["content"]
 
 
+def lunch(amount, merchant="Lunch"):
+    said = {"direction": "spent", "amount": amount, "merchant": merchant, "account": "cash"}
+    return RawToolCall(f"c-{merchant}", "add_transaction", json.dumps(said))
+
+
+def heard_of_earlier(call):
+    """What the tool results of a model call's messages say about the chat's earlier cards."""
+    results = [json.loads(m["content"]) for m in call[3].messages if m["role"] == "tool"]
+    return [result.get("earlier", "") for result in results]
+
+
+def test_the_model_hears_which_card_a_correction_replaces(ready, fake_llm):
+    """After "no, 16" it told the user to reject the $14.50 card, already closed (ISSUE-926)."""
+    fake_llm.replies = [
+        reply(tool_calls=[lunch("14.50")]),
+        reply("Confirm it below."),
+        reply(tool_calls=[lunch("16")]),
+        reply("It takes the $14.50 one's place."),
+    ]
+    turn = ask(ready, "I paid $14.50 cash for lunch")
+    assert heard_of_earlier(fake_llm.calls[1]) == [""]  # nothing earlier: nothing said
+    second = ask(ready, "no, 16", conversation=turn.conversation)
+    [said] = heard_of_earlier(fake_llm.calls[3])
+    assert "the earlier “Add “Lunch”: $14.50 spent on " in said
+    assert "stops waiting by itself" in said and "kept" not in said
+    assert second.answer.unverified_numbers == []
+    assert [p.pk for p in proposals.waiting(ready)] == [second.proposals[0].pk]
+
+
+def test_each_of_two_corrections_hears_of_its_own_card(ready, fake_llm):
+    fake_llm.replies = [
+        reply(tool_calls=[lunch("14.50"), lunch("8", "Parking")]),
+        reply("Confirm them below."),
+        reply(tool_calls=[lunch("16"), lunch("9", "Parking"), lunch("3", "Bus")]),
+        reply("Both corrected."),
+    ]
+    turn = ask(ready, "I paid cash: $14.50 for lunch, $8 for parking")
+    ask(ready, "no, 16 and 9, and 3 for the bus", conversation=turn.conversation)
+    first, second, third = heard_of_earlier(fake_llm.calls[3])
+    assert ("$14.50" in first, "$8.00" in first) == (True, False)
+    assert ("$14.50" in second, "$8.00" in second) == (False, True)
+    assert third == ""
+
+
+def test_the_model_hears_that_a_kept_card_waits_too(ready, fake_llm):
+    fake_llm.replies = []
+    for amount in ("4", "6", "7"):
+        fake_llm.replies += [reply(tool_calls=[lunch(amount, "Coffee")]), reply("Drafted.")]
+    turn = ask(ready, "$4 cash for a coffee")
+    first = turn.proposals[0]
+    ask(ready, "and $6 for a coffee", conversation=turn.conversation)
+    proposals.restore(ready, first)
+    # Adjusted since: the model hears the card as it is now.
+    changed = {"direction": "spent", "amount": "4.25", "merchant": "Coffee"}
+    form = proposals.tweak_form(first, {**changed, "date": first.args_data["date"]})
+    assert form.is_valid(), form.errors
+    proposals.tweak(ready, first, form)
+    ask(ready, "no, 7", conversation=turn.conversation)
+    [said] = heard_of_earlier(fake_llm.calls[5])
+    replaced, kept = said.split("The user kept ")
+    assert "$6.00" in replaced and "stops waiting by itself" in replaced
+    assert "$4.25" in kept and "waits as well" in kept
+
+
 def test_history_is_capped(ready, fake_llm, monkeypatch):
     monkeypatch.setattr(chat, "HISTORY_MESSAGES", 2)
     turn = ask(ready, "One")
