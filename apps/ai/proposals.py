@@ -259,33 +259,71 @@ def _day_proposed(proposal):
     return timezone.localdate(proposal.created_at)
 
 
-def replace_earlier(conversation, bundle, saved):
-    """Each of these new proposals takes the place of the one it corrects (`Kind.likeness`), of
-    the chat's earlier ones still waiting, so there's one card to confirm, not two. Both cards
-    say so and offer to keep both (`restore`): two purchases at one shop on one day look the same
-    as a correction. One the user chose to keep is never replaced; the new card names it."""
-    if conversation is None:
-        return
-    # Locked: one the user confirms at this very moment stays confirmed.
-    earlier = AIProposal.objects.select_for_update().filter(
-        conversation=conversation, status=ProposalStatus.PENDING
+def _waiting_in(conversation):
+    """The chat's proposals still waiting, oldest first."""
+    return (
+        AIProposal.objects.for_user(conversation.user)
+        .filter(conversation=conversation, status=ProposalStatus.PENDING)
+        .order_by("created_at")
     )
-    waiting = list(earlier.exclude(bundle=bundle).order_by("created_at"))
-    for new in saved:
-        kind, args = KINDS[new.tool], new.args_data
+
+
+def _corrected(new, waiting):
+    """For each of the `new` proposals of one answer, as (kind, stored args) in order: the one of
+    the chat's `waiting` ones it takes the place of (`Kind.likeness`), or None, and those like it
+    the user chose to keep. One is replaced only once."""
+    waiting, today, found = list(waiting), timezone.localdate(timezone.now()), []
+    for kind, args in new:
         alike = [
             (kind.likeness(args, old.args_data), order, old)
             for order, old in enumerate(waiting)
-            if old.tool == new.tool
-            and (not kind.corrected_same_day or _day_proposed(old) == _day_proposed(new))
+            if old.tool == kind.name
+            and (not kind.corrected_same_day or _day_proposed(old) == today)
         ]
-        alike = sorted(found for found in alike if found[0])  # the likeliest, then latest, last
+        alike = sorted(each for each in alike if each[0])  # the likeliest, then latest, last
         kept = [old for *_, old in alike if old.preview_data.get("kept")]
         others = [old for *_, old in alike if old not in kept]
-        marks = {"also_kept": [old.summary for old in kept]} if kept else {}
         if others:
-            old = others[-1]
-            waiting.remove(old)
+            waiting.remove(others[-1])
+        found.append((others[-1] if others else None, kept))
+    return found
+
+
+def about_earlier(user, conversation, drafts):
+    """What saving the turn's `drafts` will do to the chat's earlier cards because of the last
+    one, for the model before it writes its answer (what_became still calls them waiting): which
+    stops waiting, and which waits as well because the user kept it. {} when none does."""
+    if conversation is None or conversation.pk is None or conversation.user_id != user.pk:
+        return {}
+    new = [(d.kind, d.kind.dump(d.values)) for d in drafts]
+    replaced, kept = _corrected(new, _waiting_in(conversation))[-1]
+    said = []
+    if replaced:
+        said.append(
+            f"This takes the place of the earlier “{_told(replaced)}”, which stops waiting by "
+            "itself: say so."
+        )
+    if kept:
+        names = " and ".join(f"“{_told(old)}”" for old in kept)
+        said.append(
+            f"The user kept {names}, so {'that waits' if len(kept) == 1 else 'those wait'} as well."
+        )
+    return {"earlier": " ".join(said)} if said else {}
+
+
+def replace_earlier(conversation, bundle, saved):
+    """Each of these new proposals takes the place of the one it corrects (`_corrected`), so
+    there's one card to confirm, not two. Both cards say so and offer to keep both (`restore`):
+    two purchases at one shop on one day look the same as a correction. One the user chose to keep
+    is never replaced; the new card names it."""
+    if conversation is None:
+        return
+    # Locked: one the user confirms at this very moment stays confirmed.
+    waiting = _waiting_in(conversation).select_for_update().exclude(bundle=bundle)
+    found = _corrected([(KINDS[new.tool], new.args_data) for new in saved], waiting)
+    for new, (old, kept) in zip(saved, found, strict=True):
+        marks = {"also_kept": [each.summary for each in kept]} if kept else {}
+        if old:
             old.status, old.decided_at = ProposalStatus.REJECTED, timezone.now()
             old.preview = json.dumps({**old.preview_data, "replaced_by": str(new.pk)})
             old.save(update_fields=["status", "decided_at", "preview", "updated_at"])
@@ -334,22 +372,26 @@ BECAME = {
 }
 
 
+def _told(proposal):
+    """A proposal as the model was told it, never a name on the card, and only what kind it is
+    when that would be blocked (an email address typed in a label while adjusting it)."""
+    kind, told = KINDS.get(proposal.tool), proposal.preview_data.get("told")
+    if not told or scanner.scan_text(told):
+        return kind.label if kind else "A change"
+    return told
+
+
 def what_became(user, conversation):
     """What became of the changes proposed in a chat, for the model: earlier answers in the
-    history still call them waiting. Says each as the model was told it, never a name on the
-    card, and only what kind it was when that would be blocked (an email address typed in a
-    label while adjusting it). "" when the chat has none."""
+    history still call them waiting. "" when the chat has none."""
     if conversation is None or conversation.pk is None:
         return ""
     recent = AIProposal.objects.for_user(user).filter(conversation=conversation)
     lines = []
     for proposal in reversed(recent.order_by("-created_at")[:MAX_PER_TURN]):
-        kind, preview = KINDS.get(proposal.tool), proposal.preview_data
-        told, label = preview.get("told"), kind.label if kind else "A change"
-        if not told or scanner.scan_text(told):
-            told = label
-        state = "replaced by a later one" if preview.get("replaced_by") else BECAME[proposal.status]
-        lines.append(f"- {told}: {state}.")
+        replaced = proposal.preview_data.get("replaced_by")
+        state = "replaced by a later one" if replaced else BECAME[proposal.status]
+        lines.append(f"- {_told(proposal)}: {state}.")
     if not lines:
         return ""
     return (

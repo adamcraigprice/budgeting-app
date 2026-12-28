@@ -1,5 +1,5 @@
 # ISSUE-406: The assistant states things about my money that are wrong, and nothing catches it
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Owner: fixer-ai
 Area: Assistant
@@ -33,3 +33,4 @@ The amounts were nearly always right, because the app checks those. Nothing chec
 - tester 4, retest at a273b3f with fake answers, no live AI: budgets, subscriptions, runway and accounts come as finished lines and each one matches the database (Spotify Jan 8, Netflix Jan 15; only Groceries over). One line is still misleading: ISSUE-804.
 Live check: "what subscriptions do i have", expect Spotify next on Jan 8 and Netflix on Jan 15
 Live check: "where do i spend the most money", expect Rent first, and nothing but Groceries called over budget
+- live, Dec 28 at 5619914, GLM-5.4 (orchestrator): Spotify next on Jan 8 and Netflix on Jan 15; Rent first at $780.00, 52.5%, and no budget called over that is not. Every amount matches the database. VERIFIED.

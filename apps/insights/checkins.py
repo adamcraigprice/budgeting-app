@@ -65,6 +65,8 @@ Rules:
 - Start with one sentence on the week's spending against the average week.
 - Then a short list (lines starting with "- ") of what stood out: top categories, budgets over,
   goals, and anything from the insight cards.
+- A budget with `nothing_left` is neither under nor over: say it as given, and never that every
+  budget held.
 - `mostly_outside_plan` means the plan leaves out most of the month's spending: say that, never
   that the user is over their plan. It covers `plan_covers` of `spent_or_due_so_far`.
 - End with one practical suggestion for the coming week that adds no new numbers.
@@ -160,7 +162,8 @@ def _top_categories(this_week, before, weeks):
 def _budgets(user, span):
     """Each budget, with the period its figures cover. For a check-in's week: a daily or weekly
     one over the week, a monthly one over the month so far, as a month's budget isn't "over" in
-    a week that spent more than a quarter of it. For a summary's month: all of them over it."""
+    a week that spent more than a quarter of it. For a summary's month: all of them over it. One
+    an earlier overspend left nothing for is in neither count, and its `nothing_left` says so."""
     month = Span.containing(Period.MONTHLY, span.end)
     so_far = f"{month.start:%B}" if span.end == month.end else f"{month.start:%B} so far"
     covered = "This week" if span.period == Period.WEEKLY else so_far
@@ -181,11 +184,26 @@ def _budgets(user, span):
                 "difference": str(_cents(abs(row.remaining))),
             }
         )
+        if row.used_up_before:
+            overspent = _d(str(_cents(row.overspend_carried)))
+            rows[-1]["nothing_left"] = f"had nothing left after {overspent} overspent before"
+    over = sum(1 for r in rows if r["over"])
+    used_up = len(nothing_left({"rows": rows}))
     return {
         "rows": rows,
-        "over": sum(1 for r in rows if r["over"]),
-        "under": sum(1 for r in rows if not r["over"]),
+        "over": over,
+        "under": len(rows) - over - used_up,
+        **({"nothing_left": used_up} if used_up else {}),
     }
+
+
+def nothing_left(budgets):
+    """A sentence for each budget an earlier overspend left nothing for."""
+    return [
+        f"{row['category']} {row['nothing_left']}."
+        for row in budgets["rows"]
+        if "nothing_left" in row
+    ]
 
 
 def _by_month(row):
@@ -332,7 +350,7 @@ def template_text(data):
     if budgets["rows"]:
         over = get_text_list([row["category"] for row in budgets["rows"] if row["over"]], "and")
         text = f"Budgets: {budgets['under']} on track, {budgets['over']} over"
-        lines += ["", text + (f" ({over})." if over else ".")]
+        lines += ["", " ".join([text + (f" ({over})." if over else "."), *nothing_left(budgets)])]
     if data["cards"]:
         lines += ["", "Worth a look:"]
         lines += [f"- {card['text']}" for card in data["cards"][:TOP_CARDS]]

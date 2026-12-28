@@ -348,7 +348,7 @@
       "proposals": [
         {
           "tool": "add_transaction",
-          "arguments": {"direction": "spent", "amount": "14.50", "merchant": "Pho Dau Bo", "category": "Dining", "date": "2026-10-23"},
+          "arguments": {"direction": "spent", "amount": "14.50", "merchant": "Pho Dau Bo", "category": "Dining", "date": "2026-10-24"},
           "label_words": ["pho"],
           "ignore": ["merchant", "category"]
         }
@@ -366,7 +366,7 @@
       "proposals": [
         {
           "tool": "add_transaction",
-          "arguments": {"direction": "spent", "amount": "14.50", "merchant": "Pho Dau Bo", "date": "2026-10-23", "account": "cash"},
+          "arguments": {"direction": "spent", "amount": "14.50", "merchant": "Pho Dau Bo", "date": "2026-10-24", "account": "cash"},
           "label_words": ["pho"],
           "ignore": ["merchant", "account"]
         }
@@ -384,7 +384,7 @@
       "proposals": [
         {
           "tool": "add_transaction",
-          "arguments": {"direction": "spent", "amount": "9.35", "merchant": "Bao Corner", "date": "2026-10-24", "account": "Northside Cash"},
+          "arguments": {"direction": "spent", "amount": "9.35", "merchant": "Bao Corner", "date": "2026-10-25", "account": "Northside Cash"},
           "label_words": ["bao"],
           "ignore": ["merchant"]
         }

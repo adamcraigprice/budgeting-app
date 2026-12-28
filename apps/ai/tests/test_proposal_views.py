@@ -345,10 +345,22 @@ def corrected(user, *calls):
     from apps.ai.models import Conversation
 
     chat = Conversation.objects.create(user=user, title="Budgets")
-    return [
-        proposals.save(user, chat, None, [proposals.draft(user, name, arguments)])[0]
-        for name, arguments in calls
-    ]
+    return [proposed(user, chat, name, arguments) for name, arguments in calls]
+
+
+def proposed(user, chat, name, arguments):
+    """Saves one, and checks that what the model hears of the chat's earlier cards beforehand
+    (`about_earlier`) is what saving it then does."""
+    draft = proposals.draft(user, name, arguments)
+    told = proposals.about_earlier(user, chat, [draft]).get("earlier", "")
+    [saved] = proposals.save(user, chat, None, [draft])
+    marks = saved.preview_data
+    assert ("stops waiting by itself" in told) == ("replaces" in marks)
+    assert ("The user kept" in told) == ("also_kept" in marks)
+    if "replaces" in marks:
+        old = AIProposal.objects.get(pk=marks["replaces"]["id"])
+        assert old.preview_data["told"] in told
+    return saved
 
 
 def test_a_corrected_change_takes_the_place_of_the_first(client, alice):
@@ -472,8 +484,7 @@ def test_only_a_purchase_asked_for_the_same_day_is_corrected(alice, minutes, wai
     [first] = purchases(alice, {})
     midnight = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
     AIProposal.objects.filter(pk=first.pk).update(created_at=midnight + timedelta(minutes=minutes))
-    draft = proposals.draft(alice, "add_transaction", {**LUNCH, "amount": "16"})
-    [later] = proposals.save(alice, first.conversation, None, [draft])
+    later = proposed(alice, first.conversation, "add_transaction", {**LUNCH, "amount": "16"})
     assert proposals.waiting(alice).count() == waiting
     assert ("replaces" in later.preview_data) == (waiting == 1)
 
@@ -489,8 +500,8 @@ def test_what_the_user_kept_is_never_replaced(client, alice):
     """Correcting the second coffee took the first one away too (ISSUE-802)."""
     first, second = purchases(alice, {"amount": "4"}, {"amount": "6"})
     proposals.restore(alice, first)
-    draft = proposals.draft(alice, "add_transaction", {**LUNCH, "amount": "7"})
-    [third] = proposals.save(alice, first.conversation, None, [draft])
+    seven = {**LUNCH, "amount": "7"}
+    third = proposed(alice, first.conversation, "add_transaction", seven)
     assert waiting_like(alice, first, third)
     client.force_login(alice)
     page = text(client.get(third.get_absolute_url()))
@@ -503,7 +514,7 @@ def test_what_the_user_kept_is_never_replaced(client, alice):
     assert form.is_valid(), form.errors
     proposals.tweak(alice, first, form)
     proposals.restore(alice, second)
-    [fourth] = proposals.save(alice, first.conversation, None, [draft])
+    fourth = proposed(alice, first.conversation, "add_transaction", seven)
     assert waiting_like(alice, first, second, fourth)
 
 

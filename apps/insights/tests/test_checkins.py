@@ -1,6 +1,7 @@
 import json
 import re
 from datetime import date
+from decimal import Decimal
 from html import unescape
 
 import pytest
@@ -162,6 +163,57 @@ class TestNumbers:
         (row,) = sent["budgets"]["rows"]
         assert (row["budget"], row["budget_note"]) == ("150.00", "plus $50.00 carried in")
         assert "budget_set" not in json.dumps(sent)
+        assert "Budgets: 1 on track, 0 over." in checkins.template_text(data)
+
+    def test_a_budget_an_earlier_overspend_used_up_is_neither_under_nor_over(
+        self, spending, category, txn
+    ):
+        """Groceries began the week with nothing, and "all 6 budgets are under" (ISSUE-927)."""
+        txn("-70.00", category("Shopping"), date(2026, 10, 13))
+        for name, amount in (("Shopping", "20.00"), ("Dining", "230.00")):
+            Budget.objects.create(
+                user=spending,
+                category=category(name),
+                period="weekly",
+                amount=amount,
+                start_date=date(2026, 1, 1),
+                rollover_mode="carry_forward" if name == "Shopping" else "none",
+                rollover_since=date(2026, 10, 12) if name == "Shopping" else None,
+            )
+        data = checkins.numbers(spending, WEEK, MONDAY)
+        budgets = prompt_data.checkin(data)["budgets"]
+        assert (budgets["under"], budgets["over"], budgets["nothing_left"]) == (1, 0, 1)
+        dining, shopping = sorted(budgets["rows"], key=lambda row: row["category"])
+        assert shopping["nothing_left"] == "had nothing left after $50.00 overspent before"
+        assert (shopping["budget"], shopping["spent"]) == ("20.00", "0.00")
+        assert "nothing_left" not in dining
+        assert (
+            "Budgets: 1 on track, 0 over. Shopping had nothing left after $50.00 overspent before."
+            in checkins.template_text(data)
+        )
+
+    @pytest.mark.parametrize("before, amount", [("0.00", "180.00"), ("-160.00", "220.00")])
+    def test_a_budget_spent_to_the_cent_is_still_on_track(
+        self, spending, category, txn, before, amount
+    ):
+        """Also one an earlier overspend made smaller: the week's own spending used it up."""
+        carried = Decimal(before) != 0
+        if carried:  # the week before: $260 of $220, which leaves $180 for this one
+            txn(before, category("Dining"), date(2026, 10, 14))
+        Budget.objects.create(
+            user=spending,
+            category=category("Dining"),
+            period="weekly",
+            amount=amount,
+            start_date=date(2026, 1, 1),
+            rollover_mode="carry_forward" if carried else "none",
+            rollover_since=date(2026, 10, 12) if carried else None,
+        )
+        data = checkins.numbers(spending, WEEK, MONDAY)
+        (row,) = data["budgets"]["rows"]
+        assert row["difference"] == "0.00" and "nothing_left" not in row
+        assert ("overspend" in row.get("budget_note", "")) == carried
+        assert (data["budgets"]["under"], data["budgets"].get("nothing_left")) == (1, None)
         assert "Budgets: 1 on track, 0 over." in checkins.template_text(data)
 
     def test_a_first_week_has_no_average(self, alice, category, txn):

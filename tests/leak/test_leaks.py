@@ -1364,7 +1364,8 @@ def test_a_chat_turn_with_every_tool_is_prompt_safe_on_each_provider(planted, wi
 def test_what_became_of_every_kind_after_an_adjust_is_prompt_safe(planted, typed, monkeypatch):
     """The card may name a goal, an account or a term; what the AI hears of it later may not,
     also when the user typed the name while adjusting it. An email address in a label (the
-    gateway would block every later question in the chat) leaves only what kind it was."""
+    gateway would block every later question in the chat) leaves only what kind it was. The same
+    goes for the card a new proposal takes the place of, and one like it the user kept."""
     with_contributions(with_subscriptions(with_funds(with_terms(with_plan(with_budgets(planted))))))
     day, real = transaction_days(planted)[-1], timezone.localdate
     monkeypatch.setattr(timezone, "localdate", lambda *a, **k: real(*a, **k) if a else day)
@@ -1380,11 +1381,20 @@ def test_what_became_of_every_kind_after_an_adjust_is_prompt_safe(planted, typed
             assert form.is_valid(), (name, form.errors)
             proposals.tweak(planted, saved, form)
             said.append(proposals.what_became(planted, conversation))
+        if draft.kind.about:
+            again = {"tool": name, "values": saved.args_data, "summary": "", "preview": {}}
+            for kept in ({}, {"kept": True}):
+                saved.preview = json.dumps({**saved.preview_data, **kept})
+                saved.save()
+                same = proposals.load_draft(planted, again)
+                heard = proposals.about_earlier(planted, conversation, [same])
+                assert ("The user kept" in heard["earlier"]) == bool(kept), name
+                said.append(heard["earlier"])
         found = problems(said, PLAN_LABELS)
-        if "zephyrine" in said[-1].casefold() and name not in MAY_SAY_WHAT_WAS_TYPED:
+        if "zephyrine" in str(said).casefold() and name not in MAY_SAY_WHAT_WAS_TYPED:
             found.append("what was typed on the card")
         if found:
-            leaks[name] = (found, said[-1])
+            leaks[name] = (found, said)
     assert not leaks
 
 

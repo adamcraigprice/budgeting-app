@@ -2516,3 +2516,16 @@ real bank files.
 Files: apps/, static/, templates/, tests/test_browser.py, .swarm/, docs/
 Next: the live check of the assistant after Dec 26, 12:39 p.m. Toronto (Milestone 19), then ten minutes on
 your phone.
+
+## 2026-12-28: Live check of the assistant (Milestone 19)
+Changed: asked a real model (GLM-5.4 on OpenCode Go, your key, demo data) the questions behind the eight
+tickets still waiting: all pass, and the figures match the database. No account name, goal name, email or key
+was in anything sent. It found three problems, fixed and tried live again: after "no, 16" the assistant said
+the replaced $14.50 card was still waiting (ISSUE-926); a check-in and a monthly summary counted a budget an
+earlier overspend had used up as on track (ISSUE-927); three eval cases expected the wrong day (ISSUE-928).
+Cost: $0.30, so $3.05 in all since the test loop began. Checks: 4,990 tests pass, ruff clean, no missing
+migrations, preflight OK. Live: 18 chat messages, 2 check-ins, 3 monthly summaries, 5 eval runs.
+Not checked: the monthly summary's new line with a real model (tests only); Safari and a real phone; any model but GLM-5.4.
+Files: apps/ai/chat.py, apps/ai/proposals.py, apps/ai/evals/cases.json, apps/budgets/summary.py,
+apps/insights/checkins.py, apps/insights/summaries.py, .swarm/, docs/
+Next: /ship when you say so (production runs v1.6 without these fixes), then ten minutes on your phone.

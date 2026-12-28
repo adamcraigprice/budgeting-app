@@ -210,7 +210,7 @@ Goal: the things I do most days take seconds: catching up a bank Plaid can't rea
 - [x] Drop a statement on any page, install Copia as an app, reload into sign-in when the session ended; ISSUE-5, 7, 8 and 9
 - [ ] Yours: drop one real file from each of your banks (a Quicken/QFX download if they have it) and tell me what reads wrong
 - [ ] Yours: add Copia to your phone's Home Screen after the deploy and say how it feels
-- [ ] Yours: ask the assistant "I paid $14.50 cash for lunch" with your own key (the new tool was only tried against fake answers here), or run `ai_eval --case cash-lunch`
+- [x] Ask the assistant "I paid $14.50 cash for lunch" with your key (done in the live check of Dec 28, on demo data)
 - [ ] Ask first: a passkey (Face ID, fingerprint) sign-in, so 30 idle minutes on your phone costs a glance instead of a password
 
 ## Milestone 18: AI that sets itself up
@@ -220,7 +220,7 @@ Goal: adding, switching and using an AI key needs no manual, the assistant can e
 - [x] Transfers between your own accounts: opposite amounts in two accounts within 5 days found and asked about in one place (Home, Transactions, suggestions, the import recap), marked in one press, linked by themselves once you've marked the same two sides; never suggested as income
 - [x] The chat marks transfers between the accounts you name, searches one account, and always ends with an answer
 - [x] The assistant helps with the app: short setup questions answered at once by the app with buttons to the page, longer ones by the AI from the same text; a key typed into the chat is refused and never kept
-- [ ] Yours: after the deploy, ask the e-transfer question again with your OpenCode Go key and check Transfers between your accounts (the new tools were only tried against fake answers here), or run `ai_eval --case own-transfers`
+- [ ] Yours: after the deploy, ask the e-transfer question again with your OpenCode Go key and check Transfers between your accounts (`ai_eval --case own-transfers` passed live on Dec 28, on demo data)
 
 ## Milestone 19: Used like a real person
 Goal: every everyday flow works for someone who isn't technical, on a laptop and on a phone, with a bad connection or a wrong turn. Four testers with their own server and data, fixers, and retests (tickets and the bar they're held to: `.swarm/`; summary: ISSUE-20).
@@ -230,7 +230,7 @@ Goal: every everyday flow works for someone who isn't technical, on a laptop and
 - [x] Imports: 2,000 rows in 526 queries, an unwanted import leaves nothing, statements pasted without a header row, bank transfers recognized
 - [x] The assistant: names in its answers, ready-made answers from Python, short cards that corrections replace, a refused key or used-up limit said with its button
 - [x] Phones: Back closes the assistant and the search, bigger press areas, the answer gets the screen
-- [ ] Live check of the assistant after the OpenCode Go allowance resets (Dec 26, 12:39 p.m. Toronto): the questions are in the tickets still marked READY_FOR_RETEST; `ai_eval` too; also "rent is $900 from January", "and $950 from July", "no, 920" (ISSUE-909)
+- [x] Live check of the assistant (Dec 28, GLM-5.4 on OpenCode Go, demo data): all eight waiting tickets pass; three new ones (926 to 928) fixed and retried live
 - [x] Your five answers (Dec 25, all yes): no "over plan" until the plan covers half of the spending, no summary for a first part month, a goal started late asks for a share, Cash when adding a purchase, a 3,000,000-token AI limit
 - [ ] Yours: ten minutes on your real phone (Safari or the installed app wasn't tried): open the assistant, press Back, press a transaction, import a file
 

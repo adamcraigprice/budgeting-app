@@ -92,7 +92,7 @@ Fix: none yet. A real file from your card's bank would show which sign it uses.
 Reported: 2026-12-25, by Claude (the test loop you asked for).
 Status: resolved 2026-12-25
 Area: everywhere
-Symptom: 143 problems, each with its steps in `.swarm/issues/`; 19 serious (S1). Among them: Save
+Symptom: 146 problems, each with its steps in `.swarm/issues/`; 19 serious (S1). Among them: Save
 pressed twice on a slow connection added a purchase twice; a category change on a bad connection looked
 saved when it wasn't; a second tab quietly undid the first one's edit; a card payment marked as a transfer
 left its other half as income; a goal's monthly amount wasn't enough to reach it; three days of data
@@ -101,9 +101,8 @@ e-transfer request when one side had been filed as pay.
 Cause: mostly tests with a fast connection, full months of data and someone who knows the app.
 Workaround: none needed.
 Fix: Milestone 19 and the decisions dated 2026-12-25.
-Resolution: 135 fixed and tried again afterwards, 8 fixed but waiting for a live AI answer (Milestone 19).
-18 of them came from the release review for v1.6. Known limits: a
-connection that drops between the check and the save still loses the text; Safari and real phones weren't
+Resolution: all 146 fixed and tried again afterwards, the assistant's with a real model on 2026-12-28. 18 of
+them came from the release review for v1.6 and 3 from that live check. Known limits: a connection that drops between the check and the save still loses the text; Safari and real phones weren't
 tried; summaries already written keep their old wording.
 
 ### ISSUE-19: The chat gave up on "my e-transfers from BMO to CIBC"

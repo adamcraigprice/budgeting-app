@@ -583,6 +583,7 @@ class Waiting:
 class _Context:
     """What the app told the model this turn: every number in it is one the app computed."""
 
+    conversation: object = None  # the saved chat it goes on, if any
     texts: list = field(default_factory=list)
     tools_used: list = field(default_factory=list)
     drafts: list = field(default_factory=list)
@@ -999,7 +1000,8 @@ def clean_question(text):
 
 def _propose(user, call, context, today):
     """Checks one propose call and keeps it as a draft in the turn's bundle, saved with the
-    answer. The model gets its preview and the whole bundle's effect on projected savings."""
+    answer. The model gets its preview, the whole bundle's effect on projected savings, and which
+    earlier card it takes the place of."""
     if len(context.drafts) >= proposals.MAX_PER_TURN:
         raise proposals.ProposalError(
             f"At most {proposals.MAX_PER_TURN} proposals at a time. Tell the user to confirm "
@@ -1007,7 +1009,11 @@ def _propose(user, call, context, today):
         )
     found = proposals.draft(user, call.name, call.arguments, context.drafts, today)
     context.drafts.append(found)
-    result = {**found.tool_result(), **proposals.bundle_result(user, context.drafts, today)}
+    result = {
+        **found.tool_result(),
+        **proposals.bundle_result(user, context.drafts, today),
+        **proposals.about_earlier(user, context.conversation, context.drafts),
+    }
     return result, PROPOSAL_LABEL
 
 
@@ -1391,6 +1397,7 @@ def _instant(user, conversation, question, topic):
 
 
 def _run(user, conversation, question, messages, context, budget, today, pending, on_wait):
+    context.conversation = conversation
     try:
         answer = _converse(user, messages, context, budget, today, on_wait)
     except _Wait as wait:

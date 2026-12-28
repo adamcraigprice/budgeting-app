@@ -259,6 +259,26 @@ class TestNumbers:
         budgets = self.data(spending)["budgets"]
         assert (budgets["over"], budgets["under"]) == (1, 1)
 
+    def test_a_budget_an_earlier_overspend_used_up_wasnt_kept(self, spending, category, txn):
+        """Same rows as the check-in's (ISSUE-927)."""
+        txn("-170.00", category("Shopping"), date(2026, 9, 15))
+        for name in ("Shopping", "Groceries"):
+            Budget.objects.create(
+                user=spending,
+                category=category(name),
+                period="monthly",
+                amount="50.00" if name == "Shopping" else "200.00",
+                start_date=date(2026, 1, 1),
+                rollover_mode="carry_forward" if name == "Shopping" else "none",
+                rollover_since=date(2026, 9, 1) if name == "Shopping" else None,
+            )
+        data = self.data(spending)
+        assert (data["budgets"]["under"], data["budgets"]["nothing_left"]) == (1, 1)
+        text = summaries.template_text(data)
+        well, watch = text.split("**What to watch**")
+        assert "Budgets kept: 1 of 2." in well
+        assert "Shopping had nothing left after $120.00 overspent before." in watch
+
     def test_every_budget_is_said_to_cover_the_month(self, spending, category):
         """A weekly budget's month was sent to the AI as "This week" (ISSUE-808)."""
         for name, period in (("Dining", "monthly"), ("Groceries", "weekly"), ("Transit", "daily")):
