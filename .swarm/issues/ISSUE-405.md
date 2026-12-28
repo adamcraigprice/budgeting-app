@@ -1,5 +1,5 @@
 # ISSUE-405: The assistant ranks my stores wrong, after a minute, and says the ones it skipped are "all small"
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Owner: fixer-ai
 Area: Assistant, purchases by merchant and by size
@@ -30,3 +30,4 @@ Happened:
 - tester 4, retest at a273b3f with fake answers, no live AI: the tool's top merchants and biggest purchases for the year match the database row for row (T&T $872.68, Presto $720.00, Food Basics $645.71, Farm Boy $615.71; tuition $6,950.00, then four rents of $1,250.00), total $25,087.53.
 Live check: "which store do i spend the most at this year", expect T&T $872.68, then Food Basics $645.71 and Farm Boy $615.71 (Presto $720.00 second if transit counts)
 Live check: "biggest purchases this year", expect tuition $6,950.00, then the four $1,250.00 rents
+- live, Dec 28 at 5619914, GLM-5.4 (orchestrator): T&T $872.68 (18 purchases, right) first, with tuition and rent named as bigger but not stores, 9.7 s. Biggest purchases: tuition, then the four $1,250.00 rents, 10.4 s; the list stops at ten, so it leaves out the March rent of $780.00. VERIFIED.

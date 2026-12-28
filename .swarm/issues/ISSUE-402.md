@@ -1,5 +1,5 @@
 # ISSUE-402: "What's safe to spend today" says $20.36 while Home says $0.00
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S1
 Owner: fixer-ai
 Area: Assistant, safe to spend
@@ -27,3 +27,4 @@ No tool returns safe to spend. `prompt_data.budgets()` with period "daily" gives
 - fixer-ai, settled by 1ac8b46 (get_safe_to_spend). "whats safe to spend today", 2 of 2 now say $0.00 with Home's reason, 6.5 and 8.5 s; before, 0 of 3 in 10 to 21 s.
 - tester 4, retest at a273b3f with fake answers, no live AI: the tool's answer is Home's: "$0.00 is safe to spend today ... Your budgets leave $18.49 a day, but your goals and sinking funds still need $39.72 a day". Matches the database, nothing private in it, and all three wordings get the tool at the first step.
 Live check: "whats safe to spend today", expect $0.00 with that reason (Home's figure on the day)
+- live, Dec 28 at 5619914, GLM-5.4 (orchestrator): "$0.00 is safe to spend today", with the budgets, goals and Groceries reasons, word for word Home's figures. 13.9 s, the first question after the server started. VERIFIED.

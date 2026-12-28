@@ -1,5 +1,5 @@
 # ISSUE-415: A simple question gets a paragraph, and one in five takes over 20 seconds
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-ai
 Area: Assistant, all answers
@@ -31,3 +31,4 @@ Happened, over 97 answers: median 89 words, one in ten over 167, the longest 239
 - fixer-ai, a07992d and b9a5d7d: the length rule comes first, the prompt is 2,863 characters (3,237 before), and one look-up answers most questions. Live, one run each: "how much do i owe" 4 s, "how long will my money last" 7.5 s (one look-up), "why is dining so high" 10.5 s (41 s before), the Groceries button 9.4 s (30 s before). A "why" question still gets five or six lines.
 - tester 4, retest at a273b3f with fake answers, no live AI: the length rule comes first in the prompt, and the tools' ready answers are one or two sentences. How long the answers turn out is up to the model.
 Live check: "how much do i owe", expect $626.12 on the credit card, in three sentences at most, under 10 s
+- live, Dec 28 at 5619914, GLM-5.4 (orchestrator): "You owe $626.12, all of it on your credit card." One sentence, 4.9 s. The nine reading questions took 4.9 to 13.9 s, half under 9.4 s. VERIFIED.

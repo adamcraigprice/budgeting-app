@@ -1,5 +1,5 @@
 # ISSUE-410: After I confirm, the assistant tells me to confirm it
-Status: READY_FOR_RETEST
+Status: VERIFIED
 Severity: S2
 Owner: fixer-cards
 Area: Assistant, proposals
@@ -26,3 +26,4 @@ Happened: "confirming the pending transfer proposal in the app would reclassify 
 - cycle 1: logged (server at e77385e, GLM-5.4 on OpenCode Go unless said otherwise)
 - tester 4, retest at a273b3f with fake answers, no live AI: read in the request: "Set the Entertainment budget to $50.00 monthly: replaced by a later one" and "... $45.00 monthly: confirmed: it's done". No names from the card in it.
 Live check: "did that work" in the same chat, after pressing Confirm on "set my entertainment budget to 50", expect yes, it's done, and nothing about waiting or confirming
+- live, Dec 28 at 5619914, GLM-5.4 (orchestrator): after Confirm, "Yes — your Entertainment budget is now $50.00 monthly", with $48.82 left, which is right. VERIFIED.
