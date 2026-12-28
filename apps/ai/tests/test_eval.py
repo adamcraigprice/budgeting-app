@@ -3,6 +3,7 @@ scoring, `chat.dry_run`, the gateway's DEBUG-only model override and the `ai_eva
 The model is `fake_llm`; nothing reaches a provider (the live eval is the command itself)."""
 
 import json
+import re
 from datetime import date, timedelta
 from io import StringIO
 
@@ -70,6 +71,20 @@ def test_every_setup_topic_has_a_scripted_case():
     assert len(multi) >= len(setup.BY_KEY)
     # Most open with an answer that's missing what a good reply asks for.
     assert sum(c.steps[0].expect == "none" for c in multi) >= 7
+
+
+@pytest.mark.parametrize("word, days_ago", [("yesterday", 1), ("today", 0)])
+def test_a_purchase_yesterday_or_today_is_expected_on_that_day(word, days_ago):
+    """Two cases wanted two days ago for "yesterday", so a right answer failed (ISSUE-928)."""
+    found = {
+        case.id: expected.arguments["date"]
+        for case in CASES
+        for expected in case.proposals
+        if "date" in expected.arguments
+        and any(re.search(rf"\b{word}\b", step.message, re.IGNORECASE) for step in case.steps)
+    }
+    assert found
+    assert found == dict.fromkeys(found, (TODAY - timedelta(days=days_ago)).isoformat())
 
 
 def test_the_coop_case_covers_asking_instead_of_proposing():
