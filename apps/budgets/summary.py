@@ -64,6 +64,12 @@ class BudgetRow:
         return self.spent - self.available
 
     @property
+    def used_up_before(self):
+        """An earlier overspend took all of this period, which then spent nothing: that's not a
+        budget kept, and not one it went over either."""
+        return self.overspend_carried > 0 and not self.available and not self.spent
+
+    @property
     def why(self):
         """The question an over budget offers the assistant (a category's name, nothing else)."""
         return f"Why is {self.budget.category.name} over budget this month?"

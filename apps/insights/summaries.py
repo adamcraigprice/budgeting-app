@@ -50,6 +50,7 @@ from .checkins import (
     budget_note,
     goals_moved,
     left_out_text,
+    nothing_left,
     one_offs_note,
     write_prose,
 )
@@ -80,6 +81,7 @@ Rules:
   saying so when it has nothing.
 - End with one practical suggestion for next month that adds no new numbers.
 - Plain text only: short paragraphs, "- " lists and **bold**. No headings, links or tables.
+- A budget with `nothing_left` is neither kept nor over: say it as given, under what to watch.
 - A recurring charge with `confirmed` false is the app's guess: say it looks like a regular
   charge, never that it is one.
 - A negative amount saved, or saved into goals or funds, is money that went the other way (more
@@ -437,6 +439,7 @@ def _to_watch(data):
                 f"{'≈' if row['approximate'] else ''}{_d(row['budget'])}{budget_note(row)}, "
                 f"{_d(row['difference'])} over."
             )
+    lines += nothing_left(data["budgets"])
     for row in data["categories_up"]:
         if row["notable"]:
             lines.append(f"{row['category']} rose {row['change_percent']}% on last month.")
