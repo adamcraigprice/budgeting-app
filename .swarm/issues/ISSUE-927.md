@@ -1,5 +1,5 @@
 # ISSUE-927: The weekly check-in says all 6 budgets are under when Groceries has nothing left
-Status: OPEN
+Status: VERIFIED
 Severity: S3
 Owner: fixer-ai
 Area: Weekly check-in
@@ -20,3 +20,5 @@ Such a budget is in neither count. Both the AI's numbers and the plain text say 
 
 ## History
 - live check: logged
+- fixer-ai, fixed: a budget an earlier overspend left nothing for, with nothing spent since, is in neither count. The AI gets under 5, over 0, nothing_left 1, and on the row "had nothing left after $117.15 overspent before", with a rule in both prompts never to say every budget held. The plain check-in says "Budgets: 5 on track, 0 over. Groceries had nothing left after $117.15 overspent before."; the monthly summary counts it out of "Budgets kept" and lists it under What to watch (only a monthly budget can be in that state there). Spent to the cent stays on track, also when an overspend had made the budget smaller. Home and the check-in's table were read, not changed: they show $0.00 left with the overspend beside it. Check-ins already written keep their text. To try live: write the check-in for Dec 21 to 27 again as the demo user.
+- live retest at 829a77a, Dec 28, GLM-5.4 (orchestrator): the same check-in now says "The Groceries weekly budget had nothing left after $117.15 overspent before", counts 5 on track, and no longer says every budget held. VERIFIED.

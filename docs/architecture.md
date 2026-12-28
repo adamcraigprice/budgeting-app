@@ -1044,7 +1044,8 @@ Planned patterns get an example file path once they're built.
   over-4,000-character answer, a scanner hit in it or any `chat.unverified_numbers` keeps the
   template) and `generate(user, today, budget)` (no transactions that week, or a check-in already
   there: only marks the week handled; else writes the `CheckIn` and the date together, as the
-  system, audited; the AI is skipped with under 15s left). Both texts render through
+  system, audited; the AI is skipped with under 15s left). A budget an earlier overspend used up
+  (`BudgetRow.used_up_before`) is in neither count and has a line of its own. Both texts render through
   `chat_text`. Pages: `CheckInDetail` (`/insights/check-ins/<pk>/`, marks it read), `CheckInRead`
   (`.../read/`: GET confirm, POST marks read) and `CheckInDelete`
   (`.../delete/`); Home lists the latest unread one under "Needs you". Tests: `apps/insights/tests/test_cards.py`,
