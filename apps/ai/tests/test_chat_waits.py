@@ -11,7 +11,7 @@ import pytest
 from django.core.cache import cache
 from django.utils import timezone
 
-from apps.ai import chat, ratelimits
+from apps.ai import chat, proposals, ratelimits
 from apps.ai.models import (
     AIProposal,
     AISettings,
@@ -19,12 +19,15 @@ from apps.ai.models import (
     Conversation,
     PendingTurn,
     ProposalBundle,
+    ProposalStatus,
 )
 from apps.ai.providers import RateLimited as ProviderRateLimited
 from apps.ai.providers import RawToolCall
 from apps.core.timebudget import TimeBudget
+from apps.transactions.models import Category
 
 from .conftest import CF_ACCOUNT, CF_TOKEN, make_key, reply
+from .test_money_side_proposals import make_account
 from .test_proposals import RENT
 
 pytestmark = pytest.mark.django_db
@@ -52,8 +55,8 @@ def propose_rent():
     return reply(tool_calls=[RawToolCall("c1", "add_recurring_expense", json.dumps(RENT))])
 
 
-def ask(user, conversation=None, seconds=chat.TURN_SECONDS, on_wait=None):
-    return chat.ask(user, conversation, QUESTION, TimeBudget(seconds), TODAY, on_wait)
+def ask(user, conversation=None, seconds=chat.TURN_SECONDS, on_wait=None, text=QUESTION):
+    return chat.ask(user, conversation, text, TimeBudget(seconds), TODAY, on_wait)
 
 
 def test_a_wait_that_fits_is_slept_and_told_to_the_page(ai_user, fake_llm):
@@ -256,14 +259,79 @@ def test_cancel_gives_the_question_back(ai_user, fake_llm):
 
 
 def test_a_draft_whose_category_went_is_left_out(ai_user, fake_llm):
-    from apps.transactions.models import Category
-
     fake_llm.replies = [with_limits(propose_rent(), "600s"), reply("Done.")]
     ask(ai_user)
     Category.objects.filter(user=ai_user, name__iexact="rent").delete()
     cache.clear()
     turn = chat.resume(ai_user, PendingTurn.objects.get(), TimeBudget(200))
-    assert turn.answer.content == "Done." and turn.proposals == []
+    assert turn.answer.content == f"Done.\n\n{chat.LEFT_OUT}" and turn.proposals == []
+
+
+def correct_the_lunch(user, fake_llm, meanwhile, **more):
+    """A chat with a $14.50 lunch to confirm, then "no, 16", whose turn waits on the provider while
+    `meanwhile(card)` happens. Returns the first card and the finished turn."""
+
+    def lunch(amount, **said):
+        said = {"direction": "spent", "amount": amount, "merchant": "Lunch", **said}
+        return reply(tool_calls=[RawToolCall("c1", "add_transaction", json.dumps(said))])
+
+    make_account(user, name="Wallet", type="other")
+    fake_llm.replies = [
+        lunch("14.50"),
+        reply("Confirm it below."),
+        with_limits(lunch("16", **more), "600s"),
+        reply("It takes the place of the $14.50 one."),
+    ]
+    first = ask(user, text="I paid $14.50 for lunch")
+    [card] = first.proposals
+    assert isinstance(ask(user, first.conversation, text="no, 16"), chat.Waiting)
+    meanwhile(card)
+    cache.clear()
+    turn = chat.resume(user, PendingTurn.objects.get(), TimeBudget(200))
+    card.refresh_from_db()
+    return card, turn
+
+
+def test_a_turn_that_waited_still_corrects_the_earlier_card(ai_user, fake_llm):
+    card, turn = correct_the_lunch(ai_user, fake_llm, lambda card: None)
+    [new] = turn.proposals
+    new.refresh_from_db()
+    assert card.preview_data["replaced_by"] == str(new.pk)
+    assert new.preview_data["replaces"]["id"] == str(card.pk)
+    assert proposals.present(new).warnings == []
+    assert turn.answer.content == "It takes the place of the $14.50 one."
+
+
+def test_a_turn_that_waited_knows_what_the_model_was_told(ai_user, fake_llm):
+    card, turn = correct_the_lunch(ai_user, fake_llm, lambda c: proposals.confirm(ai_user, c))
+    assert card.status == ProposalStatus.CONFIRMED
+    [new] = turn.proposals
+    new.refresh_from_db()
+    [said] = proposals.present(new).warnings
+    assert said.startswith("Already confirmed: Add “Lunch” to Wallet: $14.50")
+
+
+def test_a_draft_left_out_replaces_nothing_and_the_answer_says_so(ai_user, fake_llm):
+    def category_goes(card):
+        Category.objects.filter(user=ai_user, name="Dining").delete()
+
+    card, turn = correct_the_lunch(ai_user, fake_llm, category_goes, category="Dining")
+    assert turn.proposals == [] and card.status == ProposalStatus.PENDING
+    assert turn.answer.content == f"It takes the place of the $14.50 one.\n\n{chat.LEFT_OUT}"
+
+
+def test_a_draft_left_out_is_remembered_through_another_wait(ai_user, fake_llm):
+    used_up = with_limits(reply(tool_calls=[RawToolCall("c2", "get_accounts", "{}")]), "600s")
+    fake_llm.replies = [with_limits(propose_rent(), "600s"), used_up, reply("Done.")]
+    ask(ai_user)
+    Category.objects.filter(user=ai_user, name__iexact="rent").delete()
+    cache.clear()
+    assert isinstance(
+        chat.resume(ai_user, PendingTurn.objects.get(), TimeBudget(200)), chat.Waiting
+    )
+    cache.clear()
+    turn = chat.resume(ai_user, PendingTurn.objects.get(), TimeBudget(200))
+    assert turn.answer.content == f"Done.\n\n{chat.LEFT_OUT}"
 
 
 def test_the_page_can_read_a_wait(ai_user, bob):

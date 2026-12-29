@@ -40,6 +40,7 @@ from .base import (
     DATE,
     LABEL,
     MONEY,
+    SECOND_ONE,
     Kind,
     ProposalError,
     any_category,
@@ -290,8 +291,7 @@ class AddTransaction(Kind):
         elif there:
             warnings.append(
                 f"That account already has {there.merchant_name} for "
-                f"{money_in(abs(there.amount), there.currency)} on this day. Confirming adds a "
-                "second one."
+                f"{money_in(abs(there.amount), there.currency)} on this day. {SECOND_ONE}"
             )
         return {"rows": rows, "months": [], "notes": notes, "warnings": warnings}
 

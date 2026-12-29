@@ -360,6 +360,7 @@ def proposed(user, chat, name, arguments):
     if "replaces" in marks:
         old = AIProposal.objects.get(pk=marks["replaces"]["id"])
         assert old.preview_data["told"] in told
+    assert "differs" not in marks
     return saved
 
 
@@ -516,6 +517,136 @@ def test_what_the_user_kept_is_never_replaced(client, alice):
     proposals.restore(alice, second)
     fourth = proposed(alice, first.conversation, "add_transaction", seven)
     assert waiting_like(alice, first, second, fourth)
+
+
+# --- What the answer said of an earlier card, when saving did something else (ISSUE-930) ---
+
+
+def outrun(user, meanwhile, first, name, arguments):
+    """The change after `first` in its chat, when `meanwhile(first)` happens between the model
+    hearing of the earlier card and its answer being saved."""
+    draft = proposals.draft(user, name, arguments)
+    assert proposals.about_earlier(user, first.conversation, [draft])["earlier"]
+    meanwhile(first)
+    [saved] = proposals.save(user, first.conversation, None, [draft])
+    return saved
+
+
+def shown(client, proposal):
+    client.force_login(proposal.user)
+    return text(client.get(proposal.get_absolute_url()))
+
+
+def confirmed(proposal):
+    proposals.confirm(proposal.user, proposal)
+
+
+def rejected(proposal):
+    proposals.reject(proposal.user, proposal)
+
+
+def past_midnight(proposal):
+    yesterday = proposal.created_at - timedelta(days=1)
+    AIProposal.objects.filter(pk=proposal.pk).update(created_at=yesterday)
+
+
+def expired(proposal):
+    long_ago = timezone.now() - timedelta(days=proposals.EXPIRY_DAYS, minutes=1)
+    AIProposal.objects.filter(pk=proposal.pk).update(created_at=long_ago)
+    proposals.expire_stale(proposal.user)
+
+
+FIRST_LUNCH = "Add “Lunch” to Wallet: $17.00 spent on"
+BOTH = "Confirming this adds a second one, so you'd have both."
+
+
+@pytest.mark.parametrize("change", [{"amount": "16"}, {"merchant": "Subway"}])
+def test_a_card_confirmed_before_the_answer_came_is_said_on_the_new_one(client, alice, change):
+    [first] = purchases(alice, {})
+    new = outrun(alice, confirmed, first, "add_transaction", {**LUNCH, **change})
+    page = shown(client, new)
+    line, buttons = page.index(f"Already confirmed: {FIRST_LUNCH}"), page.index(">Confirm</button>")
+    assert line < page.index(BOTH) < buttons
+    assert "In place of" not in page and "Confirming adds a second one" not in page  # said once
+    confirmed(new)
+    assert "Already confirmed" not in shown(client, new)
+
+
+def test_a_change_confirmed_before_the_answer_came_is_changed_again(client, alice):
+    [first] = corrected(alice, ("set_category_budget", BUDGET))
+    sixty = {**BUDGET, "amount": "60"}
+    page = shown(client, outrun(alice, confirmed, first, "set_category_budget", sixty))
+    said = "Already confirmed: Set the Dining budget to $250.00 monthly. Confirming this changes it"
+    assert said in page and "second one" not in page
+
+
+def test_a_new_card_that_cant_be_confirmed_doesnt_say_what_confirming_does(client, alice):
+    [first] = corrected(alice, ("add_category", {"name": "Hobbies"}))
+    again = {"name": "Hobbies", "essential": True}
+    page = shown(client, outrun(alice, confirmed, first, "add_category", again))
+    assert "This can't be applied as it is" in page
+    assert "Already confirmed: " in page and "second one" not in page
+
+
+@pytest.mark.parametrize(("meanwhile", "said"), [(rejected, "rejected"), (expired, "expired")])
+def test_a_card_that_came_to_nothing_before_the_answer_is_said_too(client, alice, meanwhile, said):
+    [first] = purchases(alice, {})
+    new = outrun(alice, meanwhile, first, "add_transaction", {**LUNCH, "amount": "16"})
+    page = shown(client, new)
+    assert f"Already {said}: {FIRST_LUNCH}" in page and "It changed nothing." in page
+    assert BOTH not in page
+
+
+def test_what_a_card_says_of_an_earlier_one_keeps_up_with_it(client, alice):
+    """A turn that crosses midnight leaves both waiting; then the user decides."""
+    [first] = purchases(alice, {})
+    new = outrun(alice, past_midnight, first, "add_transaction", {**LUNCH, "amount": "16"})
+    assert waiting_like(alice, first, new)
+    waits = f"Still waiting too: {FIRST_LUNCH}"
+    page = shown(client, new)
+    assert waits in page and "Confirm both and you'd have both." in page
+    form = proposals.tweak_form(new, {**LUNCH, "amount": "15", "account": new.args_data["account"]})
+    assert form.is_valid(), form.errors
+    proposals.tweak(alice, new, form)
+    assert waits in shown(client, new)
+    confirmed(first)
+    page = shown(client, new)
+    assert f"Already confirmed: {FIRST_LUNCH}" in page and BOTH in page and waits not in page
+
+
+def test_one_replaced_by_another_answer_meanwhile_is_as_was_said(client, alice):
+    [first] = purchases(alice, {})
+    sixteen, fifteen = ({**LUNCH, "amount": amount} for amount in ("16", "15"))
+
+    def another_answer(first):
+        proposed(alice, first.conversation, "add_transaction", sixteen)
+
+    new = outrun(alice, another_answer, first, "add_transaction", fifteen)
+    page = shown(client, new)
+    assert "In place of: Add “Lunch” to Wallet: $16.00" in page and "$17.00" not in page
+    proposals.restore(alice, first)
+    assert f"Still waiting too: {FIRST_LUNCH}" in shown(client, new)
+
+
+def test_one_the_user_kept_and_confirmed_before_the_answer_came(client, alice):
+    first, second = purchases(alice, {"amount": "4"}, {"amount": "6"})
+    proposals.restore(alice, first)
+
+    def confirm_the_first(_):
+        confirmed(first)
+
+    seven = {**LUNCH, "amount": "7"}
+    page = shown(client, outrun(alice, confirm_the_first, second, "add_transaction", seven))
+    assert "In place of: Add “Lunch” to Wallet: $6.00" in page
+    assert "Already confirmed: Add “Lunch” to Wallet: $4.00" in page and "You also kept" not in page
+
+
+def test_the_model_hears_nothing_of_another_users_chat(alice, bob):
+    [first] = purchases(alice, {})
+    make_account(bob, name="Wallet", type="other")
+    draft = proposals.draft(bob, "add_transaction", {**LUNCH, "amount": "16"})
+    assert proposals.about_earlier(bob, first.conversation, [draft]) == {}
+    assert draft.earlier == []
 
 
 RAISE = {"amount": "900", "from_date": "2099-01-01"}

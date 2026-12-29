@@ -81,6 +81,11 @@ BE_SHORT = (
     "sentences from what you already have."
 )
 CUT_SHORT = "This answer was cut short. Ask again, or ask for one part of it."
+# Under the answer of a turn that waited, when a change it drafted no longer holds.
+LEFT_OUT = (
+    "A change I was drafting has no card, because something it needs was changed or deleted while "
+    "this waited. It replaced no earlier card. Ask again if you still want it."
+)
 OUT_OF_STEPS = (
     f"The AI looked things up {MAX_ROUNDS} times and still had no answer, so nothing changed. "
     "Ask for one part of it at a time."
@@ -587,6 +592,7 @@ class _Context:
     texts: list = field(default_factory=list)
     tools_used: list = field(default_factory=list)
     drafts: list = field(default_factory=list)
+    left_out: bool = False  # a draft no longer held when the turn carried on (`resume`)
     # The toolsets offered to the next call, what picked them, and those the turn used.
     toolsets: list = field(default_factory=list)
     pick: dict = field(default_factory=dict)
@@ -1315,6 +1321,7 @@ def resume(user, pending, budget, on_wait=None):
         texts=state["texts"],
         tools_used=state["tools_used"],
         drafts=[found for found in drafts if found is not None],
+        left_out=state.get("left_out", False) or None in drafts,
         # A turn kept before toolsets existed carries on with every tool, as it began.
         toolsets=state.get("toolsets", list(toolsets.TOOLSETS)),
         pick=state.get("pick", {}),
@@ -1351,6 +1358,7 @@ def _state(messages, context, today):
             "texts": context.texts,
             "tools_used": context.tools_used,
             "drafts": [proposals.dump_draft(found) for found in context.drafts],
+            "left_out": context.left_out,
             "toolsets": context.toolsets,
             "pick": context.pick,
             "toolsets_used": context.toolsets_used,
@@ -1418,6 +1426,8 @@ def _run(user, conversation, question, messages, context, budget, today, pending
     except ChatError as error:
         raise _failed(pending, question, error.message) from None
 
+    if context.left_out:
+        answer = f"{answer}\n\n{LEFT_OUT}"
     with db_transaction.atomic():
         conversation = _conversation(user, conversation, question)
         asked = ChatMessage.objects.create(

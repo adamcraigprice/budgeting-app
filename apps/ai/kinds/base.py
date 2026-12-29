@@ -84,6 +84,10 @@ def ref_property(tool):
     }
 
 
+# How a warning ends when what it's about is there already.
+SECOND_ONE = "Confirming adds a second one."
+
+
 class ProposalError(Exception):
     """A propose call that can't become a proposal, or a proposal that can't be applied.
     `message` is fit to send back to the model and to show the user."""
