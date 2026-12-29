@@ -86,6 +86,33 @@ Cause: banks differ on the sign of a card's balance in OFX, so `parsers/ofx.py` 
 Workaround: change the amount on the review before importing (it's shown there), or untick it.
 Fix: none yet. A real file from your card's bank would show which sign it uses.
 
+### ISSUE-23: What a card says about an earlier one is wrong or missing in rare cases
+Reported: 2026-12-29, by Claude (release review for v1.6.2).
+Status: open
+Area: AI chat (proposal cards)
+Symptom: all after you decided on a card while its correction was still being answered (ISSUE-22).
+(1) A second correction ("no, 17") loses the "Already confirmed" warning, unless it's a purchase with the same
+shop, day and account. (2) If you then delete the confirmed purchase, the card still says "you'd have both", and
+that line can hide a true warning about another purchase. (3) The line stays after Tweak makes the card
+something else. (4) Two tabs asking at once can leave a card without the warning. (5) "A change I was drafting
+has no card" can show above that very card, or blame a deletion when the thing was already added.
+(2), (3) and the first half of (5) are new in v1.6.2.
+Cause: `replace_earlier` doesn't carry `differs` over; `_since_told` doesn't look at whether the confirmed row
+still exists or follow `replaced_by`; `chat.LEFT_OUT` has one wording for every reason.
+Workaround: before confirming, look for the same purchase in Transactions. Nothing is saved without Confirm.
+Fix: none yet. (1) and (2) first: carry `differs` over, and say "you'd have both" only while the row exists.
+
+### ISSUE-24: A refund on a used-up budget reads differently on Budgets
+Reported: 2026-12-29, by Claude (release review for v1.6.2).
+Status: open
+Area: budgets, weekly check-ins
+Symptom: a $20 weekly budget, $50 overspent before, and a $5 refund: Budgets and the assistant say "$5.00
+left"; Home and the check-in say nothing is left. With a refund larger than what's missing, the check-in says
+the whole refund is left. v1.6.1 does the same, apart from the check-in's "nothing left".
+Cause: `BudgetRow.remaining` counts a net refund; `rollover.py` and Home count it as $0 spent.
+Workaround: go by Home.
+Fix: none yet. Decide whether a refund makes up for an earlier overspend, then use one rule everywhere.
+
 ## Resolved
 
 ### ISSUE-22: The assistant can say a card was replaced when it wasn't
@@ -109,7 +136,7 @@ Symptom: a weekly budget an earlier overspend used up counts as "on track" when 
 Without a refund it's right (`.swarm/issues/ISSUE-927.md`).
 Cause: `BudgetRow.used_up_before` (`apps/budgets/summary.py`) looks for spending of exactly zero, and a net
 refund is below zero. `rollover.py` already treats a net refund as $0 spent.
-Workaround: Home and Budgets show the right amount left.
+Workaround: Home shows the right amount left (Budgets counts the refund: ISSUE-24).
 Fix: commit 92e7503 (`.swarm/issues/ISSUE-929.md`).
 Resolution: a net refund counts as nothing spent, unless it's more than what the overspend still takes. Tests for
 the check-in, the AI's numbers and the monthly summary.

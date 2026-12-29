@@ -2550,3 +2550,13 @@ Not checked: with a real model (no AI calls were made), Safari.
 Files: apps/ai/chat.py, apps/ai/proposals.py, apps/ai/kinds/, apps/budgets/summary.py,
 apps/insights/checkins.py, .swarm/, docs/
 Next: /ship when you say so (production runs v1.6.1 without these two), then ten minutes on your phone.
+
+## 2026-12-29: Release v1.6.2
+Changed: /ship of the two leftovers from v1.6.1 (ISSUE-21, ISSUE-22). Release review: nothing critical or high;
+2 medium and 4 low, logged as ISSUE-23 and ISSUE-24. Some of ISSUE-23 is new wording that can be wrong in rare
+cases; no change is saved without Confirm. Checks: 5,009 tests pass, preflight OK, ruff clean, no missing
+migrations, `check --deploy` clean (stand-in production values), CRON_SECRET rejection tests pass. No
+migrations, no new settings or packages, so going back to v1.6.1 is safe. Skills: none touched.
+Not checked: with a real model since v1.6.1, Safari, a real phone, your real bank files.
+Files: docs/
+Next: ISSUE-23 (1) and (2), your call on ISSUE-24, then ten minutes on your phone.
