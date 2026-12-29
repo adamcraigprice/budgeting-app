@@ -86,29 +86,33 @@ Cause: banks differ on the sign of a card's balance in OFX, so `parsers/ofx.py` 
 Workaround: change the amount on the review before importing (it's shown there), or untick it.
 Fix: none yet. A real file from your card's bank would show which sign it uses.
 
+## Resolved
+
+### ISSUE-22: The assistant can say a card was replaced when it wasn't
+Reported: 2026-12-28, by Claude (release review for v1.6.1).
+Status: resolved 2026-12-28
+Area: AI chat (proposal cards)
+Symptom: you correct an amount and confirm the old card before the answer arrives, or the answer arrives
+after midnight. The answer says the new card replaced the old one, but both count. The cards are right.
+Cause: `proposals.about_earlier` tells the model before the answer; `replace_earlier` decides again on saving.
+Workaround: trust the cards, not the sentence.
+Fix: commit 1777fcf (`.swarm/issues/ISSUE-930.md`).
+Resolution: the new card says what's true of the old one above Confirm, and that confirming both adds a
+second one. A change dropped while a turn waited is said under the answer. Tried in Chromium at phone size
+with fake answers: the old card confirmed, rejected and left alone while the answer was being written.
+
 ### ISSUE-21: A refund makes a used-up budget count as on track again
 Reported: 2026-12-28, by Claude (release review for v1.6.1).
-Status: open
+Status: resolved 2026-12-28
 Area: weekly check-ins, monthly summaries
 Symptom: a weekly budget an earlier overspend used up counts as "on track" when a refund came in that week.
 Without a refund it's right (`.swarm/issues/ISSUE-927.md`).
 Cause: `BudgetRow.used_up_before` (`apps/budgets/summary.py`) looks for spending of exactly zero, and a net
 refund is below zero. `rollover.py` already treats a net refund as $0 spent.
 Workaround: Home and Budgets show the right amount left.
-Fix: none yet: `self.spent <= 0` and a refund case in `test_checkins.py`.
-
-### ISSUE-22: The assistant can say a card was replaced when it wasn't
-Reported: 2026-12-28, by Claude (release review for v1.6.1).
-Status: open
-Area: AI chat (proposal cards)
-Symptom: you correct an amount and confirm the old card before the answer arrives, or the answer arrives
-after midnight. The answer says the new card replaced the old one, but both count. The cards are right.
-Cause: `proposals.about_earlier` tells the model before the answer; `replace_earlier` decides again on saving.
-Workaround: trust the cards, not the sentence.
-Fix: none yet. Compare the two on saving and add a line when they differ. Also untested: a turn that waited
-on a rate limit and resumed after a correction, and `about_earlier` with another user's chat.
-
-## Resolved
+Fix: commit 92e7503 (`.swarm/issues/ISSUE-929.md`).
+Resolution: a net refund counts as nothing spent, unless it's more than what the overspend still takes. Tests for
+the check-in, the AI's numbers and the monthly summary.
 
 ### ISSUE-20: What a round of testing like real people found
 Reported: 2026-12-25, by Claude (the test loop you asked for).

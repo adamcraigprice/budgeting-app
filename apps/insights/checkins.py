@@ -186,7 +186,8 @@ def _budgets(user, span):
         )
         if row.used_up_before:
             overspent = _d(str(_cents(row.overspend_carried)))
-            rows[-1]["nothing_left"] = f"had nothing left after {overspent} overspent before"
+            said = f"had nothing left after {overspent} overspent before"
+            rows[-1] |= {"nothing_left": said, "difference": "0.00"}  # a refund isn't money left
     over = sum(1 for r in rows if r["over"])
     used_up = len(nothing_left({"rows": rows}))
     return {

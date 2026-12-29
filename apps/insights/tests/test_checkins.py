@@ -165,11 +165,15 @@ class TestNumbers:
         assert "budget_set" not in json.dumps(sent)
         assert "Budgets: 1 on track, 0 over." in checkins.template_text(data)
 
+    @pytest.mark.parametrize("refund", ["0.00", "5.00", "30.00", "35.00"])
     def test_a_budget_an_earlier_overspend_used_up_is_neither_under_nor_over(
-        self, spending, category, txn
+        self, spending, category, txn, refund
     ):
-        """Groceries began the week with nothing, and "all 6 budgets are under" (ISSUE-927)."""
+        """Groceries began the week with nothing, and "all 6 budgets are under" (ISSUE-927). A
+        refund counts as nothing spent, until it's more than what's still missing (ISSUE-929)."""
         txn("-70.00", category("Shopping"), date(2026, 10, 13))
+        if Decimal(refund):
+            txn(refund, category("Shopping"), date(2026, 10, 21))
         for name, amount in (("Shopping", "20.00"), ("Dining", "230.00")):
             Budget.objects.create(
                 user=spending,
@@ -182,10 +186,15 @@ class TestNumbers:
             )
         data = checkins.numbers(spending, WEEK, MONDAY)
         budgets = prompt_data.checkin(data)["budgets"]
+        if refund == "35.00":  # $20.00 less $50.00 leaves $30.00 to make up
+            assert (budgets["under"], budgets["over"], "nothing_left" in budgets) == (2, 0, False)
+            assert "Budgets: 2 on track, 0 over." in checkins.template_text(data)
+            return
         assert (budgets["under"], budgets["over"], budgets["nothing_left"]) == (1, 0, 1)
         dining, shopping = sorted(budgets["rows"], key=lambda row: row["category"])
         assert shopping["nothing_left"] == "had nothing left after $50.00 overspent before"
-        assert (shopping["budget"], shopping["spent"]) == ("20.00", "0.00")
+        assert (shopping["budget"], shopping["difference"]) == ("20.00", "0.00")
+        assert Decimal(shopping["spent"]) == -Decimal(refund)
         assert "nothing_left" not in dining
         assert (
             "Budgets: 1 on track, 0 over. Shopping had nothing left after $50.00 overspent before."

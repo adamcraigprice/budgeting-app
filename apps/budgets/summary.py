@@ -66,8 +66,10 @@ class BudgetRow:
     @property
     def used_up_before(self):
         """An earlier overspend took all of this period, which then spent nothing: that's not a
-        budget kept, and not one it went over either."""
-        return self.overspend_carried > 0 and not self.available and not self.spent
+        budget kept, and not one it went over either. A net refund counts as nothing spent, as in
+        `rollover`, unless it's more than what the overspend still takes."""
+        missing = -(self.amount + self.carried_in)
+        return self.overspend_carried > 0 and self.spent <= 0 and missing >= -self.spent
 
     @property
     def why(self):

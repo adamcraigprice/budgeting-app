@@ -24,7 +24,7 @@ No kind moves money or writes anything on `kinds.NEVER_AVAILABLE`; confirming ch
 written against the kind's own `writes`."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
@@ -40,8 +40,8 @@ from apps.planning.plan import compare
 
 from . import scanner
 from .kinds import KINDS, NEVER_AVAILABLE, TOOLS, Kind, ProposalError
-from .kinds.base import cad, drafting_on, errors_text, signed
-from .models import AIProposal, ProposalBundle, ProposalStatus
+from .kinds.base import SECOND_ONE, cad, drafting_on, errors_text, signed
+from .models import AIProposal, ProposalBundle, ProposalStatus, ProposalVerb
 
 __all__ = ["KINDS", "TOOLS", "ProposalError", "cad", "signed"]
 
@@ -63,6 +63,8 @@ class Draft:
     preview: dict
     obj: object = None  # the unsaved object it describes
     model_summary: str = ""  # the summary as the model is told it (no goal names)
+    # The ids of the chat's earlier cards the model was told about with it (`about_earlier`).
+    earlier: list = field(default_factory=list)
 
     def tool_result(self):
         """What the model is told: the proposal waits for the user, with its preview."""
@@ -85,6 +87,7 @@ def dump_draft(found):
         "values": found.kind.dump(found.values),
         "summary": found.summary,
         "preview": found.preview,
+        "earlier": found.earlier,
     }
 
 
@@ -99,7 +102,8 @@ def load_draft(user, data):
         obj = kind.check(user, values)
     except ProposalError:
         return None
-    return Draft(kind, values, data["summary"], data["preview"], obj, kind.model_summary(obj))
+    told, earlier = kind.model_summary(obj), data.get("earlier", [])
+    return Draft(kind, values, data["summary"], data["preview"], obj, told, earlier)
 
 
 def draft(user, name, arguments, earlier=(), today=None):
@@ -235,13 +239,14 @@ def save(user, conversation, message, drafts, today=None):
         )
         for d in drafts
     ]
-    replace_earlier(conversation, bundle, saved)
+    replace_earlier(conversation, bundle, saved, [d.earlier for d in drafts])
     return saved
 
 
 # What a waiting proposal's preview keeps about the others in its chat (`replace_earlier`):
-# whose place it took, the ones like it the user kept, and that the user kept this one.
-MARKS = ("replaces", "also_kept", "kept")
+# whose place it took, the ones like it the user kept, that the user kept this one, and the ones
+# the model was told it would replace or wait beside when saving did neither (`_since_told`).
+MARKS = ("replaces", "also_kept", "kept", "differs")
 
 
 def _stored(preview, told, earlier=None):
@@ -292,11 +297,13 @@ def _corrected(new, waiting):
 def about_earlier(user, conversation, drafts):
     """What saving the turn's `drafts` will do to the chat's earlier cards because of the last
     one, for the model before it writes its answer (what_became still calls them waiting): which
-    stops waiting, and which waits as well because the user kept it. {} when none does."""
+    stops waiting, and which waits as well because the user kept it. {} when none does. The last
+    draft remembers which they were: by the time it's saved, that may have changed."""
     if conversation is None or conversation.pk is None or conversation.user_id != user.pk:
         return {}
     new = [(d.kind, d.kind.dump(d.values)) for d in drafts]
     replaced, kept = _corrected(new, _waiting_in(conversation))[-1]
+    drafts[-1].earlier = [str(old.pk) for old in (replaced, *kept) if old]
     said = []
     if replaced:
         said.append(
@@ -311,18 +318,21 @@ def about_earlier(user, conversation, drafts):
     return {"earlier": " ".join(said)} if said else {}
 
 
-def replace_earlier(conversation, bundle, saved):
+def replace_earlier(conversation, bundle, saved, told):
     """Each of these new proposals takes the place of the one it corrects (`_corrected`), so
     there's one card to confirm, not two. Both cards say so and offer to keep both (`restore`):
     two purchases at one shop on one day look the same as a correction. One the user chose to keep
-    is never replaced; the new card names it."""
+    is never replaced; the new card names it. `told`: for each, the ids of the ones the model was
+    told about; any that saving leaves alone (confirmed since, say) is marked on the new card."""
     if conversation is None:
         return
     # Locked: one the user confirms at this very moment stays confirmed.
     waiting = _waiting_in(conversation).select_for_update().exclude(bundle=bundle)
     found = _corrected([(KINDS[new.tool], new.args_data) for new in saved], waiting)
-    for new, (old, kept) in zip(saved, found, strict=True):
+    for new, (old, kept), earlier in zip(saved, found, told, strict=True):
         marks = {"also_kept": [each.summary for each in kept]} if kept else {}
+        if differs := set(earlier) - {str(each.pk) for each in (old, *kept) if each}:
+            marks["differs"] = sorted(differs)
         if old:
             old.status, old.decided_at = ProposalStatus.REJECTED, timezone.now()
             old.preview = json.dumps({**old.preview_data, "replaced_by": str(new.pk)})
@@ -599,6 +609,32 @@ def _rows(rows):
     return [[_minus(text) for text in row] for row in rows]
 
 
+# What confirming does when the earlier card it was to replace is confirmed already.
+TWICE = (
+    "Confirming this adds a second one, so you'd have both. If this corrects it, reject this and "
+    "edit what you confirmed."
+)
+AGAIN = "Confirming this changes it again."
+
+
+def _since_told(proposal):
+    """What's true of the earlier cards the answer was wrong about (`differs`). Worked out each
+    time the card shows, as the user may have decided or changed either one since."""
+    ids, adds = proposal.preview_data.get("differs", []), proposal.verb == ProposalVerb.ADD
+    lines = []
+    for old in AIProposal.objects.for_user(proposal.user).filter(pk__in=ids).order_by("created_at"):
+        if old.preview_data.get("replaced_by"):
+            continue  # another answer took its place, so it did stop waiting
+        state, then = f"Already {old.get_status_display().lower()}", "It changed nothing."
+        if old.status == ProposalStatus.PENDING:
+            both = "Confirm both and you'd have both. " if adds else ""
+            state, then = "Still waiting too", f"{both}If this corrects it, reject that one."
+        elif old.status == ProposalStatus.CONFIRMED:
+            then = "" if proposal.problem else TWICE if adds else AGAIN
+        lines.append(_minus(f"{state}: {old.summary}. {then}".strip()))
+    return lines
+
+
 def _lay_out(proposal):
     """The card's parts: `key_rows`, `warnings` and `notes` show, `more_rows`, `more_notes` and
     `months` fold. Once it's decided, all of it folds under what was decided."""
@@ -616,7 +652,11 @@ def _lay_out(proposal):
     proposal.shown_summary = _minus(proposal.shown_summary)
     proposal.notes = preview["notes"] if whole else []
     proposal.more_notes = [] if whole else preview["notes"]
-    proposal.warnings = preview.get("warnings", []) if waits else []
+    since = _since_told(proposal) if waits else []
+    own = preview.get("warnings", []) if waits else []
+    if any(line.endswith(TWICE) for line in since):  # the kind's own warning would repeat it
+        own = [warning for warning in own if not warning.endswith(SECOND_ONE)]
+    proposal.warnings = since + own
     proposal.months = preview["months"]
     stored = proposal.preview_data
     proposal.replaced_by = stored.get("replaced_by", "")

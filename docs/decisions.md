@@ -1640,7 +1640,7 @@ week; a missed run catches up only the latest week. (5) Every `CheckIn` is kept 
 JSON and its text, encrypted, until the user deletes it; the Insights page lists them newest
 first. (6) A check-in covers spending against the 12-week average, the top 3 categories with
 their change, budgets over/under (one an earlier overspend used up, with nothing spent since, is in
-neither and said on its own), no-spend days, goal savings, this month's projection and the
+neither and said on its own; a net refund counts as nothing spent), no-spend days, goal savings, this month's projection and the
 week's cards. With AI on, the large model gets only those category-level figures as strings
 (`prompt_data.checkin`, `summaries` task): no merchant, account, goal or institution names or
 identifiers; in the leak test; scanner applies; every number checked with the unverified-numbers
@@ -3139,7 +3139,10 @@ one you chose to keep, and the new card says which. A later change to something 
 earlier one only when both change the same field from the same date, or when only the date is corrected
 or left out: a raise from January and another from July are two cards, confirmed in either order. Keep
 both starts the seven days of both cards again. The propose tool's result says which waiting card the new one
-replaces, or that a kept one waits too, from the same matching that does it, so the answer and the cards agree. The prompt says what became of each proposal in the
+replaces, or that a kept one waits too, from the same matching that does it, so the answer and the cards agree.
+A draft remembers which cards the model was told about: when saving does something else (you confirmed the old
+one meanwhile, say), the new card says what's true now, in Python, next to Confirm, and when a waiting turn
+drops a draft the answer says so. The prompt says what became of each proposal in the
 chat, never with a name. Cash never comes out of a card, a line of credit or a loan: a cash purchase with
 nowhere to go is one card that adds a Cash account too, and one that lands in chequing says why. Transfers you ask for by account, amount or day are offered even
 when you had categorized a row yourself; "mark my transfers" and the ones Copia finds by itself leave

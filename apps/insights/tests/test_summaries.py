@@ -259,9 +259,14 @@ class TestNumbers:
         budgets = self.data(spending)["budgets"]
         assert (budgets["over"], budgets["under"]) == (1, 1)
 
-    def test_a_budget_an_earlier_overspend_used_up_wasnt_kept(self, spending, category, txn):
-        """Same rows as the check-in's (ISSUE-927)."""
+    @pytest.mark.parametrize("refund, kept", [(None, 1), ("5.00", 1), ("75.00", 2)])
+    def test_a_budget_an_earlier_overspend_used_up_wasnt_kept(
+        self, spending, category, txn, refund, kept
+    ):
+        """Same rows as the check-in's (ISSUE-927), a refund included (ISSUE-929)."""
         txn("-170.00", category("Shopping"), date(2026, 9, 15))
+        if refund:
+            txn(refund, category("Shopping"), date(2026, 10, 20))
         for name in ("Shopping", "Groceries"):
             Budget.objects.create(
                 user=spending,
@@ -273,11 +278,15 @@ class TestNumbers:
                 rollover_since=date(2026, 9, 1) if name == "Shopping" else None,
             )
         data = self.data(spending)
-        assert (data["budgets"]["under"], data["budgets"]["nothing_left"]) == (1, 1)
+        assert (data["budgets"]["under"], data["budgets"].get("nothing_left", 0)) == (
+            kept,
+            2 - kept,
+        )
         text = summaries.template_text(data)
         well, watch = text.split("**What to watch**")
-        assert "Budgets kept: 1 of 2." in well
-        assert "Shopping had nothing left after $120.00 overspent before." in watch
+        assert f"Budgets kept: {kept} of 2." in well
+        said = "Shopping had nothing left after $120.00 overspent before."
+        assert (said in watch) == (kept == 1)
 
     def test_every_budget_is_said_to_cover_the_month(self, spending, category):
         """A weekly budget's month was sent to the AI as "This week" (ISSUE-808)."""
