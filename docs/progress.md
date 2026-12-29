@@ -2540,3 +2540,13 @@ migrations, no new settings or packages, so going back to v1.6 is safe. Skills: 
 Not checked: Safari, a real phone, your real bank files.
 Files: docs/
 Next: ISSUE-21 (one line and a test), then ten minutes on your phone.
+
+## 2026-12-28: The two leftovers from the v1.6.1 review
+Changed: (1) a refund no longer puts a used-up budget back "on track" in check-ins and monthly summaries
+(ISSUE-21); (2) if you confirm the old card while a correction is still being answered, the new card says so
+above Confirm and warns that confirming both adds a second purchase (ISSUE-22). Checks: 5,009 tests pass, ruff
+clean, no missing migrations, preflight OK, the card tried in Chromium at phone size with fake AI answers.
+Not checked: with a real model (no AI calls were made), Safari.
+Files: apps/ai/chat.py, apps/ai/proposals.py, apps/ai/kinds/, apps/budgets/summary.py,
+apps/insights/checkins.py, .swarm/, docs/
+Next: /ship when you say so (production runs v1.6.1 without these two), then ten minutes on your phone.
