@@ -2529,3 +2529,14 @@ Not checked: the monthly summary's new line with a real model (tests only); Safa
 Files: apps/ai/chat.py, apps/ai/proposals.py, apps/ai/evals/cases.json, apps/budgets/summary.py,
 apps/insights/checkins.py, apps/insights/summaries.py, .swarm/, docs/
 Next: /ship when you say so (production runs v1.6 without these fixes), then ten minutes on your phone.
+
+## 2026-12-28: Release v1.6.1
+Changed: /ship of the live check's three fixes (ISSUE-926 to 928 in `.swarm/issues/`): the assistant says which
+card a correction replaces, a budget an earlier overspend used up isn't counted as on track, and the eval
+expects the right days. Release review: nothing critical or high; one medium and two low, logged as ISSUE-21
+(v1.6 does the same) and ISSUE-22 (new, and rarer than the wrong sentence it replaces). Checks: 4,990 tests pass, preflight OK, ruff clean, no missing
+migrations, `check --deploy` clean (stand-in production values), CRON_SECRET rejection tests pass. No
+migrations, no new settings or packages, so going back to v1.6 is safe. Skills: none touched by these changes.
+Not checked: Safari, a real phone, your real bank files.
+Files: docs/
+Next: ISSUE-21 (one line and a test), then ten minutes on your phone.
